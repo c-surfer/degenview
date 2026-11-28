@@ -74,25 +74,37 @@ impl ChartTimezone {
         }
     }
 
-    /// Fixed seconds east of UTC, or `None` when following the system time zone.
-    pub const fn fixed_offset_secs(self) -> Option<i64> {
+    /// The IANA time zone identifier for city choices, or `"UTC"` for UTC.
+    pub const fn iana_name(self) -> Option<&'static str> {
         match self {
             Self::System => None,
-            Self::Utc | Self::London => Some(0),
-            Self::LosAngeles => Some(-8 * 3_600),
-            Self::Chicago => Some(-6 * 3_600),
-            Self::NewYork => Some(-5 * 3_600),
-            Self::SaoPaulo => Some(-3 * 3_600),
-            Self::Frankfurt => Some(3_600),
-            Self::Athens => Some(2 * 3_600),
-            Self::Moscow => Some(3 * 3_600),
-            Self::Dubai => Some(4 * 3_600),
-            Self::Mumbai => Some(5 * 3_600 + 1_800),
-            Self::Bangkok => Some(7 * 3_600),
-            Self::Singapore => Some(8 * 3_600),
-            Self::Tokyo => Some(9 * 3_600),
-            Self::Sydney => Some(10 * 3_600),
+            Self::Utc => Some("UTC"),
+            Self::LosAngeles => Some("America/Los_Angeles"),
+            Self::Chicago => Some("America/Chicago"),
+            Self::NewYork => Some("America/New_York"),
+            Self::SaoPaulo => Some("America/Sao_Paulo"),
+            Self::London => Some("Europe/London"),
+            Self::Frankfurt => Some("Europe/Berlin"),
+            Self::Athens => Some("Europe/Athens"),
+            Self::Moscow => Some("Europe/Moscow"),
+            Self::Dubai => Some("Asia/Dubai"),
+            Self::Mumbai => Some("Asia/Kolkata"),
+            Self::Bangkok => Some("Asia/Bangkok"),
+            Self::Singapore => Some("Asia/Singapore"),
+            Self::Tokyo => Some("Asia/Tokyo"),
+            Self::Sydney => Some("Australia/Sydney"),
         }
+    }
+
+    /// Resolves the zone using IANA rules from [`crate::pine::time::timezone`].
+    pub fn zone(self) -> Option<crate::pine::time::timezone::Zone> {
+        self.iana_name()
+            .and_then(crate::pine::time::timezone::resolve)
+    }
+
+    /// Seconds east of UTC at `epoch_ms`, or `None` when following the system time zone.
+    pub fn offset_at(self, epoch_ms: i64) -> Option<i64> {
+        self.zone().map(|z| z.offset_at(epoch_ms))
     }
 
     pub const fn index(self) -> u8 {
@@ -162,6 +174,12 @@ impl Active {
 static ACTIVE: Active = Active::new();
 static SYSTEM_OFFSET_PROVIDER: OnceLock<fn(i64) -> i64> = OnceLock::new();
 
+#[cfg(test)]
+thread_local! {
+    /// A time zone one test thread asks for, so tests do not change what other threads see.
+    static OVERRIDE: std::cell::Cell<Option<ChartTimezone>> = const { std::cell::Cell::new(None) };
+}
+
 /// Registers the function that resolves the system UTC offset at a given epoch millisecond.
 /// Called once at startup from `lib.rs`.
 pub fn set_system_offset_provider(provider: fn(i64) -> i64) {
@@ -170,12 +188,30 @@ pub fn set_system_offset_provider(provider: fn(i64) -> i64) {
 
 /// The chart time zone currently in use.
 pub fn active_timezone() -> ChartTimezone {
+    #[cfg(test)]
+    if let Some(tz) = OVERRIDE.get() {
+        return tz;
+    }
     ACTIVE.timezone()
 }
 
 /// Switches the active chart time zone, bumping [`revision`] when it actually changed.
 pub fn set_active_timezone(tz: ChartTimezone) {
     ACTIVE.set(tz);
+}
+
+/// Runs `body` with `tz` active on this thread only, restoring the previous choice afterwards.
+#[cfg(test)]
+pub fn with_timezone<R>(tz: ChartTimezone, body: impl FnOnce() -> R) -> R {
+    struct Reset(Option<ChartTimezone>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            OVERRIDE.set(self.0);
+        }
+    }
+    let _reset = Reset(OVERRIDE.get());
+    OVERRIDE.set(Some(tz));
+    body()
 }
 
 /// Changes whenever the active chart time zone changes, so open windows know to repaint.
@@ -187,7 +223,7 @@ pub fn revision() -> u64 {
 /// `system_offset_fn(epoch_ms)` when `ChartTimezone::System` is selected.
 pub fn active_offset_secs(epoch_ms: i64, system_offset_fn: impl FnOnce(i64) -> i64) -> i64 {
     active_timezone()
-        .fixed_offset_secs()
+        .offset_at(epoch_ms)
         .unwrap_or_else(|| system_offset_fn(epoch_ms))
 }
 
@@ -237,13 +273,71 @@ mod tests {
     }
 
     #[test]
-    fn fixed_offsets_match_expected_values() {
-        assert_eq!(ChartTimezone::System.fixed_offset_secs(), None);
-        assert_eq!(ChartTimezone::Utc.fixed_offset_secs(), Some(0));
-        assert_eq!(ChartTimezone::NewYork.fixed_offset_secs(), Some(-18_000));
-        assert_eq!(ChartTimezone::Moscow.fixed_offset_secs(), Some(10_800));
-        assert_eq!(ChartTimezone::Mumbai.fixed_offset_secs(), Some(19_800));
-        assert_eq!(ChartTimezone::Tokyo.fixed_offset_secs(), Some(32_400));
-        assert_eq!(ChartTimezone::Sydney.fixed_offset_secs(), Some(36_000));
+    fn city_zones_follow_daylight_saving_transitions() {
+        // 2026-01-15 12:00 UTC (winter) and 2026-07-01 13:30 UTC (summer).
+        let winter_ms = 1_768_478_400_000;
+        let summer_ms = 1_782_912_600_000;
+
+        assert_eq!(ChartTimezone::System.offset_at(winter_ms), None);
+        assert_eq!(ChartTimezone::Utc.offset_at(winter_ms), Some(0));
+
+        // New York: EST (UTC-5) in winter, EDT (UTC-4) in summer.
+        assert_eq!(
+            ChartTimezone::NewYork.offset_at(winter_ms),
+            Some(-5 * 3_600)
+        );
+        assert_eq!(
+            ChartTimezone::NewYork.offset_at(summer_ms),
+            Some(-4 * 3_600)
+        );
+
+        // Chicago: CST (UTC-6) in winter, CDT (UTC-5) in summer.
+        assert_eq!(
+            ChartTimezone::Chicago.offset_at(winter_ms),
+            Some(-6 * 3_600)
+        );
+        assert_eq!(
+            ChartTimezone::Chicago.offset_at(summer_ms),
+            Some(-5 * 3_600)
+        );
+
+        // Los Angeles: PST (UTC-8) in winter, PDT (UTC-7) in summer.
+        assert_eq!(
+            ChartTimezone::LosAngeles.offset_at(winter_ms),
+            Some(-8 * 3_600)
+        );
+        assert_eq!(
+            ChartTimezone::LosAngeles.offset_at(summer_ms),
+            Some(-7 * 3_600)
+        );
+
+        // London: GMT (UTC+0) in winter, BST (UTC+1) in summer.
+        assert_eq!(ChartTimezone::London.offset_at(winter_ms), Some(0));
+        assert_eq!(ChartTimezone::London.offset_at(summer_ms), Some(3_600));
+
+        // Frankfurt (Berlin rule): CET (UTC+1) in winter, CEST (UTC+2) in summer.
+        assert_eq!(ChartTimezone::Frankfurt.offset_at(winter_ms), Some(3_600));
+        assert_eq!(
+            ChartTimezone::Frankfurt.offset_at(summer_ms),
+            Some(2 * 3_600)
+        );
+
+        // Athens: EET (UTC+2) in winter, EEST (UTC+3) in summer.
+        assert_eq!(ChartTimezone::Athens.offset_at(winter_ms), Some(2 * 3_600));
+        assert_eq!(ChartTimezone::Athens.offset_at(summer_ms), Some(3 * 3_600));
+
+        // Sydney (southern hemisphere): AEDT (UTC+11) in January, AEST (UTC+10) in July.
+        assert_eq!(ChartTimezone::Sydney.offset_at(winter_ms), Some(11 * 3_600));
+        assert_eq!(ChartTimezone::Sydney.offset_at(summer_ms), Some(10 * 3_600));
+
+        // Year-round fixed zones.
+        assert_eq!(ChartTimezone::Moscow.offset_at(winter_ms), Some(3 * 3_600));
+        assert_eq!(ChartTimezone::Moscow.offset_at(summer_ms), Some(3 * 3_600));
+        assert_eq!(ChartTimezone::Dubai.offset_at(summer_ms), Some(4 * 3_600));
+        assert_eq!(
+            ChartTimezone::Mumbai.offset_at(summer_ms),
+            Some(5 * 3_600 + 1_800)
+        );
+        assert_eq!(ChartTimezone::Tokyo.offset_at(summer_ms), Some(9 * 3_600));
     }
 }
