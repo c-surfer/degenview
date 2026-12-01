@@ -95,9 +95,10 @@ jobs:
 
   macos:
     name: Build macOS (arm64)
-    # Pin the GA arm64 image: macos-latest now points at macOS 26, whose arm64
-    # runners keep cancelling this fork's jobs after 15 minutes in the queue.
-    runs-on: macos-15
+    # GitHub does not hand this fork an arm64 macOS runner: jobs sit in the queue
+    # for 15 minutes and are cancelled. Build the arm64 binaries on the Intel
+    # runner instead and package them here.
+    runs-on: macos-15-intel
     permissions:
       contents: read
     steps:
@@ -116,10 +117,18 @@ jobs:
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-darwin
 
-      - name: Build macOS binaries
+      - name: Build macOS binaries (arm64 cross-build)
         run: |
-          cargo build --release --locked --bin degenview --bin degenview-alert-agent
+          cargo build --release --locked --target aarch64-apple-darwin \
+            --bin degenview --bin degenview-alert-agent
+          # tools/bundle.sh reads target/release; this job only ships the arm64 pair.
+          mkdir -p target/release
+          cp target/aarch64-apple-darwin/release/degenview target/release/degenview
+          cp target/aarch64-apple-darwin/release/degenview-alert-agent \
+            target/release/degenview-alert-agent
+          file target/release/degenview
 
       - name: Package macOS App Bundle
         env:
