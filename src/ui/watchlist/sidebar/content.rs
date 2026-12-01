@@ -14,7 +14,7 @@ use crate::ui::icons::{self, Icon};
 use crate::ui::kit;
 use crate::ui::theme;
 use crate::ui::watchlist::rows::{self, RowStyle};
-use crate::ui::watchlist::style::{LEADING_INSET, TRAILING_INSET};
+use crate::ui::watchlist::style::{self, LEADING_INSET, TRAILING_INSET};
 use eframe::egui::{self, Id, Pos2, Rect, Sense, Stroke, Vec2};
 
 pub(super) fn content(
@@ -58,8 +58,10 @@ pub(super) fn content(
         state.keyboard_active = true;
     }
 
+    style::scroll_bars(ui);
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for (index, row) in rows.iter().enumerate() {

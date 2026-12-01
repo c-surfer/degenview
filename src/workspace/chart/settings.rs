@@ -1,8 +1,8 @@
 //! The chart settings window and applying one chart's appearance to the others.
 
 use crate::ui::chart::settings::{self, ChartSettingsAction, ChartSettingsContext};
-use crate::workspace::{ChartWorkspace, WorkspaceAction};
-use degenview_market_core::DataSource;
+use crate::workspace::{ChartWorkspace, WorkspaceAction, events};
+use degenview_market_core::{DataSource, InstrumentId};
 use eframe::egui;
 
 impl ChartWorkspace {
@@ -27,6 +27,11 @@ impl ChartWorkspace {
             .find(|chart| chart.id == chart_id)
             .expect("chart checked above");
         let title = chart.display_title();
+        let events_errors = events::load_errors(
+            self.fundamentals.as_ref(),
+            ctx,
+            &InstrumentId::new(chart.source, &chart.symbol),
+        );
         let outcome = settings::show(
             ctx,
             &mut self.settings_state,
@@ -38,6 +43,7 @@ impl ChartWorkspace {
                 card: &mut chart.chart,
                 scale_mode: chart.scale_mode,
                 store: &self.store,
+                events_errors: &events_errors,
             },
         );
         self.handle_settings_action(chart_id, outcome)
@@ -102,6 +108,12 @@ impl ChartWorkspace {
             }
             Some(ChartSettingsAction::ConfigureScript(id, anchor)) => {
                 self.toggle_script_popover(chart_id, id, anchor);
+            }
+            Some(ChartSettingsAction::AddScript(script)) => {
+                self.add_script(chart_id, script);
+            }
+            Some(ChartSettingsAction::Script(command)) => {
+                self.edit_script(chart_id, &command);
             }
             Some(ChartSettingsAction::SetScaleMode(mode)) => self.set_scale_mode(chart_id, mode),
             Some(ChartSettingsAction::Overlay(command)) => {
