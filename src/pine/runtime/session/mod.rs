@@ -12,10 +12,10 @@ use super::state::{AlertEvent, RuntimeState};
 use super::support::{LibraryLinkage, SecurityDataProvider};
 use super::types::{Flow, RuntimeFunction};
 use super::value::RuntimeValue;
-use crate::model::Kline;
 use crate::pine::compiler::program::{CompiledProgram, InputValue, SymbolInfo};
 use crate::pine::outputs::drawings;
 use crate::pine::{Diagnostic, Limits};
+use degenview_market_core::Kline;
 
 mod bookkeeping;
 mod build;
@@ -96,7 +96,7 @@ pub struct Session {
     /// Scratch for the key a `varip` name is kept under, so reading it does not allocate.
     intrabar_key: String,
     /// Set when the script fails at run time: it stays stopped, as in TradingView, until `reset`.
-    halted: Option<Halted>,
+    halted: Option<Diagnostic>,
     /// True while `load_history` replays bars: a failed bar is then settled once, afterwards, instead
     /// of keeping a copy of the state before every bar.
     bulk_replay: bool,
@@ -104,11 +104,6 @@ pub struct Session {
     varip_fields: Vec<(String, Vec<String>)>,
     pub last_open_time: Option<i64>,
     pub security_globals: Option<FastMap<String, RuntimeValue>>,
-    /// For each user function call running now, innermost last: what its locals' names held when
-    /// it began (`invoke_with`'s `saved`). A nested call reads the global values off its caller's
-    /// entry. Empty outside a call. Kept while a `request.security` expression runs: a function it
-    /// calls reads the chart's global, as the expression does for a name the request does not compute.
-    pub(crate) call_frames: Vec<CallFrame>,
     /// For each `request.security` expression, the statements that compute the script variables it
     /// reads, run on the requested series before it (`security_slice`).
     pub(crate) security_slices: super::security_slice::Slices,
@@ -117,11 +112,6 @@ pub struct Session {
     /// Builtin variable names (`low`) the script declares itself: removed at the start of each bar so
     /// a read before the declaration still means the builtin.
     shadowing_builtins: Vec<String>,
-    /// The names a block's declaration may hide (`Declaration::shadows` indexes them).
-    shadow_names: Vec<String>,
-    /// The outer values the running blocks' shadowing declarations saved, innermost last: each
-    /// block puts back the ones above the mark it began at (`run_block`).
-    shadow_stack: Vec<(crate::pine::syntax::ast::ShadowId, Option<RuntimeValue>)>,
     /// Builtin variables the program reads a history of (`hlcc4[1]`, `ta.tr[1]`,
     /// `strategy.closedtrades[1]`) that `commit_histories` does not record on its own. Each is read at
     /// the end of every confirmed bar and kept like a variable. Empty for most scripts.
@@ -166,7 +156,7 @@ pub struct Session {
     pub(crate) replay_globals: Option<FastMap<String, RuntimeValue>>,
     /// The market grid of the series a request runs on; None on the chart, whose own is
     /// `symbol.grid`.
-    pub(crate) request_grid: Option<crate::model::market::bucket::Grid>,
+    pub(crate) request_grid: Option<degenview_market_core::market::bucket::Grid>,
     /// Whether `series_bars` is kept.
     keeps_series_bars: bool,
     /// The chart's bar length in Pine's seconds (a month is 30 days): what `timeframe.in_seconds()`
@@ -197,14 +187,6 @@ pub struct Session {
 /// Each of a function's locals with what the variable of that name held when its call began (None:
 /// no such variable), in `RuntimeFunction::saved_order`.
 pub(crate) type SavedNames = Vec<(String, Option<RuntimeValue>)>;
-
-/// A user function call that is running.
-pub(crate) struct CallFrame {
-    pub saved: SavedNames,
-    /// How many of `saved`'s names, from the start, are those of script globals: the names the call
-    /// may hide a global under (`RuntimeFunction::global_locals`).
-    pub global_locals: usize,
-}
 
 struct Step {
     flow: Flow,
@@ -315,13 +297,6 @@ pub(super) const SECURITY_LIVE_REFRESH: Duration = Duration::from_secs(30);
 /// How long the provider is left alone after it gave no series: one ask a window bounds what a
 /// failing provider costs a live chart (each ask spends the host's retries).
 pub(super) const SECURITY_RETRY_AFTER: Duration = Duration::from_secs(15);
-
-/// A script that stopped on a runtime error.
-struct Halted {
-    error: Diagnostic,
-    /// How many bars ran before the failing one.
-    completed_bars: usize,
-}
 
 /// What a tick leaves for the next one on a bar that has not closed (see
 /// `Session::capture_intrabar_objects`).

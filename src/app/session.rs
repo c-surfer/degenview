@@ -260,7 +260,7 @@ mod tests {
     fn chart_tab_with_row_weights_restores_instead_of_landing_in_unknown() {
         let tab = PersistedTab::Chart(PersistedWorkspace {
             id: 7,
-            timeframe: crate::model::Timeframe::HOUR_1,
+            timeframe: degenview_market_core::Timeframe::HOUR_1,
             watchlist_visible: true,
             charts: Vec::new(),
             columns: Vec::new(),

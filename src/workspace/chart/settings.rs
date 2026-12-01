@@ -1,8 +1,8 @@
 //! The chart settings window and applying one chart's appearance to the others.
 
-use crate::model::DataSource;
 use crate::ui::chart::settings::{self, ChartSettingsAction, ChartSettingsContext};
 use crate::workspace::{ChartWorkspace, WorkspaceAction};
+use degenview_market_core::DataSource;
 use eframe::egui;
 
 impl ChartWorkspace {
@@ -77,8 +77,8 @@ impl ChartWorkspace {
                         .as_ref()
                         .is_none_or(|(id, base)| *id != chart_id || *base != current);
                     if changed {
-                        let _ =
-                            crate::lock::lock(&self.store).set_global_chart_appearance(&current);
+                        let _ = degenview_market_core::lock::lock(&self.store)
+                            .set_global_chart_appearance(&current);
                     }
                 }
                 self.settings_chart = None;
@@ -126,7 +126,7 @@ impl ChartWorkspace {
                     let message = self.apply_appearance_to_all(Some(chart_id), &appearance, scope);
                     self.settings_state.say(message);
                     {
-                        let store = crate::lock::lock(&self.store);
+                        let store = degenview_market_core::lock::lock(&self.store);
                         let global = match scope {
                             crate::model::chart::template::ApplyScope::AppearanceAndCanvas => {
                                 appearance
@@ -197,8 +197,8 @@ impl ChartWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::InstrumentId;
     use crate::workspace::test_support::empty_workspace;
+    use degenview_market_core::InstrumentId;
 
     #[test]
     #[allow(clippy::field_reassign_with_default)]
@@ -339,7 +339,7 @@ mod tests {
             ..Default::default()
         };
         initial_global.style.chart_type = crate::model::ChartType::HeikinAshi;
-        crate::lock::lock(&workspace.store)
+        degenview_market_core::lock::lock(&workspace.store)
             .set_global_chart_appearance(&initial_global)
             .expect("seed global");
 
@@ -348,7 +348,7 @@ mod tests {
         workspace.ensure_settings_baseline(chart_id);
         workspace.handle_settings_action(chart_id, Some(ChartSettingsAction::Done));
         assert_eq!(
-            crate::lock::lock(&workspace.store).global_chart_appearance(),
+            degenview_market_core::lock::lock(&workspace.store).global_chart_appearance(),
             Some(initial_global)
         );
 
@@ -361,7 +361,7 @@ mod tests {
         workspace.charts[0].chart.set_appearance(edited);
         workspace.handle_settings_action(chart_id, Some(ChartSettingsAction::Done));
         assert_eq!(
-            crate::lock::lock(&workspace.store).global_chart_appearance(),
+            degenview_market_core::lock::lock(&workspace.store).global_chart_appearance(),
             Some(edited)
         );
 
@@ -371,7 +371,7 @@ mod tests {
             ..Default::default()
         };
         base.style.chart_type = crate::model::ChartType::Kagi;
-        crate::lock::lock(&workspace.store)
+        degenview_market_core::lock::lock(&workspace.store)
             .set_global_chart_appearance(&base)
             .expect("seed base");
 
@@ -383,7 +383,7 @@ mod tests {
         );
         workspace.handle_settings_action(chart_id, Some(ChartSettingsAction::Done));
 
-        let saved = crate::lock::lock(&workspace.store)
+        let saved = degenview_market_core::lock::lock(&workspace.store)
             .global_chart_appearance()
             .expect("global");
         assert_eq!(saved.bullish, [12, 34, 56]);

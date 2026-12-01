@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn test_get_pro_pine_extension_state_toggle() {
-        let _guard = crate::lock::lock(&crate::service::surfer::TEST_LICENSE_LOCK);
+        let _guard = degenview_market_core::lock::lock(&crate::service::surfer::TEST_LICENSE_LOCK);
         use crate::service::surfer::{SurferLicenseState, set_cached_license_state};
 
         set_cached_license_state(None);

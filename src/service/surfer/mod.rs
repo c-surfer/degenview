@@ -9,10 +9,10 @@ pub mod crypto;
 #[cfg(test)]
 mod integration_tests;
 
-use crate::lock::lock;
 use crate::service::keychain::api_keys::{KeyBackend, default_backend};
 use crate::service::keychain::webhook_secrets::Scope;
 use crate::service::webhook::delivery::SecretStoreError;
+use degenview_market_core::lock::lock;
 use serde::{Deserialize, Serialize};
 use std::sync::{Mutex, OnceLock, RwLock};
 
@@ -141,7 +141,7 @@ pub fn is_pro_active() -> bool {
 
 /// Returns the active decryption key if verified and present.
 pub fn get_decrypt_key() -> Option<String> {
-    let guard = crate::lock::read(&CURRENT_LICENSE_STATE);
+    let guard = degenview_market_core::lock::read(&CURRENT_LICENSE_STATE);
     guard
         .as_ref()
         .filter(|state| state.success)
@@ -152,12 +152,12 @@ pub fn get_decrypt_key() -> Option<String> {
 
 /// Returns a clone of the currently cached license state.
 pub fn current_license_state() -> Option<SurferLicenseState> {
-    crate::lock::read(&CURRENT_LICENSE_STATE).clone()
+    degenview_market_core::lock::read(&CURRENT_LICENSE_STATE).clone()
 }
 
 /// Sets the global cached license state (used by verification and testing).
 pub fn set_cached_license_state(state: Option<SurferLicenseState>) {
-    *crate::lock::write(&CURRENT_LICENSE_STATE) = state;
+    *degenview_market_core::lock::write(&CURRENT_LICENSE_STATE) = state;
 }
 
 // MARK: Surfer Key Store
@@ -601,7 +601,7 @@ mod tests {
 
     #[test]
     fn surfer_key_store_saves_trims_and_removes() {
-        let _guard = crate::lock::lock(&TEST_LICENSE_LOCK);
+        let _guard = degenview_market_core::lock::lock(&TEST_LICENSE_LOCK);
         let memory = Arc::new(MemoryBackend::default());
         let reads = Arc::new(AtomicU64::new(0));
         let store = SurferKeyStore::with_backend_and_path(
@@ -641,7 +641,7 @@ mod tests {
 
     #[test]
     fn surfer_key_store_answers_is_configured_without_reading_secret() {
-        let _guard = crate::lock::lock(&TEST_LICENSE_LOCK);
+        let _guard = degenview_market_core::lock::lock(&TEST_LICENSE_LOCK);
         let memory = Arc::new(MemoryBackend::default());
         memory
             .write(SURFER_SCOPE, SURFER_ACCOUNT, "CS-STORED-KEY")
@@ -669,7 +669,7 @@ mod tests {
 
     #[test]
     fn surfer_key_store_dual_storage_fallback_survives_empty_backend() {
-        let _guard = crate::lock::lock(&TEST_LICENSE_LOCK);
+        let _guard = degenview_market_core::lock::lock(&TEST_LICENSE_LOCK);
         static TEST_CTR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let file_path = std::env::temp_dir().join(format!(
             "dv-surfer-test-{}-{}.dat",
@@ -720,7 +720,7 @@ mod tests {
 
     #[test]
     fn surfer_key_store_env_file_override() {
-        let _guard = crate::lock::lock(&TEST_LICENSE_LOCK);
+        let _guard = degenview_market_core::lock::lock(&TEST_LICENSE_LOCK);
         static TEST_CTR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(100);
         let file_path = std::env::temp_dir().join(format!(
             "dv-surfer-env-test-{}-{}.dat",
@@ -756,7 +756,7 @@ mod tests {
 
     #[test]
     fn pro_active_state_tracking() {
-        let _guard = crate::lock::lock(&TEST_LICENSE_LOCK);
+        let _guard = degenview_market_core::lock::lock(&TEST_LICENSE_LOCK);
         set_cached_license_state(None);
         assert!(!is_pro_active());
         assert_eq!(get_decrypt_key(), None);
@@ -828,7 +828,7 @@ mod tests {
 
     #[test]
     fn key_store_remove_clears_cached_pro_state() {
-        let _guard = crate::lock::lock(&TEST_LICENSE_LOCK);
+        let _guard = degenview_market_core::lock::lock(&TEST_LICENSE_LOCK);
         let memory = Arc::new(MemoryBackend::default());
         let store = SurferKeyStore::with_backend_and_path(
             Box::new(TrackingBackend {

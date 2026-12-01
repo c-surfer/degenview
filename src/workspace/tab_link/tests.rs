@@ -2,8 +2,8 @@ use super::super::test_support::{chart_with_drawings, drawing_ids, empty_workspa
 use crate::model::ReplayStatus;
 use crate::model::tab::link::{LinkColor, LinkSignal};
 use crate::model::watchlist::WatchlistInstrument;
-use crate::model::{DataSource, InstrumentId, Timeframe};
-use crate::service::ProviderError;
+use degenview_market::error::ProviderError;
+use degenview_market_core::{DataSource, InstrumentId, Timeframe};
 use eframe::egui;
 
 fn row(symbol: &str) -> WatchlistInstrument {
@@ -174,7 +174,10 @@ fn a_symbol_that_fails_to_load_is_put_back_and_the_tab_says_so() {
     let index = workspace.chart_index(chart).unwrap();
     workspace.charts[index].inbox = None;
     workspace.charts[index].loading = false;
-    workspace.charts[index].error = Some(ProviderError::other("Unknown symbol"));
+    workspace.charts[index].error = Some(ProviderError::refused(
+        degenview_market_core::DataSource::Binance,
+        "Unknown symbol",
+    ));
     workspace.tick_link_probation(&ctx);
 
     assert_eq!(shown(&workspace, chart), "BTCUSDT");
@@ -202,7 +205,10 @@ fn a_symbol_that_loads_is_accepted_and_one_the_user_left_is_forgotten() {
 
     workspace.apply_link(2, &market("SOLUSDT"), &ctx);
     workspace.charts[index].symbol = "ADAUSDT".into(); // the user chose another meanwhile
-    workspace.charts[index].error = Some(ProviderError::other("x"));
+    workspace.charts[index].error = Some(ProviderError::refused(
+        degenview_market_core::DataSource::Binance,
+        "x",
+    ));
     workspace.charts[index].loading = false;
     workspace.tick_link_probation(&ctx);
     assert_eq!(
@@ -429,14 +435,19 @@ fn choosing_an_already_open_market_in_the_watchlist_is_announced() {
     let ctx = egui::Context::default();
     let mut workspace = empty_workspace(1);
     let first = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
-    let second = chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
+    let _second = chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
     workspace.focused = Some(first);
     workspace.set_link(Some(LinkColor::Orange));
     assert!(workspace.take_link_signals().is_empty());
 
-    // The user clicks ETH in the watchlist: it is already on the tab, so its chart takes the focus.
+    // The user clicks ETH in the watchlist: the market change is announced across linked tabs.
     workspace.open_watchlist_instrument(&row("ETHUSDT"), &ctx);
-    assert_eq!(workspace.focused, Some(second), "focus moved");
+    // Our watchlist keeps the focus on the chart being worked in; the market is still announced.
+    assert_eq!(
+        workspace.focused,
+        Some(first),
+        "focus stays on the active chart"
+    );
     let signals = workspace.take_link_signals();
     assert_eq!(signals.len(), 1, "{signals:?}");
     assert!(matches!(&signals[0], LinkSignal::Market(m) if m.instrument.symbol == "ETHUSDT"));
@@ -465,7 +476,10 @@ fn a_symbol_the_user_chose_over_a_pending_link_is_not_reverted_when_it_fails() {
     // The user's choice fails to load.
     workspace.charts[index].inbox = None;
     workspace.charts[index].loading = false;
-    workspace.charts[index].error = Some(ProviderError::other("Unknown symbol"));
+    workspace.charts[index].error = Some(ProviderError::refused(
+        degenview_market_core::DataSource::Binance,
+        "Unknown symbol",
+    ));
     workspace.tick_link_probation(&ctx);
 
     assert_eq!(workspace.charts[index].source, DataSource::Binance);

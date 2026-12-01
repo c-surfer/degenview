@@ -62,35 +62,77 @@
   `array.percentile_linear_interpolation` interpolate at the 0-based position `p * n - 0.5` held
   in `[0, n - 1]` (nearest rank is `ceil(p * n)` and already matched). `ta.wvad` on a bar without a range
   is `na`: **not measured** on TradingView.
+- A chart run's output is of one series (`host::pine::chart::Series`: `SymbolInfo` with the market
+  and chart type, the timeframe, a price-based type's `Construction` and bar length). A restart for a
+  new source, inputs or colours keeps the last valid output up; over another series only what the
+  script declares is kept (`Declared`: where it draws and what can be restyled), never what it
+  computed, which is of other bars (bar-index right-aligned, so old plots, candles and drawings would
+  land on the new ones). Until the new run answers there is no output: the chart draws
+  `VisualOutput::placement`, and `status`/`output` say `None`, never an empty result. Whoever reads
+  a run that no frame may have brought up to date says what it has to be of: `last_outputs` takes the
+  series (snapshots), `status_of` the instance and the series (MCP). Anything new the chart passes a
+  run that changes what its bars are goes into `Series`, not into a second check. Whoever hands a
+  card its candles keeps its timeframe theirs, drawn or not (`Chart::note_arrival`, the Studio
+  preview, which drops a fetch in flight when its market or timeframe changes).
+- An output numbers bars from the first one its run saw, and a stopped script's ends early. The
+  host keeps each result with the bars it was computed over (`Computed`) and hands the chart a copy
+  laid on the chart's bars, matched bar by bar by open time (`BarMap`, `VisualOutput::on_bars`),
+  so what draws it takes output bar `i` for chart bar `i`. That covers a stopped run, a kept last
+  valid output after older history was paged in or a gap was filled, and the frames before a new
+  bar's run answers. `status`/`output` stay on the run's own bar numbers (the report, MCP).
+- A stopped script's state ends on a whole bar: `halt` restores the state before the failing one,
+  and where a history replay kept none, `settle_failed_replay` runs the earlier bars again, off the
+  evaluation deadline (cut short, it would leave another half-run bar).
 - Execution-model gaps: [the audit](../reviews/pine-execution-model-audit.md); read it before relying
   on rollback exceptions. Still open: broker orders do not survive a rolled-back tick; runtime errors
   do not halt the script.
-- Function locals (`Session::invoke_with`): the variable table is flat. An ordinary local hides an
-  outer variable of its name only from its declaration on: a block's to the end of that execution of
-  the block, a top-level one to the end of the call (the call's `saved`). Which block declarations
-  hide something is decided statically: `scopes::mark_shadowing` (at session build, for the script
-  and its libraries) flags an ordinary declaration in a block whose name was a global, local,
-  parameter or builtin variable just before it (`Declaration::shadows`, an id into
-  `Session::shadow_names`); a name that only a slot left by an earlier iteration or bar holds is not
-  an outer binding. Only a flagged declaration saves the outer value, onto `Session::shadow_stack`,
-  after its initializer ran (so a `:=` in the initializer is the outer variable's and stays) and
-  before the local is set; `run_block` puts back down to its mark, in reverse, however the block
-  ends (each branch, arm and loop iteration is its own execution). A `:=` above the declaration or
-  in another branch stays too. A loop's counters work the same way (`ForRange::shadows`,
-  `ForIn::shadows` for the index and the value): a counter that hides a visible name saves the outer
-  value after the bounds or the collection were evaluated and puts it back when the loop ends; one
-  that hides nothing stays in the table, so `i[1]` reads the previous bar's last count. Only
-  `var`/`varip` locals are set at entry (stash value, else unset so the
-  declaration initialises them), so one hides a global of its name for the whole call. Scopes are
-  lexical: a nested call first sets each name its calling function's locals hide back to the global
-  (`uncover_caller_globals`, from the caller's `saved` on `Session::call_frames`; by induction each
-  call starts on the globals) and gives the caller its values back after
-  (`cover_caller_globals`). Only locals named like a script global (top-level declarations,
-  `scopes::top_level_declarations`; first in `RuntimeFunction::saved_order`, `global_locals` of
-  them) are looked at:
-  a call from the script's top level, or from a function whose locals share no global's name,
-  costs nothing. The debugger's frame gets the caller's values first, then `saved`.
-  `call_frames` is kept inside `request.security`: a function there reads the chart's global.
+- Locals share the flat variable table, so none may share a name with something else alive at once.
+  `syntax::rename` makes that true when the session is built (first, before `hoist::lazy_history` and
+  `call_binding::bind`, so those judge variables and not written names; for the script
+  and each imported library): a local or parameter whose name is also a global, a builtin variable
+  (`low`), a parameter or another local becomes `name#<site>` (`name#L<n>_<site>` in the nth library,
+  where every local is renamed), and every read `scopes::resolve` bound to it follows (the head of a
+  dotted name too; a call that reads no variable keeps its name). A name nothing else uses stays as written; a
+  global always does. `Parameter::name` is the label named arguments use, `Parameter::slot` the
+  variable. Nothing saves or restores values around blocks, loops or calls to hide a global, and a
+  function reads the global whatever its caller declared. A call still parks its locals' previous
+  values (`invoke_with`'s `saved`, `restore_saved`) so none outlives it. A loop counter or block local
+  that nothing shares stays in the table, so `i[1]` reads the previous bar's last count. `var`/`varip`
+  locals are set at entry (stash value, else unset so the declaration initialises them). A call
+  stashes only the ones that are set: "declared" is "present in the table", so a `var` in a block
+  that has not run must leave no entry (not an `na`). TradingView initialises it on the block's
+  first run (measured 2026-11-28).
+  - **`for [x, y] in` and outer names** (TradingView, measured 2026-11-28; it looks like a
+    compiler slip there, copied because scripts are written against what runs). Where the nearest
+    `=` declaration or loop variable of a name (parameters not counted: a global wins over a
+    parameter of its name) is an `=` declaration, the body reads that variable;
+    `scopes::resolve` binds it so and lists the loop's slot as `unread`, which the rename turns
+    into `_`. The single form and the counting loop always read their own variable. A `for ... in`
+    name cannot be assigned (`PINE3075`, CE10174). The type checker gives a shadowing pair name the
+    outer variable's type, which is what runs. Not copied: TradingView refuses a use that does not
+    type-check for both the loop's type and the variable's (we check the variable's), and `name[1]`
+    on a `for ... in` name (CE10070).
+  - **A call that reads no variable keeps its written name; a variable is held under its slot.**
+    `call_binding::is_declared_call` says which, mirroring the chain's order: a builtin
+    (`is_builtin_call`: `route_of`, plus the by-value names in `is_by_value`: `request.*`, `log.*`,
+    `ticker.*`, `str.split`, …), `Type.new` of a declared type, and a function or constructor of an
+    imported library (`lib.f`, `lib.Type.new`). So `log.info(...)` and `lib.f()` work in a function
+    that has a local `log` or `lib`, and the post-rename passes
+    (`security_slice`, `replays_chart_bars`, `looks_ahead`) still see `request.security`. A call on a
+    variable (`levels.push(x)`) is renamed with its receiver. `resolve_identifier` finds variables and
+    fields by the held name and every builtin table (`market`, `flags`, `builtins::color`/`constant`,
+    libraries, named constants, enums, `ta.*` variables, `line.all`) by `rename::display_text`, so
+    `color.red` is the constant where `color` is a local without that field. The debugger applies the
+    builtin part of that rule to a watch, condition or logpoint (`DebugExpression::in_scope`); it
+    refuses constructors and the script's functions. A new builtin family
+    must be a `Route` or listed in `is_by_value`; `every_registered_function_is_a_builtin_call` fails
+    otherwise.
+  - Anything that shows a name uses `rename::display_name` (`level#42` → `level`). The debugger builds
+    its `SourceMap` from a renamed copy (`ScopeEntry::name` is the interpreter's name, `display()` the
+    script's) and `DebugExpression::in_scope` rewrites a watch's names through the scope at the frame,
+    so `u` in a block that hides a global `u` is the block's.
+  - New code that reads or writes a variable by name does so after the rename; a pass that runs before
+    it (the compiler, the type checker) sees the names as written.
 - `varip` (`Session::intrabar`): globals kept by name, user-function locals by call-site stash key
   (`invoke_with`'s `stash_key`, via `intrabar_key`). After an unconfirmed tick
   `capture_intrabar_objects` keeps what each `varip` variable and `varip` UDT field points at plus
@@ -250,11 +292,12 @@
     18 sessions): `"D"` 17, `"240"` 35, `"D"` before noon else `"240"` 35, `"240"`/`"60"`
     alternating 197, `"D"` before noon else `"W"` 31. `""` inside `"D"`, `"W"`, same-timeframe and
     `"720"` requests (Q3) 14, 2, 84 and 28. DegenView gives the same values on the same bar times
-    (`"2W"` on AAPL 1D needs the yearly week anchor of `model::market::bucket`). Not measured: a
+    (`"2W"` on AAPL 1D needs the yearly week anchor of `degenview_market_core::market::bucket`). Not measured: a
     stock's `""`. `ta.*` in a `for` loop still pushes one history entry per run (audit items 20/21),
     which `timeframe.change` does not.
 - `session.*` reads `trading_session::MarketSessions` by `syminfo.type`: crypto 24x7 UTC (session =
-  UTC day); `stock` New York 09:30-16:00 weekdays, pre- from 04:00, post- to 20:00. Charts show the
+  UTC day); `stock` New York 09:30-16:00 weekdays, pre- from 04:00, post- to 20:00 (on a half day,
+  `session::is_early_close`, regular to 13:00 and post- to 17:00). Charts show the
   regular session, so `isfirstbar`/`islastbar` equal their `_regular` forms; a bar of a day or more
   is a whole session (`ismarket` true, pre/post false). First/last bar from the neighbouring bar's
   open time (`histories["time"]`), stateless. Known gap: `hour`, `dayofweek`, `time(..., session)` and
@@ -319,6 +362,22 @@
   local shadow outside its block (`aVFtPnUh`) and unread shadows of `low`, `hl2`, `second`
   (`mwTRA4dO`, `aVFtPnUh`, `5YEHyvSL`). Parameters may reuse the name with a warning. TradingView's
   message text is undocumented.
+- Calls that skip bars (`check/execution_model.rs`, TradingView's texts, measured 2026-11-29). Three
+  separate checks, so one call can get two: `CW10002` anywhere in the right operand of `and`/`or`
+  (but not in the condition of a ternary written there, nor in a method's or field's receiver);
+  `CW10003` anywhere in a local block a bar can skip (loop bodies, and `if`/`switch`/`while`/`once`
+  decided by a series); `CW10004` a call that is itself the value of a series ternary arm, or of a
+  later `else if` condition or `switch` test of a chain whose first condition is series (followed
+  through operators and method receivers, not into call arguments or `[]`). In a chain only the first
+  condition (with the `switch` subject) and an arm's own decide that arm; `else` follows the first. Only `CW10002` ignores what decides: a branch on an
+  input, constant or `syminfo` value is silent. What is series is decided in `check/series.rs`.
+  A typed parameter is series, and so is what the function makes of it, even from constant arguments.
+  Stateful: `ta.*` except `ta.tr`, `math.sum`, `fixnan`, and every script function or method that
+  calls one or reads the history of its own series (a variable's; not of a call or expression, nor of an object or enum value). Change a rule only with a TradingView
+  measurement. Not copied: a function reading a `var float x = 0.0` global in `if x > 0`, and a
+  `for` body whose condition variable turns series further down. Not measured: library functions
+  (not warned). Tests keep bundled indicators, demos and the committed corpus scripts free of
+  diagnostics. Bump `COMPILER_VERSION` when what a compile reports changes.
 - Keep execution linear in bars: continue historical bars in working state
   (`Session::working_is_committed`), move `request.security` site state in/out, share function bodies
   with `Arc`. Benchmark: `PINE_CORPUS_BARS=5000 PINE_CORPUS_REPORT=1`.
@@ -449,7 +508,7 @@ functions and statements change), `reads.rs`, `locate.rs` (the blocks around a r
   `islastconfirmedhistory` does for a folded series. Asking for the bucket at the candle's own end
   answers with the same week again, and no stock week or month was ever the last confirmed one
   (AAPL 1D, 2026-11-26: the completed week and month read it). The differences that remain
-  (extended hours, early closes, holidays, the `time("D")` of a day) are listed in
+  (extended hours, holidays, the `time("D")` of a day) are listed in
   [Market data](market-data.md#timeframes).
   `gaps_on` puts the value on the chart bar that closes the candle (`SecurityRequest::gaps_on`,
   `Session::owns_value`), and on the live bar that closes it the developing candle's value; with
@@ -700,8 +759,8 @@ functions and statements change), `reads.rs`, `locate.rs` (the blocks around a r
     workloads both ways; user methods/types/aliases that must stay on the chain) and
     `PINE_CORPUS_DUAL=1` (every community script both ways). Bench with `tools/pine-bench.sh`:
     `many_ta`, `many_math`, `many_str`, `plots_and_drawings`, `containers`, `map_counting`.
-- **A `[]` on a call in a lazy operand runs the call on every bar** (`call_binding::hoist`, before
-  `bind` and `mark_shadowing`, libraries included). `cond ? ta.sma(close, 3)[1] : na`, the right side of
+- **A `[]` on a call in a lazy operand runs the call on every bar** (`call_binding::hoist`, after
+  `syntax::rename` and before `bind`, libraries included). `cond ? ta.sma(close, 3)[1] : na`, the right side of
   `and`/`or`, the arms of an `if`/`switch` used for a value and a `switch` condition after the first read
   the value the call has when it runs on every bar (TradingView: P09 S3, P10 C1-C3), while the call
   without `[]` keeps its own state. The call moves, unchanged and with its `site`, into a synthetic
@@ -729,7 +788,8 @@ functions and statements change), `reads.rs`, `locate.rs` (the blocks around a r
     counted: how often a function that holds a moved call is itself called. Counting a cost walks each function body once; calls resolved by name (a library's) can make a cycle that is not a recursion, so past `MAX_WALKS` bodies a function costs everything and its calls stay where they are. A script close to the
     budget can be pushed over it by what does move. A
     history only at a literal non-negative offset (`close[lag]` raises PINE4006 for a negative `lag` a
-    guard may keep out). A call that reads a name its statement declares stays.
+    guard may keep out). A call that reads a variable its statement declares or assigns stays; another
+    variable of the same name does not count.
   - Nothing moves out of a loop inside an arm or a `while` condition.
   - **Scope**: the script's own statements and the libraries it imports. A lazy `call[]` written
     directly inside a `request.*` expression is not moved (that expression runs on the requested

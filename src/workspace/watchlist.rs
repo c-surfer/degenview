@@ -3,17 +3,16 @@
 use super::ChartWorkspace;
 use super::alerts::AlertRequest;
 use crate::i18n::tr;
-use crate::lock::lock;
-use crate::model::InstrumentId;
 use crate::model::alert::AlertAsset;
 use crate::model::watchlist::text::ImportReport;
 use crate::model::watchlist::{EntryId, WatchlistError, WatchlistInstrument, WatchlistNotice};
-use crate::service::market::trend;
 use crate::service::system::file_dialog;
 use crate::service::work_queue::{self, Pending};
 use crate::ui::watchlist::sidebar::{
     self, WatchlistAction, WatchlistSidebarInput, WatchlistSidebarState,
 };
+use degenview_market_core::InstrumentId;
+use degenview_market_core::lock::lock;
 use eframe::egui;
 use std::sync::Arc;
 
@@ -28,7 +27,7 @@ fn report_watchlist(slot: &mut Option<WatchlistNotice>, result: Result<(), Watch
 /// Asks for a file of watchlist symbols and reads it, on the workers that wait on the user. The
 /// answer is `None` when the user cancels.
 fn read_import_file(ctx: &egui::Context) -> Pending<Result<Option<String>, String>> {
-    work_queue::SNAPSHOTS.start(Some(ctx), || {
+    work_queue::SNAPSHOTS.start(Some(ctx.into()), || {
         file_dialog::choose_csv(tr!("Choose watchlist symbols")).and_then(|path| {
             path.map(|path| {
                 file_dialog::read_text_up_to(&path, crate::model::watchlist::text::MAX_IMPORT_BYTES)
@@ -42,7 +41,7 @@ fn read_import_file(ctx: &egui::Context) -> Pending<Result<Option<String>, Strin
 /// the user.
 fn export_to_file(ctx: &egui::Context, name: &str, text: String) -> Pending<Result<(), String>> {
     let file_name = crate::model::watchlist::text::export_file_name(name);
-    work_queue::SNAPSHOTS.start(Some(ctx), move || {
+    work_queue::SNAPSHOTS.start(Some(ctx.into()), move || {
         file_dialog::choose_save_path(tr!("Export watchlist"), &file_name)
             .and_then(|path| {
                 path.map(|path| file_dialog::write_text(&path, &text))
@@ -168,7 +167,7 @@ impl ChartWorkspace {
             let lists = store.lists();
             let flags = store.flags();
             let quote = |id: &InstrumentId| self.quote_book.get(id);
-            let trends = trend::month().snapshot();
+            let trends = crate::service::month_trends().snapshot();
             let focused_market = self
                 .resolved_focused_id()
                 .and_then(|id| self.charts.iter().find(|chart| chart.id == id))
@@ -199,7 +198,7 @@ impl ChartWorkspace {
             true,
         );
         let repaint = ctx.clone();
-        trend::month().request(
+        crate::service::month_trends().request(
             self.watchlist_pane.sidebar.trend_demand(),
             Arc::new(move || repaint.request_repaint()),
         );
@@ -430,11 +429,11 @@ mod tests {
     use crate::host::paper::PaperHost;
     use crate::host::tradingview::{Providers, Start, Targets, TradingViewImport};
     use crate::model::watchlist::WatchlistInstrument;
-    use crate::model::{DataSource, InstrumentId};
     use crate::service::tradingview::cache::testing::Scratch;
     use crate::store::{SharedStore, Store};
     use crate::workspace::ChartWorkspace;
     use crate::workspace::test_support::empty_workspace;
+    use degenview_market_core::{DataSource, InstrumentId};
     use eframe::egui;
     use std::sync::{Arc, Mutex};
 
@@ -483,15 +482,15 @@ mod tests {
         );
         let (entry, list) = (
             item.id,
-            crate::lock::lock(&workspace.watchlist).lists()[0].id,
+            degenview_market_core::lock::lock(&workspace.watchlist).lists()[0].id,
         );
         let add = |workspace: &ChartWorkspace| {
-            crate::lock::lock(&workspace.watchlist)
+            degenview_market_core::lock::lock(&workspace.watchlist)
                 .add_to_list(list, item.clone())
                 .unwrap();
         };
         let entries = |workspace: &ChartWorkspace| {
-            crate::lock::lock(&workspace.watchlist).lists()[0]
+            degenview_market_core::lock::lock(&workspace.watchlist).lists()[0]
                 .instruments()
                 .count()
         };

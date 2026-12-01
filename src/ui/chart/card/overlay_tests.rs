@@ -4,10 +4,11 @@
 
 use super::canvas_tests::{HOUR, Harness, SIZE, axis_texts, series};
 use super::*;
+use crate::model::ChartCanvas;
 use crate::model::chart::kind::{ChartType, PriceSource};
 use crate::model::overlay::feed::{OverlayFeed, OverlayStatus};
 use crate::model::overlay::{OverlayId, OverlayList, OverlayScale, ScaleChoice};
-use crate::model::{ChartCanvas, InstrumentId};
+use degenview_market_core::InstrumentId;
 use eframe::egui::epaint::{ClippedShape, PathShape};
 
 /// The colour of the first overlay added.
@@ -751,7 +752,10 @@ fn a_compared_chart_draws_in_the_pseudo_locale() {
             ("SOLUSDT", market(300, |n| 90.0 + n as f64 / 4.0)),
         ]);
         chart.replay_active = true;
-        chart.error = Some(ProviderError::other("down"));
+        chart.error = Some(ProviderError::refused(
+            degenview_market_core::DataSource::Binance,
+            "down",
+        ));
         chart.crosshair = Some(crosshair_at(&chart, 0.85));
         let mut screen = Screen::new(SIZE);
         crate::ui::theme::apply(&screen.ctx, app_theme);
@@ -813,7 +817,8 @@ fn a_compared_chart_draws_in_the_pseudo_locale() {
         assert!(
             texts
                 .iter()
-                .any(|text| text.starts_with("[Çöûļðñ'ţ ŕéfŕéšĥ") && text.contains("(down)")),
+                .any(|text| text.starts_with("[Çöûļðñ'ţ ŕéfŕéšĥ")
+                    && text.contains("Binance éŕŕöŕ: down")),
             "the refresh warning: {texts:#?}"
         );
         assert!(

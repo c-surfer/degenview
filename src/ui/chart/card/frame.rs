@@ -16,13 +16,14 @@ use crate::ui::pine::chart_render::{hover_targets_in_order, target_at};
 /// A script's output, how it is ordered against the chart, and the instance it belongs to.
 pub(super) type Placed = (Arc<VisualOutput>, VisualOrder, u64);
 
-/// A script with its own pane may send some of its visuals to the main chart (`force_overlay`):
-/// they become an overlay output of their own, in the script's place.
+/// A script with a scale of its own (its pane, or `scale.none`) may send some of its visuals to
+/// the main chart (`force_overlay`): they become an output of their own on the price scale, in the
+/// script's place.
 pub(super) fn split_forced_overlays(placed: Vec<Placed>, line: bool) -> Vec<Placed> {
     placed
         .into_iter()
         .flat_map(|(output, order, id)| {
-            if !line && !output.overlay && output.has_forced_overlay() {
+            if !line && !output.on_price_scale() && output.has_forced_overlay() {
                 let (pane, forced) = output.split_forced_overlay();
                 vec![(Arc::new(pane), order, id), (Arc::new(forced), order, id)]
             } else {
@@ -301,10 +302,9 @@ impl ChartCard {
                 for text in self.overlay_tag_texts(bars, &view, chart_type) {
                     widest = widest.max(measure(&text));
                 }
-                let shown = view.end - view.start;
                 for (pane_rect, (_, pine)) in pane_rects.iter().zip(&pane_outputs) {
                     let height = (pane_rect.height() - 10.0).max(0.0);
-                    for (_, label) in pane_labels(pine, shown, height, style) {
+                    for (_, label) in pane_labels(pine, view.visible, height, style) {
                         widest = widest.max(measure(&label));
                     }
                 }
@@ -354,6 +354,7 @@ impl ChartCard {
         let (style, plot, rect, full_rect) =
             (&layout.style, layout.plot, layout.rect, layout.full_rect);
         let main_visible = layout.main_visible;
+        let colors = self.bar_colors(chart_type);
         let main_painter = if main_visible {
             painter.clone()
         } else {
@@ -368,13 +369,31 @@ impl ChartCard {
             |index: usize| plot.left() + slot_width * (index as f32 + 0.5) + slot_width * lead;
         let x_for_index =
             |index: i64| plot.left() + slot_width * (index as f32 + 0.5) + slot_width * lead;
-        let y_for = |price: f64| scale.y(price);
         // Bars lying after the last one shown: the scripts' series are indexed from the end.
         let tail = bars.len() - view.end;
+        // An overlay on `scale.none` maps its values on a hidden scale of its own; every other
+        // overlay reads the price scale.
+        let own_scales: Vec<Option<PriceScale>> = layout
+            .overlay_outputs
+            .iter()
+            .map(|(pine, _)| {
+                pine.scale_none
+                    .then(|| own_scale(pine, view.visible, self.appearance.canvas.margins, scale))
+            })
+            .collect();
+        let y_fors: Vec<_> = own_scales
+            .iter()
+            .map(|own| {
+                let scale = own.as_ref().unwrap_or(scale);
+                move |price: f64| scale.y(price)
+            })
+            .collect();
+        let price_y = |price: f64| scale.y(price);
         let pine_layers: Vec<(PineLayer, bool)> = layout
             .overlay_outputs
             .iter()
-            .map(|(pine, order)| {
+            .zip(&y_fors)
+            .map(|((pine, order), y_for)| {
                 (
                     PineLayer {
                         pine,
@@ -384,7 +403,8 @@ impl ChartCard {
                         plot,
                         slot_width,
                         x_for_index: &x_for_index,
-                        y_for: &y_for,
+                        y_for,
+                        price_y: &price_y,
                     },
                     order.behind(pine.behind_chart),
                 )
@@ -461,7 +481,7 @@ impl ChartCard {
         );
         self.paint_overlay_lines(&clipped, &overlay_frame, view, &x_for);
         if line && self.series.is_empty() {
-            self.draw_line(&clipped, shown, &x_for, scale);
+            self.draw_line(&clipped, shown, &x_for, scale, colors);
         } else if line {
             self.draw_series(&clipped, plot, shown, &x_for, scale);
         } else {
@@ -496,7 +516,7 @@ impl ChartCard {
         let drawn_indicators = data.indicators.drawn();
         let series = IndicatorSeries::compute(bars, view.start, shown.len(), &drawn_indicators);
         if !line && drawn_indicators.show_volume {
-            self.draw_volume(&clipped, plot, &x_for, slot_width, shown);
+            self.draw_volume(&clipped, plot, &x_for, slot_width, shown, colors);
         }
         if drawn_indicators.show_ema {
             self.draw_ema(&clipped, &x_for, scale, &series.ema);
@@ -505,7 +525,15 @@ impl ChartCard {
             self.draw_bollinger(&clipped, &x_for, scale, bands);
         }
         if !series.trend_flips.is_empty() {
-            self.draw_trend_flips(&clipped, plot, &x_for, scale, shown, &series.trend_flips);
+            self.draw_trend_flips(
+                &clipped,
+                plot,
+                &x_for,
+                scale,
+                shown,
+                &series.trend_flips,
+                colors,
+            );
         }
         for (pine_layer, behind) in &pine_layers {
             if *behind {
@@ -540,6 +568,7 @@ impl ChartCard {
             shown_synthetic.and_then(|_| bars.last()),
             data.countdown.filter(|_| style.bar_countdown),
             style,
+            colors,
         );
         self.paint_overlay_tags(
             &main_painter,
@@ -581,7 +610,7 @@ impl ChartCard {
                     plot,
                     pine,
                     shown,
-                    tail,
+                    view.visible,
                     slot_width,
                     &x_for_index,
                     style,

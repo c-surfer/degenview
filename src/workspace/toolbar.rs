@@ -4,10 +4,11 @@ use super::alerts::AlertRequest;
 use super::{ChartWorkspace, WorkspaceAction};
 use crate::host::tradingview::Start;
 use crate::i18n::tr;
-use crate::model::{ChartType, DataSource, InstrumentId, Listing, Timeframe};
+use crate::model::ChartType;
 use crate::ui::chart::settings::ChartSettingsState;
 use crate::ui::workspace::layout_prompts::NamePrompt;
 use crate::ui::workspace::toolbar::{self, ToolbarAction};
+use degenview_market_core::{DataSource, InstrumentId, Listing, Timeframe};
 use eframe::egui;
 
 impl ChartWorkspace {
@@ -276,7 +277,8 @@ impl ChartWorkspace {
 #[cfg(test)]
 mod tests {
     use super::super::test_support::{chart_with_drawings, empty_workspace};
-    use crate::model::{ChartType, Timeframe};
+    use crate::model::ChartType;
+    use degenview_market_core::Timeframe;
     use eframe::egui;
 
     #[test]
@@ -302,7 +304,7 @@ mod tests {
 
     #[test]
     fn pinning_and_unpinning_change_the_shared_list_and_presets_never_join_it() {
-        use crate::model::{TimeUnit, Timeframe};
+        use degenview_market_core::{TimeUnit, Timeframe};
         let workspace = empty_workspace(1);
         let pinned = |workspace: &super::ChartWorkspace| {
             workspace.store.lock().unwrap().pinned_timeframes_cached()
@@ -313,6 +315,19 @@ mod tests {
         assert_eq!(*pinned(&workspace), [custom]);
         workspace.unpin_timeframe(custom);
         assert!(pinned(&workspace).is_empty());
+    }
+
+    #[test]
+    fn starring_changes_the_shared_favorites() {
+        use degenview_market_core::Timeframe;
+        let workspace = empty_workspace(1);
+        let favorites = |workspace: &super::ChartWorkspace| {
+            workspace.store.lock().unwrap().favorite_timeframes_cached()
+        };
+        workspace.toggle_favorite_timeframe(Timeframe::HOUR_4);
+        assert_eq!(*favorites(&workspace), [Timeframe::HOUR_4]);
+        workspace.toggle_favorite_timeframe(Timeframe::HOUR_4);
+        assert!(favorites(&workspace).is_empty());
     }
 
     #[test]
@@ -487,7 +502,7 @@ mod tests {
         assert_eq!(workspace.charts[1].timeframe, Timeframe::DAY_1);
 
         let sol = crate::model::watchlist::WatchlistInstrument::from_market(
-            crate::model::DataSource::Binance,
+            degenview_market_core::DataSource::Binance,
             "SOLUSDT",
             "SOLUSDT",
         );
@@ -512,7 +527,7 @@ mod tests {
         workspace.sync_symbol = true;
 
         let xrp = crate::model::watchlist::WatchlistInstrument::from_market(
-            crate::model::DataSource::Binance,
+            degenview_market_core::DataSource::Binance,
             "XRPUSDT",
             "XRPUSDT",
         );
@@ -528,7 +543,7 @@ mod tests {
         assert_eq!(workspace.timeframe(), Timeframe::HOUR_1);
 
         let doge = crate::model::watchlist::WatchlistInstrument::from_market(
-            crate::model::DataSource::Binance,
+            degenview_market_core::DataSource::Binance,
             "DOGEUSDT",
             "DOGEUSDT",
         );

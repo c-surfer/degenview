@@ -32,19 +32,19 @@ msgstr ""
 msgid "\"{section}\" is not an object, so none of it was read."
 msgstr ""
 
-#: src/model/liquidation/mod.rs
+#: src/model/labels.rs
 msgid "$100K and up"
 msgstr ""
 
-#: src/model/liquidation/mod.rs
+#: src/model/labels.rs
 msgid "$10K and up"
 msgstr ""
 
-#: src/model/liquidation/mod.rs
+#: src/model/labels.rs
 msgid "$1K and up"
 msgstr ""
 
-#: src/model/liquidation/mod.rs
+#: src/model/labels.rs
 msgid "$1M and up"
 msgstr ""
 
@@ -176,12 +176,20 @@ msgstr ""
 msgid "1 bar"
 msgstr ""
 
+#: src/ui/workspace/toolbar.rs
+msgid "1 chart"
+msgstr ""
+
 #: src/service/snapshot/providers/imgbb.rs
 msgid "1 day"
 msgstr ""
 
 #: src/ui/mcp/confirmation.rs
 msgid "1 of {waiting} waiting. Expires in {time}."
+msgstr ""
+
+#: src/model/alert/mod.rs
+msgid "1 time"
 msgstr ""
 
 #: src/service/snapshot/providers/imgbb.rs
@@ -194,6 +202,14 @@ msgstr ""
 
 #: src/service/snapshot/providers/imgbb.rs
 msgid "180 days"
+msgstr ""
+
+#: src/ui/workspace/toolbar.rs
+msgid "2 charts"
+msgstr ""
+
+#: src/model/alert/mod.rs
+msgid "2 times"
 msgstr ""
 
 #: src/ui/portfolio/overview/hero.rs
@@ -209,6 +225,14 @@ msgstr ""
 msgid "24h volume"
 msgstr ""
 
+#: src/ui/workspace/toolbar.rs
+msgid "3 charts"
+msgstr ""
+
+#: src/model/alert/mod.rs
+msgid "3 times"
+msgstr ""
+
 #: src/model/portfolio/statistics.rs
 #: src/service/snapshot/providers/imgbb.rs
 msgid "30 days"
@@ -218,13 +242,29 @@ msgstr ""
 msgid "30D Range"
 msgstr ""
 
+#: src/ui/workspace/toolbar.rs
+msgid "4 charts"
+msgstr ""
+
+#: src/ui/workspace/toolbar.rs
+msgid "5 charts"
+msgstr ""
+
 #: src/ui/market_flow/flow.rs
 #: src/ui/market_flow/mod.rs
 msgid "5 minutes"
 msgstr ""
 
+#: src/model/alert/mod.rs
+msgid "5 times"
+msgstr ""
+
 #: src/pine_studio/drawer/simulation.rs
 msgid "5th percentile"
+msgstr ""
+
+#: src/ui/workspace/toolbar.rs
+msgid "6 charts"
 msgstr ""
 
 #: src/model/portfolio/statistics.rs
@@ -582,6 +622,10 @@ msgstr ""
 msgid "About"
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid "About Surfer PRO"
+msgstr ""
+
 #: src/ui/settings/brokers.rs
 msgid "About this key"
 msgstr ""
@@ -658,6 +702,7 @@ msgstr ""
 
 #: src/ui/alert/center.rs
 #: src/ui/alert/script_list.rs
+#: src/ui/settings/api_keys.rs
 #: src/ui/settings/provider_card.rs
 msgid "Active"
 msgstr ""
@@ -905,7 +950,7 @@ msgstr ""
 msgid "Add the secret value that {token} stands for."
 msgstr ""
 
-#: src/service/watchlist_quotes/provider.rs
+#: src/service/provider_message.rs
 msgid "Add this provider's API key in Settings to see its quotes"
 msgstr ""
 
@@ -936,7 +981,7 @@ msgid "Add to chart"
 msgstr ""
 
 #: src/ui/chart/indicator_picker/mod.rs
-#: src/ui/workspace/tool_sidebar.rs
+#: src/ui/kit/star.rs
 msgid "Add to favorites"
 msgstr ""
 
@@ -972,7 +1017,7 @@ msgstr ""
 msgid "Add vertex here"
 msgstr ""
 
-#: src/service/watchlist_quotes/provider.rs
+#: src/service/provider_message.rs
 msgid "Add your Alpaca API key in Settings to see stock quotes"
 msgstr ""
 
@@ -984,7 +1029,7 @@ msgstr ""
 msgid "Add your ImgBB API key in Settings ▸ Snapshots to share."
 msgstr ""
 
-#: src/service/watchlist_quotes/provider.rs
+#: src/service/provider_message.rs
 msgid "Add your Oanda credentials in Settings to see Oanda quotes"
 msgstr ""
 
@@ -998,6 +1043,10 @@ msgstr ""
 
 #: src/pine_studio/ai/host.rs
 msgid "Add your {provider} API key to start"
+msgstr ""
+
+#: src/ui/portfolio/history_notice.rs
+msgid "Add your {venue} key in Settings to price {assets}."
 msgstr ""
 
 #: src/ui/chart/symbol_picker/mod.rs
@@ -1353,15 +1402,11 @@ msgstr ""
 msgid "Allowed"
 msgstr ""
 
-#: src/service/market/error.rs
-msgid "Alpaca error: {error}"
-msgstr ""
-
 #: src/pine_studio/preview/chart.rs
 msgid "Alpaca isn't set up"
 msgstr ""
 
-#: src/service/watchlist_quotes/provider.rs
+#: src/service/provider_message.rs
 msgid "Alpaca refused your API key. Check it in Settings"
 msgstr ""
 
@@ -1507,7 +1552,7 @@ msgstr ""
 msgid "Any address that has the token."
 msgstr ""
 
-#: src/model/liquidation/mod.rs
+#: src/model/labels.rs
 msgid "Any size"
 msgstr ""
 
@@ -2547,15 +2592,6 @@ msgstr ""
 msgid "By {author} · {license}"
 msgstr ""
 
-#: src/service/watchlist_quotes/provider.rs
-msgid "Bybit error: {message}"
-msgstr ""
-
-#: src/service/watchlist_quotes/provider.rs
-msgid ""
-"Bybit refused the request (HTTP 403): it is not available in every country"
-msgstr ""
-
 #: src/ui/drawing/properties/coordinates.rs
 msgid "C"
 msgstr ""
@@ -3026,10 +3062,6 @@ msgstr ""
 
 #: src/ui/chart/symbol_picker/predictions/rows.rs
 msgid "Chart every choice together"
-msgstr ""
-
-#: src/workspace/chart/mod.rs
-msgid "Chart fetch stopped before returning data"
 msgstr ""
 
 #: src/ui/alert/script_list.rs
@@ -3509,6 +3541,10 @@ msgstr ""
 msgid "Close at market"
 msgstr ""
 
+#: src/model/chart/context/mod.rs
+msgid "Close chart"
+msgstr ""
+
 #: src/ui/paper/header.rs
 msgid "Close every open position at market"
 msgstr ""
@@ -3619,10 +3655,6 @@ msgid ""
 "CoinMarketCap charts have no tradable price, so paper trading skips them."
 msgstr ""
 
-#: src/service/market/error.rs
-msgid "CoinMarketCap error: {error}"
-msgstr ""
-
 #: src/ui/settings/api_keys.rs
 msgid ""
 "CoinMarketCap works without an API key. Adding one gives DegenView higher API "
@@ -3692,6 +3724,12 @@ msgstr ""
 msgid "Columns"
 msgstr ""
 
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"Combines RSI, Stochastic, ATR Stop-Loss, and Pro multi-timeframe background, "
+"cloud ranges, and divergence detection."
+msgstr ""
+
 #: src/model/drawings/style.rs
 msgid "Comet"
 msgstr ""
@@ -3722,6 +3760,7 @@ msgid "Community scripts"
 msgstr ""
 
 #: src/model/editor_theme/typography.rs
+#: src/model/tool_rail.rs
 #: src/ui/drawing/layer/menu.rs
 msgid "Compact"
 msgstr ""
@@ -4265,6 +4304,10 @@ msgstr ""
 msgid "Could not remove the keys: {error}"
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid "Could not remove the license: {error}"
+msgstr ""
+
 #: src/platform.rs
 msgid ""
 "Could not replace the Keychain key, so nothing was changed ({error}). Delete "
@@ -4779,7 +4822,7 @@ msgid "DRAWINGS"
 msgstr ""
 
 #: src/model/drawings/style.rs
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "Daily candles"
 msgstr ""
 
@@ -4794,11 +4837,6 @@ msgstr ""
 #: src/model/chart/kind.rs
 #: src/ui/drawing/properties/fib_pages.rs
 msgid "Dashed"
-msgstr ""
-
-#: src/service/market/error.rs
-#: src/service/watchlist_quotes/provider.rs
-msgid "Data error: {error}"
 msgstr ""
 
 #: src/ui/portfolio/asset_detail.rs
@@ -4877,6 +4915,7 @@ msgid "Decrease"
 msgstr ""
 
 #: src/model/editor_theme/typography.rs
+#: src/model/tool_rail.rs
 msgid "Default"
 msgstr ""
 
@@ -5653,6 +5692,10 @@ msgstr ""
 
 #: src/ui/portfolio/transaction_editor.rs
 msgid "Duplicate Transaction"
+msgstr ""
+
+#: src/model/chart/context/mod.rs
+msgid "Duplicate chart"
 msgstr ""
 
 #: src/ui/chart/settings/templates/mod.rs
@@ -6435,7 +6478,7 @@ msgstr ""
 msgid "Favorite"
 msgstr ""
 
-#: src/ui/workspace/tool_sidebar.rs
+#: src/ui/kit/star.rs
 msgid "Favorite {name}"
 msgstr ""
 
@@ -7019,11 +7062,6 @@ msgstr ""
 msgid "Gap size"
 msgstr ""
 
-#: src/service/watchlist_quotes/provider.rs
-msgid ""
-"Gate.io refused the request (HTTP 403): it is not available in every country"
-msgstr ""
-
 #: src/model/drawings/style.rs
 msgid "Gear"
 msgstr ""
@@ -7465,6 +7503,10 @@ msgid "History"
 msgstr ""
 
 #: src/ui/portfolio/charts.rs
+msgid "History Unavailable"
+msgstr ""
+
+#: src/ui/portfolio/charts.rs
 msgid "History builds from transaction dates and available market candles."
 msgstr ""
 
@@ -7695,6 +7737,10 @@ msgid ""
 "bearish, inside is indecision. The lagging span is not drawn."
 msgstr ""
 
+#: src/ui/settings/appearance.rs
+msgid "Icon style"
+msgstr ""
+
 #: src/ui/settings/window.rs
 msgid ""
 "If the background item is disabled or unavailable, alerts keep evaluating "
@@ -7890,6 +7936,10 @@ msgstr ""
 msgid "In-App Banners"
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid "Inactive"
+msgstr ""
+
 #: src/ui/snapshot_studio/window/tests.rs
 #: src/ui/snapshot_studio/window/toolbar.rs
 msgid "Include"
@@ -7901,6 +7951,10 @@ msgstr ""
 
 #: src/ui/portfolio/transaction_editor.rs
 msgid "Income"
+msgstr ""
+
+#: src/ui/portfolio/history_notice.rs
+msgid "Incomplete"
 msgstr ""
 
 #: src/pine_studio/ai/mod.rs
@@ -8300,10 +8354,6 @@ msgstr ""
 msgid "Keywords"
 msgstr ""
 
-#: src/service/watchlist_quotes/provider.rs
-msgid "Kraken error: {text}"
-msgstr ""
-
 #: src/ui/trade/venue_pill.rs
 msgid "LIVE"
 msgstr ""
@@ -8578,6 +8628,22 @@ msgstr ""
 
 #: src/ui/settings/about.rs
 msgid "License"
+msgstr ""
+
+#: src/ui/settings/api_keys.rs
+msgid "License Key"
+msgstr ""
+
+#: src/ui/settings/api_keys.rs
+msgid "License active until {end_date} (User: {nickname})"
+msgstr ""
+
+#: src/ui/settings/api_keys.rs
+msgid "License removed. Basic RSI mode is active."
+msgstr ""
+
+#: src/ui/settings/api_keys.rs
+msgid "License verification failed"
 msgstr ""
 
 #: src/ui/theme/mod.rs
@@ -9172,11 +9238,6 @@ msgid ""
 "computer ({error})"
 msgstr ""
 
-#: src/service/watchlist_quotes/provider.rs
-msgid ""
-"MEXC refused the request (HTTP 403): it is not available in every country"
-msgstr ""
-
 #: src/ui/settings/mcp/security.rs
 msgid "Made when you apply an address"
 msgstr ""
@@ -9577,7 +9638,7 @@ msgid "Money Flow Index"
 msgstr ""
 
 #: src/model/drawings/style.rs
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "Monthly candles"
 msgstr ""
 
@@ -9873,8 +9934,7 @@ msgstr ""
 msgid "Network"
 msgstr ""
 
-#: src/service/market/error.rs
-#: src/service/watchlist_quotes/provider.rs
+#: src/service/provider_message.rs
 msgid "Network error: {error}"
 msgstr ""
 
@@ -10185,6 +10245,10 @@ msgstr ""
 msgid "No custom headers yet."
 msgstr ""
 
+#: src/service/provider_message.rs
+msgid "No data is available for {symbol} on Alpaca's free {feed} feed."
+msgstr ""
+
 #: src/ui/chart/session_stats_view/result.rs
 msgid "No day in these bars can answer this question."
 msgstr ""
@@ -10379,10 +10443,6 @@ msgstr ""
 
 #: src/model/chart/context/mod.rs
 msgid "No price at this point"
-msgstr ""
-
-#: src/workspace/chart/mod.rs
-msgid "No price history for these choices"
 msgstr ""
 
 #: src/ui/alert/editor.rs
@@ -10888,15 +10948,11 @@ msgstr ""
 msgid "OK"
 msgstr ""
 
-#: src/service/market/error.rs
-msgid "Oanda error: {error}"
-msgstr ""
-
 #: src/model/watchlist/text.rs
 msgid "Oanda instruments are written BASE_QUOTE, like EUR_USD"
 msgstr ""
 
-#: src/service/watchlist_quotes/provider.rs
+#: src/service/provider_message.rs
 msgid "Oanda refused your access token. Check it in Settings"
 msgstr ""
 
@@ -10952,11 +11008,6 @@ msgstr ""
 
 #: src/ui/chart/session_stats_view/result.rs
 msgid "Older and newer half"
-msgstr ""
-
-#: src/workspace/chart/mod.rs
-#: src/workspace/overlay/mod.rs
-msgid "Older candles stopped loading"
 msgstr ""
 
 #: src/ui/chart/session_stats_view/text.rs
@@ -11045,15 +11096,15 @@ msgid ""
 "provider for are skipped."
 msgstr ""
 
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "One-hour candles"
 msgstr ""
 
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "One-minute candles"
 msgstr ""
 
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "One-second candles"
 msgstr ""
 
@@ -11959,6 +12010,10 @@ msgstr ""
 msgid "Play a sound when a paper order is filled."
 msgstr ""
 
+#: src/ui/alert/editor.rs
+msgid "Play a sound when this alert triggers."
+msgstr ""
+
 #: src/ui/settings/window.rs
 msgid "Play an alert sound when a notification is delivered."
 msgstr ""
@@ -12326,6 +12381,26 @@ msgstr ""
 msgid "Prices and fees in {currency}"
 msgstr ""
 
+#: src/ui/portfolio/history_notice.rs
+msgid ""
+"Prices for {assets} could not be loaded, so this history leaves it out. "
+"DegenView tries again later."
+msgid_plural ""
+"Prices for {assets} could not be loaded, so this history leaves them out. "
+"DegenView tries again later."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/portfolio/history_notice.rs
+msgid ""
+"Prices for {assets} could only be loaded from {date} on, so this history "
+"leaves it out before then. DegenView tries again later."
+msgid_plural ""
+"Prices for {assets} could only be loaded from {date} on, so this history "
+"leaves them out before then. DegenView tries again later."
+msgstr[0] ""
+msgstr[1] ""
+
 #: src/ui/portfolio/empty.rs
 msgid "Prices stream in for every asset you hold."
 msgstr ""
@@ -12521,7 +12596,7 @@ msgid "Quantity precision"
 msgstr ""
 
 #: src/model/drawings/style.rs
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "Quarterly candles"
 msgstr ""
 
@@ -12535,6 +12610,11 @@ msgstr ""
 
 #: src/model/pine/bundled/mod.rs
 msgid "RSI"
+msgstr ""
+
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"RSI oscillator with Stochastic, ATR Stop-Loss, and Pro Clouds & Divergences."
 msgstr ""
 
 #: src/model/drawings/style.rs
@@ -12572,7 +12652,7 @@ msgstr ""
 msgid "Rate limit reached"
 msgstr ""
 
-#: src/service/watchlist_quotes/provider.rs
+#: src/service/provider_message.rs
 msgid "Rate limited by the provider"
 msgstr ""
 
@@ -12894,6 +12974,10 @@ msgstr ""
 msgid "Remove Keys"
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid "Remove License"
+msgstr ""
+
 #: src/pine_studio/debug/panel/lists.rs
 msgid "Remove Watch"
 msgstr ""
@@ -12966,7 +13050,7 @@ msgid "Remove from chart"
 msgstr ""
 
 #: src/ui/chart/indicator_picker/mod.rs
-#: src/ui/workspace/tool_sidebar.rs
+#: src/ui/kit/star.rs
 msgid "Remove from favorites"
 msgstr ""
 
@@ -14339,6 +14423,10 @@ msgstr ""
 msgid "Select bar on chart"
 msgstr ""
 
+#: src/ui/workspace/toolbar.rs
+msgid "Select grid layout"
+msgstr ""
+
 #: src/ui/tradingview/choose/cards.rs
 msgid "Select none"
 msgstr ""
@@ -14573,15 +14661,15 @@ msgstr ""
 msgid "Set up Oanda to search forex"
 msgstr ""
 
-#: src/service/market/error.rs
+#: src/service/provider_message.rs
 msgid "Set up this provider's API key in Settings first."
 msgstr ""
 
-#: src/service/market/error.rs
+#: src/service/provider_message.rs
 msgid "Set up your Alpaca API key before using stock charts."
 msgstr ""
 
-#: src/service/market/error.rs
+#: src/service/provider_message.rs
 msgid "Set up your Oanda account in Settings before using Oanda charts."
 msgstr ""
 
@@ -14977,6 +15065,10 @@ msgstr ""
 msgid "Size"
 msgstr ""
 
+#: src/ui/settings/appearance.rs
+msgid "Size and spacing of the left drawing toolbar."
+msgstr ""
+
 #: src/ui/snapshot_studio/window/toolbar.rs
 msgid "Size applies to the Styled look"
 msgstr ""
@@ -15079,6 +15171,10 @@ msgstr ""
 
 #: src/ui/settings/window.rs
 msgid "Sound"
+msgstr ""
+
+#: src/ui/alert/editor.rs
+msgid "Sound alert"
 msgstr ""
 
 #: src/ui/chart/settings/style.rs
@@ -15598,6 +15694,14 @@ msgstr ""
 msgid "Support this project by buying me a coffee"
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid "Surfer License"
+msgstr ""
+
+#: src/ui/settings/window.rs
+msgid "Surfer PRO indicators license & cloud authentication."
+msgstr ""
+
 #: src/model/alert/mod.rs
 #: src/model/portfolio/mod.rs
 msgid "Swiss Franc"
@@ -15653,6 +15757,18 @@ msgstr ""
 
 #: src/ui/settings/sync.rs
 msgid "Sync Now"
+msgstr ""
+
+#: src/ui/workspace/toolbar.rs
+msgid "Sync Symbol"
+msgstr ""
+
+#: src/ui/workspace/tool_sidebar.rs
+msgid "Sync drawings across all charts"
+msgstr ""
+
+#: src/ui/workspace/tool_sidebar.rs
+msgid "Sync drawings across charts"
 msgstr ""
 
 #: src/ui/workspace/link_charts.rs
@@ -16184,10 +16300,6 @@ msgstr ""
 
 #: src/trading/broker/backend.rs
 msgid "The cancel was sent but the answer was lost. The order is being checked."
-msgstr ""
-
-#: src/pine_studio/preview/fetch.rs
-msgid "The candles could not be loaded."
 msgstr ""
 
 #: src/model/chart/snapshot/studio.rs
@@ -16725,18 +16837,6 @@ msgstr ""
 msgid "The price the line is fitted to."
 msgstr ""
 
-#: src/service/watchlist_quotes/provider.rs
-msgid "The provider answered HTTP 400"
-msgstr ""
-
-#: src/service/watchlist_quotes/provider.rs
-msgid "The provider answered HTTP 404"
-msgstr ""
-
-#: src/service/watchlist_quotes/provider.rs
-msgid "The provider answered HTTP {code}"
-msgstr ""
-
 #: src/service/watchlist_quotes/engine.rs
 msgid "The provider doesn't know this market"
 msgstr ""
@@ -16751,7 +16851,7 @@ msgid ""
 "smaller change."
 msgstr ""
 
-#: src/workspace/overlay/mod.rs
+#: src/service/provider_message.rs
 msgid "The request stopped before it answered"
 msgstr ""
 
@@ -16849,10 +16949,6 @@ msgstr ""
 
 #: src/store/scripts/mod.rs
 msgid "The script’s file would land outside the library."
-msgstr ""
-
-#: src/ui/chart/symbol_picker/search.rs
-msgid "The search stopped unexpectedly."
 msgstr ""
 
 #: src/model/webhook/policy.rs
@@ -16954,10 +17050,6 @@ msgid ""
 "The time left in the forming bar, under the last price. Not shown on Renko, "
 "Kagi, Line Break, Point & Figure and Range charts, in a replay, or for markets"
 " without clock-cut bars."
-msgstr ""
-
-#: src/ui/chart/symbol_picker/predictions/trending.rs
-msgid "The trending list stopped loading."
 msgstr ""
 
 #: src/ui/chart/session_stats_view/result.rs
@@ -17560,16 +17652,11 @@ msgstr ""
 msgid "Timed out"
 msgstr ""
 
-#: src/pine_studio/bar.rs
-#: src/ui/workspace/toolbar.rs
+#: src/ui/kit/timeframe_picker/buttons.rs
 msgid "Timeframe"
 msgstr ""
 
-#: src/pine_studio/bar.rs
-msgid "Timeframe: {description}. Choose another"
-msgstr ""
-
-#: src/ui/workspace/toolbar.rs
+#: src/ui/kit/timeframe_picker/buttons.rs
 msgid "Timeframe: {timeframe}. Choose another"
 msgstr ""
 
@@ -18026,42 +18113,6 @@ msgstr ""
 
 #: src/ui/workspace/toolbar.rs
 msgid "Undo ({shortcut})"
-msgstr ""
-
-#: src/service/watchlist_quotes/provider.rs
-msgid "Unexpected Alpaca response"
-msgstr ""
-
-#: src/service/watchlist_quotes/provider.rs
-msgid "Unexpected Binance response"
-msgstr ""
-
-#: src/service/watchlist_quotes/provider.rs
-msgid "Unexpected Bybit response"
-msgstr ""
-
-#: src/service/watchlist_quotes/provider.rs
-msgid "Unexpected CoinGecko response"
-msgstr ""
-
-#: src/service/watchlist_quotes/provider.rs
-msgid "Unexpected Gate.io response"
-msgstr ""
-
-#: src/service/watchlist_quotes/provider.rs
-msgid "Unexpected Kraken response"
-msgstr ""
-
-#: src/service/watchlist_quotes/provider.rs
-msgid "Unexpected MEXC response"
-msgstr ""
-
-#: src/service/watchlist_quotes/provider.rs
-msgid "Unexpected OKX response"
-msgstr ""
-
-#: src/service/watchlist_quotes/provider.rs
-msgid "Unexpected Oanda response"
 msgstr ""
 
 #: src/model/broker/ticket.rs
@@ -18903,7 +18954,7 @@ msgid "Webhooks…"
 msgstr ""
 
 #: src/model/drawings/style.rs
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "Weekly candles"
 msgstr ""
 
@@ -19101,6 +19152,13 @@ msgstr ""
 msgid "Win rate"
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid ""
+"Without a license, the [Surfer] RSI indicator operates in basic mode (RSI + "
+"Stochastic + ATR). A valid license unlocks Clouds (MRC), MTF Background, Extra"
+" Signals, and Divergence Validation."
+msgstr ""
+
 #: src/ui/portfolio/cmc_import.rs
 msgid "Won’t be imported"
 msgstr ""
@@ -19191,7 +19249,7 @@ msgid "Yearly Low"
 msgstr ""
 
 #: src/model/drawings/style.rs
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "Yearly candles"
 msgstr ""
 
@@ -19250,6 +19308,10 @@ msgstr ""
 msgid "You're on version {version}."
 msgstr ""
 
+#: src/service/provider_message.rs
+msgid "Your Alpaca plan does not include this data"
+msgstr ""
+
 #: src/pine_studio/library/unsaved.rs
 msgid "Your changes will be lost if you close this tab without saving."
 msgstr ""
@@ -19301,6 +19363,10 @@ msgstr ""
 msgid "Your scripts"
 msgstr ""
 
+#: src/service/provider_message.rs
+msgid "Your {provider} plan does not include this data"
+msgstr ""
+
 #: src/ui/chart/indicator_picker/mod.rs
 msgid "Yours"
 msgstr ""
@@ -19325,6 +19391,10 @@ msgstr ""
 
 #: src/ui/workspace/link_charts.rs
 msgid "Zooming one chart adjusts the others."
+msgstr ""
+
+#: src/model/pine/bundled/mod.rs
+msgid "[Surfer] RSI v1"
 msgstr ""
 
 #: src/ui/settings/mcp/security.rs
@@ -19727,6 +19797,7 @@ msgid "quantity {value}"
 msgstr ""
 
 #: src/service/net/http.rs
+#: src/service/provider_message.rs
 msgid "response exceeds {limit} bytes"
 msgstr ""
 
@@ -20744,27 +20815,27 @@ msgid_plural "{count} {tool} drawings can’t be brought over"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "{count}-day candles"
 msgstr ""
 
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "{count}-hour candles"
 msgstr ""
 
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "{count}-minute candles"
 msgstr ""
 
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "{count}-month candles"
 msgstr ""
 
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "{count}-second candles"
 msgstr ""
 
-#: src/model/market/timeframe/mod.rs
+#: src/model/labels.rs
 msgid "{count}-week candles"
 msgstr ""
 
@@ -20833,12 +20904,11 @@ msgstr ""
 msgid "{exchange} does not list {symbol}."
 msgstr ""
 
-#: src/model/exchange/mod.rs
-#: src/model/market/listing.rs
+#: src/model/labels.rs
 msgid "{exchange} perp"
 msgstr ""
 
-#: src/model/exchange/mod.rs
+#: src/model/labels.rs
 msgid "{exchange} spot"
 msgstr ""
 
@@ -21039,6 +21109,10 @@ msgstr ""
 msgid ""
 "{market} doesn't report per-candle volume, so bars aren't available for this "
 "chart."
+msgstr ""
+
+#: src/ui/portfolio/history_notice.rs
+msgid "{market} on {venue}"
 msgstr ""
 
 #: src/host/mcp/confirmation.rs
@@ -21318,8 +21392,52 @@ msgstr ""
 msgid "{prefix} isn't supported. Searched: {searched}."
 msgstr ""
 
-#: src/service/market/error.rs
+#: src/service/provider_message.rs
+msgid "{provider} cannot serve a time range of candles"
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid "{provider} does not list this market"
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid "{provider} error: {message}"
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid "{provider} has no older candles for this market"
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid "{provider} has no price history for this market"
+msgstr ""
+
+#: src/service/provider_message.rs
 msgid "{provider} has no {timeframe} history"
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid "{provider} refused the request"
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid ""
+"{provider} refused the request (HTTP 403): it is not available in every "
+"country, and it refuses a client that asks too often"
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid ""
+"{provider} refused the request, and the markets at fault could not be singled "
+"out"
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid "{provider} refused your API key. Check it in Settings"
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid "{provider} sent an answer DegenView could not read"
 msgstr ""
 
 #: src/ui/portfolio/empty.rs
@@ -21698,8 +21816,48 @@ msgstr ""
 msgid "{venue} could not be searched"
 msgstr ""
 
+#: src/ui/portfolio/history_notice.rs
+msgid "{venue} could not give prices for {assets}. DegenView tries again later."
+msgstr ""
+
+#: src/ui/portfolio/history_notice.rs
+msgid ""
+"{venue} has no daily prices for {assets}, so this history cannot value it."
+msgid_plural ""
+"{venue} has no daily prices for {assets}, so this history cannot value them."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/portfolio/history_notice.rs
+msgid "{venue} has no daily prices for {assets}. Remap it in Holdings."
+msgid_plural "{venue} has no daily prices for {assets}. Remap them in Holdings."
+msgstr[0] ""
+msgstr[1] ""
+
 #: src/ui/chart/symbol_picker/results.rs
 msgid "{venue} has no markets under {tab}. Try another tab."
+msgstr ""
+
+#: src/ui/portfolio/history_notice.rs
+msgid ""
+"{venue} has no prices for {assets} before {date}, so this history leaves it "
+"out before then."
+msgid_plural ""
+"{venue} has no prices for {assets} before {date}, so this history leaves them "
+"out before then."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/portfolio/history_notice.rs
+msgid ""
+"{venue} refused the request for {assets}. Check your key and plan in Settings."
+msgstr ""
+
+#: src/ui/portfolio/history_notice.rs
+msgid ""
+"{venue} refused the request for {assets}: it is not available in every "
+"country, and it refuses a client that asks too often. DegenView tries again "
+"later."
 msgstr ""
 
 #: src/ui/chart/symbol_picker/detail/mod.rs
@@ -21868,12 +22026,12 @@ msgctxt "MCP call"
 msgid "Done"
 msgstr ""
 
-#: src/model/market/oanda.rs
+#: src/model/labels.rs
 msgctxt "Oanda environment"
 msgid "Live"
 msgstr ""
 
-#: src/model/market/oanda.rs
+#: src/model/labels.rs
 msgctxt "Oanda environment"
 msgid "Practice"
 msgstr ""

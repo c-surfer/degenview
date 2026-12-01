@@ -5,13 +5,12 @@
 //! tested against in-memory stores.
 
 use crate::i18n::tr;
-use crate::model::DataSource;
-use crate::model::market::oanda::OandaEnvironment;
-use crate::service::ProviderError;
+use crate::model::labels;
 use crate::service::keychain::api_keys::{
     AlpacaCredentials, AlpacaCredentialsStore, CoinMarketCapKeyStore, CredentialPair,
-    CredentialsStore, OandaCredentials, OandaCredentialsStore,
+    CredentialsStore, OandaCredentialsStore,
 };
+use crate::service::provider_message;
 use crate::service::surfer::{self, SurferKeyStore, SurferLicenseState};
 use crate::service::work_queue::{self, Pending};
 use crate::ui::icons::{self, Icon};
@@ -22,6 +21,9 @@ use crate::ui::settings::card::StatusMessage;
 use crate::ui::settings::connection_test::ConnectionTest;
 use crate::ui::settings::window::{card, section, status_message};
 use crate::ui::{kit, theme};
+use degenview_market::error::ProviderError;
+use degenview_market_core::DataSource;
+use degenview_market_core::market::oanda::{OandaCredentials, OandaEnvironment};
 use eframe::egui;
 
 pub type AlpacaForm = CredentialForm<AlpacaCredentials>;
@@ -161,7 +163,9 @@ impl<C: CredentialFormCopy> CredentialForm<C> {
         let credentials = self.credentials.clone();
         let tested = credentials.clone();
         self.test.start(tested, || {
-            work_queue::start_for(C::SOURCE, repaint, move || test(credentials))
+            work_queue::start_for(C::SOURCE, repaint.map(Into::into), move || {
+                test(credentials)
+            })
         });
     }
 
@@ -266,8 +270,9 @@ impl CmcForm {
         test: impl FnOnce() -> Result<(), ProviderError> + Send + 'static,
     ) {
         self.status = None;
-        self.test
-            .start((), || work_queue::SNAPSHOTS.start(repaint, test));
+        self.test.start((), || {
+            work_queue::SNAPSHOTS.start(repaint.map(Into::into), test)
+        });
     }
 
     /// Takes the connection test's answer when it has arrived.
@@ -355,7 +360,7 @@ impl SurferForm {
         }
         self.status = None;
         let license = self.license.trim().to_string();
-        self.test = Some(work_queue::SNAPSHOTS.start(ctx, move || test(license)));
+        self.test = Some(work_queue::SNAPSHOTS.start(ctx.map(Into::into), move || test(license)));
     }
 
     pub fn poll_test(&mut self, store: &SurferKeyStore) {
@@ -396,7 +401,7 @@ impl SurferForm {
 fn connection_status(outcome: Option<Result<(), ProviderError>>) -> StatusMessage {
     match outcome {
         Some(Ok(())) => StatusMessage::ok(tr!("Connection successful.")),
-        Some(Err(error)) => StatusMessage::error(error.to_string()),
+        Some(Err(error)) => StatusMessage::error(provider_message::message(&error)),
         None => StatusMessage::error(tr!("The connection test stopped unexpectedly.")),
     }
 }
@@ -530,7 +535,8 @@ pub fn oanda_body(ui: &mut egui::Ui, state: &mut ApiKeysState, store: &OandaCred
                 kit::segmented(
                     ui,
                     egui::Id::new("oanda-environment"),
-                    &OandaEnvironment::ALL.map(|environment| (environment, environment.label())),
+                    &OandaEnvironment::ALL
+                        .map(|environment| (environment, labels::oanda_environment(environment))),
                     &mut form.credentials.environment,
                 );
                 if form.credentials.environment != chosen {
@@ -646,7 +652,7 @@ pub fn coinmarketcap_body(
                 if form.is_testing() {
                     ui.add(LoadingIndicator::new().size(14.0));
                 } else if kit::sheet_button(ui, tr!("Test Connection"), false, true).clicked() {
-                    form.start_test(Some(ui.ctx()), crate::service::market::cmc::test_connection);
+                    form.start_test(Some(ui.ctx()), crate::service::cmc_test_connection);
                 }
                 open_button(
                     ui,
@@ -913,7 +919,10 @@ mod tests {
             "a new test clears the old message"
         );
         form.start_test(None, || {
-            Err(ProviderError::other("ignored: one test at a time"))
+            Err(ProviderError::refused(
+                degenview_market_core::DataSource::CoinMarketCap,
+                "ignored: one test at a time",
+            ))
         });
         wait_for_test(&mut form);
         assert!(!form.is_testing());
@@ -922,12 +931,16 @@ mod tests {
                 .eq([&StatusMessage::ok("Connection successful.")])
         );
 
-        form.start_test(None, || Err(ProviderError::other("Invalid API key")));
+        form.start_test(None, || {
+            Err(ProviderError::new(
+                degenview_market_core::DataSource::CoinMarketCap,
+                degenview_market::error::ErrorKind::Unauthorized,
+            ))
+        });
         wait_for_test(&mut form);
-        assert!(
-            form.statuses()
-                .eq([&StatusMessage::error("Invalid API key")])
-        );
+        assert!(form.statuses().eq([&StatusMessage::error(
+            "CoinMarketCap refused your API key. Check it in Settings"
+        )]));
 
         form.save(&cmc_store());
         assert!(
@@ -977,7 +990,7 @@ mod tests {
 
     #[test]
     fn surfer_saves_loads_and_removes_license() {
-        let _guard = crate::lock::lock(&crate::service::surfer::TEST_LICENSE_LOCK);
+        let _guard = degenview_market_core::lock::lock(&crate::service::surfer::TEST_LICENSE_LOCK);
         let store = surfer_store();
         let mut form = SurferForm::default();
         form.load(&store);
@@ -1012,7 +1025,7 @@ mod tests {
 
     #[test]
     fn surfer_connection_test_reports_success_and_error() {
-        let _guard = crate::lock::lock(&crate::service::surfer::TEST_LICENSE_LOCK);
+        let _guard = degenview_market_core::lock::lock(&crate::service::surfer::TEST_LICENSE_LOCK);
         let store = surfer_store();
         let mut form = SurferForm {
             license: "CS-TEST-KEY".into(),

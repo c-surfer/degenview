@@ -16,13 +16,13 @@ use super::state::{LoggedBar, RuntimeState, SecuritySite};
 use super::support::{ChartSpan, SecurityKey};
 use super::types::{BarFlags, RuntimeContext};
 use super::value::{RefKind, RuntimeValue};
-use crate::model::Kline;
-use crate::model::market::bucket::Grid;
 use crate::pine::builtins::array;
 use crate::pine::logs::LogRequest;
 use crate::pine::syntax::ast::{Argument, Expression, Statement};
 use crate::pine::syntax::token::{Diagnostic, DiagnosticCategory, SourceRange};
 use crate::pine::time;
+use degenview_market_core::Kline;
+use degenview_market_core::market::bucket::Grid;
 
 /// How many `request.*` expressions may contain one another.
 const SECURITY_NESTING_LIMIT: usize = 3;
@@ -3054,7 +3054,7 @@ x = result.price"#;
     }
 
     /// Serves the candles that open in `[start, end)` of the chart's span, as a provider with a time
-    /// range endpoint does (`MarketSource::fetch_klines_range`).
+    /// range endpoint does (`service::fetch_candles` with `Span::Between`).
     struct RangeProvider {
         candles: Vec<Kline>,
     }

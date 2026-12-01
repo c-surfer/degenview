@@ -820,8 +820,14 @@ mod tests {
     fn sync_drawings_mirrors_add_edit_remove_within_same_market_only() {
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(20);
-        let btc = crate::model::InstrumentId::new(crate::model::DataSource::Binance, "BTCUSDT");
-        let eth = crate::model::InstrumentId::new(crate::model::DataSource::Binance, "ETHUSDT");
+        let btc = degenview_market_core::InstrumentId::new(
+            degenview_market_core::DataSource::Binance,
+            "BTCUSDT",
+        );
+        let eth = degenview_market_core::InstrumentId::new(
+            degenview_market_core::DataSource::Binance,
+            "ETHUSDT",
+        );
         let c1 = workspace.force_add_chart_for(&btc, &ctx).chart_id;
         let c2 = workspace.force_add_chart_for(&btc, &ctx).chart_id;
         let c3 = workspace.force_add_chart_for(&eth, &ctx).chart_id;
@@ -872,7 +878,10 @@ mod tests {
     fn toggle_sync_drawings_merges_deduplicates_and_resolves_id_collisions() {
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(21);
-        let btc = crate::model::InstrumentId::new(crate::model::DataSource::Binance, "BTCUSDT");
+        let btc = degenview_market_core::InstrumentId::new(
+            degenview_market_core::DataSource::Binance,
+            "BTCUSDT",
+        );
         let c1 = workspace.force_add_chart_for(&btc, &ctx).chart_id;
         let c2 = workspace.force_add_chart_for(&btc, &ctx).chart_id;
 
@@ -914,7 +923,10 @@ mod tests {
     fn sync_drawings_mirrors_undo_and_redo() {
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(22);
-        let btc = crate::model::InstrumentId::new(crate::model::DataSource::Binance, "BTCUSDT");
+        let btc = degenview_market_core::InstrumentId::new(
+            degenview_market_core::DataSource::Binance,
+            "BTCUSDT",
+        );
         let c1 = workspace.force_add_chart_for(&btc, &ctx).chart_id;
         let c2 = workspace.force_add_chart_for(&btc, &ctx).chart_id;
         workspace.toggle_sync_drawings();
@@ -935,8 +947,14 @@ mod tests {
     fn sync_drawings_pulls_when_switching_chart_or_adding_new_chart() {
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(23);
-        let btc = crate::model::InstrumentId::new(crate::model::DataSource::Binance, "BTCUSDT");
-        let eth = crate::model::InstrumentId::new(crate::model::DataSource::Binance, "ETHUSDT");
+        let btc = degenview_market_core::InstrumentId::new(
+            degenview_market_core::DataSource::Binance,
+            "BTCUSDT",
+        );
+        let eth = degenview_market_core::InstrumentId::new(
+            degenview_market_core::DataSource::Binance,
+            "ETHUSDT",
+        );
         let c1 = workspace.force_add_chart_for(&btc, &ctx).chart_id;
         let c2 = workspace.force_add_chart_for(&eth, &ctx).chart_id;
 
@@ -951,7 +969,7 @@ mod tests {
 
         // Switching c2 to BTCUSDT pulls BTCUSDT drawings and next_drawing_id from c1.
         let btc_item = crate::model::watchlist::WatchlistInstrument::from_market(
-            crate::model::DataSource::Binance,
+            degenview_market_core::DataSource::Binance,
             "BTCUSDT",
             "BTCUSDT",
         );
@@ -1003,7 +1021,10 @@ mod tests {
     fn sync_drawings_never_lowers_next_drawing_id() {
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(25);
-        let btc = crate::model::InstrumentId::new(crate::model::DataSource::Binance, "BTCUSDT");
+        let btc = degenview_market_core::InstrumentId::new(
+            degenview_market_core::DataSource::Binance,
+            "BTCUSDT",
+        );
         let c1 = workspace.force_add_chart_for(&btc, &ctx).chart_id;
         let c2 = workspace.force_add_chart_for(&btc, &ctx).chart_id;
 
@@ -1047,7 +1068,10 @@ mod tests {
     fn undoing_market_switch_with_sync_drawings_pulls_peer_drawings_instead_of_overwriting_them() {
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(26);
-        let btc = crate::model::InstrumentId::new(crate::model::DataSource::Binance, "BTCUSDT");
+        let btc = degenview_market_core::InstrumentId::new(
+            degenview_market_core::DataSource::Binance,
+            "BTCUSDT",
+        );
         let c1 = workspace.force_add_chart_for(&btc, &ctx).chart_id;
         let c2 = workspace.force_add_chart_for(&btc, &ctx).chart_id;
         workspace.toggle_sync_drawings();
@@ -1056,7 +1080,7 @@ mod tests {
         assert_eq!(drawing_ids(&workspace, c2), [1]);
 
         let eth_item = crate::model::watchlist::WatchlistInstrument::from_market(
-            crate::model::DataSource::Binance,
+            degenview_market_core::DataSource::Binance,
             "ETHUSDT",
             "ETHUSDT",
         );
@@ -1083,7 +1107,10 @@ mod tests {
     fn toggle_sync_drawings_forgets_stale_undo_and_preserves_unreadable_ids() {
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(27);
-        let btc = crate::model::InstrumentId::new(crate::model::DataSource::Binance, "BTCUSDT");
+        let btc = degenview_market_core::InstrumentId::new(
+            degenview_market_core::DataSource::Binance,
+            "BTCUSDT",
+        );
         let c1 = workspace.force_add_chart_for(&btc, &ctx).chart_id;
         let c2 = workspace.force_add_chart_for(&btc, &ctx).chart_id;
 

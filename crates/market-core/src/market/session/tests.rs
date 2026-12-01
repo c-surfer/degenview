@@ -1,0 +1,102 @@
+use super::*;
+
+fn utc(year: i64, month: i64, date: i64, hour: i64, minute: i64) -> i64 {
+    days_from_civil(year, month, date) * DAY_MS + hour * HOUR_MS + minute * 60_000
+}
+
+#[test]
+fn the_offset_follows_the_us_clock_changes() {
+    // 2024: the second Sunday of March is the 10th, the first of November the 3rd.
+    assert_eq!(
+        nth_sunday(2024, 3, 2),
+        days_from_civil(2024, 3, 10),
+        "spring"
+    );
+    assert_eq!(
+        nth_sunday(2024, 11, 1),
+        days_from_civil(2024, 11, 3),
+        "autumn"
+    );
+    assert_eq!(eastern_offset_ms(utc(2024, 3, 10, 6, 59)), -5 * HOUR_MS);
+    assert_eq!(eastern_offset_ms(utc(2024, 3, 10, 7, 0)), -4 * HOUR_MS);
+    assert_eq!(eastern_offset_ms(utc(2024, 11, 3, 5, 59)), -4 * HOUR_MS);
+    assert_eq!(eastern_offset_ms(utc(2024, 11, 3, 6, 0)), -5 * HOUR_MS);
+}
+
+#[test]
+fn the_session_opens_at_half_past_nine_new_york_time() {
+    // 24 Nov 2026 is in standard time (13:30 UTC would be 08:30), 14:30 UTC is 09:30.
+    let winter = local_day(utc(2026, 11, 24, 15, 0));
+    assert_eq!(open_ms(winter), utc(2026, 11, 24, 14, 30));
+    assert_eq!(close_ms(winter), utc(2026, 11, 24, 21, 0));
+    // 9 Jul 2026 is in daylight time: 13:30 UTC.
+    let summer = local_day(utc(2026, 7, 9, 15, 0));
+    assert_eq!(open_ms(summer), utc(2026, 7, 9, 13, 30));
+    assert_eq!(close_ms(summer), utc(2026, 7, 9, 20, 0));
+}
+
+#[test]
+fn the_session_is_open_on_weekdays_from_the_open_to_the_close() {
+    let open = utc(2026, 11, 24, 14, 30);
+    assert!(!is_open(open - 1));
+    assert!(is_open(open));
+    assert!(is_open(utc(2026, 11, 24, 20, 59)));
+    assert!(!is_open(utc(2026, 11, 24, 21, 0)));
+    // Saturday 28 November 2026.
+    assert!(!is_open(utc(2026, 11, 28, 16, 0)));
+}
+
+#[test]
+fn the_new_york_day_is_not_the_utc_day() {
+    // 02:00 UTC on the 25th is 21:00 on the 24th in New York.
+    assert_eq!(
+        local_day(utc(2026, 11, 25, 2, 0)),
+        days_from_civil(2026, 11, 24)
+    );
+    assert_eq!(
+        local_day(utc(2026, 11, 25, 5, 0)),
+        days_from_civil(2026, 11, 25)
+    );
+}
+
+#[test]
+fn a_half_day_closes_at_one_new_york_time() {
+    // The day after Thanksgiving 2026, in standard time: 13:00 is 18:00 UTC.
+    let day = days_from_civil(2026, 11, 27);
+    assert_eq!(close_ms(day), utc(2026, 11, 27, 18, 0));
+    assert!(is_open(utc(2026, 11, 27, 17, 59)));
+    assert!(!is_open(utc(2026, 11, 27, 18, 0)));
+    // 3 July 2025, in daylight time.
+    assert_eq!(
+        close_ms(days_from_civil(2025, 7, 3)),
+        utc(2025, 7, 3, 17, 0)
+    );
+}
+
+#[test]
+fn the_half_days_are_the_exchanges() {
+    // 2019 to 2028: NYSE's calendar, and TradingView's corrections for NASDAQ:AAPL (read
+    // 2026-11-30), which leave out the two of 2020 and add 23 December 2027, which NYSE does not.
+    let expected = [
+        (2019, vec![(7, 3), (11, 29), (12, 24)]),
+        (2020, vec![(11, 27), (12, 24)]),
+        (2021, vec![(11, 26)]),
+        (2022, vec![(11, 25)]),
+        (2023, vec![(7, 3), (11, 24)]),
+        (2024, vec![(7, 3), (11, 29), (12, 24)]),
+        (2025, vec![(7, 3), (11, 28), (12, 24)]),
+        (2026, vec![(11, 27), (12, 24)]),
+        (2027, vec![(11, 26)]),
+        (2028, vec![(7, 3), (11, 24)]),
+    ];
+    for (year, dates) in expected {
+        let found: Vec<(i64, i64)> = (days_from_civil(year, 1, 1)..days_from_civil(year + 1, 1, 1))
+            .filter(|day| is_early_close(*day))
+            .map(|day| {
+                let (_, month, date) = civil_from_days(day);
+                (month, date)
+            })
+            .collect();
+        assert_eq!(found, dates, "{year}");
+    }
+}

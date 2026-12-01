@@ -17,13 +17,13 @@
 //!    - `effective_source()` returns pure Free Core again
 
 use super::*;
-use crate::model::Kline;
 use crate::model::pine::bundled;
 use crate::pine::compiler;
 use crate::pine::compiler::program::SymbolInfo;
 use crate::pine::syntax::token::{DiagnosticSeverity, Limits};
 use crate::service::keychain::api_keys::MemoryBackend;
 use crate::store::scripts::registry::LibraryRegistry;
+use degenview_market_core::Kline;
 use std::collections::HashMap;
 
 fn generate_test_bars(count: usize) -> Vec<Kline> {
@@ -64,7 +64,7 @@ impl Drop for StateGuard {
 
 #[test]
 fn test_surfer_end_to_end_lifecycle() {
-    let _lock = crate::lock::lock(&TEST_LICENSE_LOCK);
+    let _lock = degenview_market_core::lock::lock(&TEST_LICENSE_LOCK);
     let _guard = StateGuard;
     crypto::init_pro_pine_extension();
     set_cached_license_state(None);
