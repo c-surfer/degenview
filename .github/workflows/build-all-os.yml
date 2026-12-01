@@ -95,7 +95,9 @@ jobs:
 
   macos:
     name: Build macOS (arm64)
-    runs-on: macos-latest
+    # Pin the GA arm64 image: macos-latest now points at macOS 26, whose arm64
+    # runners keep cancelling this fork's jobs after 15 minutes in the queue.
+    runs-on: macos-15
     permissions:
       contents: read
     steps:
