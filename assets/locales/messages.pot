@@ -2328,8 +2328,8 @@ msgstr ""
 
 #: src/ui/market_flow/flow.rs
 msgid ""
-"Binance and Bybit spot and perpetual {asset}USDT. A market they do not list "
-"stays empty."
+"Binance and Bybit spot and perpetual {asset}USDT, and Bitvavo {asset}-EUR. A "
+"market they do not list stays empty."
 msgstr ""
 
 #: src/ui/market_flow/mod.rs
@@ -2349,6 +2349,10 @@ msgstr ""
 
 #: src/ui/chart/picker_kit/suggestions.rs
 msgid "Bitcoin price"
+msgstr ""
+
+#: src/model/watchlist/text.rs
+msgid "Bitvavo markets are written BASE-QUOTE, like BTC-EUR"
 msgstr ""
 
 #: src/model/tab/link/mod.rs
@@ -6724,10 +6728,6 @@ msgstr ""
 
 #: src/ui/chart/cmc_gauge.rs
 msgid "Extreme Greed"
-msgstr ""
-
-#: src/model/paper/mod.rs
-msgid "FX conversion from {from} to {to} is unavailable."
 msgstr ""
 
 #: src/mcp/state.rs
@@ -12100,7 +12100,19 @@ msgid "PAPER order canceled"
 msgstr ""
 
 #: src/model/paper/note.rs
+msgid ""
+"PAPER order for {symbol} canceled: it is priced in {quote}, which a {currency}"
+" account cannot book"
+msgstr ""
+
+#: src/model/paper/note.rs
 msgid "PAPER order modified"
+msgstr ""
+
+#: src/model/paper/note.rs
+msgid ""
+"PAPER position of {quantity} {symbol} removed with no profit or loss: it is "
+"priced in {quote}, which a {currency} account cannot book"
 msgstr ""
 
 #: src/model/paper/note.rs
@@ -12768,6 +12780,15 @@ msgstr ""
 msgid "Post {id}"
 msgstr ""
 
+#: src/ui/chart/card/header.rs
+#: src/ui/watchlist/sidebar/detail.rs
+msgid "Post-market"
+msgstr ""
+
+#: src/ui/watchlist/rows.rs
+msgid "Post-market {price} ({percent})"
+msgstr ""
+
 #: src/ui/alert/center.rs
 msgid "Posts to {count} webhook"
 msgid_plural "Posts to {count} webhooks"
@@ -12788,6 +12809,15 @@ msgstr ""
 
 #: src/ui/paper/account_sheet.rs
 msgid "Practice with simulated money."
+msgstr ""
+
+#: src/ui/chart/card/header.rs
+#: src/ui/watchlist/sidebar/detail.rs
+msgid "Pre-market"
+msgstr ""
+
+#: src/ui/watchlist/rows.rs
+msgid "Pre-market {price} ({percent})"
 msgstr ""
 
 #: src/ui/settings/about.rs
@@ -17506,7 +17536,9 @@ msgid "The number of the line the caret is on."
 msgstr ""
 
 #: src/ui/market_flow/book/mod.rs
-msgid "The order book follows the focused chart when it is on Binance or Bybit."
+msgid ""
+"The order book follows the focused chart when it is on Binance, Bybit or "
+"Bitvavo."
 msgstr ""
 
 #: src/model/paper/mod.rs
@@ -18214,6 +18246,18 @@ msgstr ""
 
 #: src/model/chart/kind.rs
 msgid "This market is drawn as a line"
+msgstr ""
+
+#: src/model/paper/mod.rs
+msgid ""
+"This market is priced in {quote} and the paper account is in {account}. Use a "
+"{needed} paper account to trade it."
+msgstr ""
+
+#: src/model/paper/mod.rs
+msgid ""
+"This market is priced in {quote}. There is no {quote} paper account, so it "
+"cannot be traded."
 msgstr ""
 
 #: src/model/session_stats/mod.rs
@@ -20819,10 +20863,11 @@ msgstr ""
 
 #: src/ui/market_flow/flow.rs
 msgid ""
-"{asset}USDT, spot and perpetual, on Binance and Bybit. Net flow is what takers"
-" bought minus what they sold: it says who was aggressive, not who was right. "
-"Figures marked partial, muted figures and faded bars cover only the time the "
-"sockets were connected: a trade from before is not in them."
+"{asset}USDT, spot and perpetual, on Binance and Bybit, and {asset}-EUR on "
+"Bitvavo, converted to dollars at the day's reference rate. Net flow is what "
+"takers bought minus what they sold: it says who was aggressive, not who was "
+"right. Figures marked partial, muted figures and faded bars cover only the "
+"time the sockets were connected: a trade from before is not in them."
 msgstr ""
 
 #: src/ui/alert/center.rs
@@ -22692,6 +22737,10 @@ msgstr ""
 msgid "{venue} could not give prices for {assets}. DegenView tries again later."
 msgstr ""
 
+#: src/ui/market_flow/flow.rs
+msgid "{venue} does not list this market."
+msgstr ""
+
 #: src/ui/portfolio/history_notice.rs
 msgid ""
 "{venue} has no daily prices for {assets}, so this history cannot value it."
@@ -22863,15 +22912,7 @@ msgid "− Row"
 msgstr ""
 
 #: src/ui/market_flow/book/state.rs
-msgid "≥ $100K"
-msgstr ""
-
-#: src/ui/market_flow/book/state.rs
-msgid "≥ $10K"
-msgstr ""
-
-#: src/ui/market_flow/book/state.rs
-msgid "≥ $1M"
+msgid "≥ {amount}"
 msgstr ""
 
 #: src/pine_studio/ai/review_view.rs
@@ -23313,6 +23354,16 @@ msgstr ""
 #: src/model/paper/note.rs
 msgctxt "order type in a sentence"
 msgid "StopLimit"
+msgstr ""
+
+#: src/ui/chart/card/paint.rs
+msgctxt "post-market price tag"
+msgid "Post"
+msgstr ""
+
+#: src/ui/chart/card/paint.rs
+msgctxt "pre-market price tag"
+msgid "Pre"
 msgstr ""
 
 #: src/model/chart/kind.rs
