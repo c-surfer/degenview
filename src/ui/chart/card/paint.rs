@@ -398,14 +398,14 @@ impl ChartCard {
             .checked_sub(2)
             .map(|before| candles[before].close);
         let color = colors.of(last, previous_close);
-        // Dashed, so the line that follows the price reads apart from the grid and the drawings.
+        // Dotted, so the line that follows the price reads apart from the grid and the drawings.
         canvas::horizontal(
             painter,
             (plot.left(), plot.right()),
             y,
             canvas::LineStyle {
-                stroke: Stroke::new(1.0, color.gamma_multiply(0.50)),
-                dash: crate::model::chart::kind::LineDash::Dashed,
+                stroke: Stroke::new(1.0, color.gamma_multiply(0.65)),
+                dash: crate::model::chart::kind::LineDash::Dotted,
             },
         );
         // The price stays on the line it is the price of; the countdown hangs under it, or over
