@@ -1029,10 +1029,6 @@ msgstr ""
 msgid "Add your Alpaca API key in Settings to see stock quotes"
 msgstr ""
 
-#: src/pine_studio/preview/market_picker.rs
-msgid "Add your Alpaca API keys in Settings."
-msgstr ""
-
 #: src/service/snapshot/providers/imgbb.rs
 msgid "Add your ImgBB API key in Settings ▸ Snapshots to share."
 msgstr ""
@@ -1048,10 +1044,6 @@ msgstr ""
 #: src/ui/fundamentals/message.rs
 msgid ""
 "Add your email under Settings ▸ SEC EDGAR to load earnings and filings."
-msgstr ""
-
-#: src/ui/chart/symbol_picker/notice.rs
-msgid "Add your free Alpaca API keys to search and chart US stocks."
 msgstr ""
 
 #: src/pine_studio/ai/host.rs
@@ -3796,6 +3788,10 @@ msgstr ""
 
 #: src/ui/watchlist/sidebar/menus.rs
 msgid "Collapse Section"
+msgstr ""
+
+#: src/ui/window/update_sheet/mod.rs
+msgid "Collapse all"
 msgstr ""
 
 #: src/ui/chart/buttons.rs
@@ -6611,6 +6607,10 @@ msgstr ""
 msgid "Expand Section"
 msgstr ""
 
+#: src/ui/window/update_sheet/mod.rs
+msgid "Expand all"
+msgstr ""
+
 #: src/ui/chart/buttons.rs
 msgid "Expand pane"
 msgstr ""
@@ -7439,6 +7439,10 @@ msgstr ""
 
 #: src/service/snapshot/providers/imgbb.rs
 msgid "Get an ImgBB API key"
+msgstr ""
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Get deeper stock history with Alpaca"
 msgstr ""
 
 #: src/ui/trade/order_sheet/mod.rs
@@ -10709,6 +10713,10 @@ msgstr ""
 msgid "No call stack"
 msgstr ""
 
+#: src/ui/window/update_sheet/mod.rs
+msgid "No changes you would notice."
+msgstr ""
+
 #: src/ui/chart/symbol_picker/detail/chart.rs
 msgid "No chart for this market"
 msgstr ""
@@ -11017,10 +11025,6 @@ msgstr ""
 #: src/pine_studio/library/empty_library.rs
 #: src/ui/chart/settings/scripts/mod.rs
 msgid "No scripts yet"
-msgstr ""
-
-#: src/ui/window/update_sheet/mod.rs
-msgid "No summary of changes is available for this version."
 msgstr ""
 
 #: src/ui/portfolio/empty.rs
@@ -11558,6 +11562,10 @@ msgstr ""
 msgid "Older half {older} · newer half {newer} · the halves differ"
 msgstr ""
 
+#: src/ui/window/update_sheet/mod.rs
+msgid "Older versions are not listed here."
+msgstr ""
+
 #: src/ui/chart/table_view.rs
 msgid "Oldest first"
 msgstr ""
@@ -11771,7 +11779,6 @@ msgstr ""
 
 #: src/pine_studio/ai/panel.rs
 #: src/pine_studio/preview/chart.rs
-#: src/pine_studio/preview/market_picker.rs
 #: src/ui/alert/center.rs
 #: src/ui/broker/panel.rs
 #: src/ui/chart/symbol_picker/notice.rs
@@ -16251,15 +16258,13 @@ msgid "Stocks & forex"
 msgstr ""
 
 #: src/ui/chart/symbol_picker/notice.rs
-msgid "Stocks could not be searched"
-msgstr ""
-
-#: src/pine_studio/preview/market_picker.rs
-msgid "Stocks need Alpaca market data"
+msgid ""
+"Stocks already work through Yahoo Finance. Free Alpaca API keys add years of "
+"intraday history and an official data feed."
 msgstr ""
 
 #: src/ui/chart/symbol_picker/notice.rs
-msgid "Stocks need an Alpaca key"
+msgid "Stocks could not be searched"
 msgstr ""
 
 #: src/ui/tradingview/words.rs
@@ -17681,6 +17686,10 @@ msgstr ""
 
 #: src/service/watchlist_quotes/engine.rs
 msgid "The provider returned no quote"
+msgstr ""
+
+#: src/ui/window/update_sheet/mod.rs
+msgid "The release notes could not be loaded."
 msgstr ""
 
 #: src/pine_studio/ai/mod.rs
@@ -21179,6 +21188,12 @@ msgid_plural "{count} fills"
 msgstr[0] ""
 msgstr[1] ""
 
+#: src/ui/window/update_sheet/mod.rs
+msgid "{count} fixed"
+msgid_plural "{count} fixed"
+msgstr[0] ""
+msgstr[1] ""
+
 #: src/ui/settings/mcp/clients.rs
 msgid "{count} granted permission held back by the maximum"
 msgid_plural "{count} granted permissions held back by the maximum"
@@ -21399,6 +21414,18 @@ msgstr[1] ""
 #: src/host/mcp/confirmation.rs
 msgid "{count} named order on “{account}”"
 msgid_plural "{count} named orders on “{account}”"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/window/update_sheet/mod.rs
+msgid "{count} new"
+msgid_plural "{count} new"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/window/update_sheet/mod.rs
+msgid "{count} new version"
+msgid_plural "{count} new versions"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -22169,10 +22196,12 @@ msgstr ""
 msgid "{name}() · {calls} calls"
 msgstr ""
 
+#: src/ui/kit/disclosure.rs
 #: src/ui/settings/brokers.rs
 msgid "{name}, collapsed"
 msgstr ""
 
+#: src/ui/kit/disclosure.rs
 #: src/ui/settings/brokers.rs
 msgid "{name}, expanded"
 msgstr ""

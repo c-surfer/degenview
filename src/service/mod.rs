@@ -33,7 +33,7 @@ use degenview_market::error::ProviderError;
 use degenview_market::venue::Venue;
 use degenview_market::venue::candles::{CandleRequest, Span};
 use degenview_market::venue::exchange::ExchangeVenue;
-use degenview_market::venue::search::SearchResult;
+use degenview_market::venue::search::{SearchResult, StockListing};
 use degenview_market_core::exchange::Exchange;
 use degenview_market_core::market::cmc::LatestReading;
 use degenview_market_core::market::oanda::OandaCredentials;
@@ -247,9 +247,22 @@ pub fn fetch_choices(
 /// Search one provider: its hits best first, as many as it keeps. The venue lists its markets and
 /// says what it looked for; which comes first is the app's to say (`discovery::rank`).
 pub fn search(source: DataSource, query: &str) -> Result<Vec<SearchResult>, ProviderError> {
-    Ok(discovery::rank::settle(
-        for_source(source).search().search_tickers(query)?,
-    ))
+    let hits = discovery::rank::settle(for_source(source).search().search_tickers(query)?);
+    discovery::names::remember_stock_companies(&hits);
+    Ok(hits)
+}
+
+/// What a stock source lists a US stock as, company and exchange, for a chart's header. Alpaca's
+/// reads the asset list searches use, so it may download it; Yahoo's is a search. Never from a
+/// frame.
+pub fn stock_listing(
+    source: DataSource,
+    ticker: &str,
+) -> Result<Option<StockListing>, ProviderError> {
+    match source {
+        DataSource::Yahoo => wiring::venues().yahoo.stock_listing(ticker),
+        _ => wiring::venues().alpaca.stock_listing(ticker),
+    }
 }
 
 /// Whether a provider can say which markets are busiest right now (Kalshi cannot).

@@ -96,7 +96,7 @@ pub enum WorkspaceAction {
     OpenWebhookSettings,
     /// Open Settings on the SEC EDGAR page (the watchlist's "Set up SEC EDGAR").
     OpenSecSettings,
-    /// Open Settings on the Alpaca page (the symbol picker's "Stocks need an Alpaca key" notice).
+    /// Open Settings on the Alpaca page (the symbol picker's "Get deeper stock history with Alpaca" notice).
     OpenAlpacaSettings,
     /// Open Settings on the Oanda page (the symbol picker's "Set up Oanda to search forex" notice).
     OpenOandaSettings,
@@ -248,6 +248,8 @@ pub struct ChartWorkspace {
     replay: ReplayState,
     watchlist: Arc<Mutex<WatchlistStore>>,
     quote_book: WatchlistQuoteBook,
+    /// What the stock charts are listed as, for their headers.
+    listings: chart::listing::StockListings,
     quote_coordinator: WatchlistQuoteCoordinator,
     /// The watchlist sidebar and what it asks of the tab.
     watchlist_pane: WatchlistPane,
@@ -394,6 +396,7 @@ impl ChartWorkspace {
             replay: ReplayState::default(),
             watchlist,
             quote_book,
+            listings: chart::listing::StockListings::default(),
             quote_coordinator,
             watchlist_pane: WatchlistPane::default(),
             market_flow: market_flow::MarketFlowPane::default(),
@@ -677,6 +680,7 @@ impl ChartWorkspace {
         }
         self.configure_broker_cards();
         self.sync_extended_quotes();
+        self.sync_stock_listings(&ctx);
         // First: egui closes a popup on Escape as it draws and leaves the key to whatever draws
         // after, so a menu must have taken the key before the rail and the grid are drawn.
         self.reserve_escape_for_favorites_menu(&ctx);

@@ -145,6 +145,17 @@
     outer variable's type, which is what runs. Not copied: TradingView refuses a use that does not
     type-check for both the loop's type and the variable's (we check the variable's), and `name[1]`
     on a `for ... in` name (CE10070).
+  - **`for row in matrix`** (TradingView, measured 2026-12-02; `tests/matrix_for_in.rs`) walks the
+    live matrix: the row count is read again before every step, and each row is copied into an
+    array of its own as its step starts (`row.set` leaves the matrix alone). `[i, row]` gives the
+    row index. Reassigning the matrix variable does not change what is walked.
+  - **`for x in array` walks the live array** (TradingView, measured 2026-12-02 on BINANCE:BTCUSDT
+    1W; `run_for_in`). The length is read again before every step: removing the element under the
+    cursor skips its successor (`[1,2,3,4,5]` removing `v <= 3` leaves `[2,4,5]`), an element
+    pushed meanwhile is visited, and `clear()` ends the loop. A snapshot loop made BigBeluga's
+    OrderFlow Volume S/R keep a different `topFlow`. Maps still refuse key changes (PINE4039).
+    The walked array is the one the loop started on, also if its variable is reassigned. Open:
+    TradingView's `array.slice()` is a window onto its parent, ours a copy.
   - **A call that reads no variable keeps its written name; a variable is held under its slot.**
     `call_binding::is_declared_call` says which, mirroring the chain's order: a builtin
     (`is_builtin_call`: `route_of`, plus the by-value names in `is_by_value`: `request.*`, `log.*`,
@@ -188,6 +199,16 @@
   and `strategy.long`/`strategy.short` are fine. Do not "fix" a quirk without compiling the case on
   TradingView first; a stricter rule breaks working scripts. When probing, compile every case with a
   fresh message timestamp: an earlier rule here was measured from stale ones and was wrong.
+- Number and list text (`builtins/number_format.rs`, TradingView-measured 2026-12-02):
+  `str.tostring` prints the shortest digits, rounded to ten fraction digits, and `1E21` from 1e21. `format.volume` is a whole
+  number below 1000 (halves away from zero), then `K`/`M`/`B`/`T` with up to three digits; the
+  suffix is picked before rounding (`999999.9` is `1000K`). `format.percent` does not multiply by
+  100. An array prints as `[a, b]`, every item with the same format, strings unquoted, `na` as
+  `NaN`. `str.format()`, `log.*()` and `array.join()` write array items differently (`message_item`): floats as
+  Java's `Double.toString` (`2.0`, `1.0E7`, all digits). Not copied: TradingView prints an empty
+  float array there as `[NaN]`. Open: it refuses `{0,number,...}` on an array (ours writes the
+  array), and `str.tostring(matrix)` prints one bracketed row per line (ours `NaN`). Open: a plain `{0}` number there should be grouped with up to three
+  digits (`1,234.568`), and `str.tostring` patterns should round halves up (`2.5` with `#` is `3`).
 - Comparisons (`runtime/operators.rs`, one `apply` for the interpreter, switch arms and constant
   folding): floats are equal when they are at most 1e-10 apart (`floats_equal`, absolute, whatever
   the magnitude) and every operator goes through it: `<` and `>` are false for equal floats, `<=` and
@@ -399,8 +420,20 @@
   `display` is warned.
   A value holds its input's declared type (`InputValue::typed`: a whole number for a float input
   is a float), in defaults, `options` and stored overrides alike. `CompiledProgram::input_sites`
-  maps each `input.*` call to its variable, from the same walk that builds the schema; never find
-  inputs a second way. Value overrides and edits: `pine::inputs::values`.
+  maps each `input.*` call to its id, from the same walk that builds the schema; never find
+  inputs a second way. Every call is a setting wherever it stands: a declaration's value (id = the
+  variable; `len#N` in an `if` or `switch` block, `len#fN` in the body of a function, loop or `once`: each
+  numbered among those of its name, so a function's never moves an `if`'s saved value), or inside
+  another expression (`plot(ta.sma(close, input.int(3, "Length")))`; id `input.int#N`, numbered
+  among the inline calls of its function, titled by `title`, else labelled `input.int`). A call
+  with no setting would read `na` silently, so none is left out. TradingView's rules for the call
+  (probed 2026-12-02): no `defval` is an error wherever the call stands (`PINE3010`, its words); an
+  input alone on a line of the script's own level is a syntax error (`PINE3049`), while alone in a
+  block, loop or function, or as a block's last line, it compiles. A library may not export a
+  function that contains an input call, directly or through a function it calls, or reads a variable
+  declared with an input (`PINE3076`, `declaration_rules::exported_inputs`; TradingView's words).
+  Settings are sorted by where their call is written (`InputCollector::sort_by_source`); a library's
+  call sites never match a setting (`Session::input_value` goes through `site_key`). Value overrides and edits: `pine::inputs::values`.
   `pine::inputs::points` pairs `input.time` / `input.price` into chart points; `confirm = true`
   and "Reset points" are in [Interactive inputs](../interactive-inputs.md).
 - `active`: compiled by `pine::inputs::activity` into `InputDefinition::active`, an expression over
@@ -442,6 +475,34 @@
 - A history offset may be a float, as on TradingView: the fraction is dropped toward zero
   (`close[1.9]` is `close[1]`, `close[-0.5]` is `close`). `ast::history_bars` is that rule; whatever
   reads an offset before a run (`call_binding/hoist.rs`, `reclaim/history_reads.rs`) uses it too.
+- Structures used for their value (`x = if …`, `switch`, `for`, `for … in`, `while`; measured on
+  TradingView 2026-12-01, `tests/loop_values.rs`). A block's value is its last line's, `na` when that
+  line has none, whatever came before. A reassignment, of a variable or an object's field, gives what
+  it stored. A loop's is that of the last pass which ran to the end of the body: a pass cut by
+  `break` or `continue` gives none.
+- Pine v6 has no `na` bool (measured 2026-12-01). A structure or function that gives a bool reads
+  `false` where it gives nothing: the type checker says which these are (`Checked::blanks`,
+  `ast::Blank`, per element for a tuple) and the runtime applies it. So do history before the first
+  bar, a new bool array or matrix, a key a bool map lacks, an unset bool field, `ta.change` (which says whether
+  it changed) and `ta.valuewhen` over a bool, and `request.security` of one before it has a value. Where the checker cannot
+  type the value (a builtin it has no type for, a library's function seen from the script that
+  imports it) it stays `na`. A last line that is a name of unknown type, an untyped parameter
+  most often, is decided when the call runs (`Blank::Dynamic`, `Session::finish_empty`): a bool
+  there makes the empty value `false`. A call of such a function as the last line of a structure
+  that did not run is a bool when an argument it hands to that parameter is (positional only; a
+  method's receiver is its first parameter, so `b.m(x)` hands `x` to the second). A comparison,
+  `and`, `or` and `not` are bools whatever their operands are, known or not. Known gaps, left at
+  `na`: a bool handed through a call chain (`g(f(true))` where `f` returns its parameter), through
+  a tuple, by name (`h(x = true)`), or as a default value of the parameter.
+- `var x = for …` (also `while`, `for … in`, `varip`) stops at the first pass that reaches the end of
+  its body, which fills the variable for good; until one does, the loop runs again on the next bar
+  (`Session::run_loop_initializer`). Any reassignment before that fills it too, `x := na` included. A loop deeper in the initializer (`var x = if …` holding it)
+  and `x := for …` run in full.
+- `break` and `continue` inside a structure used for its value leave or continue its loop at once;
+  the statement holding it does not happen (`Session::leave_value`; measured on TradingView
+  2026-12-01). Not copied: TradingView refuses a branch that *ends* in one (a void value,
+  `CE10098`/`CE10235`); DegenView runs it.
+- A value alone on a line (`PINE3048`) is refused at global scope only, as on TradingView.
 - Keep execution linear in bars and a tick independent of them: move `request.security` site state
   in and out, share function bodies with `Arc`. Benchmark: `PINE_CORPUS_BARS=5000
   PINE_CORPUS_REPORT=1`; ticks: the `ticks_after_*` workloads, whose two lengths should take the same

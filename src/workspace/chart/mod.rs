@@ -4,6 +4,7 @@ pub(in crate::workspace) mod collection;
 pub(in crate::workspace) mod context;
 mod drawing_sets;
 pub(in crate::workspace) mod extended;
+pub(in crate::workspace) mod listing;
 pub(in crate::workspace) mod live;
 pub(in crate::workspace) mod settings;
 pub(in crate::workspace) mod snapshot;
@@ -224,6 +225,7 @@ impl Chart {
             | DataSource::Bitvavo
             | DataSource::CoinGecko
             | DataSource::Alpaca
+            | DataSource::Yahoo
             | DataSource::Oanda => self.source.display_symbol(&self.symbol),
             DataSource::DexScreener => self.source.base_asset(&self.display_title()),
             DataSource::Polymarket | DataSource::Kalshi | DataSource::CoinMarketCap => {

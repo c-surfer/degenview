@@ -66,11 +66,15 @@ fn collect(shape: &Shape, out: &mut Drawn) {
                 .first()
                 .map_or(0.0, |section| section.format.font_id.size);
             // The centre of the text, which is where a label anchored on its middle sits.
-            out.texts.push((
-                text.pos + text.galley.size() / 2.0,
-                text.galley.text().to_owned(),
-                size,
-            ));
+            let centre = text.pos + text.galley.size() / 2.0;
+            // A bold label is its text drawn twice, a device pixel apart: one label.
+            let twin = out.texts.last().is_some_and(|(at, label, _)| {
+                label == text.galley.text() && at.y == centre.y && (centre.x - at.x).abs() <= 1.5
+            });
+            if !twin {
+                out.texts
+                    .push((centre, text.galley.text().to_owned(), size));
+            }
         }
         Shape::Mesh(mesh) => out.meshes.push(Arc::clone(mesh)),
         Shape::Rect(rect) => out.rects.push((rect.rect, rect.fill)),
@@ -462,7 +466,7 @@ fn every_axis_the_grid_can_draw_has_distinct_labels_with_the_same_places_below_o
                 for budget in [2, 3, 5, 8, 12] {
                     let minimum = low * 10f64.powi(exponent);
                     let maximum = minimum * (1.0 + span);
-                    let ticks = chart::canvas::price_ticks(minimum, maximum, false, budget);
+                    let ticks = ticks_for(minimum, maximum, budget);
                     if ticks.len() < 2 {
                         continue;
                     }
@@ -545,7 +549,7 @@ fn an_axis_through_zero_or_below_it_has_distinct_labels() {
                 for budget in [2, 4, 6, 10] {
                     let minimum = low * 10f64.powi(exponent);
                     let maximum = minimum + span * 10f64.powi(exponent);
-                    let ticks = chart::canvas::price_ticks(minimum, maximum, false, budget);
+                    let ticks = ticks_for(minimum, maximum, budget);
                     if ticks.len() < 2 {
                         continue;
                     }
@@ -714,7 +718,7 @@ fn the_vertical_grid_stands_on_the_time_labels() {
     let labels: Vec<f32> = drawn
         .texts
         .iter()
-        .filter(|(pos, text, _)| pos.y > rect.bottom() - 30.0 && text.contains(':'))
+        .filter(|(pos, text, _)| pos.y > rect.bottom() - 30.0 && is_time_label(text))
         .map(|(pos, ..)| pos.x)
         .collect();
     assert!(labels.len() >= 3, "{labels:?}");
@@ -810,13 +814,13 @@ fn the_scale_text_size_reaches_both_axes_and_widens_the_axis() {
                 if price {
                     pos.x > SIZE.x - 90.0 && text.parse::<f64>().is_ok()
                 } else {
-                    pos.y > rect_bottom - 40.0 && text.contains(':')
+                    pos.y > rect_bottom - 40.0 && is_time_label(text)
                 }
             })
             .map(|(_, _, size)| *size)
     };
-    assert_eq!(size_of(&small_drawn, true), Some(10.0));
-    assert_eq!(size_of(&small_drawn, false), Some(9.0));
+    assert_eq!(size_of(&small_drawn, true), Some(12.0));
+    assert_eq!(size_of(&small_drawn, false), Some(11.0));
     assert_eq!(size_of(&large_drawn, true), Some(16.0));
     assert_eq!(size_of(&large_drawn, false), Some(15.0));
     let _ = (small_pointer, large_pointer);
@@ -1164,8 +1168,8 @@ fn the_watermark_names_the_market_timeframe_and_source_and_sits_behind_the_candl
     let candle_at = shapes
         .iter()
         .position(|clipped| {
-            matches!(&clipped.shape, Shape::Rect(rect) if rect.fill == Color32::from_rgb(48, 209, 88)
-                || rect.fill == Color32::from_rgb(255, 69, 58))
+            matches!(&clipped.shape, Shape::Rect(rect) if rect.fill == Color32::from_rgb(8, 153, 129)
+                || rect.fill == Color32::from_rgb(242, 54, 69))
         })
         .expect("candles are drawn");
     let watermark_shape = order[watermark_at].0;
@@ -1491,8 +1495,8 @@ fn the_demonstration_marks_are_painted_over_the_chart_and_its_background() {
     let candle = shapes
         .iter()
         .rposition(|shape| {
-            matches!(shape, Shape::Rect(rect) if rect.fill == Color32::from_rgb(48, 209, 88)
-                || rect.fill == Color32::from_rgb(255, 69, 58))
+            matches!(shape, Shape::Rect(rect) if rect.fill == Color32::from_rgb(8, 153, 129)
+                || rect.fill == Color32::from_rgb(242, 54, 69))
         })
         .expect("candles are painted");
     assert!(
@@ -2168,7 +2172,7 @@ fn every_pane_gives_one_level_at_the_pointer_on_its_own_scale() {
             let (at, text, size) = tags
                 .first()
                 .unwrap_or_else(|| panic!("no tag for {value} at {y}"));
-            // Monospaced: a character is about 0.6 of the size.
+            // A character is at most about 0.6 of the size.
             let half = text.chars().count() as f32 * size * 0.6 / 2.0;
             assert!(
                 at.x - half >= plot.right() && at.x + half <= harness.size.x,
@@ -2532,7 +2536,7 @@ fn a_maximized_pane_stays_clear_of_the_header() {
             drawn
                 .texts
                 .iter()
-                .any(|(at, text, _)| at.y < top + HEADER + 24.0 && text.contains(':')),
+                .any(|(at, text, _)| at.y < top + HEADER + 24.0 && is_time_label(text)),
             "the time axis stays, under the header"
         );
         assert_eq!(
@@ -2579,7 +2583,7 @@ fn a_maximized_pane_leaves_the_time_axis_and_a_vanished_one_restores_the_chart()
     assert!(
         drawn.texts.iter().any(|(pos, text, _)| pos.y > rect.top()
             && pos.y < rect.top() + 40.0
-            && text.contains(':')),
+            && is_time_label(text)),
         "the time axis stays, at the top"
     );
     assert!(
@@ -2865,4 +2869,36 @@ fn every_drawing_and_label_survives_a_card_of_any_size() {
             }
         }
     }
+}
+
+/// The labelled prices between `minimum` and `maximum` on a plot with room for about `budget`
+/// labels, which is how many 30 point gaps it holds.
+fn ticks_for(minimum: f64, maximum: f64, budget: usize) -> Vec<f64> {
+    let height = budget as f32 * 30.0;
+    let y = |price: f64| (f64::from(height) * (maximum - price) / (maximum - minimum)) as f32;
+    degenview_chart_core::axis::price::marks(&degenview_chart_core::axis::price::PriceAxis {
+        top: maximum,
+        bottom: minimum,
+        height,
+        min_gap: 30.0,
+        decimals: None,
+        logarithmic: false,
+        y: &y,
+    })
+    .into_iter()
+    .map(|mark| mark.value)
+    .collect()
+}
+
+/// Whether `text` reads as a label of the time axis: a time, a day of the month, a month or a year.
+/// Which of them a zoom shows is the axis' own rule; a price has a point, a comma or a sign.
+pub(super) fn is_time_label(text: &str) -> bool {
+    text.contains(':')
+        || text
+            .parse::<u32>()
+            .is_ok_and(|number| number <= 31 || (1970..3000).contains(&number))
+        || [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ]
+        .contains(&text)
 }
