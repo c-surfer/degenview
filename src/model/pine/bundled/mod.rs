@@ -325,7 +325,7 @@ pub static ALL: [BundledIndicator; 22] = [
     ),
     indicator!(
         "surfer-rsi",
-        tr_noop!("[Surfer] RSI v1"),
+        tr_noop!("[s]RSI"),
         Momentum,
         false,
         tr_noop!("RSI oscillator with Stochastic, ATR Stop-Loss, and Pro Clouds & Divergences."),
@@ -545,7 +545,7 @@ mod tests {
             for plot in &output.plots {
                 if !plot.values.iter().any(|value| value.is_some())
                     && !indicator.name.msgid().contains("Fractals")
-                    && !indicator.name.msgid().contains("Surfer")
+                    && indicator.id != "surfer-rsi"
                 {
                     problems.push(format!(
                         "{}: plot {:?} has no values",
@@ -562,7 +562,7 @@ mod tests {
     fn surfer_rsi_effective_source_pro_behavior() {
         let surfer = find("surfer-rsi").expect("surfer-rsi must be registered");
         assert_eq!(surfer.id, "surfer-rsi");
-        assert_eq!(surfer.name.msgid(), "[Surfer] RSI v1");
+        assert_eq!(surfer.name.msgid(), "[s]RSI");
         assert!(!surfer.overlay);
 
         // When pro is not active, effective_source() matches source exactly

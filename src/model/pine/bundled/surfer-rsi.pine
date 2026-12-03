@@ -1,10 +1,10 @@
 //@version=6
-indicator('[Surfer] RSI v1', shorttitle = '[s] RSI v1', overlay = false, max_bars_back=700, max_lines_count=500, max_labels_count=500, max_boxes_count = 500)
+indicator('[s]RSI', shorttitle = '[s]RSI', overlay = false, max_bars_back=700, max_lines_count=500, max_labels_count=500, max_boxes_count = 500)
 
 //================ INPUT GROUPS ================
 group0="################## On-off indicators ##################"
 group9="############### Trashhold ###############"
-group1="############### Cloud (MRC) ###############"
+group1="############### Overbought/Oversold Clouds ###############"
 group3="############### RSI Settings ###############"
 group4="############### RSI BUY/SELL ###############"
 group8="############### Stochastic ###############"

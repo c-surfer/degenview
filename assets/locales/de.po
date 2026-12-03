@@ -21262,8 +21262,8 @@ msgstr "Sync drawings across all charts"
 msgid "Sync drawings across charts"
 msgstr "Sync drawings across charts"
 
-msgid "[Surfer] RSI v1"
-msgstr "[Surfer] RSI v1"
+msgid "[s]RSI"
+msgstr "[s]RSI"
 
 
 msgid ""
@@ -21279,13 +21279,15 @@ msgstr ""
 "RSI oscillator with Stochastic, ATR Stop-Loss, and Pro Clouds & Divergences."
 
 msgid ""
-"Without a license, the [Surfer] RSI indicator operates in basic mode (RSI + "
-"Stochastic + ATR). A valid license unlocks Clouds (MRC), MTF Background, Extra"
-" Signals, and Divergence Validation."
+"Without a license, the [s]RSI indicator operates in basic mode (RSI + "
+"Stochastic + ATR). A valid license unlocks Overbought/Oversold Clouds, "
+"MTF Background, Extra Signals, and Divergence Validation."
 msgstr ""
-"Without a license, the [Surfer] RSI indicator operates in basic mode (RSI + "
-"Stochastic + ATR). A valid license unlocks Clouds (MRC), MTF Background, Extra"
-" Signals, and Divergence Validation."
+"Ohne Lizenz arbeitet der [s]RSI-Indikator im Basismodus (RSI + "
+"Stochastic + ATR). Eine gültige Lizenz schaltet Wolken für "
+"überkaufte/überverkaufte Bereiche, MTF-Hintergrund, Extrasignale und "
+"Divergenzvalidierung frei."
+
 #: src/ui/chart/settings/events.rs
 msgid "A D on each day the shares first trade without a dividend."
 msgstr "Ein D an jedem Tag, an dem die Aktie erstmals ohne Dividende gehandelt wird."

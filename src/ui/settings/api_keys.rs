@@ -752,7 +752,7 @@ pub fn surfer_body(ui: &mut egui::Ui, state: &mut ApiKeysState, store: &SurferKe
         theme::text_secondary(),
         tr!("About Surfer PRO"),
         Some(tr!(
-            "Without a license, the [Surfer] RSI indicator operates in basic mode (RSI + Stochastic + ATR). A valid license unlocks Clouds (MRC), MTF Background, Extra Signals, and Divergence Validation."
+            "Without a license, the [s]RSI indicator operates in basic mode (RSI + Stochastic + ATR). A valid license unlocks Overbought/Oversold Clouds, MTF Background, Extra Signals, and Divergence Validation."
         )),
         None,
     );

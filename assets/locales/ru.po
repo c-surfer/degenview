@@ -22795,11 +22795,19 @@ msgstr "Лицензия индикатора Surfer PRO и подключени
 msgid "Sync drawings across charts"
 msgstr "Синхронизация рисунков на всех графиках"
 
-msgid "Without a license, the [Surfer] RSI indicator operates in basic mode (RSI + Stochastic + ATR). A valid license unlocks Clouds (MRC), MTF Background, Extra Signals, and Divergence Validation."
-msgstr "Без лицензии индикатор [Surfer] RSI работает в базовом режиме (RSI + Stochastic + ATR). Валидная лицензия открывает Облака (MRC), MTF Background, Экстра-сигналы и валидацию дивергенций."
+msgid ""
+"Without a license, the [s]RSI indicator operates in basic mode (RSI + "
+"Stochastic + ATR). A valid license unlocks Overbought/Oversold Clouds, "
+"MTF Background, Extra Signals, and Divergence Validation."
+msgstr ""
+"Без лицензии индикатор [s]RSI работает в базовом режиме (RSI + "
+"Stochastic + ATR). Валидная лицензия открывает Облака "
+"перекупленности/перепроданности, MTF Background, Экстра-сигналы и "
+"валидацию дивергенций."
 
-msgid "[Surfer] RSI v1"
-msgstr "[Surfer] RSI v1"
+
+msgid "[s]RSI"
+msgstr "[s]RSI"
 
 msgid "Icon style"
 msgstr "Стиль иконок"

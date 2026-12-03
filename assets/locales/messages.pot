@@ -1269,6 +1269,7 @@ msgid "All outcomes"
 msgstr ""
 
 #: src/ui/drawing/properties/visibility.rs
+#: src/ui/workspace/toolbar.rs
 msgid "All timeframes"
 msgstr ""
 
@@ -20036,9 +20037,9 @@ msgstr ""
 
 #: src/ui/settings/api_keys.rs
 msgid ""
-"Without a license, the [Surfer] RSI indicator operates in basic mode (RSI + "
-"Stochastic + ATR). A valid license unlocks Clouds (MRC), MTF Background, Extra"
-" Signals, and Divergence Validation."
+"Without a license, the [s]RSI indicator operates in basic mode (RSI + "
+"Stochastic + ATR). A valid license unlocks Overbought/Oversold Clouds, MTF "
+"Background, Extra Signals, and Divergence Validation."
 msgstr ""
 
 #: src/ui/portfolio/cmc_import.rs
@@ -20288,7 +20289,7 @@ msgid "Zooming one chart adjusts the others."
 msgstr ""
 
 #: src/model/pine/bundled/mod.rs
-msgid "[Surfer] RSI v1"
+msgid "[s]RSI"
 msgstr ""
 
 #: src/ui/settings/mcp/security.rs
@@ -22677,6 +22678,7 @@ msgid ""
 msgstr ""
 
 #: src/ui/chart/card/frame.rs
+#: src/ui/chart/card/mod.rs
 msgid "{timeframe} · {source}"
 msgstr ""
 

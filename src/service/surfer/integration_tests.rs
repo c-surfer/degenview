@@ -80,7 +80,7 @@ fn test_surfer_end_to_end_lifecycle() {
         .expect("Индикатор 'surfer-rsi' должен быть зарегистрирован в каталоге bundled::ALL");
 
     assert_eq!(indicator.id, "surfer-rsi");
-    assert_eq!(indicator.name.msgid(), "[Surfer] RSI v1");
+    assert_eq!(indicator.name.msgid(), "[s]RSI");
     assert!(
         !indicator.overlay,
         "Surfer RSI должен быть осциллятором (overlay = false)"
