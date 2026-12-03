@@ -232,18 +232,30 @@ fn left_items(input: &ToolbarInput) -> Vec<Item> {
             .on_click(ToolbarAction::CompareSymbol),
     ));
     items.push(Item::Separator);
-    // The timeframe button, whose popover lists the presets and the pinned ones, and the
-    // favorites.
-    items.extend(
-        timeframe_picker::bar_buttons(
-            input.timeframe,
-            input.favorites,
-            Menu::Timeframe,
-            ToolbarAction::SetTimeframe,
-        )
-        .into_iter()
-        .map(Item::Button),
+    // The favorites, then the timeframe button whose popover lists the presets and the pinned
+    // ones. A star lit here is the timeframe the chart is on, so the button shows the name only
+    // when it is not starred: the current timeframe reads exactly once.
+    let mut timeframe_buttons = timeframe_picker::bar_buttons(
+        input.timeframe,
+        input.favorites,
+        Menu::Timeframe,
+        ToolbarAction::SetTimeframe,
     );
+    let mut picker = timeframe_buttons.remove(0);
+    if input.favorites.contains(&input.timeframe) {
+        picker.label = None;
+        picker.min_width = 0.0;
+        picker.compact = true;
+        picker.tip = tr!("All timeframes").to_owned();
+        // Its star now carries the name, so it must not give way on a crowded bar.
+        for favorite in &mut timeframe_buttons {
+            if favorite.action == Some(ToolbarAction::SetTimeframe(input.timeframe)) {
+                favorite.optional = false;
+            }
+        }
+    }
+    timeframe_buttons.push(picker);
+    items.extend(timeframe_buttons.into_iter().map(Item::Button));
     items.push(Item::Separator);
     let indicators_tip = if input.chart.is_some_and(|chart| !chart.indicators) {
         tr!("Indicators: this chart takes none")
@@ -959,24 +971,43 @@ mod tests {
 
     #[test]
     fn favorites_give_way_before_any_other_button() {
+        // The fixture's chart is on 1D, and the bar keeps that star: it carries the name.
+        let current = Timeframe::DAY_1;
+        let others = Timeframe::PRESETS
+            .iter()
+            .copied()
+            .filter(|timeframe| *timeframe != current)
+            .collect::<Vec<_>>();
         for width in [960.0_f32, 1100.0, 1300.0, 1600.0] {
             let (shown, rest) = favorites_and_the_rest(&Timeframe::PRESETS, width);
             let (_, without) = favorites_and_the_rest(&[], width);
             assert_eq!(rest, without, "a favorite cost a button at {width}");
+            assert!(
+                shown.contains(&current),
+                "the current timeframe keeps its star at {width}"
+            );
+            let kept = shown
+                .iter()
+                .filter(|timeframe| **timeframe != current)
+                .count();
             assert_eq!(
-                shown,
-                Timeframe::PRESETS[..shown.len()],
-                "the first favorites stay at {width}"
+                shown
+                    .iter()
+                    .copied()
+                    .filter(|timeframe| *timeframe != current)
+                    .collect::<Vec<_>>(),
+                others[..kept],
+                "the other favorites stay in order, the last giving way first, at {width}"
             );
         }
         let few = [Timeframe::MINUTE_15, Timeframe::HOUR_4, Timeframe::DAY_1];
         assert_eq!(favorites_and_the_rest(&few, 1600.0).0, few);
     }
 
-    /// The popover hangs from the timeframe button: it has to stay that button, in that place,
-    /// while stars come and go.
+    /// The popover stays open while stars come and go. The button sits after the favorites, so
+    /// the popover may re-anchor instead of staying put; what matters is that it stays readable.
     #[test]
-    fn the_timeframe_picker_stays_open_and_put_while_favorites_change() {
+    fn the_timeframe_picker_stays_open_while_favorites_change() {
         let ctx = egui::Context::default();
         let mut time = 0.0;
         let mut frame = |favorites: &[Timeframe], events: Vec<egui::Event>| {
@@ -1006,7 +1037,7 @@ mod tests {
                 });
             (egui::Popup::is_any_open(&ctx), chip)
         };
-        let (at, _) = timeframe_button(&input(&[], true), 1600.0);
+        let at = timeframe_button(&input(&[], true), 1600.0).0;
         let click = |pressed| egui::Event::PointerButton {
             pos: at,
             button: egui::PointerButton::Primary,
@@ -1023,8 +1054,9 @@ mod tests {
         let both = [Timeframe::MINUTE_15, Timeframe::HOUR_4];
         for favorites in [&both[..1], &both[..], &[]] {
             frame(favorites, vec![]);
-            frame(favorites, vec![]);
-            assert_eq!(frame(favorites, vec![]), (true, start), "{favorites:?}");
+            let (open, chip) = frame(favorites, vec![]);
+            assert!(open, "the picker closed when {favorites:?} were starred");
+            assert!(chip.is_some(), "the popover is drawn with {favorites:?}");
         }
     }
 
@@ -1102,6 +1134,52 @@ mod tests {
             let (_, narrow) = timeframe_button(&input, width);
             assert_eq!(narrow, wide, "at {width}");
         }
+    }
+
+    /// The stars come first and the picker last; the picker names the timeframe only when no
+    /// star does, so the current timeframe reads once.
+    #[test]
+    fn the_timeframe_picker_comes_last_and_names_the_timeframe_only_when_it_is_not_starred() {
+        fn shown(favorites: &[Timeframe], current: Timeframe) -> Vec<Button> {
+            let layouts: Vec<(u64, String)> = Vec::new();
+            let mut data = input(&layouts, true);
+            data.timeframe = current;
+            data.favorites = favorites;
+            left_items(&data)
+                .into_iter()
+                .filter_map(|item| match item {
+                    Item::Button(button)
+                        if button.menu == Some(Menu::Timeframe)
+                            || matches!(button.action, Some(ToolbarAction::SetTimeframe(_))) =>
+                    {
+                        Some(button)
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+        let current = Timeframe::MINUTE_15;
+        let starred = [Timeframe::MINUTE_15, Timeframe::HOUR_4];
+        let buttons = shown(&starred, current);
+        assert_eq!(buttons.len(), 3, "two stars and the picker");
+        let picker = buttons.last().expect("the picker");
+        assert!(
+            picker.menu == Some(Menu::Timeframe),
+            "the picker comes last"
+        );
+        assert!(
+            picker.label.is_none(),
+            "the star already names the timeframe"
+        );
+
+        let buttons = shown(&starred[1..], current);
+        let picker = buttons.last().expect("the picker");
+        assert!(picker.menu == Some(Menu::Timeframe));
+        assert_eq!(picker.label.as_deref(), Some("15m"), "the picker names it");
+
+        let buttons = shown(&[], current);
+        assert_eq!(buttons.len(), 1, "the picker alone");
+        assert_eq!(buttons[0].label.as_deref(), Some("15m"));
     }
 
     /// One frame of the bar with `events`, run on `ctx` at `time`.

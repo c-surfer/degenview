@@ -68,8 +68,9 @@ for every tab kind's bar, since they all go through `kit::bar::show`.
 Left to right: symbol (the focused chart's market, opens the [symbol picker](symbol-picker.md)) and a
 ⊕ beside it that compares another market (the same picker in Compare mode as the chart settings'
 Compare page, `open_compare_picker`; disabled where a chart cannot take one) |
-timeframe dropdown (one button, the current timeframe and a chevron that
-turns up while the picker is open) and one button per favorite timeframe | Indicators | chart type | Replay, Alert | Undo, Redo. Right end, from the edge inwards: watchlist toggle, Market flow toggle | Pine Studio, Portfolio |
+timeframe favorites (one compact button each, the current one lit) and then the
+timeframe dropdown (a chevron that turns up while the picker is open; it
+carries the current timeframe's name only when that timeframe is not starred) | Indicators | chart type | Replay, Alert | Undo, Redo. Right end, from the edge inwards: watchlist toggle, Market flow toggle | Pine Studio, Portfolio |
 snapshot menu, chart settings | layout menu.
 
 - Every button is a `Button` (id, glyph, label, tooltip, enabled, lit, action). `measure` lays the
@@ -91,9 +92,9 @@ snapshot menu, chart settings | layout menu.
 
 `ui/kit/timeframe_picker/`, shared by this bar and Pine Studio's. `bar_buttons` (`buttons.rs`) makes
 the controls both bars show: the picker button, then a compact `optional` button per favorite (the
-current one lit; a click charts it). The picker button is first and stays the same widget whatever is
-starred, because its popover hangs from it (while there are favorites it has a minimum width, so
-they hold still when the current timeframe's name changes). The button opens a popover under it
+current one lit; a click charts it). This bar puts the picker last, after the favorites, and drops its
+label while the current timeframe is starred, so the current timeframe reads once; the favorites give
+way as before. The picker owns the popover, which follows it as stars come and go. The button opens a popover under it
 (`kit::menu_frame`, as wide as four chips: chip width comes from the widest label or what the footer
 hints need, never a literal) and reports a `TimeframePick`; the caller applies it. The timeframe stays
 one per tab: `Chart` is `ToolbarAction::SetTimeframe` (`reload_for_timeframe`, then Tab Linking's
