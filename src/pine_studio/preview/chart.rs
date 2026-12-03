@@ -27,7 +27,9 @@ pub fn chart(
     cmds: &RefCell<Vec<Cmd>>,
 ) {
     let area = ui.max_rect();
-    ui.painter().rect_filled(area, 0.0, theme::background());
+    // Match the preview backdrop to the chart surface (#141A1C in the dark theme), so the inset
+    // around the chart does not read as a second, tinted background.
+    ui.painter().rect_filled(area, 0.0, theme::chart_surface());
     preview.source_changed(input);
     preview.maybe_apply(input);
 

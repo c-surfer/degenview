@@ -109,20 +109,6 @@ pub fn solid(color: Color32) -> LineStyle {
     }
 }
 
-/// `a` moved `t` of the way to `b`.
-fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let channel = |from: u8, to: u8| {
-        (f32::from(from) + (f32::from(to) - f32::from(from)) * t)
-            .round()
-            .clamp(0.0, 255.0) as u8
-    };
-    Color32::from_rgb(
-        channel(a.r(), b.r()),
-        channel(a.g(), b.g()),
-        channel(a.b(), b.b()),
-    )
-}
-
 /// The theme colours a canvas leaves to the theme.
 #[derive(Clone, Copy, Debug)]
 pub struct ThemeColors {
@@ -131,8 +117,6 @@ pub struct ThemeColors {
     pub text: Color32,
     pub border: Color32,
     pub ink: Color32,
-    /// How far the default gradient's bottom leans towards the accent.
-    pub gradient_tint: f32,
 }
 
 impl ThemeColors {
@@ -143,7 +127,6 @@ impl ThemeColors {
             text: theme::text_secondary(),
             border: theme::border(),
             ink: theme::ink(22),
-            gradient_tint: theme::pick_value(0.16, 0.10),
         }
     }
 }
@@ -160,11 +143,9 @@ impl CanvasStyle {
             BackgroundMode::Solid => Fill::Solid(background.solid.map_or(surface, rgba)),
             BackgroundMode::Gradient => Fill::Gradient {
                 top: background.top.map_or(surface, rgba),
-                // The surface leaning towards the accent: a visible but quiet gradient.
-                bottom: background.bottom.map_or_else(
-                    || mix(surface, theme::SYSTEM_ACCENT, colors.gradient_tint),
-                    rgba,
-                ),
+                // Both stops start on the chart surface, so the default gradient is flat and
+                // the settings sheet shows #141A1C in both colour wells.
+                bottom: background.bottom.map_or(surface, rgba),
             },
         };
         let grid = colors.grid;
@@ -452,7 +433,6 @@ mod tests {
             text: Color32::from_rgb(152, 152, 157),
             border: Color32::from_rgb(44, 53, 57),
             ink: Color32::from_white_alpha(22),
-            gradient_tint: 0.16,
         }
     }
 
@@ -463,7 +443,6 @@ mod tests {
             text: Color32::from_rgb(110, 110, 115),
             border: Color32::from_rgb(208, 209, 213),
             ink: Color32::from_black_alpha(22),
-            gradient_tint: 0.10,
         }
     }
 
@@ -527,7 +506,7 @@ mod tests {
             CanvasStyle::resolve(&canvas).fill,
             Fill::Solid(Color32::from_rgb(9, 9, 9))
         );
-        // Unset stops default to the surface and a tint of it.
+        // Both unset stops default to the same chart surface.
         canvas.background = crate::model::chart::canvas::BackgroundAppearance {
             mode: BackgroundMode::Gradient,
             ..Default::default()
@@ -536,7 +515,21 @@ mod tests {
             panic!("a gradient");
         };
         assert_eq!(top, theme::chart_surface());
-        assert_ne!(bottom, top);
+        assert_eq!(bottom, top);
+    }
+
+    #[test]
+    fn a_default_gradient_uses_the_dark_surface_in_both_stops() {
+        let mut canvas = ChartCanvas::default();
+        canvas.background.mode = BackgroundMode::Gradient;
+        let surface = Color32::from_rgb(20, 26, 28); // #141A1C
+        assert_eq!(
+            CanvasStyle::resolve_with(&canvas, dark()).fill,
+            Fill::Gradient {
+                top: surface,
+                bottom: surface,
+            }
+        );
     }
 
     #[test]
