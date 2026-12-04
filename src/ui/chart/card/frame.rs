@@ -9,7 +9,7 @@
 
 use super::events::Placed as PlacedEvent;
 use super::overlays::OverlayFrame;
-use super::scripts::shows_values;
+use super::scripts::{PANE_INSET, shows_values};
 use super::*;
 use crate::i18n::tr;
 use crate::model::chart::canvas::PaneHeights;
@@ -325,7 +325,7 @@ impl ChartCard {
                     widest = widest.max(measure(&text));
                 }
                 for (pane_rect, (_, pine)) in pane_rects.iter().zip(&pane_outputs) {
-                    let height = (pane_rect.height() - 16.0).max(0.0);
+                    let height = (pane_rect.height() - 2.0 * PANE_INSET).max(0.0);
                     for (_, label, bold) in pane_labels(
                         pine,
                         view.visible,

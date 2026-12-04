@@ -442,12 +442,19 @@ pub(super) fn pane_labels(
         .collect()
 }
 
+/// Points a script pane leaves above and below its values, for the outermost axis labels.
+pub(super) const PANE_INSET: f32 = 6.0;
+
+/// Share of a pane's value range padded above and below: 0.5%, not the 10% a price chart uses.
+/// The oscillator then fills the pane instead of collapsing into a thin band in its middle.
+const PANE_VALUE_PADDING: f64 = 0.005;
+
 /// The part of a script pane its values are drawn in: top and bottom leave just enough room for
 /// the outermost axis labels.
 pub(super) fn pane_plot(price_plot: Rect, pane: Rect) -> Rect {
     Rect::from_min_max(
-        Pos2::new(price_plot.left(), pane.top() + 5.0),
-        Pos2::new(price_plot.right(), pane.bottom() - 5.0),
+        Pos2::new(price_plot.left(), pane.top() + PANE_INSET),
+        Pos2::new(price_plot.right(), pane.bottom() - PANE_INSET),
     )
 }
 
@@ -473,13 +480,13 @@ fn pane_range(
     use crate::ui::pine::geometry::{
         label_room, marker_room, pane_domain, shown_labels, shown_markers,
     };
-    const PADDING: f64 = 0.1;
-    let (low, high) = pane_domain(pine, visible, shown, PADDING);
+    let (low, high) = pane_domain(pine, visible, shown, PANE_VALUE_PADDING);
     let room = marker_room(shown_markers(pine, visible), slot)
         .max(label_room(shown_labels(pine, visible), slot));
     let (above, below) = room_shares(room, height);
     // The room gives way as on the price axis, here the padding being the margins.
-    let spare = chart::canvas::MARKER_ROOM_SHARE * (1.0 - 2.0 * PADDING / (1.0 + 2.0 * PADDING));
+    let spare = chart::canvas::MARKER_ROOM_SHARE
+        * (1.0 - 2.0 * PANE_VALUE_PADDING / (1.0 + 2.0 * PANE_VALUE_PADDING));
     let fit = (spare / (above + below)).min(1.0);
     let (above, below) = (above * fit, below * fit);
     let total = (high - low) / (1.0 - above - below);

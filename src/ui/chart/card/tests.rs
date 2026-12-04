@@ -270,9 +270,9 @@ fn a_script_panes_scale_makes_room_for_its_markers() {
         };
         super::scripts::pane_scale(&pine, visible, &[], plot, 6.0).y(20.0)
     };
-    // Half of a huge square and 3 points, past the usual padding on each side.
+    // Half of a huge square, plus the fork's thin padding (0.5% of the value range).
     let roomy = under_top(MarkerLocation::Absolute);
-    assert!(roomy > 28.5 + 10.0, "{roomy}");
+    assert!(roomy > 28.5, "the huge marker still fits: {roomy}");
     // A marker on the margin line grows inwards and asks for nothing more.
     assert_eq!(under_top(MarkerLocation::Top), roomy);
     // One hanging off a bar asks for its room, as on the chart.

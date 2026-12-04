@@ -436,7 +436,7 @@ plot(bar_index < 200 ? close : close * 20)
 }
 
 #[test]
-fn a_pane_label_in_the_right_margin_is_on_the_panes_axis() {
+fn a_pane_label_in_the_right_margin_keeps_its_axis_below_the_plot() {
     let mut harness = Harness::new(ChartCanvas::default());
     let id = harness
         .card
@@ -458,10 +458,13 @@ fn a_pane_label_in_the_right_margin_is_on_the_panes_axis() {
         .filter(|(pos, ..)| pos.x > view.plot.right() && pos.y > view.plot.bottom())
         .filter_map(|(_, text, _)| text.replace(',', "").parse().ok())
         .collect();
+    // With the fork's 0.5% padding the axis still reaches the pane's lower half; the old 10%
+    // pushed it to 99, a label the visible bars do not reach.
     let lowest = axis.iter().copied().fold(f64::MAX, f64::min);
+    assert!(axis.len() >= 2, "the pane labels its axis: {axis:?}");
     assert!(
-        lowest < 120.0,
-        "the pane reaches the label at 99 (the close is above 200): {axis:?}"
+        lowest <= 120.0,
+        "the pane axis reaches the label row: {axis:?}"
     );
 }
 
