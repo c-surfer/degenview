@@ -93,7 +93,6 @@ impl ChartCard {
                 .chain([change.text(None)])
                 .collect::<Vec<_>>()
         };
-        let mut inline_change = None;
         ui.allocate_ui_with_layout(
             Vec2::new(ui.available_width(), HEADER_HEIGHT),
             egui::Layout::left_to_right(egui::Align::Center),
@@ -155,18 +154,6 @@ impl ChartCard {
                             name_width + gap + dot_width + measure(ui, context, 12.0)
                                 <= title_max_width
                         });
-                        // The bar's change follows the title where the row holds all of it, and
-                        // else wraps under it, as TradingView's legend does.
-                        let before_change = name_width
-                            + context.as_ref().map_or(0.0, |context| {
-                                gap + dot_width + measure(ui, context, 12.0)
-                            });
-                        if let Some(change) = change
-                            && let Some(text) = texts(change).into_iter().next()
-                            && before_change + gap + measure(ui, &text, 12.0) <= title_max_width
-                        {
-                            inline_change = Some((text, change.color));
-                        }
                         let name_max_width = match context {
                             Some(_) => name_width + 4.0,
                             None => title_max_width,
@@ -236,9 +223,6 @@ impl ChartCard {
                         if let Some(session) = session_badge {
                             session_pill(ui, session);
                         }
-                        if let Some((text, color)) = &inline_change {
-                            ui.label(egui::RichText::new(text).size(12.0).color(*color));
-                        }
                         // CoinMarketCap's indices aren't price series: nothing to overlay.
                         if source != DataSource::CoinMarketCap {
                             // Salted per chart: the strip keys its hover state by ui id, and
@@ -283,9 +267,7 @@ impl ChartCard {
                             if price.clicked() {
                                 action.settings_requested = source != DataSource::CoinMarketCap;
                             }
-                            if inline_change.is_none()
-                                && let Some(change) = change
-                            {
+                            if let Some(change) = change {
                                 let room = title_content_width - price.rect.width() - 6.0;
                                 let fits = texts(change).into_iter().find(|text| {
                                     ui.painter()

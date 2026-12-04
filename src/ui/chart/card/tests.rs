@@ -855,10 +855,11 @@ fn a_stock_headers_suffix_gives_way_before_its_name_is_cut() {
 }
 
 #[test]
-fn the_headers_change_follows_the_title_and_wraps_under_it_on_a_narrow_card() {
+fn the_headers_change_stays_beside_the_price_at_every_width() {
     use crate::ui::render_tests::Screen;
-    // Whether the change is on the price's row, under the title.
-    let below_title = |width: f32| {
+    // The change keeps its own row beside the price even on a wide card: its text changes with
+    // every bar, and beside the title it kept moving the indicator strip under the pointer.
+    let beside_price = |width: f32| {
         let (_, output) = stock_header_frame(width, "MSFT", "Microsoft Corporation");
         let top = |word: &str| {
             Screen::position_of(&output, word)
@@ -867,8 +868,8 @@ fn the_headers_change_follows_the_title_and_wraps_under_it_on_a_narrow_card() {
         };
         (top("+7.60 (+2.94%)") - top("$266.10")).abs() < 4.0
     };
-    assert!(!below_title(900.0), "beside the title");
-    assert!(below_title(360.0), "beside the price");
+    assert!(beside_price(900.0), "beside the price on a wide card");
+    assert!(beside_price(360.0), "beside the price on a narrow card");
 }
 
 #[test]
