@@ -210,7 +210,7 @@ impl ChartCard {
         let picking = self.picking_point(drawing.tool, replay.selecting || held || zooming);
         // A press on a marked script's point is taken before anything else on the plot.
         if let Some(view) = &view {
-            let format = self.appearance.price_format();
+            let format = self.price_format();
             let calendar = self.bar_calendar(data.chart_type, data.source);
             let projection = view.projection(plot, bars, format, calendar, ui.ctx());
             let allowed = !picking
@@ -242,7 +242,7 @@ impl ChartCard {
                     &view.projection(
                         plot,
                         bars,
-                        self.appearance.price_format(),
+                        self.price_format(),
                         self.bar_calendar(data.chart_type, data.source),
                         ui.ctx(),
                     ),
@@ -267,7 +267,7 @@ impl ChartCard {
                 &view.projection(
                     plot,
                     bars,
-                    self.appearance.price_format(),
+                    self.price_format(),
                     self.bar_calendar(data.chart_type, data.source),
                     ui.ctx(),
                 ),
@@ -446,7 +446,11 @@ impl ChartCard {
             chart_id,
         };
         let _ = loading;
+        self.quoted_decimals = source.quoted_decimals(symbol);
         let pointer = self.body_inner(ui, &args, drawing, replay);
+        // A Duplicate asked for from outside is for this draw. One that could not make it (no
+        // candles yet, a placeholder, a held pointer) must not make it later out of nowhere.
+        self.layer.forget_clone_request();
         self.end_sync_frame(source, candles);
         if let (Some(error), false, Some(rect)) = (error, candles.is_empty(), pointer.rect) {
             refresh_warning(ui, rect, error, source);
@@ -495,6 +499,7 @@ impl ChartCard {
         pointer.rect = Some(rect);
         self.body_rect = rect;
         self.axis_width = 0.0;
+        self.bar_change = None;
         let style = CanvasStyle::resolve(&self.appearance.canvas);
         let full_rect = rect;
         canvas::paint_background(&painter, rect, style.fill);
@@ -526,14 +531,7 @@ impl ChartCard {
         let series = self.pine_series(symbol, source, self.timeframe, candles);
         let placed = self.pine_outputs(ui.ctx(), series, bars);
         let outputs = frame::split_forced_overlays(placed, line);
-        self.feed_table(
-            bars,
-            chart_type,
-            line,
-            source.provides_volume(),
-            indicators,
-            &outputs,
-        );
+        self.feed_table(bars, chart_type, line, source, indicators, &outputs);
         self.refresh_script_extent(&outputs, line, bars.len());
         let data = frame::FrameData {
             symbol,
@@ -586,7 +584,7 @@ impl ChartCard {
                 maximum: view.scale.maximum,
             });
         }
-        let format = self.appearance.price_format();
+        let format = self.price_format();
         let calendar = self.bar_calendar(chart_type, source);
         let projection = view.projection(plot, bars, format, calendar, ui.ctx());
         pointer.context = self.context_request(
@@ -654,6 +652,8 @@ impl ChartCard {
         pointer.overlay_action = overlay_action;
         pointer.on_overlay_card = on_overlay_card;
         self.layer = layer;
+        let hovered = self.crosshair_bar(crosshair, chart_id, source, plot, &view, bars);
+        self.bar_change = self.header_change(&painter, &data, &layout, &view, hovered);
         if layout.main_visible && self.cursor.caps().highlights {
             let now = ui.input(|input| input.time);
             self.paint_demonstration(&painter, plot, &projection, now);

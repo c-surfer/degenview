@@ -118,11 +118,13 @@ impl ChartWorkspace {
                     .canonical_symbol()
                     .eq_ignore_ascii_case(symbol)
         }) {
-            if let Some(open_time) =
-                chart
-                    .live_fold
-                    .apply(chart.timeframe, base, &mut chart.candles, kline.clone())
-            {
+            if let Some(open_time) = chart.live_fold.apply(
+                source.grid(),
+                chart.timeframe,
+                base,
+                &mut chart.candles,
+                kline.clone(),
+            ) {
                 chart.live = Some(LiveMark::new(open_time, now));
                 chart.note_arrival(chart.timeframe, crate::clock::now_ms());
             }

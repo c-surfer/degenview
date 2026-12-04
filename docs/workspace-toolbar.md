@@ -70,7 +70,7 @@ Left to right: symbol (the focused chart's market, opens the [symbol picker](sym
 Compare page, `open_compare_picker`; disabled where a chart cannot take one) |
 timeframe favorites (one compact button each, the current one lit) and then the
 timeframe dropdown (a chevron that turns up while the picker is open; it
-carries the current timeframe's name only when that timeframe is not starred) | Indicators | chart type | Replay, Alert | Undo, Redo. Right end, from the edge inwards: watchlist toggle, Market flow toggle | Pine Studio, Portfolio |
+carries the current timeframe's name only when that timeframe is not starred) | Indicators | chart type | Replay, Alert | Undo, Redo. Right end, from the edge inwards: watchlist toggle, Object tree toggle (Alt+O), Market flow toggle | Pine Studio, Portfolio |
 snapshot menu, chart settings | layout menu.
 
 - Every button is a `Button` (id, glyph, label, tooltip, enabled, lit, action). `measure` lays the
