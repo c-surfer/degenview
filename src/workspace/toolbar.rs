@@ -56,16 +56,12 @@ impl ChartWorkspace {
             .map(|store| store.favorite_timeframes_cached())
             .unwrap_or_default();
         let sources: Vec<Listing> = self
-            .charts
-            .iter()
-            .filter(|chart| chart.is_market())
+            .charts_a_pick_reaches()
             .map(|chart| InstrumentId::new(chart.source, chart.symbol.as_str()).listing())
             .collect();
         let input = toolbar::ToolbarInput {
-            timeframe: self
-                .focused_market_chart()
-                .map(|c| c.timeframe)
-                .unwrap_or(self.timeframe),
+            timeframe: self.timeframe(),
+            can_pick_timeframe: self.can_pick_timeframe(),
             pinned: &pinned,
             favorites: &favorites,
             sources: &sources,
@@ -91,6 +87,7 @@ impl ChartWorkspace {
                     id: chart.id,
                     chart_type: chart.chart.effective_chart_type(chart.source),
                     source: chart.source,
+                    has_volume: chart.chart.has_volume(chart.source),
                     chart_types: !chart.source.is_line_chart(),
                     settings: chart.source != DataSource::CoinMarketCap,
                     compare: self.can_compare(chart.id),
@@ -113,10 +110,10 @@ impl ChartWorkspace {
         };
         for action in toolbar::show(ui, &input) {
             match action {
-                ToolbarAction::SetTimeframe(timeframe) => self.set_timeframe(timeframe, ctx),
+                ToolbarAction::SetTimeframe(timeframe) => self.pick_timeframe(timeframe, ctx),
                 ToolbarAction::PinTimeframe(timeframe) => {
                     self.pin_timeframe(timeframe);
-                    self.set_timeframe(timeframe, ctx);
+                    self.pick_timeframe(timeframe, ctx);
                 }
                 ToolbarAction::UnpinTimeframe(timeframe) => self.unpin_timeframe(timeframe),
                 ToolbarAction::ToggleFavoriteTimeframe(timeframe) => {
@@ -189,9 +186,8 @@ impl ChartWorkspace {
         actions
     }
 
-    /// Puts the active chart (or all charts if none is focused) on `timeframe`, as the timeframe
-    /// picker does, and tells the tabs linked to it.
-    /// Picking the timeframe it is on reloads the chart and announces nothing.
+    /// Turns Sync Symbol on or off, and when on, gives the other market charts of the tab the
+    /// focused chart's market.
     fn toggle_sync_symbol(&mut self, ctx: &egui::Context) {
         self.sync_symbol = !self.sync_symbol;
         if self.sync_symbol
@@ -209,22 +205,6 @@ impl ChartWorkspace {
                 })
         {
             self.sync_other_market_charts(focused_id, &item, ctx);
-        }
-    }
-
-    fn set_timeframe(&mut self, timeframe: Timeframe, ctx: &egui::Context) {
-        let changed = self
-            .focused_market_chart()
-            .is_some_and(|c| c.timeframe != timeframe)
-            || self.timeframe != timeframe;
-        if let Some(chart_id) = self.focused_market_chart().map(|c| c.id) {
-            self.set_chart_timeframe(chart_id, timeframe, ctx);
-        } else {
-            self.reload_for_timeframe(timeframe, ctx);
-        }
-        self.timeframe = timeframe;
-        if changed {
-            self.announce_timeframe();
         }
     }
 
@@ -389,13 +369,13 @@ mod tests {
                 .iter()
                 .find(|c| c.id == id)
                 .unwrap()
-                .timeframe
+                .timeframe_in(workspace.shared_timeframe)
         };
         assert_eq!(tf_of(&workspace, first), Timeframe::MINUTE_15);
         assert_eq!(tf_of(&workspace, second), Timeframe::HOUR_1);
 
         workspace.focused = Some(first);
-        workspace.set_timeframe(Timeframe::HOUR_4, &ctx);
+        workspace.set_chart_timeframe(first, Timeframe::HOUR_4, &ctx);
 
         assert_eq!(tf_of(&workspace, first), Timeframe::HOUR_4);
         assert_eq!(tf_of(&workspace, second), Timeframe::HOUR_1);
@@ -414,7 +394,7 @@ mod tests {
             .iter()
             .find(|c| c.id == dup_id)
             .unwrap()
-            .timeframe;
+            .timeframe_in(workspace.shared_timeframe);
         assert_eq!(dup_tf, Timeframe::MINUTE_15);
     }
 
@@ -493,16 +473,22 @@ mod tests {
         let c1 = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
         let c2 = chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
         let ctx = egui::Context::default();
-        workspace.charts[0].timeframe = Timeframe::HOUR_1;
-        workspace.charts[1].timeframe = Timeframe::DAY_1;
+        workspace.charts[0].own_timeframe = Some(Timeframe::HOUR_1);
+        workspace.charts[1].own_timeframe = Some(Timeframe::DAY_1);
         workspace.focused = Some(c1);
 
         workspace.toggle_sync_symbol(&ctx);
         assert!(workspace.sync_symbol);
         assert_eq!(workspace.charts[0].symbol, "BTCUSDT");
         assert_eq!(workspace.charts[1].symbol, "BTCUSDT");
-        assert_eq!(workspace.charts[0].timeframe, Timeframe::HOUR_1);
-        assert_eq!(workspace.charts[1].timeframe, Timeframe::DAY_1);
+        assert_eq!(
+            workspace.charts[0].timeframe_in(workspace.shared_timeframe),
+            Timeframe::HOUR_1
+        );
+        assert_eq!(
+            workspace.charts[1].timeframe_in(workspace.shared_timeframe),
+            Timeframe::DAY_1
+        );
 
         let sol = crate::model::watchlist::WatchlistInstrument::from_market(
             degenview_market_core::DataSource::Binance,
@@ -512,8 +498,14 @@ mod tests {
         assert!(workspace.switch_chart(c2, &sol, &ctx));
         assert_eq!(workspace.charts[0].symbol, "SOLUSDT");
         assert_eq!(workspace.charts[1].symbol, "SOLUSDT");
-        assert_eq!(workspace.charts[0].timeframe, Timeframe::HOUR_1);
-        assert_eq!(workspace.charts[1].timeframe, Timeframe::DAY_1);
+        assert_eq!(
+            workspace.charts[0].timeframe_in(workspace.shared_timeframe),
+            Timeframe::HOUR_1
+        );
+        assert_eq!(
+            workspace.charts[1].timeframe_in(workspace.shared_timeframe),
+            Timeframe::DAY_1
+        );
     }
 
     #[test]
@@ -523,9 +515,9 @@ mod tests {
         let c2 = chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
         let _c3 = chart_with_drawings(&mut workspace, "SOLUSDT", &[]);
         let ctx = egui::Context::default();
-        workspace.charts[0].timeframe = Timeframe::HOUR_1;
-        workspace.charts[1].timeframe = Timeframe::HOUR_4;
-        workspace.charts[2].timeframe = Timeframe::DAY_1;
+        workspace.charts[0].own_timeframe = Some(Timeframe::HOUR_1);
+        workspace.charts[1].own_timeframe = Some(Timeframe::HOUR_4);
+        workspace.charts[2].own_timeframe = Some(Timeframe::DAY_1);
         workspace.focused = Some(c1);
         workspace.sync_symbol = true;
 
@@ -539,9 +531,18 @@ mod tests {
         assert_eq!(workspace.charts[0].symbol, "XRPUSDT");
         assert_eq!(workspace.charts[1].symbol, "XRPUSDT");
         assert_eq!(workspace.charts[2].symbol, "XRPUSDT");
-        assert_eq!(workspace.charts[0].timeframe, Timeframe::HOUR_1);
-        assert_eq!(workspace.charts[1].timeframe, Timeframe::HOUR_4);
-        assert_eq!(workspace.charts[2].timeframe, Timeframe::DAY_1);
+        assert_eq!(
+            workspace.charts[0].timeframe_in(workspace.shared_timeframe),
+            Timeframe::HOUR_1
+        );
+        assert_eq!(
+            workspace.charts[1].timeframe_in(workspace.shared_timeframe),
+            Timeframe::HOUR_4
+        );
+        assert_eq!(
+            workspace.charts[2].timeframe_in(workspace.shared_timeframe),
+            Timeframe::DAY_1
+        );
         assert_eq!(workspace.focused, Some(c1));
         assert_eq!(workspace.timeframe(), Timeframe::HOUR_1);
 
@@ -555,9 +556,18 @@ mod tests {
         assert_eq!(workspace.charts[0].symbol, "DOGEUSDT");
         assert_eq!(workspace.charts[1].symbol, "DOGEUSDT");
         assert_eq!(workspace.charts[2].symbol, "DOGEUSDT");
-        assert_eq!(workspace.charts[0].timeframe, Timeframe::HOUR_1);
-        assert_eq!(workspace.charts[1].timeframe, Timeframe::HOUR_4);
-        assert_eq!(workspace.charts[2].timeframe, Timeframe::DAY_1);
+        assert_eq!(
+            workspace.charts[0].timeframe_in(workspace.shared_timeframe),
+            Timeframe::HOUR_1
+        );
+        assert_eq!(
+            workspace.charts[1].timeframe_in(workspace.shared_timeframe),
+            Timeframe::HOUR_4
+        );
+        assert_eq!(
+            workspace.charts[2].timeframe_in(workspace.shared_timeframe),
+            Timeframe::DAY_1
+        );
         assert_eq!(workspace.focused, Some(c2));
         assert_eq!(workspace.timeframe(), Timeframe::HOUR_4);
     }

@@ -185,17 +185,20 @@ impl ChartWorkspace {
         appearance: &crate::model::ChartAppearance,
         scope: crate::model::chart::template::ApplyScope,
     ) -> String {
-        let markets: Vec<(u64, DataSource)> = self
+        let markets: Vec<(u64, DataSource, bool)> = self
             .charts
             .iter()
             .filter(|chart| chart.is_market())
-            .map(|chart| (chart.id, chart.source))
+            .map(|chart| {
+                let has_volume = chart.chart.has_volume(chart.source);
+                (chart.id, chart.source, has_volume)
+            })
             .collect();
         let plan = crate::model::chart::template::plan_apply_to_all(
             &markets,
             appearance,
             scope,
-            source_chart,
+            source_chart.unwrap_or(0),
         );
         for (id, step) in &plan.steps {
             if let Some(chart) = self.charts.iter_mut().find(|chart| chart.id == *id) {

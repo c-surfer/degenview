@@ -25,7 +25,7 @@ enum ChartCommand {
     Focus(u64),
     Settings(u64),
     Remove(u64),
-    Indicator(u64, crate::ui::chart::indicator_strip::Action),
+    Indicator(u64, crate::ui::chart::indicator_action::Action),
     Move {
         chart_id: u64,
         to_column: u64,
@@ -484,10 +484,12 @@ impl ChartWorkspace {
             .map(|(index, chart)| (chart.id, index))
             .collect();
         let focused = self.focused;
+        let shared_timeframe = self.shared_timeframe;
         let multi = self.charts.len() > 1;
         let crosshair = self.crosshair;
         let mut crosshair_update: Option<CrosshairInfo> = None;
         let mut hover_update: Option<(u64, crate::model::Anchor)> = None;
+        let mut pressed_chart: Option<u64> = None;
         self.tools.give_pointer_to_tool();
         self.give_pointer_to_tool_over_selection();
         let selecting_portion = self.is_selecting_portion();
@@ -779,7 +781,8 @@ impl ChartWorkspace {
                                                 );
                                             }
                                             chart.chart.set_series_cutoff(replay_ms);
-                                            let chart_timeframe = chart.timeframe;
+                                            let chart_timeframe =
+                                                chart.timeframe_in(shared_timeframe);
                                             chart.chart.set_timeframe(chart_timeframe);
                                             let mut setup = self.script_setups.view(chart_id);
                                             setup.press_spent = self.over_charts.press_spent;
@@ -788,6 +791,12 @@ impl ChartWorkspace {
                                             }
                                             chart.chart.set_setup_view(setup);
                                             chart.chart.set_selected_indicator(selected_here);
+                                            chart.chart.set_configuring(
+                                                self.script_popover.as_ref().and_then(|popover| {
+                                                    (popover.chart_id() == chart_id)
+                                                        .then(|| popover.instance_id())
+                                                }),
+                                            );
                                             chart.chart.set_marked_script(marked_here);
                                             let countdown = chart.bar_countdown(
                                                 chart_timeframe,
@@ -809,7 +818,7 @@ impl ChartWorkspace {
                                                     &mut self.sync_hub,
                                                     chart_id,
                                                     sync,
-                                                    chart.source,
+                                                    (&chart.symbol, chart.source),
                                                     candles,
                                                 );
                                             }
@@ -823,7 +832,7 @@ impl ChartWorkspace {
                                                     &mut self.link_state.hub,
                                                     chart_id,
                                                     link_view,
-                                                    chart.source,
+                                                    (&chart.symbol, chart.source),
                                                     candles,
                                                 );
                                             }
@@ -859,10 +868,12 @@ impl ChartWorkspace {
                                                     ui.available_rect_before_wrap().min,
                                                     egui::vec2(
                                                         ui.available_width(),
-                                                        ui::CHART_HEADER_HEIGHT,
+                                                        chart.chart.header_height(),
                                                     ),
                                                 );
-                                                chart.chart.set_top_inset(ui::CHART_HEADER_HEIGHT);
+                                                chart
+                                                    .chart
+                                                    .set_top_inset(chart.chart.header_height());
                                                 let selected = selected_drawing
                                                     .as_ref()
                                                     .filter(|(chart, _)| *chart == chart_id)
@@ -944,7 +955,6 @@ impl ChartWorkspace {
                                                     &mut header_ui,
                                                     &chart.symbol,
                                                     chart.source,
-                                                    &chart.indicators,
                                                     candles,
                                                     replay_ms.is_some(),
                                                     favorites.contains(&instrument.key()),
@@ -1067,9 +1077,6 @@ impl ChartWorkspace {
                                     if drawn.inner.settings_requested {
                                         commands.push(ChartCommand::Settings(chart_id));
                                     }
-                                    if let Some(action) = drawn.inner.indicator_action {
-                                        commands.push(ChartCommand::Indicator(chart_id, action));
-                                    }
                                     if drawn.inner.toggle_favorite {
                                         favorite_toggles.push(chart_id);
                                     }
@@ -1092,6 +1099,11 @@ impl ChartWorkspace {
                                         live_trade = Some((chart_id, side));
                                     }
                                     zones.cards.push((column.id, chart_id, drawn.response.rect));
+                                    if column_ui.input(|input| input.pointer.any_pressed())
+                                        && column_ui.rect_contains_pointer(drawn.response.rect)
+                                    {
+                                        pressed_chart = Some(chart_id);
+                                    }
 
                                     // Horizontal splitter between rows in this column
                                     if row + 1 < row_count {
@@ -1288,7 +1300,7 @@ impl ChartWorkspace {
                     )
                 })
                 .unwrap_or_default();
-            self.replay.start(picked_ms, &symbol, timeline);
+            self.replay.start(picked_ms, &symbol, timeline, None);
         }
 
         for (chart_id, drawing) in drawing_commands {
@@ -1379,6 +1391,14 @@ impl ChartWorkspace {
         }
         if let Some((chart_id, drawing_id)) = drawing_properties_request {
             self.open_drawing_properties(chart_id, drawing_id);
+        }
+        // One measurement at a time: the next press on another chart takes it off.
+        if let Some(pressed) = pressed_chart {
+            for chart in &mut self.charts {
+                if chart.id != pressed {
+                    chart.chart.end_measure();
+                }
+            }
         }
         let esc_pressed = ui::kit::focus::escape_below_popups(ui.ctx());
         if esc_pressed
@@ -1499,6 +1519,7 @@ mod favorite_tests {
 #[cfg(test)]
 mod freeze_tests {
     use super::*;
+    use crate::model::chart::sync::BarPeriod;
     use crate::ui::HoverLevel;
 
     fn crosshair(owner_id: u64) -> CrosshairInfo {
@@ -1506,7 +1527,12 @@ mod freeze_tests {
             frozen: false,
             owner_id,
             x_fraction: 0.25,
-            time: Some(1_700_000_000_000.0),
+            time: Some(BarPeriod {
+                from: 1_700_000_000_000,
+                until: 1_700_000_060_000,
+                dated: false,
+                opens: 1_700_000_000_000,
+            }),
             level: Some(HoverLevel::Price(12.5)),
         }
     }
@@ -1516,12 +1542,12 @@ mod freeze_tests {
         let frozen = freeze(Some(crosshair(3)), 3).expect("kept");
         assert!(frozen.frozen);
         assert_eq!(
-            (frozen.x_fraction, frozen.time, frozen.level),
             (
-                0.25,
-                Some(1_700_000_000_000.0),
-                Some(HoverLevel::Price(12.5))
-            )
+                frozen.x_fraction,
+                frozen.time.map(|period| period.from),
+                frozen.level
+            ),
+            (0.25, Some(1_700_000_000_000), Some(HoverLevel::Price(12.5)))
         );
         assert!(
             freeze(Some(crosshair(3)), 4).is_none(),

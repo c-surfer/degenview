@@ -498,8 +498,16 @@ impl ChartWorkspace {
 
     pub(super) fn drop_rulers(&mut self) {
         for chart in &mut self.charts {
-            chart.drawings.retain(|drawing| !is_ruler(drawing));
+            chart.drop_rulers();
         }
+    }
+}
+
+impl Chart {
+    /// Takes every measurement off the chart: the Ruler's and the one made with Shift.
+    pub(super) fn drop_rulers(&mut self) {
+        self.drawings.retain(|drawing| !is_ruler(drawing));
+        self.chart.end_measure();
     }
 }
 

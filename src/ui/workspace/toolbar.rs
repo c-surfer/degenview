@@ -20,6 +20,8 @@ use std::sync::Arc;
 
 pub struct ToolbarInput<'a> {
     pub timeframe: Timeframe,
+    /// `false` when no chart would take a pick: a portfolio card in focus, timeframes unlinked.
+    pub can_pick_timeframe: bool,
     /// The custom timeframes pinned in the timeframe picker.
     pub pinned: &'a [Timeframe],
     /// The favorite timeframes, shown as buttons after the timeframe button.
@@ -60,6 +62,8 @@ pub struct ToolbarChart {
     pub id: u64,
     pub chart_type: ChartType,
     pub source: DataSource,
+    /// The market has volume at its timeframe, which Volume Candles needs.
+    pub has_volume: bool,
     /// The market draws types other than its own line (a line-only source does not).
     pub chart_types: bool,
     /// The market has a settings sheet (a CoinMarketCap gauge has none).
@@ -158,8 +162,13 @@ pub fn show(ui: &mut Ui, input: &ToolbarInput) -> Vec<ToolbarAction> {
         |ui, menu, response, actions| match menu {
             Menu::ChartType => {
                 if let Some(chart) = input.chart
-                    && let Some(picked) =
-                        type_menu::menu(ui, response, chart.source, chart.chart_type, chart.id)
+                    && let Some(picked) = type_menu::menu(
+                        ui,
+                        response,
+                        (chart.source, chart.has_volume),
+                        chart.chart_type,
+                        chart.id,
+                    )
                 {
                     actions.push(ToolbarAction::SetChartType(picked));
                 }
@@ -259,7 +268,11 @@ fn left_items(input: &ToolbarInput) -> Vec<Item> {
         }
     }
     timeframe_buttons.push(picker);
-    items.extend(timeframe_buttons.into_iter().map(Item::Button));
+    items.extend(
+        timeframe_buttons
+            .into_iter()
+            .map(|button| Item::Button(button.enabled(input.can_pick_timeframe))),
+    );
     items.push(Item::Separator);
     let indicators_tip = if input.chart.is_some_and(|chart| !chart.indicators) {
         tr!("Indicators: this chart takes none")
@@ -741,6 +754,7 @@ mod tests {
     fn input<'a>(layouts: &'a [(u64, String)], focused: bool) -> ToolbarInput<'a> {
         ToolbarInput {
             timeframe: Timeframe::DAY_1,
+            can_pick_timeframe: true,
             pinned: &[],
             favorites: &[],
             sources: &BINANCE_SPOT,
@@ -755,6 +769,7 @@ mod tests {
             can_list_objects: focused,
             symbol: focused.then_some("BTCUSDT"),
             chart: focused.then_some(ToolbarChart {
+                has_volume: true,
                 id: 1,
                 chart_type: ChartType::Candles,
                 source: DataSource::Binance,
