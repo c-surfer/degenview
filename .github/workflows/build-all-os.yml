@@ -11,7 +11,7 @@ permissions:
 
 env:
   RUST_TOOLCHAIN: "1.100.0"
-  TAG: "v0.6.0-rc.43-ru"
+  TAG: "v0.6.0-rc.44-ru"
 
 jobs:
   windows:
@@ -200,7 +200,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/flatpak.yml
     with:
-      bundle-prefix: DegenView-v0.6.0-rc.43-ru-linux
+      bundle-prefix: DegenView-v0.6.0-rc.44-ru-linux
       branch: beta
       arm64: false
 
@@ -238,12 +238,12 @@ jobs:
         run: |
           cat << 'EOF' > release-notes.md
           ## Что нового и исправлено / Custom Improvements
-          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.43`.
-          * **Новое от автора**: группы рисунков и дерево объектов (Alt+O), фьючерсы Bybit (BTCUSDT.P), форекс/металлы/индексы Tiingo, группы рисунков при импорте из TradingView, изменение бара у заголовка как в TradingView, крупные исправления Pine (ta.*, таблицы, методы, округление).
+          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.44`.
+          * **Новое от автора**: независимые таймфреймы карточек (Sync timeframe), измерение Shift+перетаскиванием, будущая ось времени, легенда индикаторов на графике и в подвалах, Bitget, Hyperliquid, индексы Yahoo (^VIX и др.) с пометками задержки, привязка точек рисования к свечам, правки Pine.
           * **Маркеры и подписи**: размеры и отступы меток скриптов, yloc-подписей и plotchar как в TradingView.
           * **Мультичарт-сетка**: поддержка от 1 до 6 графиков с интерактивными разделителями (drag splitters) и пресетами.
           * **Синхронизация символов**: быстрое переключение актива на всех графиках в один клик («Синхр. символ»).
-          * **Независимые таймфреймы**: надежное сохранение индивидуального ТФ на каждом графике сетки.
+          * **Независимые таймфреймы**: индивидуальный ТФ на каждом графике (Sync timeframe) с сохранением в раскладке.
           * **Сворачивание индикаторов**: двойной клик по пустой области графика мгновенно сворачивает/разворачивает все подвалы.
           * **Стиль иконок панели**: настройка в «Вид» (Стандартный или Компактный 28px).
           * **Часовой пояс графиков**: выбор часового пояса в настройках с учётом летнего времени и сессионных дат.
@@ -255,14 +255,14 @@ jobs:
 
           | Platform | Arch | Link |
           | --- | --- | --- |
-          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.43-ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.43-ru/DegenView-v0.6.0-rc.43-ru-macos-arm64.dmg) |
-          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.43-ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.43-ru/DegenView-v0.6.0-rc.43-ru-macos-x64.dmg) |
-          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.43-ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.43-ru/DegenView-v0.6.0-rc.43-ru-macos-arm64.zip) |
-          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.43-ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.43-ru/DegenView-v0.6.0-rc.43-ru-macos-x64.zip) |
-          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.43-ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.43-ru/DegenView-v0.6.0-rc.43-ru-windows-x64-setup.exe) |
-          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.43-ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.43-ru/DegenView-v0.6.0-rc.43-ru-windows-x64.zip) |
-          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.43-ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.43-ru/DegenView-v0.6.0-rc.43-ru-linux-x64.tar.gz) |
-          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.43-ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.43-ru/DegenView-v0.6.0-rc.43-ru-linux-x64.flatpak) |
+          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.44-ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.44-ru/DegenView-v0.6.0-rc.44-ru-macos-arm64.dmg) |
+          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.44-ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.44-ru/DegenView-v0.6.0-rc.44-ru-macos-x64.dmg) |
+          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.44-ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.44-ru/DegenView-v0.6.0-rc.44-ru-macos-arm64.zip) |
+          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.44-ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.44-ru/DegenView-v0.6.0-rc.44-ru-macos-x64.zip) |
+          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.44-ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.44-ru/DegenView-v0.6.0-rc.44-ru-windows-x64-setup.exe) |
+          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.44-ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.44-ru/DegenView-v0.6.0-rc.44-ru-windows-x64.zip) |
+          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.44-ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.44-ru/DegenView-v0.6.0-rc.44-ru-linux-x64.tar.gz) |
+          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.44-ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.44-ru/DegenView-v0.6.0-rc.44-ru-linux-x64.flatpak) |
           EOF
 
           gh release create ${{ env.TAG }} release-assets/* \
