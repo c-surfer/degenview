@@ -68,6 +68,7 @@ const MAX_FORM_HEIGHT: f32 = 620.0;
 
 fn direction_icon(direction: Direction) -> Icon {
     match direction {
+        Direction::Crossing => Icon::ArrowLeftRight,
         Direction::Above => Icon::ArrowUpRight,
         Direction::Below => Icon::ArrowDownRight,
         Direction::Rises => Icon::ArrowUp,
@@ -194,7 +195,7 @@ fn form(
         })
         .collect();
     let before = state.draft.direction;
-    kit::tab_bar(
+    kit::tab_bar_tight(
         ui,
         Id::unique("price-alert-direction"),
         &items,
@@ -808,6 +809,9 @@ fn footer(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Locale;
+    use crate::ui::render_tests::Screen;
+    use degenview_market_core::{DataSource, InstrumentId};
 
     #[test]
     fn a_late_price_is_not_called_live() {
@@ -815,5 +819,83 @@ mod tests {
         assert_eq!(price_badge(true, late).0, "15 min delayed");
         assert_eq!(price_badge(true, None).0, "Live");
         assert_eq!(price_badge(false, late).0, "No price yet");
+    }
+
+    fn asset() -> AlertAsset {
+        AlertAsset::new(
+            InstrumentId::new(DataSource::Binance, "BTCUSDT"),
+            "BTC",
+            "Bitcoin",
+        )
+    }
+
+    /// How much of the sheet must come out unbounded in a locale. The pseudo-locale is longer
+    /// than any real language; a row of five titles may then ellipsize, but the segments must
+    /// still stay in the sheet.
+    #[derive(Clone, Copy)]
+    enum Cuts {
+        Nothing,
+        NotInTheRow,
+        RowMayCut,
+    }
+
+    /// Draws the sheet in `locale` and checks its condition row: every type on screen, the last
+    /// segment inside the sheet, and the titles whole where the language has a real length.
+    fn the_row_fits(locale: Locale, cuts: Cuts) {
+        crate::i18n::with_locale(locale, || {
+            let mut screen = Screen::new(egui::vec2(560.0, 1000.0));
+            let mut state = PriceAlertEditorState::new(asset(), None);
+            let mut output = None;
+            for _ in 0..4 {
+                output = Some(screen.run(Vec::new(), |ui| {
+                    show(ui.ctx(), &mut state, &[], 0);
+                }));
+            }
+            let output = output.expect("the sheet drew");
+            let words = Screen::words(&output);
+            let titles: Vec<&str> = Direction::ALL
+                .iter()
+                .map(|direction| direction.title())
+                .collect();
+            for title in &titles {
+                assert!(
+                    words.iter().any(|word| word == title),
+                    "{locale:?}: {title:?} is not on screen"
+                );
+            }
+            // The modal is centred in the 560 pt screen, so it starts at 40 pt.
+            let last = Screen::position_of(&output, titles[4]).expect("the fifth title drew");
+            assert!(
+                last.x < (560.0 - WIDTH) / 2.0 + WIDTH,
+                "{locale:?}: the fifth segment at {last:?} is outside the sheet"
+            );
+            let truncated = Screen::truncated_text(&output);
+            match cuts {
+                Cuts::Nothing => assert!(truncated.is_empty(), "{locale:?} cut {truncated:?}"),
+                Cuts::NotInTheRow => {
+                    for title in &titles {
+                        assert!(
+                            !truncated.iter().any(|text| text == title),
+                            "{locale:?} cut the condition {title:?}: {truncated:?}"
+                        );
+                    }
+                }
+                Cuts::RowMayCut => {}
+            }
+        });
+    }
+
+    #[test]
+    fn all_five_condition_types_fit_one_row() {
+        the_row_fits(Locale::ENGLISH, Cuts::Nothing);
+        the_row_fits(
+            Locale::from_tag("ru").expect("Russian is offered"),
+            Cuts::NotInTheRow,
+        );
+    }
+
+    #[test]
+    fn the_condition_row_stays_inside_the_sheet_in_the_pseudo_locale() {
+        the_row_fits(Locale::PSEUDO, Cuts::RowMayCut);
     }
 }

@@ -4859,6 +4859,10 @@ msgid "Crossed below"
 msgstr ""
 
 #: src/ui/alert/center.rs
+msgid "Crosses a level"
+msgstr ""
+
+#: src/ui/alert/center.rs
 msgid "Crosses above"
 msgstr ""
 
@@ -4869,6 +4873,10 @@ msgstr ""
 #: src/model/drawings/tool.rs
 #: src/ui/chart/settings/canvas.rs
 msgid "Crosshair"
+msgstr ""
+
+#: src/model/alert/draft/mod.rs
+msgid "Crossing"
 msgstr ""
 
 #: src/model/drawings/tool.rs
@@ -11599,6 +11607,10 @@ msgid "Notify me when the price climbs by a percentage from now."
 msgstr ""
 
 #: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses a level in either direction."
+msgstr ""
+
+#: src/model/alert/draft/mod.rs
 msgid "Notify me when the price crosses above a level."
 msgstr ""
 
@@ -14798,6 +14810,7 @@ msgstr ""
 msgid "Same name"
 msgstr ""
 
+#: src/ui/drawing/properties/tests.rs
 #: src/ui/kit/color_picker/inline.rs
 #: src/ui/kit/color_picker/mod.rs
 msgid "Saturation and brightness"
@@ -19789,6 +19802,7 @@ msgid "Violet"
 msgstr ""
 
 #: src/ui/drawing/properties/mod.rs
+#: src/ui/drawing/properties/tests.rs
 msgid "Visibility"
 msgstr ""
 
@@ -22843,6 +22857,10 @@ msgid "{symbol} crosses below {price}"
 msgstr ""
 
 #: src/host/mcp/confirmation.rs
+msgid "{symbol} crosses {price}"
+msgstr ""
+
+#: src/host/mcp/confirmation.rs
 msgid "{symbol} falls by {price}"
 msgstr ""
 
@@ -22900,6 +22918,10 @@ msgstr ""
 
 #: src/model/alert/draft/mod.rs
 msgid "{ticker} crosses below {price}"
+msgstr ""
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses {price}"
 msgstr ""
 
 #: src/model/alert/draft/mod.rs

@@ -291,6 +291,69 @@ fn the_webhook_preview_renders_with_this_alerts_own_market() {
 }
 
 #[test]
+fn crossing_comes_first_and_builds_an_either_way_condition() {
+    assert_eq!(Direction::ALL.len(), 5);
+    assert_eq!(Direction::ALL[0], Direction::Crossing);
+    assert_eq!(
+        state().direction,
+        Direction::Above,
+        "the default is unchanged"
+    );
+    let mut state = state();
+    state.direction = Direction::Crossing;
+    state.target = "100".into();
+    assert_eq!(
+        state.condition(),
+        Some(AlertCondition::Crosses { target: 100.0 })
+    );
+    assert_eq!(
+        state.summary().as_deref(),
+        Some("BTC crosses $100.00 · once")
+    );
+    assert_eq!(Direction::Crossing.title(), "Crossing");
+    assert!(!Direction::Crossing.is_percent());
+}
+
+#[test]
+fn a_saved_crossing_alert_reopens_as_a_crossing() {
+    let saved = PriceAlert::new(asset(), AlertCondition::Crosses { target: 95.0 }, 3);
+    let state = PriceAlertDraft::new(asset(), Some(saved.clone()));
+    assert_eq!(state.direction, Direction::Crossing);
+    assert_eq!(state.target, "95");
+    assert_eq!(state.result(4).unwrap().condition, saved.condition);
+}
+
+#[test]
+fn editing_a_crossing_target_keeps_it_crossing() {
+    let saved = PriceAlert::new(asset(), AlertCondition::Crosses { target: 95.0 }, 3);
+    let mut state = PriceAlertDraft::new(asset(), Some(saved));
+    state.target = "120".into();
+    assert_eq!(
+        state.condition(),
+        Some(AlertCondition::Crosses { target: 120.0 }),
+        "a new level must not turn it into a one-sided alert"
+    );
+}
+
+#[test]
+fn crossing_suggests_levels_above_and_warns_about_neither_side() {
+    let mut state = state();
+    state.direction = Direction::Crossing;
+    state.set_current_price(Some(1_000.0));
+    let offsets = state.offset_options();
+    assert_eq!(
+        offsets.iter().map(TargetOffset::label).collect::<Vec<_>>(),
+        ["+1%", "+2%", "+5%", "+10%"]
+    );
+    for level in ["900", "1000", "1100"] {
+        state.target = level.into();
+        let (text, tone) = state.target_hint().unwrap();
+        assert_eq!(tone, HintTone::Neutral, "{level}");
+        assert!(text.ends_with("from the current price"), "{text}");
+    }
+}
+
+#[test]
 fn directions_describe_themselves() {
     assert!(Direction::Rises.is_percent() && !Direction::Above.is_percent());
     assert_eq!(Direction::Below.title(), "Below");

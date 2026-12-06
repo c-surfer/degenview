@@ -4641,6 +4641,10 @@ msgid "Crossed below"
 msgstr "Пересёк сверху вниз"
 
 #: src/ui/alert/center.rs
+#: src/ui/alert/center.rs
+msgid "Crosses a level"
+msgstr "Пересекает уровень"
+
 msgid "Crosses above"
 msgstr "Пересекает снизу вверх"
 
@@ -4653,6 +4657,10 @@ msgid "Crosshair"
 msgstr "Перекрестие"
 
 #: src/model/drawings/tool.rs
+#: src/model/alert/draft/mod.rs
+msgid "Crossing"
+msgstr "Пересечение"
+
 msgid "Crossline"
 msgstr "Перекрестие"
 
@@ -10869,6 +10877,10 @@ msgid "Notify me when the price climbs by a percentage from now."
 msgstr "Оповестить при росте цены на процент."
 
 #: src/model/alert/draft/mod.rs
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses a level in either direction."
+msgstr "Оповестить при пересечении уровня в любом направлении."
+
 msgid "Notify me when the price crosses above a level."
 msgstr "Оповестить при пересечении уровня снизу вверх."
 
@@ -21568,6 +21580,10 @@ msgid "{symbol} crosses below {price}"
 msgstr "{symbol} пересекает {price} вниз"
 
 #: src/host/mcp/confirmation.rs
+#: src/host/mcp/confirmation.rs
+msgid "{symbol} crosses {price}"
+msgstr "{symbol} пересекает {price}"
+
 msgid "{symbol} falls by {price}"
 msgstr "{symbol} падает на {price}"
 
@@ -21616,6 +21632,10 @@ msgid "{ticker} crosses below {price}"
 msgstr "{ticker} пересекает {price} вниз"
 
 #: src/model/alert/draft/mod.rs
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses {price}"
+msgstr "{ticker} пересекает {price}"
+
 msgid "{ticker} falls {percent}% to {price}"
 msgstr "{ticker} падает на {percent}% до {price}"
 

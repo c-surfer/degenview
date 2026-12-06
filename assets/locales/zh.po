@@ -4288,6 +4288,10 @@ msgid "Crossed below"
 msgstr "已下穿"
 
 #: src/ui/alert/center.rs
+#: src/ui/alert/center.rs
+msgid "Crosses a level"
+msgstr "穿越水平"
+
 msgid "Crosses above"
 msgstr "上穿"
 
@@ -4300,6 +4304,10 @@ msgid "Crosshair"
 msgstr "十字光标"
 
 #: src/model/drawings/tool.rs
+#: src/model/alert/draft/mod.rs
+msgid "Crossing"
+msgstr "穿越"
+
 msgid "Crossline"
 msgstr "十字线"
 
@@ -10085,6 +10093,10 @@ msgid "Notify me when the price climbs by a percentage from now."
 msgstr "价格较当前上涨一定百分比时通知我。"
 
 #: src/model/alert/draft/mod.rs
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses a level in either direction."
+msgstr "价格向上或向下穿越某一水平时通知我。"
+
 msgid "Notify me when the price crosses above a level."
 msgstr "价格上穿某个价位时通知我。"
 
@@ -19783,6 +19795,10 @@ msgid "{symbol} crosses below {price}"
 msgstr "{symbol} 下穿 {price}"
 
 #: src/host/mcp/confirmation.rs
+#: src/host/mcp/confirmation.rs
+msgid "{symbol} crosses {price}"
+msgstr "{symbol} 穿越 {price}"
+
 msgid "{symbol} falls by {price}"
 msgstr "{symbol} 下跌 {price}"
 
@@ -19831,6 +19847,10 @@ msgid "{ticker} crosses below {price}"
 msgstr "{ticker} 下穿 {price}"
 
 #: src/model/alert/draft/mod.rs
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses {price}"
+msgstr "{ticker} 穿越 {price}"
+
 msgid "{ticker} falls {percent}% to {price}"
 msgstr "{ticker} 下跌 {percent}% 至 {price}"
 

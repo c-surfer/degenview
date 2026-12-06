@@ -4319,6 +4319,10 @@ msgid "Crossed below"
 msgstr "Unterschritten"
 
 #: src/ui/alert/center.rs
+#: src/ui/alert/center.rs
+msgid "Crosses a level"
+msgstr "Kreuzt eine Marke"
+
 msgid "Crosses above"
 msgstr "Überschreitet"
 
@@ -4331,6 +4335,10 @@ msgid "Crosshair"
 msgstr "Fadenkreuz"
 
 #: src/model/drawings/tool.rs
+#: src/model/alert/draft/mod.rs
+msgid "Crossing"
+msgstr "Kreuzung"
+
 msgid "Crossline"
 msgstr "Kreuzlinie"
 
@@ -10124,6 +10132,10 @@ msgid "Notify me when the price climbs by a percentage from now."
 msgstr "Benachrichtige mich, wenn der Preis ab jetzt um einen Prozentsatz steigt."
 
 #: src/model/alert/draft/mod.rs
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses a level in either direction."
+msgstr "Benachrichtigen, wenn der Preis eine Marke in eine der beiden Richtungen kreuzt."
+
 msgid "Notify me when the price crosses above a level."
 msgstr "Benachrichtige mich, wenn der Preis ein Niveau nach oben kreuzt."
 
@@ -19950,6 +19962,10 @@ msgid "{symbol} crosses below {price}"
 msgstr "{symbol} kreuzt {price} nach unten"
 
 #: src/host/mcp/confirmation.rs
+#: src/host/mcp/confirmation.rs
+msgid "{symbol} crosses {price}"
+msgstr "{symbol} kreuzt {price}"
+
 msgid "{symbol} falls by {price}"
 msgstr "{symbol} fällt um {price}"
 
@@ -19998,6 +20014,10 @@ msgid "{ticker} crosses below {price}"
 msgstr "{ticker} kreuzt {price} nach unten"
 
 #: src/model/alert/draft/mod.rs
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses {price}"
+msgstr "{ticker} kreuzt {price}"
+
 msgid "{ticker} falls {percent}% to {price}"
 msgstr "{ticker} fällt um {percent}% auf {price}"
 

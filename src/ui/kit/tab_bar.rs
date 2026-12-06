@@ -40,6 +40,17 @@ pub fn tab_bar_regular<T: Copy + PartialEq>(
     tab_bar_with(ui, id, items, selected, false, Density::Regular);
 }
 
+/// A tight `IconTabBar` for a row that must hold many short choices, such as the five alert
+/// condition types: 12 pt titles on a 28 pt track with 8 pt of padding.
+pub fn tab_bar_tight<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    id: Id,
+    items: &[TabItem<T>],
+    selected: &mut T,
+) {
+    tab_bar_with(ui, id, items, selected, true, Density::Tight);
+}
+
 /// How wide `tab_bar_regular` is for these items whichever one is selected: every title is
 /// measured as the selected (heavier) one, so the width does not change with the tab.
 pub fn tab_bar_regular_width<T: Copy + PartialEq>(ui: &Ui, items: &[TabItem<T>]) -> f32 {
@@ -50,13 +61,15 @@ pub fn tab_bar_regular_width<T: Copy + PartialEq>(ui: &Ui, items: &[TabItem<T>])
     widest + 2.0 * items.len().saturating_sub(1) as f32 + 6.0
 }
 
-/// The two `IconTabBar` sizes: Swift's `isCompact` flag.
+/// The `IconTabBar` sizes: Swift's `isCompact` flag, plus a tight one for a crowded row.
 #[derive(Clone, Copy, PartialEq)]
 enum Density {
     /// A 28 pt track, the height of the Paper panel's header controls.
     Slim,
     Compact,
     Regular,
+    /// Five short choices in one row: 8 pt of padding, a 4 pt gap and 12 pt titles.
+    Tight,
 }
 
 impl Density {
@@ -65,6 +78,7 @@ impl Density {
             Self::Slim => 12.0,
             Self::Compact => 12.5,
             Self::Regular => 14.0,
+            Self::Tight => 12.0,
         }
     }
 
@@ -73,6 +87,7 @@ impl Density {
             Self::Slim => 11.5,
             Self::Compact => 12.0,
             Self::Regular => 14.0,
+            Self::Tight => 11.0,
         }
     }
 
@@ -81,6 +96,7 @@ impl Density {
             Self::Slim => 10.0,
             Self::Compact => 11.0,
             Self::Regular => 16.0,
+            Self::Tight => 8.0,
         }
     }
 
@@ -88,6 +104,7 @@ impl Density {
         match self {
             Self::Slim | Self::Compact => 5.0,
             Self::Regular => 7.0,
+            Self::Tight => 4.0,
         }
     }
 
@@ -96,6 +113,7 @@ impl Density {
             Self::Slim => 22.0,
             Self::Compact => 28.0,
             Self::Regular => 34.0,
+            Self::Tight => 28.0,
         }
     }
 }
@@ -111,6 +129,27 @@ fn fill_widths(natural: &[f32], available: f32) -> Vec<f32> {
     }
     let spare = (available - natural.iter().sum::<f32>()).max(0.0) / count;
     natural.iter().map(|width| width + spare).collect()
+}
+
+/// [`fill_widths`] for a row that may not run out of its well at all: when even the natural
+/// widths do not fit, they are shrunk proportionally (a title then ellipsizes). Only the tight
+/// bar asks for this; the other filling bars keep their historical widths.
+fn fill_widths_tight(natural: &[f32], available: f32) -> Vec<f32> {
+    let available = available.max(0.0);
+    let mut widths = fill_widths(natural, available);
+    let total: f32 = widths.iter().sum();
+    if total > available {
+        let scale = if total > 0.0 { available / total } else { 0.0 };
+        for width in &mut widths {
+            *width *= scale;
+        }
+        // Take the rounding of the scale off the last segment, so the sum is never over.
+        let total: f32 = widths.iter().sum();
+        if let Some(last) = widths.last_mut() {
+            *last = (*last - (total - available)).max(0.0);
+        }
+    }
+    widths
 }
 
 /// How wide a hugging segment is: padding, glyph, title and count capsule.
@@ -175,10 +214,12 @@ fn tab_bar_with<T: Copy + PartialEq>(
     let (track, _) = ui.allocate_exact_size(vec2(track_width, height + 6.0), Sense::hover());
     outline::paint_track(ui.painter(), track, outline::RADIUS, outline::Wash::Rest);
     let segment_widths = if fills {
-        fill_widths(
-            &widths,
-            track.width() - 6.0 - 2.0 * (items.len() - 1) as f32,
-        )
+        let room = track.width() - 6.0 - 2.0 * (items.len() - 1) as f32;
+        if density == Density::Tight {
+            fill_widths_tight(&widths, room)
+        } else {
+            fill_widths(&widths, room)
+        }
     } else {
         widths.clone()
     };
@@ -301,7 +342,62 @@ mod tests {
             assert!((found - wanted).abs() < 0.01);
         }
         assert!((widths.iter().sum::<f32>() - 300.0).abs() < 1e-3);
-        // Too little room for anyone: natural widths, the overflow is the caller's.
+        // Too little room for anyone: natural widths, the overflow is the caller's. Only the
+        // tight bar shrinks (see below); the other bars keep their historical widths.
         assert_eq!(fill_widths(&[60.0, 120.0], 100.0), [60.0, 120.0]);
+    }
+
+    #[test]
+    fn only_the_tight_bar_shrinks_into_its_well() {
+        // The same row that overflows above is scaled down here, never past `available`.
+        let widths = fill_widths_tight(&[60.0, 120.0], 100.0);
+        assert!((widths.iter().sum::<f32>() - 100.0).abs() < 1e-3);
+        assert!((widths[0] - 33.333).abs() < 0.01 && (widths[1] - 66.666).abs() < 0.01);
+        assert!(widths.iter().sum::<f32>() <= 100.0 + 1e-3);
+        // Where the natural widths fit, both agree exactly.
+        for natural in [[60.0, 70.0, 80.0], [60.0, 120.0, 80.0]] {
+            assert_eq!(
+                fill_widths_tight(&natural, 300.0),
+                fill_widths(&natural, 300.0)
+            );
+        }
+        assert!(fill_widths_tight(&[], 100.0).is_empty());
+        assert!(fill_widths_tight(&[10.0], 0.0).iter().all(|w| *w <= 0.0));
+    }
+
+    #[test]
+    fn the_five_alert_types_fit_one_tight_row() {
+        use crate::ui::render_tests::Screen;
+        // The sheet's inner width: the modal is 480 wide, with 24 pt of inset on each side, and
+        // the track keeps 3 pt at each end and 2 pt between segments.
+        let available = 480.0 - 2.0 * 24.0 - 6.0 - 2.0 * 4.0;
+        let mut widths = Vec::new();
+        let mut screen = Screen::new(egui::vec2(560.0, 200.0));
+        screen.run(Vec::new(), |ui| {
+            let items: Vec<TabItem<u8>> = ["Crossing", "Above", "Below", "Rises", "Falls"]
+                .into_iter()
+                .enumerate()
+                .map(|(index, title)| TabItem {
+                    value: index as u8,
+                    title,
+                    icon: Icon::Circle,
+                    count: 0,
+                })
+                .collect();
+            widths = items
+                .iter()
+                .map(|item| segment_width(ui, item, false, Density::Tight))
+                .collect();
+        });
+        assert_eq!(widths.len(), 5);
+        let found = fill_widths_tight(&widths, available);
+        assert!(
+            found.iter().sum::<f32>() <= available + 1e-3,
+            "{found:?} overflows {available}"
+        );
+        // English titles are short enough that each keeps its natural width plus a share.
+        for (segment, natural) in found.iter().zip(&widths) {
+            assert!(*segment >= *natural, "{found:?} squeezes {widths:?}");
+        }
     }
 }
