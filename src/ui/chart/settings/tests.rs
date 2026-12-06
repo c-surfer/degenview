@@ -93,6 +93,78 @@ fn the_sheet_draws_each_page_empty_and_with_scripts() {
     draw(&mut state, &mut card, &mut indicators);
 }
 
+/// The rectangles of the settings cards a frame draws, in the order they are painted.
+fn drawn_cards(output: &egui::FullOutput) -> Vec<egui::Rect> {
+    fn visit(shape: &egui::Shape, found: &mut Vec<egui::Rect>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| visit(shape, found)),
+            egui::Shape::Rect(rect)
+                if rect.corner_radius
+                    == egui::CornerRadius::same(crate::ui::kit::CARD_RADIUS as u8)
+                    && rect.stroke.width == 1.0
+                    && rect.rect.width() > 500.0 =>
+            {
+                found.push(rect.rect);
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &output.shapes {
+        visit(&clipped.shape, &mut found);
+    }
+    found
+}
+
+/// The Status line's five switches line up on their left and right edges: a switch nested under
+/// another (inputs under titles) is shown by being greyed out, not by sitting in from the edge.
+#[test]
+fn the_status_line_switches_all_share_their_edges() {
+    use crate::ui::render_tests::Screen;
+
+    let _theme = crate::ui::theme::RestoreDefaultTheme;
+    let mut screen = Screen::new(egui::vec2(820.0, 900.0));
+    let mut state = ChartSettingsState {
+        tab: Tab::StatusLine,
+        ..ChartSettingsState::default()
+    };
+    let mut card = ChartCard::default();
+    let mut indicators = IndicatorConfig::default();
+    let store = test_store();
+    let mut last = None;
+    for _ in 0..4 {
+        last = Some(screen.run(Vec::new(), |ui| {
+            let _ = show(
+                ui.ctx(),
+                &mut state,
+                ChartSettingsContext {
+                    title: "BTC/USDT",
+                    symbol: "BTCUSDT",
+                    source: DataSource::Binance,
+                    indicators: &mut indicators,
+                    card: &mut card,
+                    scale_mode: PriceScaleMode::Regular,
+                    store: &store,
+                    events_errors: &[],
+                },
+            );
+        }));
+    }
+    let cards = drawn_cards(&last.expect("a frame"));
+    assert_eq!(cards.len(), 5, "the five switch rows: {cards:?}");
+    let (left, right) = (cards[0].left(), cards[0].right());
+    for drawn in &cards {
+        assert!(
+            (drawn.left() - left).abs() <= 0.5,
+            "a row sits in from the left: {cards:?}"
+        );
+        assert!(
+            (drawn.right() - right).abs() <= 0.5,
+            "a row is narrower on the right: {cards:?}"
+        );
+    }
+}
+
 #[test]
 fn the_compare_page_lists_every_market_however_many_and_says_what_is_wrong_with_one() {
     use crate::model::overlay::OverlayList;
@@ -593,6 +665,7 @@ fn every_page_draws_in_the_pseudo_locale() {
             ("indicators", Tab::Indicators),
             ("scripts", Tab::Scripts),
             ("compare", Tab::Overlays),
+            ("status", Tab::StatusLine),
             ("appearance", Tab::Appearance),
             ("canvas", Tab::Canvas),
         ] {
