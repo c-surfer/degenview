@@ -136,6 +136,10 @@ impl Clicker {
         egui::Popup::is_any_open(&self.screen.ctx)
     }
 
+    pub(crate) fn ctx(&self) -> &egui::Context {
+        &self.screen.ctx
+    }
+
     pub(crate) fn frame(&mut self, events: Vec<egui::Event>, body: &mut impl FnMut(&mut egui::Ui)) {
         let output = self.screen.run(events, body);
         self.texts = painted_texts(&output)
@@ -174,16 +178,21 @@ impl Clicker {
 
     /// Clicks the widget a screen reader calls `name`, or the field holding that text.
     pub(crate) fn click(&mut self, name: &str, body: &mut impl FnMut(&mut egui::Ui)) {
+        let center = self.center_of(name);
+        self.click_at(center, body);
+    }
+
+    /// Where the widget a screen reader calls `name` sits, its centre.
+    pub(crate) fn center_of(&self, name: &str) -> egui::Pos2 {
         let bounds = self
             .nodes
             .find(name)
             .and_then(|node| node.bounds())
             .unwrap_or_else(|| panic!("nothing named {name:?} on screen"));
-        let center = egui::pos2(
+        egui::pos2(
             ((bounds.x0 + bounds.x1) / 2.0) as f32,
             ((bounds.y0 + bounds.y1) / 2.0) as f32,
-        );
-        self.click_at(center, body);
+        )
     }
 }
 

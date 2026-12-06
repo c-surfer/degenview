@@ -18,7 +18,7 @@ use crate::ui::{
     settings::card,
     theme,
 };
-use eframe::egui::{self, Color32, Context, Id, Key, Stroke, Ui, pos2};
+use eframe::egui::{self, Color32, Context, Id, Key, Stroke, Ui};
 use rows::rule;
 
 const WIDTH: f32 = 440.0;
@@ -132,6 +132,14 @@ pub struct DrawingProperties {
     coordinates: Vec<CoordinateText>,
     /// No frame has been drawn yet, so a calendar an earlier dialog left open is still to close.
     fresh: bool,
+    /// The window has not been put at the screen's centre yet. `default_pos` is ignored when the
+    /// area state is still in memory, as it is for a reopened dialog, so it is placed with
+    /// `current_pos` on the pass after the one that measured its size.
+    centered: bool,
+    /// A frame of the dialog has been drawn. The click that opened it may have come as a press
+    /// and a release in one frame, at a point outside the window: the first frame must not take
+    /// it for a press meant to dismiss the dialog it just opened.
+    shown: bool,
     prompt: Option<Prompt>,
     notice: Option<Notice>,
     /// The tallest page content seen, so switching tabs does not resize the dialog.
@@ -205,6 +213,8 @@ impl DrawingProperties {
             tab: Tab::Style,
             coordinates: Vec::new(),
             fresh: true,
+            centered: false,
+            shown: false,
             prompt: None,
             notice: None,
             page_height: 0.0,
@@ -298,17 +308,20 @@ impl DrawingProperties {
         }
         // Escape and Return belong to an open calendar before they reach the dialog.
         let calendar_open = self.calendar_open(ctx);
-        let window = egui::Window::new(tr!("Drawing properties"))
-            .id(Id::unique(("drawing-properties", self.draft.id())))
+        // A press outside the dialog only puts it away, as it does the app's other sheets: this
+        // clear layer takes the press so the chart under the dialog does not also pick, place a
+        // point or toggle a pane.
+        press_catcher(ctx);
+        let id = Id::unique(("drawing-properties", self.draft.id()));
+        let mut window = egui::Window::new(tr!("Drawing properties"))
+            .id(id)
             .title_bar(false)
             .resizable(false)
             .collapsible(false)
             .movable(true)
             .constrain(true)
-            .default_pos(pos2(
-                (content.right() - WIDTH - 28.0).max(content.left() + 8.0),
-                content.top() + 70.0,
-            ))
+            // Centred on the screen when it first opens, and free to be dragged from there.
+            .pivot(egui::Align2::CENTER_CENTER)
             .frame(
                 egui::Frame::new()
                     .fill(theme::chrome())
@@ -321,12 +334,41 @@ impl DrawingProperties {
                         color: Color32::from_black_alpha(130),
                     }),
             );
-        window.show(ctx, |ui| {
+        if !self.centered {
+            // `default_pos` is ignored when the area state is still in memory, as it is for a
+            // reopened dialog: it would open wherever it last stood. `current_pos` puts it at
+            // the screen's centre, on the pass after the first, when its real size is known,
+            // and then leaves it free to be dragged.
+            window = window.default_pos(content.center());
+            if ctx.memory(|memory| memory.area_rect(id)).is_some() {
+                window = window.current_pos(content.center());
+                self.centered = true;
+            }
+        }
+        let shown = window.show(ctx, |ui| {
             self.width = self.sheet_width(ui);
             ui.set_width(self.width);
             ui.spacing_mut().item_spacing.y = 0.0;
             outcome = self.body(ui, templates);
         });
+        // A press outside the window dismisses it, unless a picker or the calendar opened from it
+        // owns the press: those are the pop-ups of the dialog, not the world around it.
+        let nested_open =
+            egui::Popup::is_any_open(ctx) || crate::ui::kit::popover::is_open(ctx) || calendar_open;
+        if matches!(outcome, Outcome::Open)
+            && self.shown
+            && !nested_open
+            && let Some(shown) = shown
+            && ctx.input(|input| {
+                input.pointer.primary_pressed()
+                    && input
+                        .pointer
+                        .interact_pos()
+                        .is_some_and(|pos| !shown.response.rect.contains(pos))
+            })
+        {
+            outcome = Outcome::Cancel;
+        }
         if matches!(outcome, Outcome::Open) && !calendar_open {
             if ctx.input(|input| input.key_pressed(Key::Escape)) {
                 outcome = Outcome::Cancel;
@@ -337,6 +379,9 @@ impl DrawingProperties {
         if !matches!(outcome, Outcome::Open) {
             self.close_calendars(ctx);
         }
+        // From the next frame on, a press outside is a dismissal; this one may be the click that
+        // opened the dialog.
+        self.shown = true;
         outcome
     }
 
@@ -458,6 +503,22 @@ impl DrawingProperties {
     fn set_style(&mut self, style: DrawingStyle) {
         self.draft.set_style(style);
     }
+}
+
+/// A clear layer over the workspace that takes a press outside the dialog, so the chart behind
+/// does not also answer the click that puts the dialog away. It sits in the background order,
+/// below every window and pop-up, so the dialog and the pickers opened from it stay on top.
+fn press_catcher(ctx: &Context) {
+    let content = ctx.content_rect();
+    egui::Area::new(Id::unique((
+        "drawing-properties-press-catcher",
+        ctx.viewport_id(),
+    )))
+    .order(egui::Order::Background)
+    .fixed_pos(content.min)
+    .show(ctx, |ui| {
+        ui.allocate_rect(content, egui::Sense::CLICK);
+    });
 }
 
 #[cfg(test)]

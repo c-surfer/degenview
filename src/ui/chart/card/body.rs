@@ -363,11 +363,18 @@ impl ChartCard {
         drawing.escape_consumed |= self.handle_input(ui, &navigation);
         self.set_marker_cursor(ui.ctx());
         self.handle_axis_double_click(response, &regions);
+        // A drawing owns the double click when the layer's hover found one under the pointer
+        // (mouse), when its hit test found one on this click (touch, whose release takes the
+        // pointer away; a locked one; a note or cell written in place), or when it asked to open
+        // properties. Folding every pane is the empty plot's gesture alone.
         if layout.main_visible
             && !held
             && !replay.selecting
             && drawing.tool == crate::model::Tool::Cursor
             && !navigation.drawing_claims
+            && !self.layer.is_over_drawing()
+            && drawing.double_click_hit.is_none()
+            && drawing.open_properties.is_none()
             && response.double_clicked_by(egui::PointerButton::Primary)
             && response
                 .interact_pointer_pos()

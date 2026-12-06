@@ -477,6 +477,230 @@ fn every_tool_s_sheet_is_as_wide_as_its_tab_bar_and_its_window() {
     );
 }
 
+/// The dialog opens in the middle of the screen, not off its right edge, and it is still a window
+/// the user can drag away from there.
+#[test]
+fn the_dialog_opens_centered_on_the_screen() {
+    use crate::ui::render_tests::Screen;
+    let mut store = templates();
+    let mut dialog = DrawingProperties::new(1, &drawing(Tool::TrendLine)).expect("dialog");
+    let mut screen = Screen::new(vec2(1200.0, 900.0));
+    // The first frame only measures the window; the second places it at its real size.
+    for _ in 0..2 {
+        screen.run(Vec::new(), |ui| {
+            dialog.show(ui.ctx(), &mut store);
+        });
+    }
+    let content = screen.ctx.content_rect();
+    let window = screen
+        .ctx
+        .memory(|memory| memory.area_rect(Id::unique(("drawing-properties", dialog.draft().id()))))
+        .expect("the dialog is shown");
+    let off = window.center() - content.center();
+    assert!(
+        off.length() <= 1.0,
+        "the dialog is centred at {:?}, the screen at {:?}",
+        window.center(),
+        content.center()
+    );
+
+    // Still a window: drag it by its header and it stays where it was put.
+    let grab = window.left_top() + vec2(40.0, 24.0);
+    let delta = vec2(120.0, 80.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for events in [
+        vec![egui::Event::PointerMoved(grab)],
+        vec![button(grab, true)],
+        vec![egui::Event::PointerMoved(grab + delta * 0.5)],
+        vec![egui::Event::PointerMoved(grab + delta)],
+        vec![button(grab + delta, false)],
+        Vec::new(),
+        Vec::new(),
+    ] {
+        screen.run(events, |ui| {
+            dialog.show(ui.ctx(), &mut store);
+        });
+    }
+    let id = Id::unique(("drawing-properties", dialog.draft().id()));
+    let dragged = screen
+        .ctx
+        .memory(|memory| memory.area_rect(id))
+        .expect("the dialog is still shown");
+    let moved = dragged.min - window.min;
+    assert!(
+        (moved - delta).length() <= 1.5,
+        "the window moved by {moved:?}, not {delta:?}"
+    );
+
+    // And it does not snap back to the centre on the frame after the drag.
+    screen.run(Vec::new(), |ui| {
+        dialog.show(ui.ctx(), &mut store);
+    });
+    let settled = screen
+        .ctx
+        .memory(|memory| memory.area_rect(id))
+        .expect("the dialog is still shown");
+    assert!(
+        (settled.min - dragged.min).length() <= 0.5,
+        "the window stayed where it was dragged"
+    );
+}
+
+/// A press outside the dialog puts it away, and that press is not the chart's: the click that
+/// dismisses the dialog must not also select or place a drawing behind it.
+#[test]
+fn a_press_outside_the_dialog_closes_it_and_the_chart_does_not_get_it() {
+    use crate::ui::render_tests::Clicker;
+    let mut store = templates();
+    let mut dialog = DrawingProperties::new(3, &drawing(Tool::Rectangle)).expect("dialog");
+    let drawing_id = dialog.draft().id();
+    let mut screen = Clicker::new(vec2(1200.0, 900.0));
+    let mut open = true;
+    let mut ended = None;
+    let mut chart_clicks = 0;
+    // The dialog over a full-screen clickable stand-in for the chart.
+    let mut body = |ui: &mut egui::Ui| {
+        let (_, behind) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click());
+        if behind.clicked() {
+            chart_clicks += 1;
+        }
+        if open {
+            match dialog.show(ui.ctx(), &mut store) {
+                Outcome::Open => {}
+                outcome => {
+                    ended = Some(outcome);
+                    open = false;
+                }
+            }
+        }
+    };
+    for _ in 0..2 {
+        screen.frame(Vec::new(), &mut body);
+    }
+    let window = screen
+        .ctx()
+        .memory(|memory| memory.area_rect(Id::unique(("drawing-properties", drawing_id))))
+        .expect("the dialog is shown");
+    let outside = egui::pos2((window.left() - 12.0).max(4.0), window.center().y);
+    assert!(!window.contains(outside), "the press is outside the dialog");
+
+    screen.click_at(outside, &mut body);
+    // The dialog is gone, so the chart under it answers the next click again: no ghost layer
+    // left over the chart by the one that took the dismissing press.
+    screen.click_at(outside, &mut body);
+    assert_eq!(
+        ended,
+        Some(Outcome::Cancel),
+        "a press outside dismisses the dialog"
+    );
+    assert_eq!(
+        chart_clicks, 1,
+        "the dismissing click was not the chart's, and a later one is"
+    );
+}
+
+/// The click that opens the dialog can arrive as a press and a release in the same frame, as it
+/// does with touch, tap-to-click, or a slow frame. That first frame must not read the press as one
+/// outside the window and cancel the dialog it has just opened.
+#[test]
+fn the_click_that_opens_the_dialog_does_not_cancel_it() {
+    let ctx = egui::Context::default();
+    let mut store = templates();
+    let mut dialog = DrawingProperties::new(1, &drawing(Tool::TrendLine)).expect("dialog");
+    let outside = egui::pos2(40.0, 60.0);
+    let button = |pressed| egui::Event::PointerButton {
+        pos: outside,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let tap = vec![
+        egui::Event::PointerMoved(outside),
+        button(true),
+        button(false),
+    ];
+    assert_eq!(
+        frame(&ctx, &mut dialog, &mut store, tap),
+        Outcome::Open,
+        "the click that opens the dialog stays the opening click"
+    );
+    let window = ctx
+        .memory(|memory| memory.area_rect(Id::unique(("drawing-properties", dialog.draft().id()))))
+        .expect("the dialog is shown");
+    assert!(!window.contains(outside), "the press is outside the window");
+
+    // A press outside on a later frame is the dismissal it looks like.
+    let press = vec![egui::Event::PointerMoved(outside), button(true)];
+    assert_eq!(frame(&ctx, &mut dialog, &mut store, press), Outcome::Cancel);
+}
+
+/// A press inside the dialog is the dialog's, as OK, Cancel and the pages need.
+#[test]
+fn a_press_inside_the_dialog_leaves_it_open() {
+    use crate::ui::render_tests::Clicker;
+    let mut store = templates();
+    let mut dialog = DrawingProperties::new(3, &drawing(Tool::Rectangle)).expect("dialog");
+    let drawing_id = dialog.draft().id();
+    let mut screen = Clicker::new(vec2(1200.0, 900.0));
+    let mut ended = None;
+    let mut body = |ui: &mut egui::Ui| match dialog.show(ui.ctx(), &mut store) {
+        Outcome::Open => {}
+        outcome => ended = Some(outcome),
+    };
+    for _ in 0..2 {
+        screen.frame(Vec::new(), &mut body);
+    }
+    let window = screen
+        .ctx()
+        .memory(|memory| memory.area_rect(Id::unique(("drawing-properties", drawing_id))))
+        .expect("the dialog is shown");
+
+    screen.click_at(window.center(), &mut body);
+    // And the window is above the layer that takes the outside press: its own controls work.
+    screen.click_text(tr!("Visibility"), &mut body);
+    assert_eq!(dialog.tab, Tab::Visibility, "the window still takes clicks");
+    assert_eq!(ended, None, "a press inside leaves the dialog up");
+}
+
+/// A click in a picker opened from the dialog is the picker's: it does not dismiss the dialog as
+/// a press outside would.
+#[test]
+fn a_click_in_a_picker_opened_from_the_dialog_keeps_the_dialog() {
+    use crate::ui::render_tests::Clicker;
+    let mut store = templates();
+    let mut dialog = DrawingProperties::new(3, &drawing(Tool::Rectangle)).expect("dialog");
+    dialog.tab = Tab::Style;
+    let drawing_id = dialog.draft().id();
+    let mut screen = Clicker::new(vec2(1200.0, 900.0));
+    let mut ended = None;
+    let mut body = |ui: &mut egui::Ui| match dialog.show(ui.ctx(), &mut store) {
+        Outcome::Open => {}
+        outcome => ended = Some(outcome),
+    };
+    for _ in 0..2 {
+        screen.frame(Vec::new(), &mut body);
+    }
+    screen.click(tr!("Fill color"), &mut body);
+    assert!(screen.popup_open(), "the well opened its picker");
+    let window = screen
+        .ctx()
+        .memory(|memory| memory.area_rect(Id::unique(("drawing-properties", drawing_id))))
+        .expect("the dialog is shown");
+    let pick = screen.center_of(tr!("Saturation and brightness"));
+    assert!(
+        !window.contains(pick),
+        "the picker is outside the dialog at {pick:?}, so only its own guard keeps the dialog up"
+    );
+    screen.click_at(pick, &mut body);
+    assert!(screen.popup_open(), "the click stayed in the picker");
+    assert_eq!(ended, None, "a click in the picker is not a press outside");
+}
+
 /// The new tools' pages as pictures. Run by hand with `DEGENVIEW_GALLERY_DIR` set.
 #[test]
 #[ignore = "writes images for a person to look at"]

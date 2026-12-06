@@ -118,6 +118,10 @@ pub struct DrawingFrame<'a> {
     pub put_down: bool,
     /// The user asked to edit this drawing's properties (double-click or Enter).
     pub open_properties: Option<u64>,
+    /// A double click landed on this drawing, whatever the click then did with it: a locked one
+    /// opens nothing and an inline edit (text, a table cell, a pin's note) sets no
+    /// `open_properties`, but the click is still the drawing's and not the empty plot's.
+    pub double_click_hit: Option<u64>,
     /// A style was copied from a drawing (menu).
     pub style_copied: Option<(Tool, DrawingStyle)>,
     /// The menu's Copy: the workspace copies the selected drawings.
@@ -201,6 +205,7 @@ impl<'a> DrawingFrame<'a> {
             escape_consumed: false,
             put_down: false,
             open_properties: None,
+            double_click_hit: None,
             style_copied: None,
             copy_requested: false,
             remove_requested: None,
@@ -1313,6 +1318,7 @@ impl DrawingLayer {
                 {
                     self.table_cell = Some((id, row, column));
                     if double {
+                        frame.double_click_hit = Some(id);
                         self.begin_cell_edit(id, row, column, None, frame, proj);
                     }
                     return;
@@ -1323,6 +1329,9 @@ impl DrawingLayer {
                     && let Some(id) = self.text_at(frame, point)
                     && self.begin_text_edit(id, frame, proj)
                 {
+                    if double {
+                        frame.double_click_hit = Some(id);
+                    }
                     return;
                 }
                 // Shift is for building a selection: a handle under the pointer is no target.
@@ -1344,20 +1353,22 @@ impl DrawingLayer {
                     (None, true) => frame.selected.clone(),
                     (None, false) => Vec::new(),
                 });
-                if double
-                    && let Some(hit) = hit
-                    && !hit.locked
-                {
-                    // A pin's note is written where it opens; the rest open their properties.
-                    let in_place = frame.drawings.iter().any(|drawing| {
-                        drawing.id() == hit.id
-                            && drawing.edits_text_in_place()
-                            && drawing
-                                .tool()
-                                .is_some_and(|tool| tool.caps().has(Caps::COLLAPSIBLE))
-                    });
-                    if !(in_place && self.begin_text_edit(hit.id, frame, proj)) {
-                        frame.open_properties = Some(hit.id);
+                if double && let Some(hit) = hit {
+                    // The click is the drawing's however it is answered: a locked one opens
+                    // nothing, and a pin's note is written in place instead.
+                    frame.double_click_hit = Some(hit.id);
+                    if !hit.locked {
+                        // A pin's note is written where it opens; the rest open their properties.
+                        let in_place = frame.drawings.iter().any(|drawing| {
+                            drawing.id() == hit.id
+                                && drawing.edits_text_in_place()
+                                && drawing
+                                    .tool()
+                                    .is_some_and(|tool| tool.caps().has(Caps::COLLAPSIBLE))
+                        });
+                        if !(in_place && self.begin_text_edit(hit.id, frame, proj)) {
+                            frame.open_properties = Some(hit.id);
+                        }
                     }
                 }
             }

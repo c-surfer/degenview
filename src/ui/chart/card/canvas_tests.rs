@@ -133,6 +133,8 @@ pub(super) struct Harness {
     pub(super) tool: crate::model::Tool,
     /// What the drawing layer asked of the store, over all frames.
     pub(super) commands: Vec<crate::model::drawings::DrawingCommand>,
+    /// The drawing whose properties the layer asked to open, over all frames.
+    pub(super) opened_drawing: Option<u64>,
 }
 
 impl Harness {
@@ -163,6 +165,7 @@ impl Harness {
             cursor: egui::CursorIcon::Default,
             tool: crate::model::Tool::Cursor,
             commands: Vec::new(),
+            opened_drawing: None,
         }
     }
 
@@ -232,6 +235,7 @@ impl Harness {
         let (indicators, drawings) = (&self.indicators, &self.drawings);
         let tool = self.tool;
         let commands = &mut self.commands;
+        let mut opened = None;
         let mut output = self.ctx.run_ui(input, |ui| {
             let mut drawing =
                 DrawingFrame::new(drawings, tool, None, 1).with_view(Timeframe::HOUR_1, false);
@@ -256,8 +260,10 @@ impl Harness {
                 &mut replay,
             );
             commands.append(&mut drawing.commands);
+            opened = drawing.open_properties;
         });
         output.textures_delta.clear();
+        self.opened_drawing = self.opened_drawing.or(opened);
         self.cursor = output.platform_output.cursor_icon;
         (std::mem::take(&mut output.shapes), pointer)
     }
@@ -3044,6 +3050,108 @@ fn double_clicking_empty_plot_toggles_all_panes_collapsed() {
 
     harness.clock += 1.0;
     double_click(&mut harness);
+    assert!(!harness.card.pine_instances()[0].pane.collapsed);
+    assert!(!harness.card.pine_instances()[1].pane.collapsed);
+}
+
+/// Puts a horizontal trend line across the price plot, halfway up it, and returns the screen point
+/// the line passes through. `locked` makes it one the layer picks but never edits.
+fn line_through_the_middle(harness: &mut Harness, locked: bool) -> Pos2 {
+    use crate::model::{Anchor, Drawing, Tool};
+
+    harness.draw();
+    let probe = harness.card.probe.expect("the chart was drawn");
+    let price = (probe.minimum + probe.maximum) / 2.0;
+    let mut line = Drawing::build(
+        Tool::TrendLine,
+        7,
+        &[
+            Anchor { time_ms: 0, price },
+            Anchor {
+                time_ms: 299 * HOUR,
+                price,
+            },
+        ],
+        Tool::TrendLine.default_style(),
+    )
+    .expect("builds");
+    line.set_locked(locked);
+    harness.drawings = vec![line];
+    harness.draw();
+    Pos2::new(
+        probe.plot.center().x,
+        probe.plot.top()
+            + ((probe.maximum - price) / (probe.maximum - probe.minimum)) as f32
+                * probe.plot.height(),
+    )
+}
+
+/// Two presses and releases at `at`, as a mouse makes them.
+fn double_click(harness: &mut Harness, at: Pos2) {
+    harness.pointer = Some(at);
+    for _ in 0..2 {
+        harness.button = Some(true);
+        harness.draw();
+        harness.button = Some(false);
+        harness.draw();
+    }
+}
+
+/// Two taps at `at`, as a finger makes them: each tap's release sends the pointer away with it.
+fn double_tap(harness: &mut Harness, at: Pos2) {
+    harness.pointer = Some(at);
+    harness.finger = true;
+    for _ in 0..2 {
+        harness.tap = true;
+        harness.draw();
+    }
+}
+
+/// A double-click that lands on a drawing belongs to the drawing: it opens its properties, as it
+/// always did, and never reads as the empty plot's fold of every pane.
+#[test]
+fn double_clicking_a_drawing_opens_its_properties_and_keeps_the_panes() {
+    let mut harness = with_panes(ChartCanvas::default());
+    let on_line = line_through_the_middle(&mut harness, false);
+    double_click(&mut harness, on_line);
+
+    assert_eq!(
+        harness.opened_drawing,
+        Some(7),
+        "the double-click opened the line's properties"
+    );
+    assert!(!harness.card.pine_instances()[0].pane.collapsed);
+    assert!(!harness.card.pine_instances()[1].pane.collapsed);
+}
+
+/// A locked drawing opens no properties, but the double-click still landed on it, not on the plot.
+#[test]
+fn double_clicking_a_locked_drawing_keeps_the_panes() {
+    let mut harness = with_panes(ChartCanvas::default());
+    let on_line = line_through_the_middle(&mut harness, true);
+    double_click(&mut harness, on_line);
+
+    assert!(
+        harness.opened_drawing.is_none(),
+        "a locked drawing opens nothing"
+    );
+    assert!(!harness.card.pine_instances()[0].pane.collapsed);
+    assert!(!harness.card.pine_instances()[1].pane.collapsed);
+}
+
+/// A touch's release sends the pointer away with it, so no hover is left to say what the tap hit
+/// and a locked drawing asks for no properties: only the layer's own record of the hit knows, and
+/// the double tap must not fold the panes.
+#[test]
+fn double_tapping_a_locked_drawing_keeps_the_panes() {
+    let mut harness = with_panes(ChartCanvas::default());
+    let on_line = line_through_the_middle(&mut harness, true);
+    double_tap(&mut harness, on_line);
+
+    assert!(
+        harness.opened_drawing.is_none(),
+        "a locked drawing opens nothing"
+    );
     assert!(!harness.card.pine_instances()[0].pane.collapsed);
     assert!(!harness.card.pine_instances()[1].pane.collapsed);
 }
