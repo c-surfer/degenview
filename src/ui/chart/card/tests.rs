@@ -1015,6 +1015,7 @@ fn only_a_cmc_series_writes_its_value_under_the_title() {
                 &[],
                 &mut ChartCardAction::default(),
                 1,
+                false,
             );
         });
         let series = !cmc::is_latest(symbol);

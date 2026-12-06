@@ -288,7 +288,7 @@ fn form(
 }
 
 fn sound_section(ui: &mut egui::Ui, draft: &mut PriceAlertDraft) {
-    let id = Id::new("price-alert-sound");
+    let id = Id::unique("price-alert-sound");
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 50.0), Sense::hover());
     let response = ui
         .interact(rect, id.with("card"), Sense::click())
