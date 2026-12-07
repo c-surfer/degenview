@@ -27,6 +27,7 @@ fn source(source: DataSource) -> ImageSource<'static> {
         DataSource::Moex => egui::include_image!("../../../assets/source_logos/moex.svg"),
         DataSource::Oanda => egui::include_image!("../../../assets/source_logos/oanda.svg"),
         DataSource::Tiingo => egui::include_image!("../../../assets/source_logos/tiingo.svg"),
+        DataSource::Biquote => egui::include_image!("../../../assets/source_logos/biquote.svg"),
         DataSource::Polymarket => {
             egui::include_image!("../../../assets/source_logos/polymarket.png")
         }

@@ -4,6 +4,7 @@
 use super::cursor_menu::{self, CursorMenuAction};
 use crate::i18n::{tr, tr_n};
 use crate::model::drawings::favorites::Favorite;
+use crate::model::drawings::synced::Reach;
 use crate::model::tool_rail::{ToolRailStyle, active_tool_rail_style};
 use crate::model::{ChartSyncSettings, CursorMode, MagnetMode, Tool, ToolGroup};
 use crate::ui::icons::{self, Icon};
@@ -82,8 +83,9 @@ pub struct ToolSidebarInput {
     pub fib_tool: Tool,
     pub magnet: MagnetMode,
     pub keep_drawing: bool,
+    /// How far a new drawing is shared.
+    pub drawing_sync: Option<Reach>,
     pub hide_all: bool,
-    pub sync_drawings: bool,
     /// Every drawing on the tab is locked (and there is at least one).
     pub all_locked: bool,
     /// There is at least one drawing to lock or hide.
@@ -113,9 +115,10 @@ pub enum ToolSidebarAction {
     ZoomOut,
     SetMagnet(MagnetMode),
     ToggleKeepDrawing,
+    /// How far new drawings are shared from now on.
+    SetDrawingSync(Option<Reach>),
     ToggleLockAll,
     ToggleHideAll,
-    ToggleSyncDrawings,
     TogglePaper,
     OpenAlerts,
     SetSync(ChartSyncSettings),
@@ -537,6 +540,26 @@ pub fn show(ui: &mut Ui, input: &ToolSidebarInput) -> Vec<ToolSidebarAction> {
         ),
         (
             toggle(
+                Icon::Globe,
+                tr!("Sync new drawings"),
+                match input.drawing_sync {
+                    None => tr!("New drawings: no sync"),
+                    Some(Reach::Layout) => tr!("New drawings: sync in layout"),
+                    Some(Reach::Global) => tr!("New drawings: sync globally"),
+                },
+                "sync",
+                input.drawing_sync.is_some(),
+                true,
+                match input.drawing_sync {
+                    None => None,
+                    Some(Reach::Layout) => Some("L"),
+                    Some(Reach::Global) => Some("G"),
+                },
+            ),
+            ToolSidebarAction::SetDrawingSync(next_drawing_sync(input.drawing_sync)),
+        ),
+        (
+            toggle(
                 if input.all_locked {
                     Icon::LockFill
                 } else {
@@ -574,18 +597,6 @@ pub fn show(ui: &mut Ui, input: &ToolSidebarInput) -> Vec<ToolSidebarAction> {
                 None,
             ),
             ToolSidebarAction::ToggleHideAll,
-        ),
-        (
-            toggle(
-                Icon::Globe,
-                tr!("Sync drawings across charts"),
-                tr!("Sync drawings across all charts"),
-                "sync_drawings",
-                input.sync_drawings,
-                true,
-                None,
-            ),
-            ToolSidebarAction::ToggleSyncDrawings,
         ),
     ];
     let mut all_options_fit = true;
@@ -1330,9 +1341,25 @@ fn tooltip(ui: &Ui, id: Id, response: &egui::Response, tile: Rect, strip_right: 
     painter.galley(rect.min + vec2(12.0, 7.0), galley, theme::text_primary());
 }
 
+/// The globe's three states, in the order a click walks them: no sync, in the layout, globally.
+fn next_drawing_sync(reach: Option<Reach>) -> Option<Reach> {
+    match reach {
+        None => Some(Reach::Layout),
+        Some(Reach::Layout) => Some(Reach::Global),
+        Some(Reach::Global) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_globe_walks_three_sync_states_and_back() {
+        assert_eq!(next_drawing_sync(None), Some(Reach::Layout));
+        assert_eq!(next_drawing_sync(Some(Reach::Layout)), Some(Reach::Global));
+        assert_eq!(next_drawing_sync(Some(Reach::Global)), None);
+    }
 
     #[test]
     fn the_strip_draws_headlessly_in_every_state() {
@@ -1356,8 +1383,8 @@ mod tests {
                 fib_tool: Tool::FibRetracement,
                 magnet: MagnetMode::Weak,
                 keep_drawing: true,
+                drawing_sync: None,
                 hide_all: false,
-                sync_drawings: false,
                 all_locked: false,
                 has_drawings: true,
                 paper_open: paper,
@@ -1400,8 +1427,8 @@ mod tests {
             fib_tool: Tool::FibRetracement,
             magnet: MagnetMode::Off,
             keep_drawing: true,
+            drawing_sync: None,
             hide_all: false,
-            sync_drawings: false,
             all_locked: false,
             has_drawings: true,
             paper_open: false,

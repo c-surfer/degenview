@@ -137,7 +137,7 @@ impl ChartWorkspace {
             candles: displayed_candles(&chart.candles, replay_ms),
             replay_ms,
             drawings: &chart.drawings,
-            next_drawing_id: chart.next_drawing_id,
+            next_drawing_id: chart.drawings.next_id(),
         })
     }
 
@@ -335,11 +335,15 @@ impl ChartWorkspace {
         chart
     }
 
-    fn add_chart_with_symbol(&mut self, symbol: &str, source: DataSource, ctx: &egui::Context) {
+    pub(in crate::workspace) fn add_chart_with_symbol(
+        &mut self,
+        symbol: &str,
+        source: DataSource,
+        ctx: &egui::Context,
+    ) {
         let id = self.fresh_id();
         let chart = self.new_chart(id, symbol, source, ctx);
         self.charts.push(chart);
-        self.sync_drawings_to_chart(id);
         self.place_in_grid(id);
         self.focused = Some(id);
     }
@@ -559,6 +563,7 @@ impl ChartWorkspace {
     /// The chart shows another market than its candles: loads them, and forgets what refers to
     /// the old ones (the views a zoom could go back to, the series Tab Linking compares).
     pub(in crate::workspace) fn market_changed(&mut self, chart_id: u64, ctx: &egui::Context) {
+        self.follow_shared_drawings();
         let shared = self.shared_timeframe;
         if let Some(chart) = self.charts.iter_mut().find(|chart| chart.id == chart_id) {
             let timeframe = chart.timeframe_in(shared);
@@ -570,7 +575,6 @@ impl ChartWorkspace {
         // the charts stay cut by the bars it came from.
         self.replay.rebase_on_new_bars(Some(chart_id));
         self.tools.forget_chart(chart_id);
-        self.sync_drawings_to_chart(chart_id);
         self.link_state.series_changed();
         self.forget_views(Some(chart_id));
         self.focus_chart(chart_id);

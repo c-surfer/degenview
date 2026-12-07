@@ -31,6 +31,7 @@ pub mod pine;
 pub mod portfolio;
 pub mod scripts;
 pub mod sync;
+pub mod synced_drawing;
 pub mod timeframe_picker;
 pub mod timezone;
 pub mod tool_rail;
@@ -54,7 +55,7 @@ pub trait Document {
     fn document_id(&self) -> String;
 }
 
-pub(crate) const DOCUMENT_TABLES: [&str; 14] = [
+pub(crate) const DOCUMENT_TABLES: [&str; 15] = [
     "saved_view",
     "chart_template",
     "drawing_template",
@@ -69,6 +70,7 @@ pub(crate) const DOCUMENT_TABLES: [&str; 14] = [
     "pine_alert_subscription",
     "mcp_client",
     "drawing_asset",
+    "synced_drawing",
 ];
 
 /// A table's kept records, by document id.
@@ -205,6 +207,7 @@ impl Store {
                 tab_ids TEXT NOT NULL
             );",
         )?;
+        self.create_synced_revision()?;
 
         // Portfolio ledger. Transaction order is significant to validation, so `position`
         // preserves it; snapshots are append-only history kept in rowid order.

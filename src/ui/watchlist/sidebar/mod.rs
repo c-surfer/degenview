@@ -24,7 +24,7 @@ use content::content;
 use degenview_fundamentals::{Day, Snapshot};
 use degenview_market_core::InstrumentId;
 use degenview_market_core::market::trend::{DayVolume, Trend};
-use eframe::egui::{self, Align, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Align, Rect, RichText, Sense, Stroke, Vec2};
 use header::{filter_field, header};
 use modals::modals;
 use std::collections::HashMap;
@@ -233,6 +233,11 @@ pub struct WatchlistSidebarState {
     pub filter_visible: bool,
     focus_filter: bool,
     pub selected_entry: Option<EntryId>,
+    /// Whether Enter and Delete act on the selected row. Only the person's own pick arms it: a
+    /// row lit because the focused chart shows that market is not theirs to remove, or the key
+    /// that deletes a drawing would also drop the symbol from its list. A press outside the
+    /// sidebar takes it back.
+    keys_armed: bool,
     prompt: Option<PromptKind>,
     prompt_text: String,
     confirm_delete: bool,
@@ -253,12 +258,6 @@ pub struct WatchlistSidebarState {
     /// The list drawn this frame shows the month's chart, so `demand` also wants closes.
     demands_trends: bool,
     filter_blurred: bool,
-    /// True only after explicit interaction inside the watchlist sidebar; cleared when clicking
-    /// outside or when chart focus switches the synced selection.
-    #[cfg(test)]
-    pub(crate) keyboard_active: bool,
-    #[cfg(not(test))]
-    keyboard_active: bool,
 }
 
 impl Default for WatchlistSidebarState {
@@ -269,6 +268,7 @@ impl Default for WatchlistSidebarState {
             filter_visible: false,
             focus_filter: false,
             selected_entry: None,
+            keys_armed: false,
             prompt: None,
             prompt_text: String::new(),
             confirm_delete: false,
@@ -285,7 +285,6 @@ impl Default for WatchlistSidebarState {
             demand: Vec::new(),
             demands_trends: false,
             filter_blurred: false,
-            keyboard_active: false,
         }
     }
 }
@@ -307,6 +306,27 @@ impl WatchlistSidebarState {
     #[cfg(test)]
     pub fn selected_list_id(&self) -> Option<EntryId> {
         self.selected_list
+    }
+
+    /// Selects a row the person picked, so that Enter and Delete act on it.
+    pub fn select_entry(&mut self, id: EntryId) {
+        self.selected_entry = Some(id);
+        self.keys_armed = true;
+    }
+
+    /// Takes the keys back from the rows when a press lands outside `panel`: the person is
+    /// working somewhere else, and Delete there is not for a symbol.
+    fn disarm_keys_outside(&mut self, ui: &egui::Ui, panel: Rect) {
+        let pressed_elsewhere = ui.input(|input| {
+            input.pointer.any_pressed()
+                && input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|pos| !panel.contains(pos))
+        });
+        if pressed_elsewhere {
+            self.keys_armed = false;
+        }
     }
 
     pub fn select_list(&mut self, id: EntryId) {
@@ -380,15 +400,15 @@ impl WatchlistSidebarState {
         }
         self.synced_focus = key.clone();
         self.synced_list = Some(list.id);
-        let next = key.and_then(|key| {
+        let followed = key.and_then(|key| {
             list.instruments()
                 .find(|item| item.instrument.key() == key)
                 .map(|item| item.id)
         });
-        if next != self.selected_entry {
-            self.selected_entry = next;
-            self.keyboard_active = false;
+        if followed != self.selected_entry {
+            self.keys_armed = false;
         }
+        self.selected_entry = followed;
     }
 }
 
@@ -413,16 +433,7 @@ pub fn show(
     state.demands_trends = false;
     state.detail_demand = None;
     state.filter_blurred = false;
-    let sidebar_rect = ui.max_rect();
-    if ui.input(|input| {
-        input.pointer.any_pressed()
-            && input
-                .pointer
-                .interact_pos()
-                .is_some_and(|pos| !sidebar_rect.contains(pos))
-    }) {
-        state.keyboard_active = false;
-    }
+    state.disarm_keys_outside(ui, ui.max_rect());
     let list = state.resolved(input.lists);
 
     header(ui, state, input, list, &mut actions);

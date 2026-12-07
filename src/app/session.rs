@@ -24,7 +24,7 @@ pub(super) struct PersistedSpecialTab {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(untagged)]
 pub(super) enum PersistedTab {
-    Chart(PersistedWorkspace),
+    Chart(Box<PersistedWorkspace>),
     Special(PersistedSpecialTab),
     /// Last, so a row this version reads never lands here.
     Unknown(UnknownTab),
@@ -177,7 +177,9 @@ fn persisted_session(tabs: &TabState) -> Result<PersistedSession, String> {
         .map(|tab| {
             let content = tab.content.lock().map_err(|error| error.to_string())?;
             Ok(match &*content {
-                TabContent::Chart(workspace) => PersistedTab::Chart(workspace.persisted()),
+                TabContent::Chart(workspace) => {
+                    PersistedTab::Chart(Box::new(workspace.persisted()))
+                }
                 TabContent::Portfolio(portfolio) => PersistedTab::Special(PersistedSpecialTab {
                     id: portfolio.id(),
                     kind: PersistedSpecialTabKind::Portfolio,
@@ -258,7 +260,7 @@ mod tests {
 
     #[test]
     fn chart_tab_with_row_weights_restores_instead_of_landing_in_unknown() {
-        let tab = PersistedTab::Chart(PersistedWorkspace {
+        let tab = PersistedTab::Chart(Box::new(PersistedWorkspace {
             id: 7,
             timeframe: degenview_market_core::Timeframe::HOUR_1,
             watchlist_visible: true,
@@ -266,14 +268,15 @@ mod tests {
             columns: Vec::new(),
             focused: None,
             sync: Default::default(),
-            sync_drawings: false,
             sync_symbol: false,
             active_view: None,
             custom_title: None,
             link: None,
             column_weights: Vec::new(),
             row_weights: std::collections::HashMap::from([(144, vec![1.0]), (145, vec![0.5, 0.5])]),
-        });
+            unsaved: None,
+            shared: Vec::new(),
+        }));
         let encoded = serde_json::to_string(&tab).expect("serialize");
         let decoded: PersistedTab = serde_json::from_str(&encoded).expect("deserialize");
         assert!(matches!(decoded, PersistedTab::Chart(_)), "{decoded:?}");

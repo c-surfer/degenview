@@ -435,19 +435,14 @@ fn choosing_an_already_open_market_in_the_watchlist_is_announced() {
     let ctx = egui::Context::default();
     let mut workspace = empty_workspace(1);
     let first = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
-    let _second = chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
+    let second = chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
     workspace.focused = Some(first);
     workspace.set_link(Some(LinkColor::Orange));
     assert!(workspace.take_link_signals().is_empty());
 
-    // The user clicks ETH in the watchlist: the market change is announced across linked tabs.
+    // The user clicks ETH in the watchlist: it is already on the tab, so its chart takes the focus.
     workspace.open_watchlist_instrument(&row("ETHUSDT"), &ctx);
-    // Our watchlist keeps the focus on the chart being worked in; the market is still announced.
-    assert_eq!(
-        workspace.focused,
-        Some(first),
-        "focus stays on the active chart"
-    );
+    assert_eq!(workspace.focused, Some(second), "focus moved");
     let signals = workspace.take_link_signals();
     assert_eq!(signals.len(), 1, "{signals:?}");
     assert!(matches!(&signals[0], LinkSignal::Market(m) if m.instrument.symbol == "ETHUSDT"));

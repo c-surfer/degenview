@@ -11,8 +11,9 @@ use crate::ports::fakes::Rig;
 use crate::ports::http::Pace;
 use crate::venues::Venues;
 use DataSource::{
-    Alpaca, Binance, Bitget, Bitvavo, Bybit, CoinGecko, CoinMarketCap, Coinbase, DexScreener, Gate,
-    Hyperliquid, Kalshi, Kraken, Mexc, Moex, Oanda, Okx, Polymarket, Tiingo, Yahoo,
+    Alpaca, Binance, Biquote, Bitget, Bitvavo, Bybit, CoinGecko, CoinMarketCap, Coinbase,
+    DexScreener, Gate, Hyperliquid, Kalshi, Kraken, Mexc, Moex, Oanda, Okx, Polymarket, Tiingo,
+    Yahoo,
 };
 use degenview_market_core::exchange::{Exchange, ExchangeMarket, Market};
 use degenview_market_core::{DataSource, Listing, Timeframe};
@@ -60,7 +61,8 @@ fn a_time_range_of_candles_is_asked_of_sixteen_venues() {
             Yahoo,
             Moex,
             Oanda,
-            Tiingo
+            Tiingo,
+            Biquote
         ]
     );
 }
@@ -86,7 +88,7 @@ fn a_venue_without_a_time_range_refuses_one_asked_of_it_directly_and_makes_no_re
 }
 
 #[test]
-fn a_chart_takes_its_forming_candle_from_a_socket_on_nine_venues_and_twelve_listings() {
+fn a_chart_takes_its_forming_candle_from_a_socket_on_eleven_venues_and_fifteen_listings() {
     assert_eq!(
         having(|venue| venue.candle_stream().is_some()),
         [
@@ -99,7 +101,8 @@ fn a_chart_takes_its_forming_candle_from_a_socket_on_nine_venues_and_twelve_list
             Mexc,
             Bitvavo,
             Hyperliquid,
-            Tiingo
+            Tiingo,
+            Biquote
         ]
     );
     let listings: Vec<Listing> = venues()
@@ -124,12 +127,13 @@ fn a_chart_takes_its_forming_candle_from_a_socket_on_nine_venues_and_twelve_list
             Listing::spot(Hyperliquid),
             Listing::new(Hyperliquid, Market::Perpetual),
             Listing::spot(Tiingo),
+            Listing::spot(Biquote),
         ]
     );
 }
 
 #[test]
-fn watchlist_prices_come_from_a_ticker_socket_on_eight_venues() {
+fn watchlist_prices_come_from_a_ticker_socket_on_ten_venues() {
     assert_eq!(
         having(|venue| venue.quote_stream().is_some()),
         [
@@ -141,7 +145,8 @@ fn watchlist_prices_come_from_a_ticker_socket_on_eight_venues() {
             Gate,
             Bitvavo,
             Hyperliquid,
-            Tiingo
+            Tiingo,
+            Biquote
         ]
     );
 }
@@ -183,6 +188,7 @@ fn each_venue_carries_as_many_markets_a_request_as_its_api_takes() {
         (Moex, Some(usize::MAX)),
         (Oanda, Some(100)),
         (Tiingo, Some(100)),
+        (Biquote, Some(50)),
         (Polymarket, Some(100)),
         (Kalshi, Some(100)),
         (CoinMarketCap, None),
@@ -211,10 +217,10 @@ fn only_coingecko_ranks_coins_by_market_cap() {
 }
 
 #[test]
-fn gate_mexc_and_bitvavo_name_the_assets_they_list() {
+fn gate_mexc_bitvavo_and_biquote_name_the_assets_they_list() {
     assert_eq!(
         having(|venue| venue.asset_names().is_some()),
-        [Gate, Mexc, Bitvavo]
+        [Gate, Mexc, Bitvavo, Biquote]
     );
 }
 
@@ -251,7 +257,7 @@ fn the_sources_whose_candles_are_held_are_the_ones_that_were_hand_listed() {
     for source in [Binance, Bybit, Gate, Mexc, Bitvavo] {
         assert_eq!(held(source), Caching::WhenFolded, "{source:?}");
     }
-    for source in [Kraken, Oanda, Polymarket, Kalshi, CoinMarketCap] {
+    for source in [Kraken, Oanda, Biquote, Polymarket, Kalshi, CoinMarketCap] {
         assert_eq!(held(source), Caching::Never, "{source:?}");
     }
 }

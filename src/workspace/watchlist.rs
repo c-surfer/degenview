@@ -139,34 +139,16 @@ impl ChartWorkspace {
             .ok()
             .map(|store| self.watchlist_pane.sidebar.minimum_width(store.lists()))
             .unwrap_or(286.0);
-        let panel = egui::Panel::right("watchlist")
+        egui::Panel::right("watchlist")
             .default_size(minimum_width.max(270.0))
             .min_size(minimum_width)
             .max_size(640.0)
-            .show_separator_line(false)
             .frame(
                 egui::Frame::new()
                     .fill(crate::ui::theme::chrome())
                     .inner_margin(egui::Margin::ZERO),
             )
             .show(ui, |ui| self.show_watchlist(ui, ctx));
-        let rect = panel.response.rect;
-        let x = rect.left().round();
-        let resize_zone =
-            egui::Rect::from_x_y_ranges((x - 4.0)..=(x + 4.0), rect.top()..=rect.bottom());
-        let resizing = ui.rect_contains_pointer(resize_zone)
-            || ui
-                .ctx()
-                .output(|o| o.cursor_icon == egui::CursorIcon::ResizeHorizontal);
-        let stroke = if resizing {
-            egui::Stroke::new(2.0, crate::ui::theme::ACCENT.gamma_multiply(0.7))
-        } else {
-            egui::Stroke::new(1.0, crate::ui::theme::border())
-        };
-        ui.painter().line_segment(
-            [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
-            stroke,
-        );
     }
 
     fn show_watchlist(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -433,6 +415,17 @@ impl ChartWorkspace {
             self.add_card(card);
             return;
         }
+        let instrument = &item.instrument;
+        if let Some(existing) = self.charts.iter().position(|chart| {
+            InstrumentId::new(chart.source, &chart.symbol).is_same_market(instrument)
+        }) {
+            let chart_id = self.charts[existing].id;
+            self.charts[existing].apply_watchlist_metadata(item);
+            self.focus_chart(chart_id);
+            // The focused market is the tab's leader: this is a change of it like any other.
+            self.announce_market(item);
+            return;
+        }
         if let Some(focused) = self.resolved_focused_id() {
             self.replace_chart_market(focused, item, ctx);
             self.announce_market(item);
@@ -450,7 +443,7 @@ impl ChartWorkspace {
             self.add_card(card);
             return;
         }
-        let outcome = self.force_add_chart_for(&item.instrument, ctx);
+        let outcome = self.add_chart_for(&item.instrument, ctx);
         if let Some(chart) = self
             .charts
             .iter_mut()
@@ -535,8 +528,7 @@ mod tests {
         add(&workspace);
         let select = |ctx: &egui::Context, workspace: &mut ChartWorkspace| {
             frame(ctx, workspace, &paper, Vec::new());
-            workspace.watchlist_pane.sidebar.selected_entry = Some(entry);
-            workspace.watchlist_pane.sidebar.keyboard_active = true;
+            workspace.watchlist_pane.sidebar.select_entry(entry);
             frame(ctx, workspace, &paper, Vec::new());
         };
 

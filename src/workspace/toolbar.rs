@@ -29,6 +29,8 @@ impl ChartWorkspace {
         let layouts = &layout_index.layouts;
         let dirty = self.is_dirty();
         let autosave_on = active_view_id.is_some_and(|id| layout_index.autosave.contains(&id));
+        self.follow_stored_layout();
+        self.follow_shared_drawings();
         // An Autosave layout also saves drawing-only edits; the toolbar's "unsaved" state does not
         // count them, as before.
         self.tick_autosave(
@@ -188,8 +190,21 @@ impl ChartWorkspace {
 
     /// Turns Sync Symbol on or off, and when on, gives the other market charts of the tab the
     /// focused chart's market.
+    ///
+    /// Sync Symbol exists for one market shown on several charts at different timeframes, so
+    /// turning it on unlinks the timeframes: a pick on one chart then stays on that chart, and
+    /// every chart keeps its own timeframe when the shared market changes.
     fn toggle_sync_symbol(&mut self, ctx: &egui::Context) {
         self.sync_symbol = !self.sync_symbol;
+        if self.sync_symbol && self.sync.timeframe {
+            self.set_sync(
+                crate::model::ChartSyncSettings {
+                    timeframe: false,
+                    ..self.sync
+                },
+                ctx,
+            );
+        }
         if self.sync_symbol
             && let Some(focused_id) = self.resolved_focused_id()
             && let Some(item) = self
@@ -479,6 +494,10 @@ mod tests {
 
         workspace.toggle_sync_symbol(&ctx);
         assert!(workspace.sync_symbol);
+        assert!(
+            !workspace.sync.timeframe,
+            "Sync Symbol unlinks timeframes: each chart keeps its own"
+        );
         assert_eq!(workspace.charts[0].symbol, "BTCUSDT");
         assert_eq!(workspace.charts[1].symbol, "BTCUSDT");
         assert_eq!(
@@ -505,6 +524,47 @@ mod tests {
         assert_eq!(
             workspace.charts[1].timeframe_in(workspace.shared_timeframe),
             Timeframe::DAY_1
+        );
+    }
+
+    #[test]
+    fn sync_symbol_keeps_timeframes_independent_when_a_pick_changes_one_chart() {
+        let mut workspace = empty_workspace(1);
+        let _c1 = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
+        let _c2 = chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
+        let ctx = egui::Context::default();
+        workspace.toggle_sync_symbol(&ctx);
+        assert!(!workspace.sync.timeframe);
+
+        // A pick on the focused chart stays on it; the other chart keeps the shared timeframe.
+        workspace.focus_chart(workspace.charts[0].id);
+        assert!(workspace.apply_timeframe(Timeframe::HOUR_4, &ctx));
+        assert_eq!(
+            workspace.charts[0].timeframe_in(workspace.shared_timeframe),
+            Timeframe::HOUR_4
+        );
+        assert_ne!(
+            workspace.charts[1].timeframe_in(workspace.shared_timeframe),
+            Timeframe::HOUR_4
+        );
+
+        // Changing the shared market keeps both timeframes as they are.
+        let sol = crate::model::watchlist::WatchlistInstrument::from_market(
+            degenview_market_core::DataSource::Binance,
+            "SOLUSDT",
+            "SOLUSDT",
+        );
+        let c1 = workspace.charts[0].id;
+        assert!(workspace.switch_chart(c1, &sol, &ctx));
+        assert_eq!(workspace.charts[0].symbol, "SOLUSDT");
+        assert_eq!(workspace.charts[1].symbol, "SOLUSDT");
+        assert_eq!(
+            workspace.charts[0].timeframe_in(workspace.shared_timeframe),
+            Timeframe::HOUR_4
+        );
+        assert_ne!(
+            workspace.charts[1].timeframe_in(workspace.shared_timeframe),
+            Timeframe::HOUR_4
         );
     }
 

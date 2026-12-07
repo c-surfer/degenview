@@ -47,16 +47,6 @@ pub(super) fn content(
     // A hairline parts two symbol rows unless either is lit (selected or hovered), so a lit
     // row's rounded fill never sits against a line.
     let mut previous_symbol_unlit = false;
-    let list_rect = ui.available_rect_before_wrap();
-    if ui.input(|input| {
-        input.pointer.any_pressed()
-            && input
-                .pointer
-                .interact_pos()
-                .is_some_and(|pos| list_rect.contains(pos))
-    }) {
-        state.keyboard_active = true;
-    }
 
     style::scroll_bars(ui);
     egui::ScrollArea::vertical()
@@ -138,8 +128,7 @@ pub(super) fn content(
                             );
                         }
                         if response.clicked() && !more.clicked() {
-                            state.selected_entry = Some(item.id);
-                            state.keyboard_active = true;
+                            state.select_entry(item.id);
                             actions.push(WatchlistAction::Open(item.clone()));
                         }
                         popup.show(|ui| instrument_menu(ui, state, input, list, item, actions));
@@ -193,9 +182,11 @@ pub(super) fn content(
             state.drag = None;
         }
     }
-    // Only a row that is drawn can be opened or removed from the keyboard, and not on the
-    // frame the filter box lets go of focus (its Enter confirms the filter, not a row).
+    // Only a row the person picked and that is drawn can be opened or removed from the keyboard,
+    // and not on the frame the filter box lets go of focus (its Enter confirms the filter, not a
+    // row).
     if keys_reach(ui)
+        && state.keys_armed
         && !state.filter_blurred
         && let Some(item) = state.selected_entry.and_then(|id| {
             rows.iter().find_map(|row| match row {
@@ -207,12 +198,9 @@ pub(super) fn content(
         if ui.input(|input| input.key_pressed(egui::Key::Enter)) {
             actions.push(WatchlistAction::Open(item.clone()));
         }
-        if state.keyboard_active
-            && ui.input_mut(|input| {
-                input.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
-                    || input.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
-            })
-        {
+        if ui.input(|input| {
+            input.key_pressed(egui::Key::Delete) || input.key_pressed(egui::Key::Backspace)
+        }) {
             actions.push(WatchlistAction::RemoveEntry {
                 list: list.id,
                 entry: item.id,

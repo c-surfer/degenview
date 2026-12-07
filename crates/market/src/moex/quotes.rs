@@ -289,6 +289,7 @@ fn quote_of(row: &Row) -> Option<SourceQuote> {
         volume_kind: row.value_today.map(|_| VolumeKind::QuoteCurrency),
         timestamp_ms: if traded { row.timestamp_ms } else { None },
         extended: None,
+        market_closed: false,
     })
 }
 

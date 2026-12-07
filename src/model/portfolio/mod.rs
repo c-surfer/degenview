@@ -171,8 +171,8 @@ impl PortfolioAsset {
     }
 }
 
-/// Whether a portfolio can hold the market `symbol` names on `source`: a perpetual is a contract
-/// and an index a number, neither an asset.
+/// Whether a portfolio can hold the market `symbol` names on `source`: a perpetual is a contract,
+/// an index a number, and a future or a currency pair a rate to trade, none an asset to own.
 pub fn holdable(source: DataSource, symbol: &str) -> bool {
     // MOEX quotes in roubles, which no base currency a portfolio can be kept in is: its shares
     // would be valued as if their price were in dollars. Hold them out until RUB is a currency
@@ -180,7 +180,9 @@ pub fn holdable(source: DataSource, symbol: &str) -> bool {
     if source == DataSource::Moex {
         return false;
     }
-    InstrumentId::new(source, symbol).market() == Market::Spot && source.index(symbol).is_none()
+    InstrumentId::new(source, symbol).market() == Market::Spot
+        && source.index(symbol).is_none()
+        && source.contract(symbol).is_none()
 }
 
 /// How a portfolio sorts its holdings table.

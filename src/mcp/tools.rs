@@ -147,6 +147,7 @@ pub enum McpSource {
     Yahoo,
     Moex,
     Oanda,
+    Biquote,
 }
 
 impl McpSource {
@@ -168,6 +169,7 @@ impl McpSource {
             Self::Yahoo => DataSource::Yahoo,
             Self::Moex => DataSource::Moex,
             Self::Oanda => DataSource::Oanda,
+            Self::Biquote => DataSource::Biquote,
         }
     }
 }

@@ -1132,7 +1132,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "degenview"
-version = "0.6.0-rc.45"
+version = "0.6.0-rc.46"
 dependencies = [
  "axum",
  "block2 0.6.2",
@@ -1227,9 +1227,9 @@ dependencies = [
 
 [[package]]
 name = "degenview-eframe"
-version = "0.37.0"
+version = "0.37.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "719906638984cf0773514add31993f0927042a35db3c0a7ca05a125536816470"
+checksum = "e7005d7c44ee5ab18577c656a229d85ed10ce3b5c963073a2acd6938c11cad8e"
 dependencies = [
  "ahash",
  "bytemuck",
