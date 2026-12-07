@@ -241,6 +241,7 @@ impl Chart {
             | DataSource::CoinGecko
             | DataSource::Alpaca
             | DataSource::Yahoo
+            | DataSource::Moex
             | DataSource::Oanda
             | DataSource::Tiingo => self.source.display_symbol(&self.symbol),
             DataSource::Hyperliquid if !self.source.is_opaque(&self.symbol) => {

@@ -85,6 +85,12 @@ registry call (`os/registry.rs`) is `cfg(windows)`.
   the webhook, snapshot and FX transports. `llm::HttpProvider` keeps a `FollowingAgent` too and asks it per request, so
   building the client on the frame reads nothing from the system. Agents built per call
   (`update::download`, `annotation::link_fetch`) use `config_builder_for`.
+- **TLS roots.** The Russian Trusted Root CA is compiled into the binary (`net::tls`, certificate
+  from `gu-st.ru`, its SHA-256 pinned by a test) and merged with Mozilla's list, because `ureq`
+  trusts a Mozilla-only bundle and the Flatpak runtime does not have the Russian root either, while
+  MOEX ISS chains to it. Certificate verification stays on; only the set of trusted roots grows.
+  Every agent this app builds from `src` gets the merged set (`FollowingAgent::get_for`,
+  `config_builder_for`); the broker client and `ehttp`/`egui_extras` image loading build their own.
 - **Redirects are followed by hand.** A `FollowingAgent`'s agents never follow them (`ureq` would
   keep the first hop's proxy or direct choice and match later hops by spelling only, so a redirect
   to `127.0.0.1` would reach the proxy). `get_following` / `head_following` (market data, images,

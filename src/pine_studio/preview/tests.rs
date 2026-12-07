@@ -94,6 +94,7 @@ fn defaults_and_support() {
     assert_eq!(preview.market, PreviewMarket::default_market());
     assert_eq!(preview.timeframe, Timeframe::DAY_1);
     assert!(PreviewMarket::is_supported(DataSource::Alpaca));
+    assert!(PreviewMarket::is_supported(DataSource::Moex));
     assert!(!PreviewMarket::is_supported(DataSource::Polymarket));
     assert!(!PreviewMarket::is_supported(DataSource::CoinMarketCap));
 }
@@ -170,6 +171,40 @@ fn broken_source_keeps_the_last_output_and_goes_stale() {
     preview.changed_at = Some(Instant::now() - APPLY_DELAY - Duration::from_millis(5));
     preview.maybe_apply(&fixed);
     assert!(!preview.stale && !preview.compile_failed);
+}
+
+#[test]
+fn a_moex_market_is_listed_and_sought_beside_the_stocks() {
+    use super::market_picker::{self, Picker};
+    let moex = PreviewMarket {
+        ticker: "IMOEX".into(),
+        source: DataSource::Moex,
+    };
+    // MOEX is no US stock, but the Stock tab is where its shares and indices belong.
+    assert_eq!(Picker::asset_of(&moex), market_picker::AssetType::Stock);
+    assert_eq!(Picker::new(&moex).asset, market_picker::AssetType::Stock);
+    // The other sources classify as they did.
+    for (source, asset) in [
+        (DataSource::Alpaca, market_picker::AssetType::Stock),
+        (DataSource::Yahoo, market_picker::AssetType::Stock),
+        (DataSource::Binance, market_picker::AssetType::Crypto),
+        (DataSource::CoinGecko, market_picker::AssetType::Crypto),
+    ] {
+        let market = PreviewMarket {
+            ticker: "X".into(),
+            source,
+        };
+        assert_eq!(Picker::asset_of(&market), asset, "{source:?}");
+        assert_eq!(Picker::new(&market).asset, asset, "{source:?}");
+    }
+    // The Stock tab's search asks MOEX, which needs no key, as well as the stock sources.
+    let sources = market_picker::stock_sources();
+    assert!(sources.contains(&DataSource::Yahoo), "{sources:?}");
+    assert_eq!(sources.last(), Some(&DataSource::Moex), "{sources:?}");
+    assert!(
+        !sources.contains(&DataSource::Binance),
+        "a crypto source stays off the stock tab: {sources:?}"
+    );
 }
 
 #[test]

@@ -120,6 +120,13 @@ icu_normalizer = { version = "2.4.0", default-features = false, features = ["com
 hmac = "0.12.1"
 rusqlite = { version = "0.43", features = ["bundled"] }
 tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
+# Mozilla's trust roots, for `service::net::tls`: `ureq`'s own `WebPki` set cannot be extended with
+# one more root, so the union with the Russian Trusted Root CA is built from `webpki-root-certs`
+# (the same certificates in DER). Both are pinned to the snapshot `ureq` links (`webpki-roots`):
+# a newer `webpki-root-certs` drops roots `ureq` still trusts (`DigiCert Trusted Root G4` among
+# them), so update these together with `ureq`, never one on its own.
+webpki-root-certs = "=1.0.11"
+webpki-roots = "=1.0.11"
 # 3.5.1 percent-encodes proxy credentials; `Spec::build` relies on it (3.4.x mangles `@`, `:`, `/`).
 ureq = { version = "3.5.1", features = ["socks-proxy"] }
 rmcp = { version = "3.5.1", features = ["transport-streamable-http-server"] }

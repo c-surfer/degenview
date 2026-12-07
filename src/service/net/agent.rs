@@ -8,11 +8,12 @@
 //! go to the proxy. A request that wants redirects uses [`FollowingAgent::get_following`], which
 //! picks the agent again for each hop.
 
-use super::proxy;
+use super::{proxy, tls};
 use degenview_market_core::lock::lock;
 use std::sync::Mutex;
 use ureq::config::ConfigBuilder;
 use ureq::http::{Response, Uri};
+use ureq::tls::TlsConfig;
 use ureq::typestate::AgentScope;
 
 /// Redirects a GET follows by hand, as `ureq`'s own limit.
@@ -35,7 +36,8 @@ pub struct FollowingAgent {
 }
 
 impl FollowingAgent {
-    /// `configure` sets the agent's own options (timeouts, redirects); the proxy is added here.
+    /// `configure` sets the agent's own options (timeouts, redirects); the proxy and the TLS roots
+    /// are added here.
     pub fn new(
         configure: impl Fn(ConfigBuilder<AgentScope>) -> ConfigBuilder<AgentScope>
         + Send
@@ -65,6 +67,9 @@ impl FollowingAgent {
         {
             let build = |proxy: Option<ureq::Proxy>| {
                 let config = (self.configure)(ureq::Agent::config_builder().proxy(proxy))
+                    // Mozilla's roots and the Russian one (`tls.rs`), whichever route the agent
+                    // takes: every `FollowingAgent` in the app verifies against them.
+                    .tls_config(TlsConfig::builder().root_certs(tls::roots()).build())
                     .max_redirects(0)
                     .max_redirects_will_error(false)
                     .build();

@@ -33,6 +33,7 @@ pub enum DataSource {
     DexScreener,
     Alpaca,
     Yahoo,
+    Moex,
     Oanda,
     Tiingo,
     Polymarket,
@@ -57,6 +58,7 @@ impl DataSource {
             Self::DexScreener => "DEXScreener",
             Self::Alpaca => "Alpaca (IEX)",
             Self::Yahoo => "Yahoo Finance",
+            Self::Moex => "MOEX",
             Self::Oanda => "Oanda",
             Self::Tiingo => "Tiingo",
             Self::Polymarket => "Polymarket",
@@ -82,6 +84,7 @@ impl DataSource {
             Self::DexScreener => "DEXSCREENER",
             Self::Alpaca => "ALPACA",
             Self::Yahoo => "YAHOO",
+            Self::Moex => "MOEX",
             Self::Oanda => "OANDA",
             Self::Tiingo => "TIINGO",
             Self::Polymarket => "POLYMARKET",
@@ -90,8 +93,9 @@ impl DataSource {
         }
     }
 
-    /// Every source, in the order the pickers list them.
-    pub const ALL: [DataSource; 19] = [
+    /// Every source, in a fixed order used wherever the app needs to enumerate all of them. The
+    /// symbol picker keeps its own order in `src/ui/chart/symbol_picker/search.rs::PROVIDERS`.
+    pub const ALL: [DataSource; 20] = [
         DataSource::Binance,
         DataSource::Coinbase,
         DataSource::Okx,
@@ -106,6 +110,7 @@ impl DataSource {
         DataSource::DexScreener,
         DataSource::Alpaca,
         DataSource::Yahoo,
+        DataSource::Moex,
         DataSource::Oanda,
         DataSource::Tiingo,
         DataSource::Polymarket,
@@ -128,7 +133,7 @@ impl DataSource {
     /// Measured 2026-11-27: the streamed exchanges were done within 15 s, Coinbase corrected
     /// minute bars up to 185 s after their close (its servers differ by cents, also on bars with a
     /// successor), GeckoTerminal filled one 105 s after its close, and CoinGecko delivers and
-    /// finishes bars minutes late, at no fixed delay.
+    /// finishes bars minutes late, at no fixed delay. MOEX's 60 s is an estimate, not measured.
     pub fn settle_delay_ms(self) -> Option<i64> {
         const SECOND: i64 = 1_000;
         match self {
@@ -146,6 +151,7 @@ impl DataSource {
             | Self::Hyperliquid => Some(30 * SECOND),
             Self::Alpaca
             | Self::Yahoo
+            | Self::Moex
             | Self::Oanda
             | Self::Tiingo
             | Self::Polymarket
@@ -198,13 +204,17 @@ impl DataSource {
         matches!(self, Self::Polymarket | Self::Kalshi)
     }
 
-    /// The stock market index `symbol` names on this source: Yahoo's `^GSPC`.
+    /// The stock market index `symbol` names on this source: Yahoo's `^GSPC`, MOEX's `IMOEX`.
     pub fn index(self, symbol: &str) -> Option<&'static StockIndex> {
-        (self == Self::Yahoo).then(|| index::find(symbol)).flatten()
+        match self {
+            Self::Yahoo => index::find(symbol),
+            Self::Moex => index::find_moex(symbol),
+            _ => None,
+        }
     }
 
-    /// Whether `symbol` is a stock market index: one of Yahoo's, or the CFD Oanda or Tiingo quotes
-    /// on one.
+    /// Whether `symbol` is a stock market index: one of Yahoo's or MOEX's, or the CFD Oanda or
+    /// Tiingo quotes on one.
     pub fn is_index(self, symbol: &str) -> bool {
         self.index(symbol).is_some() || self.is_index_cfd(symbol)
     }
@@ -250,6 +260,7 @@ impl DataSource {
                 | Self::DexScreener
                 | Self::Alpaca
                 | Self::Yahoo
+                | Self::Moex
                 | Self::Oanda
         )
     }
@@ -263,6 +274,12 @@ impl DataSource {
     /// Whether `symbol` is a share of a US company or fund: what has a company behind it, a logo,
     /// corporate events and a pre and post market, and what a portfolio can hold. An index of the
     /// same source is none.
+    ///
+    /// Always false for MOEX: its shares are a stock-like market for Pine (`syminfo_kind`) and it
+    /// does trade an evening session, but what makes a market a stock here is US-specific —
+    /// company fundamentals, the pre and post market around New York's session, and a portfolio
+    /// ledger kept in dollars — and none of that applies to MOEX. The picker classifies its
+    /// markets in the app layer.
     pub fn is_stock(self, symbol: &str) -> bool {
         self.trades_us_session() && self.index(symbol).is_none()
     }
@@ -271,7 +288,9 @@ impl DataSource {
     pub fn syminfo_kind(self, symbol: &str) -> &'static str {
         if self.index(symbol).is_some() {
             "index"
-        } else if self.trades_us_session() {
+        } else if self.trades_us_session() || self == Self::Moex {
+            // MOEX's shares, funds and futures are a stock-like market to Pine. Its hours are
+            // Moscow's, not New York's, which is why `trades_us_session` stays false.
             "stock"
         } else {
             "crypto"
@@ -344,8 +363,17 @@ impl DataSource {
     }
 
     /// What a market's prices are in: the quote its pair spells out, else US dollars, which is
-    /// what stocks, aggregators' coins, DEX pools and prediction markets are priced in.
+    /// what stocks, aggregators' coins, DEX pools and prediction markets are priced in. MOEX's
+    /// shares, funds and futures are priced in roubles, as are its indices' levels, for a script
+    /// and a conversion; the RTS Index is the one quoted in dollars (ISS's `CURRENCYID` is `USD`
+    /// for it, `RUB` for every other index), though its level is written without a currency sign.
     pub fn price_currency(self, symbol: &str) -> String {
+        if self == Self::Moex {
+            let dollars = self
+                .index(symbol)
+                .is_some_and(|index| index.symbol == index::DOLLAR_MOEX_INDEX);
+            return if dollars { "USD" } else { "RUB" }.to_owned();
+        }
         self.quote_asset(symbol).unwrap_or_else(|| "USD".to_owned())
     }
 
@@ -480,6 +508,33 @@ mod tests {
     }
 
     #[test]
+    fn moex_prices_are_in_roubles_and_its_data_is_fifteen_minutes_late() {
+        let moex = DataSource::Moex;
+        assert_eq!(moex.price_currency("SBER"), "RUB");
+        assert_eq!(moex.written_currency("SBER").as_deref(), Some("RUB"));
+        let quarter = std::time::Duration::from_secs(15 * 60);
+        assert_eq!(moex.data_delay("SBER"), Some(quarter));
+        assert_eq!(moex.market_time_ms("SBER", 1_000_000), 100_000);
+        // A stock-like market to Pine, though not a US stock: no extended hours or portfolio.
+        assert_eq!(moex.syminfo_kind("SBER"), "stock");
+        assert!(!moex.is_stock("SBER"));
+        assert!(!moex.has_extended_hours("SBER"));
+        assert_eq!(moex.display_name(), "MOEX");
+        assert_eq!(moex.watchlist_slug(), "MOEX");
+        assert_eq!(DataSource::from_watchlist_slug("moex"), Some(moex));
+        // `ALL` is the app's enumeration of every source, not the symbol picker's list: the picker
+        // searches `src/ui/chart/symbol_picker/search.rs::PROVIDERS`, which puts MOEX last. Here
+        // only MOEX's neighbours in `ALL` are pinned.
+        assert_eq!(DataSource::ALL.len(), 20);
+        let at = DataSource::ALL
+            .iter()
+            .position(|source| *source == moex)
+            .expect("MOEX is one of the sources");
+        assert_eq!(DataSource::ALL[at - 1], DataSource::Yahoo);
+        assert_eq!(DataSource::ALL[at + 1], DataSource::Oanda);
+    }
+
+    #[test]
     fn only_sources_with_per_candle_turnover_provide_volume() {
         assert!(DataSource::Binance.reports_volume());
         assert!(DataSource::Alpaca.reports_volume());
@@ -488,6 +543,8 @@ mod tests {
         assert!(DataSource::Bybit.reports_volume());
         assert!(DataSource::Gate.reports_volume());
         assert!(DataSource::Mexc.reports_volume());
+        assert!(DataSource::Moex.reports_volume());
+        assert!(DataSource::Moex.provides_volume("SBER", Timeframe::MINUTE_1));
         assert!(!DataSource::CoinGecko.reports_volume());
         assert!(!DataSource::Tiingo.reports_volume());
         assert!(!DataSource::Polymarket.reports_volume());
@@ -527,7 +584,7 @@ mod tests {
 
     #[test]
     fn an_index_is_yahoos_or_the_cfd_a_forex_source_quotes_on_one() {
-        use DataSource::{Alpaca, Binance, Oanda, Tiingo, Yahoo};
+        use DataSource::{Alpaca, Binance, Moex, Oanda, Tiingo, Yahoo};
         for (source, symbol, index) in [
             (Yahoo, "^GSPC", true),
             (Yahoo, "AAPL", false),
@@ -542,9 +599,55 @@ mod tests {
             (Tiingo, "eurusd", false),
             (Binance, "1000SATSUSDT", false),
             (Alpaca, "SPY", false),
+            (Moex, "IMOEX", true),
+            (Moex, "rtsi", true),
+            (Moex, "SBER", false),
+            // Each exchange's list is its own.
+            (Yahoo, "IMOEX", false),
+            (Moex, "^GSPC", false),
         ] {
             assert_eq!(source.is_index(symbol), index, "{source:?} {symbol}");
         }
+    }
+
+    #[test]
+    fn a_moex_index_is_no_share_of_its_exchange() {
+        let moex = DataSource::Moex;
+        assert!(moex.is_index("IMOEX"));
+        assert_eq!(
+            moex.index(" imoex ").map(|index| index.name),
+            Some("Индекс МосБиржи")
+        );
+        // Points, not roubles, where a level is written; roubles to a script and a conversion,
+        // except the RTS Index, which ISS quotes in dollars.
+        assert_eq!(moex.written_currency("IMOEX"), None);
+        assert_eq!(moex.price_currency("IMOEX"), "RUB");
+        assert_eq!(moex.price_currency("RGBI"), "RUB");
+        assert_eq!(moex.price_currency("rtsi"), "USD");
+        assert_eq!(moex.price_currency(" RTSI "), "USD");
+        assert_eq!(moex.written_currency("RTSI"), None);
+        assert_eq!(moex.quoted_decimals("IMOEX"), Some(2));
+        assert_eq!(moex.syminfo_kind("IMOEX"), "index");
+        // No turnover of its own: no Volume Bars on any length.
+        for timeframe in [Timeframe::MINUTE_1, Timeframe::DAY_1, Timeframe::WEEK_1] {
+            assert!(!moex.provides_volume("IMOEX", timeframe), "{timeframe}");
+        }
+        // Published current, though the exchange's shares are fifteen minutes late.
+        assert_eq!(moex.data_delay("IMOEX"), None);
+        assert_eq!(moex.market_time_ms("IMOEX", 1_000_000), 1_000_000);
+        assert!(!moex.is_stock("IMOEX"));
+        assert!(!moex.has_extended_hours("IMOEX"));
+        assert_eq!(moex.market_grid("IMOEX"), moex.grid());
+        // A share of the same exchange answers as it did.
+        assert!(!moex.is_index("SBER"));
+        assert_eq!(moex.price_currency("SBER"), "RUB");
+        assert_eq!(moex.written_currency("SBER").as_deref(), Some("RUB"));
+        assert_eq!(
+            moex.data_delay("SBER"),
+            Some(std::time::Duration::from_secs(900))
+        );
+        assert!(moex.provides_volume("SBER", Timeframe::MINUTE_1));
+        assert_eq!(moex.syminfo_kind("SBER"), "stock");
     }
 
     #[test]

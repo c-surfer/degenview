@@ -26,6 +26,7 @@ mod kalshi;
 mod kline_endpoint;
 mod kraken;
 mod mexc;
+mod moex;
 mod oanda;
 mod okx;
 mod paging;

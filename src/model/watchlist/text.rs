@@ -356,6 +356,19 @@ fn instrument_from(token: &str) -> Result<WatchlistInstrument, String> {
         }
         DataSource::Yahoo if rest.starts_with('^') => stock_index(&rest),
         DataSource::Alpaca | DataSource::Yahoo => stock(source, &rest),
+        // MOEX ids are one SECID (`SBER`, `IMOEX`), not a pair. ISS spells some with a dash —
+        // `VEON-RX` trades on TQBR with `STATUS` `A` — so a dash is part of a ticker as a letter
+        // is; the code still has to carry one letter or digit.
+        DataSource::Moex => {
+            let symbol = rest.to_uppercase();
+            if !(1..=20).contains(&symbol.len())
+                || !symbol.chars().all(is_moex_char)
+                || !symbol.chars().any(|c| c.is_ascii_alphanumeric())
+            {
+                return Err(tr!("MOEX tickers are written like SBER or IMOEX").to_owned());
+            }
+            Ok(item(source, &symbol, &symbol, &symbol))
+        }
         DataSource::CoinGecko => {
             let id = rest.to_lowercase();
             let name = id
@@ -413,6 +426,12 @@ fn is_hyperliquid_name(name: &str) -> bool {
 
 fn is_upper_alphanumeric(c: char) -> bool {
     c.is_ascii_uppercase() || c.is_ascii_digit()
+}
+
+/// A character a MOEX SECID is written with: ISS spells `VEON-RX` with a dash, and an underscore
+/// is left allowed beside it for symmetry with the other spot markets.
+fn is_moex_char(c: char) -> bool {
+    is_upper_alphanumeric(c) || c == '-' || c == '_'
 }
 
 fn capitalized(word: &str) -> String {
@@ -718,6 +737,56 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Not a MEXC spot symbol (perpetuals and futures aren't supported)"; 2]
         );
+    }
+
+    #[test]
+    fn moex_rows_are_secids_in_upper_case() {
+        let parsed = parse(
+            "MOEX:sber\nmoex:imoex\nMOEX:SBER.P\nMOEX:GAZP_1\nMOEX:VEON-RX\nmoex:veon-rx\n\
+             MOEX:GOLD\nMOEX:!!!\nMOEX:-",
+        );
+        assert_eq!(
+            instruments(&parsed),
+            [
+                ("MOEX", "SBER"),
+                ("MOEX", "IMOEX"),
+                ("MOEX", "GAZP_1"),
+                ("MOEX", "VEON-RX"),
+                ("MOEX", "VEON-RX"),
+                ("MOEX", "GOLD"),
+            ]
+            .map(|(source, symbol)| (source.to_owned(), symbol.to_owned()))
+        );
+        assert_eq!(
+            parsed
+                .skipped
+                .iter()
+                .map(|skipped| skipped.reason.as_str())
+                .collect::<Vec<_>>(),
+            ["MOEX tickers are written like SBER or IMOEX"; 3],
+            "{:?}",
+            parsed.skipped
+        );
+        assert_eq!(
+            validate_market(DataSource::Moex, " sber "),
+            Ok(InstrumentId::new(DataSource::Moex, "SBER"))
+        );
+        // TQBR lists shares such as `VEON-RX`, which trades and carries `STATUS` `A`.
+        assert_eq!(
+            validate_market(DataSource::Moex, " veon-rx "),
+            Ok(InstrumentId::new(DataSource::Moex, "VEON-RX"))
+        );
+        assert_eq!(
+            validate_market(DataSource::Moex, "ThisTickerIsTooLong12").unwrap_err(),
+            "MOEX tickers are written like SBER or IMOEX"
+        );
+        for junk in ["!!!", "-", "_", "SBER.P"] {
+            assert_eq!(
+                validate_market(DataSource::Moex, junk).unwrap_err(),
+                "MOEX tickers are written like SBER or IMOEX",
+                "{junk}"
+            );
+        }
     }
 
     #[test]

@@ -425,6 +425,18 @@ impl WatchlistInstrument {
                         None,
                     )
                 }
+                DataSource::Moex => {
+                    let listed = symbol
+                        .split_once(" — ")
+                        .map_or(symbol, |(_, company)| company);
+                    // An index is no company of the exchange: the app names it itself, whichever
+                    // way the list wrote it.
+                    let name = index::find_moex(full_symbol).map_or_else(
+                        || stock_name(listed, full_symbol),
+                        |found| found.name.to_owned(),
+                    );
+                    (name, full_symbol.to_uppercase(), None)
+                }
                 DataSource::CoinGecko => {
                     let name = full_symbol
                         .split('-')
@@ -1125,6 +1137,26 @@ mod tests {
         let stored = serde_json::to_string(&list).unwrap();
         let decoded: Watchlist = serde_json::from_str(&stored).unwrap();
         assert_eq!(decoded, list);
+    }
+
+    #[test]
+    fn a_moex_share_and_index_are_named_without_repeating_their_ticker() {
+        let share = WatchlistInstrument::from_market(DataSource::Moex, "SBER — Сбербанк", "SBER");
+        assert_eq!(share.name, "Сбербанк");
+        assert_eq!(share.label, "SBER");
+        assert_eq!(
+            share.instrument,
+            InstrumentId::new(DataSource::Moex, "SBER")
+        );
+        // A row typed as the ticker alone is the ticker, not the vendor's joined title.
+        let bare = WatchlistInstrument::from_market(DataSource::Moex, "GAZP", "GAZP");
+        assert_eq!((bare.name.as_str(), bare.label.as_str()), ("GAZP", "GAZP"));
+        // An index is named by the app, so the ticker is never its name too.
+        let index =
+            WatchlistInstrument::from_market(DataSource::Moex, "IMOEX — Индекс МосБиржи", "IMOEX");
+        assert_eq!(index.name, "Индекс МосБиржи");
+        assert_eq!(index.label, "IMOEX");
+        assert_ne!(index.name, index.label);
     }
 
     #[test]

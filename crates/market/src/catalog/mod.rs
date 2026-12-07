@@ -15,6 +15,9 @@
 //!
 //! [`search`] is how a venue answers a query from its list, and [`registry`] lists every venue's
 //! catalog, so the lists held in memory are forgotten together when the cache is cleared.
+//!
+//! [`Catalog::peek`] is the list a caller reads without asking for it: what is known already, and
+//! nothing when nothing is, instead of a download.
 
 pub mod registry;
 pub(crate) mod search;
@@ -109,6 +112,19 @@ impl<T: Serialize + DeserializeOwned + Send + Sync + 'static> Catalog<T> {
             Some(error) if !current.iter().any(&listed) => Err(error),
             _ => Ok(current),
         }
+    }
+
+    /// The public list as it is already known: what memory holds, else what the lookup cache
+    /// holds, whatever its age. `None` when neither has it. Nothing is downloaded and nothing is
+    /// refreshed, so a caller that must not wait on a list — a chart, a quote round — reads it
+    /// here and does without.
+    pub fn peek(&self) -> Option<Arc<Vec<T>>> {
+        if let Some((items, ..)) = self.held(EVERYONE) {
+            return Some(items);
+        }
+        self.cache
+            .get::<Vec<T>>(self.namespace, EVERYONE, TTL)
+            .map(|hit| Arc::new(hit.value))
     }
 
     /// `owner`'s list, from memory, the lookup cache or — only when neither is fresh —

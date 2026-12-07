@@ -1533,3 +1533,96 @@ fn live_oanda_answers_for_every_market_it_quotes_without_trading_it() {
         "{unpriced:?} are quoted but not priced"
     );
 }
+
+/// The fifteen-minute chart of SBER has no native length at ISS and is folded from 1m: ten pages
+/// of 500 rows, asked six at a time instead of one after another. The measurement is the point
+/// of this one; the bars are only checked for count and order.
+///
+/// 300 is the most a 15m request can reach: one request pages 5,000 one-minute rows (ten pages),
+/// and a 501st bucket would need 7,515 of them. Asking for 500 here asks past the venue's own
+/// reach and gets what the pages hold, which is no fixed number to assert on.
+#[test]
+#[ignore = "needs the network"]
+fn live_moex_folds_fifteen_minutes_of_sber_from_parallel_pages() {
+    let moex = &venues().moex;
+    let requested = 300;
+    let started = std::time::Instant::now();
+    let candles = moex
+        .fetch_candles(&CandleRequest::latest(
+            &symbol(DataSource::Moex, "SBER"),
+            Timeframe::parse("15m").expect("a length"),
+            requested,
+        ))
+        .expect("SBER 15m");
+    let elapsed = started.elapsed();
+    println!(
+        "SBER 15m: {} bars of {requested} from 10 pages (5,000 one-minute rows) in {elapsed:?}",
+        candles.len()
+    );
+    assert_eq!(candles.len(), requested);
+    assert!(
+        candles
+            .windows(2)
+            .all(|pair| pair[0].open_time < pair[1].open_time),
+        "bars ascend"
+    );
+}
+
+/// MOEX through the app's own wiring: TQBR's days open on the UTC midnight the chart stamps them
+/// with, and ISS prices a share fifteen minutes late and an index current.
+#[test]
+#[ignore = "needs the network"]
+fn live_moex_serves_days_and_prices_a_share_and_an_index() {
+    use degenview_market::venue::quotes::{QuoteRequest, QuoteSource};
+    use degenview_market_core::exchange::Market;
+    const DAY_MS: i64 = 86_400_000;
+    let moex = &venues().moex;
+    let candles = moex
+        .fetch_candles(&CandleRequest::latest(
+            &symbol(DataSource::Moex, "SBER"),
+            Timeframe::DAY_1,
+            60,
+        ))
+        .expect("SBER days");
+    println!(
+        "SBER 1D: {} bars, first {}, last {:?}",
+        candles.len(),
+        candles.first().map_or(0, |candle| candle.open_time),
+        candles.last()
+    );
+    assert!(candles.len() > 30, "{} bars", candles.len());
+    assert!(
+        candles
+            .windows(2)
+            .all(|pair| pair[0].open_time < pair[1].open_time),
+        "days ascend"
+    );
+    assert!(
+        candles
+            .iter()
+            .all(|candle| candle.open_time.rem_euclid(DAY_MS) == 0),
+        "a day opens at 00:00 UTC: {:?}",
+        candles
+            .iter()
+            .map(|candle| candle.open_time)
+            .filter(|open| open.rem_euclid(DAY_MS) != 0)
+            .collect::<Vec<_>>()
+    );
+    let quotes = moex
+        .fetch_quotes(
+            Market::Spot,
+            &[
+                QuoteRequest::plain(DataSource::Moex, "SBER"),
+                QuoteRequest::plain(DataSource::Moex, "IMOEX"),
+            ],
+        )
+        .expect("quotes")
+        .outcome
+        .quotes;
+    println!("{quotes:?}");
+    assert!(quotes["SBER"].price > 0.0, "{:?}", quotes["SBER"]);
+    assert!(quotes["IMOEX"].price > 0.0, "{:?}", quotes["IMOEX"]);
+    let quarter = std::time::Duration::from_secs(15 * 60);
+    assert_eq!(DataSource::Moex.data_delay("SBER"), Some(quarter));
+    assert_eq!(DataSource::Moex.data_delay("IMOEX"), None);
+}

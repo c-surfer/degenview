@@ -8545,6 +8545,7 @@ msgstr ""
 msgid "Indicators: this chart takes none"
 msgstr ""
 
+#: src/ui/chart/symbol_picker/mod.rs
 #: src/ui/chart/symbol_picker/search.rs
 msgid "Indices"
 msgstr ""
@@ -9837,6 +9838,10 @@ msgid ""
 "computer ({error})"
 msgstr ""
 
+#: src/model/watchlist/text.rs
+msgid "MOEX tickers are written like SBER or IMOEX"
+msgstr ""
+
 #: src/ui/settings/mcp/security.rs
 msgid "Made when you apply an address"
 msgstr ""
@@ -10723,6 +10728,10 @@ msgstr ""
 
 #: src/pine_studio/editor/find.rs
 msgid "Next match"
+msgstr ""
+
+#: src/ui/replay/date_sheet.rs
+msgid "Next month"
 msgstr ""
 
 #: src/ui/mcp/activity.rs
@@ -13090,6 +13099,10 @@ msgstr ""
 
 #: src/pine_studio/editor/find.rs
 msgid "Previous match"
+msgstr ""
+
+#: src/ui/replay/date_sheet.rs
+msgid "Previous month"
 msgstr ""
 
 #: src/ui/mcp/activity.rs
@@ -19215,10 +19228,6 @@ msgstr ""
 #: src/model/alert/mod.rs
 #: src/model/portfolio/mod.rs
 msgid "US Dollar"
-msgstr ""
-
-#: src/ui/chart/symbol_picker/mod.rs
-msgid "US indices"
 msgstr ""
 
 #: src/model/session_stats/mod.rs

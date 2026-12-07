@@ -454,6 +454,10 @@ fn price_line(
 /// Whether the market trades now: crypto around the clock, a share when its market is open.
 /// `None` while a share's market has not said.
 fn status(result: &SearchResult, quote: Option<&WatchlistQuote>) -> Option<(&'static str, bool)> {
+    // MOEX's sessions are not modelled yet, so neither "open" nor "closed" can be said of it.
+    if result.source == DataSource::Moex {
+        return None;
+    }
     if MarketHours::for_source(result.source) == MarketHours::UsStock {
         return match quote.map(|quote| quote.freshness) {
             Some(Freshness::Live) => Some((tr!("Market open"), true)),
@@ -697,5 +701,34 @@ mod tests {
         assert_eq!(change_color(1.0), theme::UP);
         assert_eq!(change_color(-1.0), theme::DOWN);
         assert_ne!(change_color(0.0), theme::UP);
+    }
+
+    #[test]
+    fn a_moex_market_makes_no_claim_about_its_session() {
+        let hit = |source| SearchResult {
+            symbol: "SBER — Сбербанк".to_owned(),
+            full_symbol: "SBER".to_owned(),
+            source,
+            price: None,
+            event: None,
+            base: None,
+            quote: None,
+            names: Box::default(),
+        };
+        // Its sessions are not modelled, so a green "Open 24/7" is not said.
+        assert_eq!(status(&hit(DataSource::Moex), None), None);
+        // A coin still trades round the clock.
+        assert_eq!(
+            status(&hit(DataSource::Binance), None),
+            Some(("Open 24/7", true))
+        );
+        let closed = WatchlistQuote {
+            freshness: Freshness::MarketClosed,
+            ..WatchlistQuote::default()
+        };
+        assert_eq!(
+            status(&hit(DataSource::Alpaca), Some(&closed)),
+            Some(("Market closed", false))
+        );
     }
 }

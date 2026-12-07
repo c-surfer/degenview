@@ -128,7 +128,11 @@ impl ChartWorkspace {
     }
 
     pub(in crate::workspace) fn supports_paper_trading(source: DataSource) -> bool {
-        source != DataSource::CoinMarketCap
+        // A CoinMarketCap chart is an index of the market, not a market to trade. MOEX's sessions,
+        // holidays and lunch break are not modelled, so its quote reads as open at night and on a
+        // weekend and an order would fill at the last session's close: paper trading for MOEX
+        // arrives with its sessions.
+        !matches!(source, DataSource::CoinMarketCap | DataSource::Moex)
     }
 
     /// Runs what the chart overlay asked for and returns why any of it failed, for the panel to
@@ -233,10 +237,13 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
-    fn coinmarketcap_index_cards_are_not_paper_markets() {
+    fn coinmarketcap_index_cards_and_moex_shares_are_not_paper_markets() {
         assert!(!ChartWorkspace::supports_paper_trading(
             DataSource::CoinMarketCap
         ));
+        // MOEX's sessions, holidays and lunch break are not modelled: a night or weekend order
+        // would fill at the last session's close, so no paper panel is offered for it in v1.
+        assert!(!ChartWorkspace::supports_paper_trading(DataSource::Moex));
         assert!(ChartWorkspace::supports_paper_trading(DataSource::Binance));
         assert!(ChartWorkspace::supports_paper_trading(DataSource::Alpaca));
         assert!(ChartWorkspace::supports_paper_trading(

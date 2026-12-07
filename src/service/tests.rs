@@ -7,7 +7,7 @@ use crate::service::{
 };
 use DataSource::{
     Alpaca, Binance, Bitget, Bitvavo, Bybit, CoinGecko, CoinMarketCap, Coinbase, DexScreener, Gate,
-    Hyperliquid, Kalshi, Kraken, Mexc, Oanda, Okx, Polymarket, Tiingo, Yahoo,
+    Hyperliquid, Kalshi, Kraken, Mexc, Moex, Oanda, Okx, Polymarket, Tiingo, Yahoo,
 };
 use degenview_market::error::ErrorKind;
 use degenview_market::venue::Venue;
@@ -67,6 +67,9 @@ fn older_candles_can_be_had_where_they_could_when_the_sources_were_listed_by_han
     // The hand list: every exchange and Tiingo's archive, Kraken once (it holds 720 candles), and GeckoTerminal's
     // pools while a page of the base candles is short of its 180 days (from 1m up to the 8h
     // folded from 4h; no seconds, and 12h and longer are first-fetch cap); no line chart.
+    // MOEX's ISS serves ranges and its history outlasts any page, so it pages back wherever it
+    // serves a length at all; its lack of second bars is `serves`'s to say, and no chart is drawn
+    // at those.
     let exchanges = [
         Binance,
         Coinbase,
@@ -80,6 +83,7 @@ fn older_candles_can_be_had_where_they_could_when_the_sources_were_listed_by_han
         Hyperliquid,
         Alpaca,
         Yahoo,
+        Moex,
         Oanda,
         Tiingo,
     ];

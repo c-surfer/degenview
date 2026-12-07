@@ -37,7 +37,7 @@ const RELATED_LIMIT: usize = 6;
 
 /// The markets the picker lists, in the order the providers are asked (and so the order exchanges
 /// that list the same market appear in).
-pub const PROVIDERS: [DataSource; 16] = [
+pub const PROVIDERS: [DataSource; 17] = [
     DataSource::Binance,
     DataSource::Coinbase,
     DataSource::Okx,
@@ -55,6 +55,7 @@ pub const PROVIDERS: [DataSource; 16] = [
     // Tiingo's free plan serves every country; Oanda only the ones it opens accounts in.
     DataSource::Tiingo,
     DataSource::Oanda,
+    DataSource::Moex,
 ];
 
 /// The prediction markets the Predictions tab asks, in the order their answers are listed.
@@ -66,7 +67,7 @@ pub enum Scope {
     /// Crypto, stocks and forex together.
     All,
     Stocks,
-    /// Stock market indices: Yahoo's, and Oanda's and Tiingo's CFDs on them.
+    /// Stock market indices: Yahoo's and MOEX's, and Oanda's and Tiingo's CFDs on them.
     Indices,
     Crypto,
     /// Oanda's and Tiingo's forex, metals and index CFDs.
@@ -107,11 +108,16 @@ impl Scope {
     pub fn includes(self, source: DataSource) -> bool {
         match self {
             Self::All | Self::Watchlists => PROVIDERS.contains(&source),
-            Self::Stocks => source.trades_us_session(),
-            Self::Indices => source == DataSource::Yahoo || source.is_forex(),
+            Self::Stocks => source.trades_us_session() || source == DataSource::Moex,
+            Self::Indices => {
+                source == DataSource::Yahoo || source == DataSource::Moex || source.is_forex()
+            }
             Self::Forex => source.is_forex(),
             Self::Crypto => {
-                PROVIDERS.contains(&source) && !source.trades_us_session() && !source.is_forex()
+                PROVIDERS.contains(&source)
+                    && !source.trades_us_session()
+                    && !source.is_forex()
+                    && source != DataSource::Moex
             }
             Self::Predictions => PREDICTION_PROVIDERS.contains(&source),
             Self::Dashboards => source == DataSource::CoinMarketCap,
@@ -178,18 +184,24 @@ impl Scope {
     }
 }
 
-/// Every index Yahoo charts here: what the Indices tab lists before anything is typed.
-pub fn us_indices() -> Vec<SearchResult> {
-    index::STOCK_INDICES
-        .iter()
-        .map(|index| {
-            SearchResult::new(
-                DataSource::Yahoo,
-                format!("{}{NAME_SEPARATOR}{}", index.symbol, index.name),
-                index.symbol,
-            )
-        })
-        .collect()
+/// Every index the Indices tab lists before anything is typed: Yahoo's and MOEX's.
+pub fn indices() -> Vec<SearchResult> {
+    let yahoo = index::STOCK_INDICES.iter().map(|index| {
+        SearchResult::new(
+            DataSource::Yahoo,
+            format!("{}{NAME_SEPARATOR}{}", index.symbol, index.name),
+            index.symbol,
+        )
+    });
+    let moex = index::MOEX_INDICES.iter().map(|index| {
+        SearchResult::new(
+            DataSource::Moex,
+            format!("{}{NAME_SEPARATOR}{}", index.symbol, index.name),
+            index.symbol,
+        )
+        .named(Some(index.name), None)
+    });
+    yahoo.chain(moex).collect()
 }
 
 /// Markets offered before anything is typed and nothing has been picked yet: the largest crypto
@@ -209,7 +221,7 @@ pub fn popular() -> Vec<SearchResult> {
 /// What kind of market a provider lists, as the list's right-hand column says it.
 pub fn market_kind(source: DataSource) -> &'static str {
     match source {
-        DataSource::Alpaca | DataSource::Yahoo => tr!("Stock"),
+        DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex => tr!("Stock"),
         DataSource::Oanda | DataSource::Tiingo => tr!("Forex"),
         DataSource::Polymarket | DataSource::Kalshi => tr!("Prediction"),
         DataSource::CoinMarketCap => tr!("Index"),
@@ -245,9 +257,11 @@ pub fn venue_group(source: DataSource) -> &'static str {
         | DataSource::Bitvavo
         | DataSource::Hyperliquid => tr!("Crypto exchanges"),
         DataSource::DexScreener | DataSource::CoinGecko => tr!("DEX & aggregators"),
-        DataSource::Alpaca | DataSource::Yahoo | DataSource::Oanda | DataSource::Tiingo => {
-            tr!("Stocks & forex")
-        }
+        DataSource::Alpaca
+        | DataSource::Yahoo
+        | DataSource::Moex
+        | DataSource::Oanda
+        | DataSource::Tiingo => tr!("Stocks & forex"),
         DataSource::Polymarket | DataSource::Kalshi => tr!("Predictions"),
         DataSource::CoinMarketCap => tr!("Index"),
     }
@@ -274,7 +288,7 @@ pub fn trading_kind(result: &SearchResult) -> &'static str {
         | DataSource::Hyperliquid => tr!("Spot"),
         DataSource::DexScreener => tr!("DEX"),
         DataSource::CoinGecko => tr!("Aggregate"),
-        DataSource::Alpaca | DataSource::Yahoo => tr!("Stock"),
+        DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex => tr!("Stock"),
         _ => "",
     }
 }
@@ -487,7 +501,11 @@ impl Related {
             found.insert(asset.clone(), answer);
             false
         });
-        if !PROVIDERS.contains(&of.source) || of.source.trades_us_session() || has_free_ticker(of) {
+        if !PROVIDERS.contains(&of.source)
+            || of.source.trades_us_session()
+            || of.source == DataSource::Moex
+            || has_free_ticker(of)
+        {
             return Some(Vec::new());
         }
         let asset = of.base_asset();
@@ -567,6 +585,12 @@ mod tests {
         assert!(!Scope::Crypto.includes(DataSource::Alpaca));
         assert!(!Scope::Crypto.includes(DataSource::Oanda));
         assert!(Scope::Stocks.includes(DataSource::Alpaca));
+        // MOEX is a stock-like market: its shares and indices are under Stocks, never Crypto.
+        assert!(Scope::Stocks.includes(DataSource::Moex));
+        assert!(!Scope::Crypto.includes(DataSource::Moex));
+        assert!(Scope::All.includes(DataSource::Moex));
+        assert!(Scope::Indices.includes(DataSource::Moex));
+        assert!(!Scope::Forex.includes(DataSource::Moex));
         assert!(Scope::Indices.includes(DataSource::Yahoo));
         assert!(Scope::Indices.includes(DataSource::Oanda));
         assert!(!Scope::Indices.includes(DataSource::Alpaca));
@@ -605,11 +629,15 @@ mod tests {
         let stock = hit(DataSource::Yahoo, "AAPL");
         let cfd = hit(DataSource::Oanda, "SPX500_USD");
         let pair = hit(DataSource::Oanda, "EUR_USD");
+        let moex_index = hit(DataSource::Moex, "IMOEX");
+        let moex_share = hit(DataSource::Moex, "SBER");
         for (result, indices, stocks) in [
             (&index, true, false),
             (&stock, false, true),
             (&cfd, true, false),
             (&pair, false, false),
+            (&moex_index, true, false),
+            (&moex_share, false, true),
         ] {
             assert_eq!(
                 Scope::Indices.shows(result),
@@ -627,8 +655,26 @@ mod tests {
         }
         // The Forex tab keeps the CFDs it always listed.
         assert!(Scope::Forex.shows(&cfd) && Scope::Forex.shows(&pair));
-        assert_eq!(us_indices().len(), 11);
-        assert!(us_indices().iter().all(|hit| Scope::Indices.shows(hit)));
+        let all = indices();
+        assert_eq!(all.len(), 22);
+        assert!(all.iter().all(|hit| Scope::Indices.shows(hit)));
+        assert!(all.iter().any(|hit| hit.full_symbol == "IMOEX"));
+        let moex: Vec<&str> = all
+            .iter()
+            .filter(|hit| hit.source == DataSource::Moex)
+            .map(|hit| hit.symbol.as_str())
+            .collect();
+        assert_eq!(moex.len(), index::MOEX_INDICES.len());
+        assert_eq!(moex[0], "IMOEX — Индекс МосБиржи");
+        assert_eq!(
+            moex[index::MOEX_INDICES.len() - 1],
+            "RGBI — Индекс Мосбиржи государственных облигаций ценовой"
+        );
+        let imoex = all
+            .iter()
+            .find(|hit| hit.full_symbol == "IMOEX")
+            .expect("the broad market index");
+        assert_eq!(imoex.names.base.as_deref(), Some("Индекс МосБиржи"));
     }
 
     #[test]
@@ -680,11 +726,20 @@ mod tests {
     fn a_scope_offers_only_its_own_venues() {
         assert_eq!(
             Scope::Stocks.venues(),
-            [DataSource::Alpaca, DataSource::Yahoo]
+            [DataSource::Alpaca, DataSource::Yahoo, DataSource::Moex]
         );
         assert_eq!(
             Scope::Forex.venues(),
             [DataSource::Tiingo, DataSource::Oanda]
+        );
+        assert_eq!(
+            Scope::Indices.venues(),
+            [
+                DataSource::Yahoo,
+                DataSource::Tiingo,
+                DataSource::Oanda,
+                DataSource::Moex
+            ]
         );
         assert!(!Scope::Crypto.venues().contains(&DataSource::Alpaca));
         assert!(!Scope::Crypto.venues().contains(&DataSource::Oanda));
@@ -724,6 +779,7 @@ mod tests {
             DataSource::Yahoo,
             DataSource::Oanda,
             DataSource::Tiingo,
+            DataSource::Moex,
         ] {
             search
                 .answers

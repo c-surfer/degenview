@@ -75,6 +75,7 @@ mod tests {
             ("COINGECKO", DataSource::CoinGecko),
             ("DEXSCREENER", DataSource::DexScreener),
             ("ALPACA", DataSource::Alpaca),
+            ("MOEX", DataSource::Moex),
             ("OANDA", DataSource::Oanda),
             ("TIINGO", DataSource::Tiingo),
             ("POLYMARKET", DataSource::Polymarket),

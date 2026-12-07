@@ -8520,6 +8520,10 @@ msgid ""
 "computer ({error})"
 msgstr "无法保护 MCP 凭据免遭这台电脑 上数据库的改动（{error}）"
 
+#: src/model/watchlist/text.rs
+msgid "MOEX tickers are written like SBER or IMOEX"
+msgstr "MOEX 代码的写法如 SBER 或 IMOEX"
+
 #: src/ui/settings/mcp/security.rs
 msgid "Made when you apply an address"
 msgstr "应用地址时生成"
@@ -9294,6 +9298,10 @@ msgstr "下一个极值点"
 #: src/pine_studio/editor/find.rs
 msgid "Next match"
 msgstr "下一个匹配项"
+
+#: src/ui/replay/date_sheet.rs
+msgid "Next month"
+msgstr "下个月"
 
 #: src/ui/mcp/activity.rs
 msgid "Next page (Page Down)"
@@ -11373,6 +11381,10 @@ msgstr "上一项更改（↑ 或 K）"
 #: src/pine_studio/editor/find.rs
 msgid "Previous match"
 msgstr "上一个匹配项"
+
+#: src/ui/replay/date_sheet.rs
+msgid "Previous month"
+msgstr "上个月"
 
 #: src/ui/mcp/activity.rs
 msgid "Previous page (Page Up)"
@@ -16664,10 +16676,6 @@ msgstr "搜索指数"
 #: src/ui/chart/symbol_picker/results.rs
 msgid "Type an index name or ticker: US500, DE30, JP225."
 msgstr "输入指数名称或代码：US500、DE30、JP225。"
-
-#: src/ui/chart/symbol_picker/mod.rs
-msgid "US indices"
-msgstr "美国股指"
 
 #: src/model/session_stats/mod.rs
 msgid "US regular hours"

@@ -174,6 +174,12 @@ impl PortfolioAsset {
 /// Whether a portfolio can hold the market `symbol` names on `source`: a perpetual is a contract
 /// and an index a number, neither an asset.
 pub fn holdable(source: DataSource, symbol: &str) -> bool {
+    // MOEX quotes in roubles, which no base currency a portfolio can be kept in is: its shares
+    // would be valued as if their price were in dollars. Hold them out until RUB is a currency
+    // here and a quote in it can be converted.
+    if source == DataSource::Moex {
+        return false;
+    }
     InstrumentId::new(source, symbol).market() == Market::Spot && source.index(symbol).is_none()
 }
 
@@ -473,6 +479,18 @@ mod tests {
             PortfolioCurrency::from_quote_symbol(None),
             PortfolioCurrency::Usd
         );
+    }
+
+    #[test]
+    fn only_a_spot_asset_in_a_portfolio_currency_can_be_held() {
+        assert!(holdable(DataSource::Binance, "BTCUSDT"));
+        assert!(holdable(DataSource::Alpaca, "AAPL"));
+        // A perpetual is a contract and an index a number, neither an asset.
+        assert!(!holdable(DataSource::Binance, "BTCUSDT.P"));
+        assert!(!holdable(DataSource::Yahoo, "^GSPC"));
+        // MOEX prices in roubles, which a portfolio cannot be kept in yet.
+        assert!(!holdable(DataSource::Moex, "SBER"));
+        assert!(!holdable(DataSource::Moex, "IMOEX"));
     }
 
     #[test]

@@ -113,6 +113,8 @@ impl Directory {
                     .and_then(|quote| currency_name(&quote))
                     .map(str::to_owned),
             },
+            // MOEX's own catalog names its markets (`SHORTNAME`); a SECID is no coin's ticker.
+            DataSource::Moex => own,
             DataSource::Polymarket | DataSource::Kalshi | DataSource::CoinMarketCap => {
                 AssetNames::default()
             }
@@ -269,6 +271,19 @@ mod tests {
             ))
             .0,
             some("Wrapped Bitcoin")
+        );
+    }
+
+    #[test]
+    fn a_moex_market_keeps_its_own_name_and_borrows_no_coin() {
+        // The catalog's `SHORTNAME` is the market's name.
+        let named =
+            SearchResult::new(DataSource::Moex, "SBER", "SBER").named(Some("Сбербанк"), None);
+        assert_eq!(names(named), (some("Сбербанк"), None));
+        // Without a name nothing is made up, even for a ticker a coin also uses.
+        assert_eq!(
+            names(SearchResult::new(DataSource::Moex, "BTC", "BTC")),
+            (None, None)
         );
     }
 

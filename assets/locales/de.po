@@ -8556,6 +8556,10 @@ msgid ""
 "computer ({error})"
 msgstr "MCP-Zugangsdaten können auf diesem Computer nicht vor Änderungen an der Datenbank geschützt werden ({error})"
 
+#: src/model/watchlist/text.rs
+msgid "MOEX tickers are written like SBER or IMOEX"
+msgstr "MOEX-Ticker werden wie SBER oder IMOEX geschrieben"
+
 #: src/ui/settings/mcp/security.rs
 msgid "Made when you apply an address"
 msgstr "Wird beim Anwenden einer Adresse erstellt"
@@ -9330,6 +9334,10 @@ msgstr "Nächstes Extrem"
 #: src/pine_studio/editor/find.rs
 msgid "Next match"
 msgstr "Nächster Treffer"
+
+#: src/ui/replay/date_sheet.rs
+msgid "Next month"
+msgstr "Nächster Monat"
 
 #: src/ui/mcp/activity.rs
 msgid "Next page (Page Down)"
@@ -11414,6 +11422,10 @@ msgstr "Vorherige Änderung (↑ oder K)"
 #: src/pine_studio/editor/find.rs
 msgid "Previous match"
 msgstr "Vorheriger Treffer"
+
+#: src/ui/replay/date_sheet.rs
+msgid "Previous month"
+msgstr "Vorheriger Monat"
 
 #: src/ui/mcp/activity.rs
 msgid "Previous page (Page Up)"
@@ -16713,10 +16725,6 @@ msgstr "Indizes suchen"
 #: src/ui/chart/symbol_picker/results.rs
 msgid "Type an index name or ticker: US500, DE30, JP225."
 msgstr "Gib einen Indexnamen oder Ticker ein: US500, DE30, JP225."
-
-#: src/ui/chart/symbol_picker/mod.rs
-msgid "US indices"
-msgstr "US-Indizes"
 
 #: src/model/session_stats/mod.rs
 msgid "US regular hours"

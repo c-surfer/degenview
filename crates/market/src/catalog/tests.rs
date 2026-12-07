@@ -92,6 +92,32 @@ fn a_relaunch_starts_from_the_persisted_list() {
 }
 
 #[test]
+fn peek_answers_what_is_known_and_downloads_nothing() {
+    let fixture = Fixture::new();
+    let catalog = fixture.launch();
+    assert!(catalog.peek().is_none(), "nothing is known yet");
+
+    catalog
+        .get_for(EVERYONE, fixture.download(Ok(pairs(&["BTCUSDT"]))))
+        .unwrap();
+    assert_eq!(*catalog.peek().expect("memory"), pairs(&["BTCUSDT"]));
+    assert_eq!(fixture.downloads(), 1);
+
+    // A relaunch reads the same list from the lookup cache — however old — and asks for nothing.
+    fixture.pass(Duration::from_secs(25 * 3_600));
+    let relaunched = fixture.launch();
+    assert_eq!(*relaunched.peek().expect("disk"), pairs(&["BTCUSDT"]));
+    assert_eq!(fixture.downloads(), 1, "peek never downloads");
+
+    // Another owner's list is not the public list peek answers with.
+    let fixture = Fixture::new();
+    let catalog = fixture.launch();
+    ask(&catalog, "a", &["EUR_USD"]);
+    assert!(catalog.peek().is_none());
+    assert_eq!(fixture.downloads(), 0);
+}
+
+#[test]
 fn a_list_past_its_ttl_is_downloaded_again() {
     let fixture = Fixture::new();
     let catalog = fixture.launch();

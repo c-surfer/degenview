@@ -80,7 +80,8 @@ pub fn icon_base_symbol(item: &WatchlistInstrument) -> String {
             .display_name
             .clone()
             .unwrap_or_else(|| item.name.clone()),
-        DataSource::Alpaca | DataSource::Yahoo => symbol.to_uppercase(),
+        // A MOEX market is one SECID (`SBER`, `IMOEX`), never a pair.
+        DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex => symbol.to_uppercase(),
         DataSource::CoinMarketCap => "CMC".to_owned(),
     }
 }
@@ -751,6 +752,12 @@ mod tests {
                 "BTC",
             ),
             (item(DataSource::Alpaca, "aapl", "Apple", "AAPL"), "AAPL"),
+            // A MOEX SECID is the whole ticker, never split at a separator.
+            (item(DataSource::Moex, "sber", "Сбербанк", "SBER"), "SBER"),
+            (
+                item(DataSource::Moex, "imoex", "Индекс Мосбиржи", "IMOEX"),
+                "IMOEX",
+            ),
         ];
         for (item, expected) in cases {
             assert_eq!(icon_base_symbol(&item), expected, "{:?}", item.instrument);

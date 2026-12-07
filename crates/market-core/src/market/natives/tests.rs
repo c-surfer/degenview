@@ -11,7 +11,7 @@ const TABLE: [&str; 24] = [
     "3D", "5D", "1W", "2W", "1M", "2M", "3M", "6M", "1Y",
 ];
 
-const CANDLE_SOURCES: [DataSource; 11] = [
+const CANDLE_SOURCES: [DataSource; 12] = [
     DataSource::Binance,
     DataSource::Coinbase,
     DataSource::Okx,
@@ -20,6 +20,7 @@ const CANDLE_SOURCES: [DataSource; 11] = [
     DataSource::Gate,
     DataSource::Mexc,
     DataSource::Alpaca,
+    DataSource::Moex,
     DataSource::DexScreener,
     DataSource::Oanda,
     DataSource::Tiingo,
@@ -141,6 +142,45 @@ fn gate_has_every_documented_bar_on_our_grid_and_folds_the_rest() {
     for text in TABLE {
         assert!(DataSource::Gate.serves(tf(text)), "{text}");
     }
+}
+
+#[test]
+fn moex_has_its_six_iss_intervals_and_folds_the_rest() {
+    let labels: Vec<String> = DataSource::Moex
+        .natives()
+        .iter()
+        .map(|t| t.label())
+        .collect();
+    assert_eq!(labels, ["1m", "10m", "1h", "1D", "1W", "1M"]);
+    let base = |text: &str| {
+        DataSource::Moex
+            .plan(tf(text))
+            .map(|plan| plan.base().label())
+    };
+    for text in ["1m", "10m", "1h", "1D", "1W", "1M"] {
+        assert_eq!(base(text).as_deref(), Some(text), "{text}");
+    }
+    // ISS has a quarter (`interval=4`), but the quarter and the year fold from months.
+    for text in ["3M", "1Y"] {
+        assert_eq!(base(text).as_deref(), Some("1M"), "{text}");
+    }
+    // Multi-day lengths fold from days.
+    for text in ["2D", "3D"] {
+        assert_eq!(base(text).as_deref(), Some("1D"), "{text}");
+    }
+    // No seconds.
+    assert!(!DataSource::Moex.serves(tf("1s")));
+    // The vendor puts MOEX's stamps on the UTC date of the MSK day.
+    assert_eq!(DataSource::Moex.market_grid("SBER"), Grid::Utc);
+    // An index of the exchange is cut as its shares are: the UTC grid, until its sessions are
+    // modelled.
+    assert_eq!(DataSource::Moex.market_grid("IMOEX"), Grid::Utc);
+    // MOEX's morning, main and evening sessions, its weekend sessions and its holidays are not
+    // modelled here: no bar countdown, no clock to count on.
+    assert!(!DataSource::Moex.counts_down_bars());
+    assert_eq!(DataSource::Moex.bar_clock("SBER"), None);
+    assert!(DataSource::Binance.counts_down_bars());
+    assert_eq!(DataSource::Binance.bar_clock("BTCUSDT"), Some(Grid::Utc));
 }
 
 #[test]

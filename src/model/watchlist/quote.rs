@@ -35,7 +35,8 @@ impl ChangeBasis {
             | DataSource::DexScreener
             | DataSource::Oanda
             | DataSource::Tiingo => Self::Rolling24h,
-            DataSource::Alpaca | DataSource::Yahoo => Self::PreviousClose,
+            // MOEX publishes `PREVPRICE`, the previous session's close.
+            DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex => Self::PreviousClose,
             DataSource::Polymarket | DataSource::Kalshi | DataSource::CoinMarketCap => Self::Window,
         }
     }
@@ -185,6 +186,12 @@ impl WatchlistQuote {
                 percent = Some((quote.price / previous - 1.0) * 100.0);
             }
         }
+        // MOEX sends a security that has not traded as its `PREVPRICE` alone, and a `LAST` it
+        // cannot date arrives without the time that says when it traded (`UPDATETIME` missing).
+        // The arrival is when the request was made, not when the price was: dating either with it
+        // would make the price look current, and the freshness windows are about a price, not a
+        // request.
+        let untimed = source == DataSource::Moex && quote.timestamp_ms.is_none();
         Self {
             last: Some(quote.price),
             change,
@@ -192,12 +199,20 @@ impl WatchlistQuote {
             change_basis: Some(ChangeBasis::for_source(source)),
             volume: quote.volume_24h,
             volume_kind: quote.volume_kind,
-            timestamp_ms: quote.timestamp_ms.or(Some(received_at_ms)),
-            freshness: evaluate_freshness(
-                (symbol, source),
-                confirmed_ms(source, quote.timestamp_ms, received_at_ms),
-                received_at_ms,
-            ),
+            timestamp_ms: if untimed {
+                None
+            } else {
+                quote.timestamp_ms.or(Some(received_at_ms))
+            },
+            freshness: if untimed {
+                Freshness::Stale
+            } else {
+                evaluate_freshness(
+                    (symbol, source),
+                    confirmed_ms(source, quote.timestamp_ms, received_at_ms),
+                    received_at_ms,
+                )
+            },
             note: None,
             extended: quote.extended,
         }
@@ -224,6 +239,9 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         // Every ticker is one request, which weighs 25 of Bitvavo's 1,000 a minute.
         // Hyperliquid's quotes are one query per dex, each weighing 20 of 1,200 a minute.
         DataSource::Bitvavo | DataSource::DexScreener | DataSource::Hyperliquid => 10,
+        // MOEX's ISS is 15 minutes late and a round prices two whole boards: one request for the
+        // shares and one for the indices.
+        DataSource::Moex => 60,
         DataSource::CoinGecko | DataSource::Polymarket | DataSource::Kalshi => 30,
         DataSource::CoinMarketCap => 0,
     }
@@ -259,7 +277,9 @@ pub fn maximum_age_secs(source: DataSource) -> i64 {
         DataSource::DexScreener | DataSource::Hyperliquid => 60,
         // Coinbase is refreshed from REST every 30 seconds when the socket has been quiet.
         DataSource::Coinbase => 90,
-        DataSource::CoinGecko | DataSource::Polymarket | DataSource::Kalshi => 120,
+        DataSource::Moex | DataSource::CoinGecko | DataSource::Polymarket | DataSource::Kalshi => {
+            120
+        }
         DataSource::CoinMarketCap => 0,
     }
 }
@@ -529,6 +549,86 @@ mod tests {
             MONDAY_10AM_EST,
         );
         assert_eq!(zero.change_percent, None);
+    }
+
+    #[test]
+    fn a_moex_previous_close_is_not_dated_as_now_and_is_not_live() {
+        // A share that has not traded today: ISS sends `PREVPRICE` with no time of its own.
+        let previous_close = SourceQuote {
+            price: 312.5,
+            previous_day_price: Some(312.5),
+            volume_24h: None,
+            volume_kind: None,
+            timestamp_ms: None,
+            extended: None,
+        };
+        let quote = WatchlistQuote::from_source(
+            ("SBER", DataSource::Moex),
+            &previous_close,
+            MONDAY_10AM_EST,
+        );
+        assert_eq!(
+            quote.timestamp_ms, None,
+            "the arrival is not the price's time"
+        );
+        assert_eq!(quote.freshness, Freshness::Stale);
+        assert_eq!(quote.last, Some(312.5));
+        // A price that traded keeps its own time and reads as the exchange publishes it.
+        let traded = SourceQuote {
+            timestamp_ms: Some(MONDAY_10AM_EST - 60_000),
+            price: 314.0,
+            previous_day_price: Some(312.5),
+            ..previous_close
+        };
+        let quote =
+            WatchlistQuote::from_source(("SBER", DataSource::Moex), &traded, MONDAY_10AM_EST);
+        assert_eq!(quote.timestamp_ms, Some(MONDAY_10AM_EST - 60_000));
+        assert_eq!(quote.freshness, Freshness::Live);
+        // Every other source still dates an untimed quote with its arrival.
+        let untimed = SourceQuote {
+            price: 5.0,
+            previous_day_price: Some(5.0),
+            ..previous_close
+        };
+        let quote =
+            WatchlistQuote::from_source(("X", DataSource::Binance), &untimed, MONDAY_10AM_EST);
+        assert_eq!(quote.timestamp_ms, Some(MONDAY_10AM_EST));
+        assert_eq!(quote.freshness, Freshness::Live);
+    }
+
+    #[test]
+    fn a_moex_last_trade_without_a_time_is_stale_even_beside_the_previous_close() {
+        // ISS sends `LAST` with `UPDATETIME` empty: it traded, but not at a moment the answer
+        // names, and last week's close is no better a date than the request's.
+        let traded_untimed = SourceQuote {
+            price: 101.0,
+            previous_day_price: Some(100.0),
+            volume_24h: Some(10.0),
+            volume_kind: None,
+            timestamp_ms: None,
+            extended: None,
+        };
+        let quote = WatchlistQuote::from_source(
+            ("TSTA", DataSource::Moex),
+            &traded_untimed,
+            MONDAY_10AM_EST,
+        );
+        assert_eq!(quote.last, Some(101.0));
+        assert_eq!(quote.timestamp_ms, None);
+        assert_eq!(quote.freshness, Freshness::Stale);
+        // The change still comes from the previous close, as MOEX publishes it.
+        assert_eq!(quote.change, Some(1.0));
+    }
+
+    #[test]
+    fn a_moex_row_is_compared_to_the_previous_close_and_refreshed_at_the_gateways_pace() {
+        assert_eq!(
+            ChangeBasis::for_source(DataSource::Moex),
+            ChangeBasis::PreviousClose
+        );
+        // ISS is fifteen minutes late and one request prices a whole board.
+        assert_eq!(refresh_interval_secs(DataSource::Moex), 60);
+        assert_eq!(maximum_age_secs(DataSource::Moex), 120);
     }
 
     #[test]

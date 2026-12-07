@@ -14,7 +14,7 @@ use degenview_market_core::market::quote::SourceQuote;
 use degenview_market_core::{DataSource, Listing};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 const SEARCH: &[Permission] = &[Permission::MarketsRead];
 const LISTS: &[Permission] = &[Permission::WatchlistsRead];
@@ -178,6 +178,67 @@ fn a_refused_yahoo_search_reports_it_and_still_lists_the_indices() {
     let found = structured(&result);
     assert_eq!(found["results"][0]["symbol"], "^GSPC", "{found}");
     assert_eq!(found["source_errors"][0]["source"], "yahoo");
+}
+
+#[test]
+fn the_moex_provider_is_accepted_by_name_and_reports_its_index_ids() {
+    let harness = Harness::start(&[("c", "tok", SEARCH)]);
+    harness.shared.set_market_search(Arc::new(|source, query| {
+        assert_eq!(source, DataSource::Moex);
+        assert_eq!(query, "imoex");
+        Ok(vec![hit(source, "IMOEX — Индекс МосБиржи", "IMOEX")])
+    }));
+    let url = harness.url();
+    let result = call(
+        &url,
+        "tok",
+        "degenview_search_symbols",
+        json!({"query": "imoex", "sources": ["moex"]}),
+    );
+    let found = structured(&result);
+    assert_eq!(found["results"][0]["source"], "moex", "{found}");
+    assert_eq!(found["results"][0]["symbol"], "IMOEX");
+    assert_eq!(found["results"][0]["instrument"], "MOEX:IMOEX");
+    assert_eq!(found["source_errors"], json!([]));
+}
+
+#[test]
+fn a_search_that_names_no_provider_asks_moex_too() {
+    let harness = Harness::start(&[("c", "tok", SEARCH)]);
+    // Every provider the default asks is recorded: the search runs one thread per provider.
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&asked);
+    harness
+        .shared
+        .set_market_search(Arc::new(move |source, query| {
+            assert_eq!(query, "imoex");
+            record.lock().unwrap().push(source);
+            Ok(if source == DataSource::Moex {
+                vec![hit(source, "IMOEX — Индекс МосБиржи", "IMOEX")]
+            } else {
+                Vec::new()
+            })
+        }));
+    let url = harness.url();
+    // No `sources`: the caller takes the default list, which must hold MOEX as well as the others.
+    let result = call(
+        &url,
+        "tok",
+        "degenview_search_symbols",
+        json!({"query": "imoex"}),
+    );
+    let found = structured(&result);
+    assert_eq!(found["results"][0]["source"], "moex", "{found}");
+    assert_eq!(found["results"][0]["symbol"], "IMOEX");
+    let asked = asked.lock().unwrap();
+    assert!(
+        asked.contains(&DataSource::Moex),
+        "a default search asks MOEX: {asked:?}"
+    );
+    assert!(
+        asked.contains(&DataSource::Binance) && asked.contains(&DataSource::Yahoo),
+        "the rest of the default list is unchanged: {asked:?}"
+    );
 }
 
 #[test]

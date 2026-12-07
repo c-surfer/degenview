@@ -255,6 +255,22 @@ const YAHOO: [Timeframe; 5] = [
     Timeframe::DAY_1,
 ];
 
+/// MOEX ISS's candle intervals (`interval=`): 1, 10 and 60 minutes, `24` (a day), `7` (a week) and
+/// `31` (a month). The ISS stamps are MSK (UTC+3), so the vendor's parser puts a day, week or
+/// month candle on 00:00 UTC of the same MSK date: that is the only shift needed, since a
+/// whole-hour offset leaves the minute and hour buckets on the UTC grid. Assumed, not yet checked
+/// live: the ISS week opens on Monday and its month on the 1st; if they do not, weeks and months
+/// fold from days (`1D`) instead. Left out: the quarter (`interval=4`), as `3M` and `1Y` fold from
+/// months.
+const MOEX: [Timeframe; 6] = [
+    minutes(1),
+    minutes(10),
+    hours(1),
+    Timeframe::DAY_1,
+    Timeframe::WEEK_1,
+    Timeframe::MONTH_1,
+];
+
 /// Oanda's granularities: S5, S10, S15, S30, M1, M2, M4, M5, M10, M15, M30, H1, H2, H4, H6, H8,
 /// H12, D and W. Every request asks Oanda for UTC alignment (`alignmentTimezone=UTC`,
 /// `dailyAlignment=0`, `weeklyAlignment=Monday`), so these bars open on the UTC grid like every
@@ -322,6 +338,7 @@ impl DataSource {
             Self::Hyperliquid => &HYPERLIQUID,
             Self::Alpaca => &ALPACA,
             Self::Yahoo => &YAHOO,
+            Self::Moex => &MOEX,
             Self::Oanda => &OANDA,
             Self::Tiingo => &TIINGO,
             Self::DexScreener => &GECKOTERMINAL,
@@ -331,10 +348,13 @@ impl DataSource {
 
     /// Where the market `symbol` names cuts its buckets. Hours belong to a market, not to its
     /// provider, so this is what everything outside this crate asks. Only `^VIX` has hours other
-    /// than its source's.
+    /// than its source's; MOEX's indices are cut as its shares are in this build.
     pub fn market_grid(self, symbol: &str) -> Grid {
         match self.index(symbol).map(|index| index.hours) {
             Some(IndexHours::CboeFull) => Grid::CboeFull,
+            // Moscow's sessions are not modelled: an index and a share both sit on the UTC grid
+            // until they are, which is where the vendor puts their stamps too.
+            Some(IndexHours::Moex) => Grid::Utc,
             Some(IndexHours::Stocks) | None => self.grid(),
         }
     }
@@ -363,6 +383,8 @@ impl DataSource {
     /// new one decides.
     const fn default_delay(self) -> Option<Duration> {
         match self {
+            // MOEX ISS publishes its candles and quotes 15 minutes late.
+            Self::Moex => Some(Duration::from_secs(900)),
             Self::Binance
             | Self::Coinbase
             | Self::Okx
@@ -406,7 +428,10 @@ impl DataSource {
     /// None where they follow no clock known here: a line's points are as far apart as the
     /// provider spaces them, and a currency market shuts at weekends, which no grid says.
     pub fn bar_clock(self, symbol: &str) -> Option<Grid> {
-        (!self.is_line_chart() && self != Self::Oanda).then(|| self.market_grid(symbol))
+        // MOEX's morning, main and evening sessions and its holidays are not modelled here, so
+        // neither its bars' openings nor their count past the data held can be counted on.
+        (!self.is_line_chart() && !matches!(self, Self::Oanda | Self::Moex))
+            .then(|| self.market_grid(symbol))
     }
 
     /// Whether the source's bars close on the UTC clock, which a countdown to a bar's close needs.
@@ -414,7 +439,10 @@ impl DataSource {
     /// minutes late, the rest draw lines), and not a stock's: its bars follow a session with
     /// holidays that nothing here knows, so a countdown would run through a closed market.
     pub fn counts_down_bars(self) -> bool {
-        !self.natives().is_empty() && self.grid() == Grid::Utc
+        // MOEX trades morning and evening sessions and weekend ones, and ISS answers bars on the
+        // days its holidays would otherwise shut: no session grid and no holiday calendar is
+        // modelled here, so a countdown would run through a closed market. As a stock's does.
+        self != Self::Moex && !self.natives().is_empty() && self.grid() == Grid::Utc
     }
 
     /// How `timeframe` is made from the source's own candles; `None` for a source that has none
@@ -439,6 +467,7 @@ impl DataSource {
             | Self::Hyperliquid
             | Self::Alpaca
             | Self::Yahoo
+            | Self::Moex
             | Self::Oanda
             | Self::Tiingo
             | Self::DexScreener => self.plan(timeframe).is_some(),

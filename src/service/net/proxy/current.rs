@@ -6,10 +6,12 @@
 
 use super::{ProxyConfig, ProxyMode, Resolved, Source, os, resolve};
 use crate::service::keychain::proxy_password::ProxyPasswordStore;
+use crate::service::net::tls;
 use crate::store::Store;
 use degenview_market_core::lock::lock;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
+use ureq::tls::TlsConfig;
 
 const REFRESH: Duration = Duration::from_secs(30);
 /// How often a process that does not own the setting (the alert helper) looks at the saved one.
@@ -268,10 +270,13 @@ pub(in crate::service) fn route_for_url(url: &str) -> Option<Resolved> {
     }
 }
 
-/// A `ureq` config for requests to `url`: through the proxy in force, unless it skips the host.
-/// Every agent is built from this or from `FollowingAgent::get_for`, never from
-/// `ureq::Agent::config_builder()`, so no request ignores the setting. Called on a worker about
-/// to connect, so it may refresh the system's proxy first.
+/// A `ureq` config for requests to `url`: through the proxy in force, unless it skips the host,
+/// and trusting the merged roots (`tls.rs`). Every agent is built from this or from
+/// `FollowingAgent::get_for`, never from `ureq::Agent::config_builder()`, so no agent this app
+/// builds from `src` ignores the setting or the Russian root. Called on a worker about to connect,
+/// so it may refresh the system's proxy first.
 pub fn config_builder_for(url: &str) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    ureq::Agent::config_builder().proxy(route_for_url(url).map(|resolved| resolved.proxy))
+    ureq::Agent::config_builder()
+        .proxy(route_for_url(url).map(|resolved| resolved.proxy))
+        .tls_config(TlsConfig::builder().root_certs(tls::roots()).build())
 }

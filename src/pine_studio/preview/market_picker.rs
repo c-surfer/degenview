@@ -40,13 +40,32 @@ const CRYPTO_SOURCES: [DataSource; 12] = [
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum AssetType {
+pub(super) enum AssetType {
     Crypto,
     Stock,
 }
 
+/// Whether a market of `source` is listed under the picker's Stock tab. A stock source trades the
+/// US session; MOEX's shares and indices are no US stocks but are a stock-like market the tab
+/// holds beside them (its hours are Moscow's).
+fn is_stock_market(source: DataSource) -> bool {
+    source.trades_us_session() || source == DataSource::Moex
+}
+
+/// The sources the Stock tab searches, in provider order: the stock sources (Alpaca only with its
+/// keys) and MOEX, whose shares and indices need none.
+pub(super) fn stock_sources() -> Vec<DataSource> {
+    let mut sources = Vec::with_capacity(3);
+    if alpaca_configured() {
+        sources.push(DataSource::Alpaca);
+    }
+    sources.push(DataSource::Yahoo);
+    sources.push(DataSource::Moex);
+    sources
+}
+
 pub(super) struct Picker {
-    asset: AssetType,
+    pub(super) asset: AssetType,
     crypto_text: String,
     stock_text: String,
     last_edit: Option<Instant>,
@@ -59,13 +78,9 @@ pub(super) struct Picker {
 }
 
 impl Picker {
-    fn new(current: &PreviewMarket) -> Self {
+    pub(super) fn new(current: &PreviewMarket) -> Self {
         Self {
-            asset: if current.source.trades_us_session() {
-                AssetType::Stock
-            } else {
-                AssetType::Crypto
-            },
+            asset: Self::asset_of(current),
             crypto_text: String::new(),
             stock_text: String::new(),
             last_edit: None,
@@ -73,6 +88,15 @@ impl Picker {
             search: None,
             needs_focus: true,
             cursor: 0,
+        }
+    }
+
+    /// The tab a market opens on.
+    pub(super) fn asset_of(market: &PreviewMarket) -> AssetType {
+        if is_stock_market(market.source) {
+            AssetType::Stock
+        } else {
+            AssetType::Crypto
         }
     }
 
@@ -182,7 +206,7 @@ fn picker_ui(ui: &mut Ui, preview: &mut PreviewState) -> Option<PreviewMarket> {
     let recents: Vec<PreviewMarket> = preview
         .recents
         .iter()
-        .filter(|m| m.source.trades_us_session() == (picker.asset == AssetType::Stock))
+        .filter(|m| is_stock_market(m.source) == (picker.asset == AssetType::Stock))
         // An Alpaca market needs its keys; a Yahoo one does not.
         .filter(|m| m.source != DataSource::Alpaca || alpaca_configured())
         .cloned()
@@ -503,8 +527,7 @@ fn drive_search(picker: &mut Picker, ctx: &egui::Context) {
     }
     let sources: Vec<DataSource> = match picker.asset {
         AssetType::Crypto => CRYPTO_SOURCES.to_vec(),
-        AssetType::Stock if alpaca_configured() => vec![DataSource::Alpaca, DataSource::Yahoo],
-        AssetType::Stock => vec![DataSource::Yahoo],
+        AssetType::Stock => stock_sources(),
     };
     let searches = sources.into_iter().map(|source| {
         let query = query.clone();

@@ -24,6 +24,7 @@ use crate::store::scripts::registry::LibraryRegistry;
 use degenview_market::error::{ErrorKind, ProviderError};
 use degenview_market::retry::while_transient;
 use degenview_market_core::market::bucket::{FoldPlan, Grid};
+use degenview_market_core::market::venue;
 use degenview_market_core::{DataSource, Kline, Timeframe, VenueSymbol};
 pub use security_cache::SeriesHold;
 use security_cache::{Reach, SeriesCache, is_finer};
@@ -508,37 +509,14 @@ fn construct(symbol: &str, candles: Vec<Kline>, now_ms: i64) -> Vec<Kline> {
 }
 
 /// `SOURCE:SYMBOL` resolves to that source; a bare symbol defaults to Binance, the chart's default
-/// source.
+/// source. The prefix is read by [`venue::source_for_prefix`], the one table the watchlist import,
+/// the picker and a script share: every provider's slug, and the US exchanges Alpaca serves, which
+/// is what `syminfo.tickerid` writes (`MOEX:SBER`, `NASDAQ:AAPL`).
 fn resolve_symbol(symbol: &str) -> Option<(DataSource, String)> {
     if let Some((prefix, rest)) = symbol.split_once(':') {
-        return Some((source_for_slug(prefix)?, rest.to_owned()));
+        return Some((venue::source_for_prefix(prefix)?, rest.to_owned()));
     }
     Some((DataSource::Binance, symbol.to_owned()))
-}
-
-fn source_for_slug(slug: &str) -> Option<DataSource> {
-    match slug.to_ascii_uppercase().as_str() {
-        "BINANCE" => Some(DataSource::Binance),
-        "COINBASE" => Some(DataSource::Coinbase),
-        "OKX" => Some(DataSource::Okx),
-        "KRAKEN" => Some(DataSource::Kraken),
-        "BYBIT" => Some(DataSource::Bybit),
-        "BITGET" => Some(DataSource::Bitget),
-        "GATEIO" => Some(DataSource::Gate),
-        "MEXC" => Some(DataSource::Mexc),
-        "BITVAVO" => Some(DataSource::Bitvavo),
-        "HYPERLIQUID" => Some(DataSource::Hyperliquid),
-        "COINGECKO" => Some(DataSource::CoinGecko),
-        "DEXSCREENER" => Some(DataSource::DexScreener),
-        "ALPACA" => Some(DataSource::Alpaca),
-        "YAHOO" => Some(DataSource::Yahoo),
-        "OANDA" => Some(DataSource::Oanda),
-        "TIINGO" => Some(DataSource::Tiingo),
-        "POLYMARKET" => Some(DataSource::Polymarket),
-        "KALSHI" => Some(DataSource::Kalshi),
-        "CMC" => Some(DataSource::CoinMarketCap),
-        _ => None,
-    }
 }
 
 /// Compiles `source` and runs it once over every bar (historical phase) with the user's input
@@ -1223,7 +1201,30 @@ mod tests {
             resolve_symbol("COINBASE:BTC-USD"),
             Some((DataSource::Coinbase, "BTC-USD".to_owned()))
         );
+        // `syminfo.tickerid` of a MOEX chart, and of a US stock on its own exchange.
+        assert_eq!(
+            resolve_symbol("MOEX:SBER"),
+            Some((DataSource::Moex, "SBER".to_owned()))
+        );
+        assert_eq!(
+            resolve_symbol("MOEX:IMOEX"),
+            Some((DataSource::Moex, "IMOEX".to_owned()))
+        );
+        assert_eq!(
+            resolve_symbol("NASDAQ:AAPL"),
+            Some((DataSource::Alpaca, "AAPL".to_owned()))
+        );
         assert_eq!(resolve_symbol("NOPE:ETHUSDT"), None);
+    }
+
+    /// A script asking for a MOEX chart gets the exchange's own grid and delay, as the chart does.
+    #[test]
+    fn a_moex_request_reads_the_exchanges_own_market() {
+        let provider = KlineSecurityDataProvider::default();
+        assert_eq!(provider.grid("MOEX:SBER"), Grid::Utc);
+        assert_eq!(provider.data_delay_ms("MOEX:SBER"), 15 * 60_000);
+        // ISS publishes its indices current.
+        assert_eq!(provider.data_delay_ms("MOEX:IMOEX"), 0);
     }
 }
 

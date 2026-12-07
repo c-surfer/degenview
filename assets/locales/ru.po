@@ -9197,6 +9197,10 @@ msgid ""
 "computer ({error})"
 msgstr "Учётные данные MCP не могут быть защищены от изменений базы данных на этом компьютере ({error})"
 
+#: src/model/watchlist/text.rs
+msgid "MOEX tickers are written like SBER or IMOEX"
+msgstr "Тикеры MOEX записываются, например, как SBER или IMOEX"
+
 #: src/ui/settings/mcp/security.rs
 msgid "Made when you apply an address"
 msgstr "Создаётся при применении адреса"
@@ -10018,6 +10022,10 @@ msgstr "Следующий экстремум"
 #: src/pine_studio/editor/find.rs
 msgid "Next match"
 msgstr "Следующее совпадение"
+
+#: src/ui/replay/date_sheet.rs
+msgid "Next month"
+msgstr "Следующий месяц"
 
 #: src/ui/mcp/activity.rs
 msgid "Next page (Page Down)"
@@ -12226,6 +12234,10 @@ msgstr "Предыдущее изменение (↑ или K)"
 #: src/pine_studio/editor/find.rs
 msgid "Previous match"
 msgstr "Предыдущее совпадение"
+
+#: src/ui/replay/date_sheet.rs
+msgid "Previous month"
+msgstr "Предыдущий месяц"
 
 #: src/ui/mcp/activity.rs
 msgid "Previous page (Page Up)"
@@ -17998,10 +18010,6 @@ msgstr "Поиск индексов"
 #: src/ui/chart/symbol_picker/results.rs
 msgid "Type an index name or ticker: US500, DE30, JP225."
 msgstr "Введите название или тикер индекса: US500, DE30, JP225."
-
-#: src/ui/chart/symbol_picker/mod.rs
-msgid "US indices"
-msgstr "Индексы США"
 
 #: src/model/session_stats/mod.rs
 msgid "US regular hours"

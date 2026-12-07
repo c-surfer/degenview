@@ -569,6 +569,24 @@ fn tab_walks_the_market_tabs_and_each_narrows_the_list() {
 }
 
 #[test]
+fn the_indices_tab_lists_yahoos_and_moexs_indices_before_anything_is_typed() {
+    let mut rig = Rig::new(1100.0, "");
+    rig.picker.set_scope(Scope::Indices);
+    rig.settle();
+    assert_eq!(rig.heads(), ["Indices"]);
+    let names = rig.names();
+    assert_eq!(names.len(), 22, "{names:?}");
+    assert!(
+        names.iter().any(|name| name == "IMOEX — Индекс МосБиржи"),
+        "{names:?}"
+    );
+    assert!(
+        names.iter().any(|name| name.starts_with("^GSPC — S&P 500")),
+        "{names:?}"
+    );
+}
+
+#[test]
 fn a_venue_narrows_the_list_to_one_exchange() {
     let mut rig = Rig::new(1100.0, "btc");
     rig.picker.set_venue(Some(DataSource::Coinbase));
@@ -648,7 +666,7 @@ fn a_missing_oanda_login_prompts_only_where_oanda_is_the_venue() {
     let shown = texts(&mut rig);
     assert!(
         shown.iter().any(|text| text
-            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, Gate.io, MEXC, Bitvavo, Hyperliquid, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Tiingo, and Oanda."),
+            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, Gate.io, MEXC, Bitvavo, Hyperliquid, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Tiingo, Oanda, and MOEX."),
         "{shown:?}"
     );
     assert!(
@@ -1466,7 +1484,7 @@ fn a_venue_nothing_serves_is_named_and_the_symbol_searched_everywhere() {
     let shown = texts(&mut rig);
     assert!(
         shown.iter().any(|text| text
-            == "KUCOIN isn't supported. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, Gate.io, MEXC, Bitvavo, Hyperliquid, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Tiingo, and Oanda."),
+            == "KUCOIN isn't supported. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, Gate.io, MEXC, Bitvavo, Hyperliquid, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Tiingo, Oanda, and MOEX."),
         "{shown:?}"
     );
     assert!(
@@ -1483,7 +1501,7 @@ fn a_plain_miss_lists_the_venues_that_were_searched() {
     let shown = texts(&mut rig);
     assert!(
         shown.iter().any(|text| text
-            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, Gate.io, MEXC, Bitvavo, Hyperliquid, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Tiingo, and Oanda."),
+            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, Gate.io, MEXC, Bitvavo, Hyperliquid, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Tiingo, Oanda, and MOEX."),
         "{shown:?}"
     );
     rig.picker.set_venue(Some(DataSource::Coinbase));

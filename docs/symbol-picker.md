@@ -25,7 +25,7 @@ a new mode or action is added there. The footer therefore hints ⇧↵ and ⌥�
 menu offers them: not for a market already on the chart, nor for an add that Return already does.
 
 - **Opens searching for the market on the focused chart** (`Chart::picker_query`): the exchange's own
-  name for Binance, Coinbase, OKX, Kraken, Bybit, Bitget, Gate.io, MEXC, Bitvavo, Hyperliquid (the pair's label for a numbered one such as `@107`), Alpaca and CoinGecko, the base token for a DEX pair, nothing for a
+  name for Binance, Coinbase, OKX, Kraken, Bybit, Bitget, Gate.io, MEXC, Bitvavo, Hyperliquid (the pair's label for a numbered one such as `@107`), Alpaca, Yahoo Finance, MOEX and CoinGecko, the base token for a DEX pair, nothing for a
   prediction market or a CoinMarketCap gauge. The text is selected, so typing replaces it. Add,
   Compare and Watchlist modes open empty.
 - **Return replaces** the focused chart's market (`replace_focused_market`, which is
@@ -69,10 +69,15 @@ menu offers them: not for a market already on the chart, nor for an add that Ret
   spot and index market together; prediction markets and CoinMarketCap's gauges never appear in All
   or Watchlists. Futures, commodities and ETF tabs are not offered because no provider here lists
   them.
+  - **Stocks** lists the US shares and funds of Alpaca and Yahoo Finance, and Moscow Exchange's
+    shares and funds (`DataSource::Moex`, which `trades_us_session` keeps out of the US
+    market rules). A MOEX SECID is one ticker, not a pair, so its rows name `SBER`. Its indices
+    are under Indices.
   - **Indices** lists stock market indices (`DataSource::is_index`): Yahoo's (`^GSPC`, found as
-    `SPX` too; see [Market data](agent-guides/market-data.md)) and Oanda's and Tiingo's CFDs on
-    them. They say "Index" and are in All too; Yahoo's are not under Stocks, and the CFDs stay
-    under Forex. With the box empty the tab lists all of Yahoo's, not the recent picks.
+    `SPX` too; see [Market data](agent-guides/market-data.md)), MOEX's (`IMOEX`, `RTSI`, its
+    sector indices and `RGBI`), and Oanda's and Tiingo's CFDs on them. They say "Index" and are in
+    All too; Yahoo's and MOEX's are not under Stocks, and the CFDs stay under Forex. With the box
+    empty the tab lists every Yahoo and MOEX index under "Indices", not the recent picks.
     `Scope::includes` says which venues a tab asks, `Scope::shows` which of their hits it lists.
   - **Watchlists** lists the markets of the user's watchlists, one captioned group per list in the
     list's own order (`watchlists.rs`); nothing is searched, the box filters by ticker, asset or
@@ -111,7 +116,7 @@ menu offers them: not for a market already on the chart, nor for an add that Ret
     symbol is searched on every venue of the tab (a venue picked in the pull-down does not narrow it,
     as the prefix overrides it) and listed under "KUCOIN isn't supported · matches from
     other venues", and with no match the card reads "KUCOIN isn't supported. Searched: Binance,
-    Coinbase, OKX, Kraken, Bybit, Bitget, Gate.io, MEXC, Bitvavo, Hyperliquid, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Oanda." A plain miss reads
+    Coinbase, OKX, Kraken, Bybit, Bitget, Gate.io, MEXC, Bitvavo, Hyperliquid, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Tiingo, Oanda, MOEX." A plain miss reads
     "Nothing matches “zzz”. Searched:
     …" with the venues asked (the pull-down's one, or the tab's). Return on no result does nothing.
   - **A builder's dex is not a venue.** Hyperliquid writes the markets of a third party's dex
@@ -182,6 +187,7 @@ The Description column and the line under the preview's ticker come from
 | DEXScreener | `baseToken.name`, `quoteToken.name` | nothing: a ticker would name another token |
 | Alpaca | the company, without "Common Stock" and the like (cut once, in the catalog's hit label) | the well-known companies (`degenview_market_core::market::well_known`) |
 | Oanda | `displayName`, when it says more than the id | currency table only |
+| MOEX | the catalog's `SHORTNAME` | nothing: a SECID names no coin |
 | Tiingo | its built-in list's name for a metal, index or oil CFD (`tiingo::catalog`) | currency table only |
 | Polymarket, Kalshi | the event's title | |
 
@@ -213,7 +219,7 @@ is read as `BTC`, so `xbtusd` finds its `BTC/USD` and ranks it as `btcusd` does)
 5. the rest.
 
 A prediction market has no pair to rank: the Predictions tab keeps each provider's own order,
-Polymarket first. Inside a tier: provider order (Binance, Coinbase, OKX, Kraken, Bybit, Bitget, Gate.io, MEXC, Bitvavo, Hyperliquid, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Tiingo, Oanda), then quote (the
+Polymarket first. Inside a tier: provider order (Binance, Coinbase, OKX, Kraken, Bybit, Bitget, Gate.io, MEXC, Bitvavo, Hyperliquid, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Tiingo, Oanda, MOEX), then quote (the
 exchange's main quote first: EUR on Bitvavo, USDT on Binance, OKX, Bybit, Bitget, Gate.io and MEXC, USD on Coinbase and Kraken, USDC on Hyperliquid, whose perpetuals name no quote and count as that; then USD, USDT, USDC...), then
 a pair before its perpetual (Binance, Bybit and Bitget list `BTCUSDT`, then `BTCUSDT.P`, labelled "Perpetual"), then
 the provider's own order. A coin or a share has no quote and counts as dollars. Each provider still

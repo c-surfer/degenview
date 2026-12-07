@@ -141,12 +141,28 @@ impl Clicker {
     }
 
     pub(crate) fn frame(&mut self, events: Vec<egui::Event>, body: &mut impl FnMut(&mut egui::Ui)) {
+        self.frame_output(events, body);
+    }
+
+    /// Runs one frame with `events`, keeping what the next click reads, and hands the frame back so a
+    /// gallery can write it out: a picture of a widget under the pointer is a frame of its own.
+    pub(crate) fn frame_output(
+        &mut self,
+        events: Vec<egui::Event>,
+        body: &mut impl FnMut(&mut egui::Ui),
+    ) -> egui::FullOutput {
         let output = self.screen.run(events, body);
         self.texts = painted_texts(&output)
             .into_iter()
             .map(|text| (text.galley.text().to_owned(), text.visual_bounding_rect()))
             .collect();
-        self.nodes.absorb(output);
+        self.nodes.absorb(output.clone());
+        output
+    }
+
+    /// Writes `output` (a frame this clicker ran) as `name`.png, like [`Screen::save`].
+    pub(crate) fn save(&mut self, name: &str, output: egui::FullOutput) {
+        self.screen.save(name, output);
     }
 
     /// Clicks `at` and lets the screen settle.

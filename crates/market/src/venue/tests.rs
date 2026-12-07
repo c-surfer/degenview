@@ -12,7 +12,7 @@ use crate::ports::http::Pace;
 use crate::venues::Venues;
 use DataSource::{
     Alpaca, Binance, Bitget, Bitvavo, Bybit, CoinGecko, CoinMarketCap, Coinbase, DexScreener, Gate,
-    Hyperliquid, Kalshi, Kraken, Mexc, Oanda, Okx, Polymarket, Tiingo, Yahoo,
+    Hyperliquid, Kalshi, Kraken, Mexc, Moex, Oanda, Okx, Polymarket, Tiingo, Yahoo,
 };
 use degenview_market_core::exchange::{Exchange, ExchangeMarket, Market};
 use degenview_market_core::{DataSource, Listing, Timeframe};
@@ -41,7 +41,7 @@ fn every_source_has_the_venue_that_names_it() {
 }
 
 #[test]
-fn a_time_range_of_candles_is_asked_of_fourteen_venues() {
+fn a_time_range_of_candles_is_asked_of_sixteen_venues() {
     assert_eq!(
         having(|venue| venue.candles().serves_ranges()),
         [
@@ -58,6 +58,7 @@ fn a_time_range_of_candles_is_asked_of_fourteen_venues() {
             DexScreener,
             Alpaca,
             Yahoo,
+            Moex,
             Oanda,
             Tiingo
         ]
@@ -179,6 +180,7 @@ fn each_venue_carries_as_many_markets_a_request_as_its_api_takes() {
         (DexScreener, Some(30)),
         (Alpaca, Some(200)),
         (Yahoo, Some(50)),
+        (Moex, Some(usize::MAX)),
         (Oanda, Some(100)),
         (Tiingo, Some(100)),
         (Polymarket, Some(100)),
@@ -240,6 +242,8 @@ fn the_sources_whose_candles_are_held_are_the_ones_that_were_hand_listed() {
     let always = |seconds| Caching::Always(Duration::from_secs(seconds));
     assert_eq!(held(CoinGecko), always(120));
     assert_eq!(held(DexScreener), always(30));
+    // ISS publishes its quotes late and answers slowly: a series is held for five minutes.
+    assert_eq!(held(Moex), always(300));
     for source in [Coinbase, Okx, Hyperliquid, Alpaca, Yahoo] {
         assert_eq!(held(source), always(0), "{source:?}");
     }

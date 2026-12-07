@@ -218,8 +218,13 @@ fn resolve(source: DataSource, ticker: &str, base: &str) -> (Option<String>, boo
             Err(()) => (None, true),
         };
     }
-    // The other prediction markets have no coin behind them, and a CoinMarketCap card is an index.
-    if source.is_prediction_market() || source == DataSource::CoinMarketCap {
+    // The other prediction markets have no coin behind them, a CoinMarketCap card is an index, and
+    // a MOEX share or index is no coin: `GOLD` there is a security, not a token, and a coin's
+    // artwork would be a false match.
+    if source.is_prediction_market()
+        || source == DataSource::CoinMarketCap
+        || source == DataSource::Moex
+    {
         return (None, false);
     }
     if source.trades_us_session() {
@@ -646,6 +651,14 @@ mod tests {
         assert_eq!(pair.base_symbol.as_deref(), Some("MCADE"));
         assert!(parse_dex_pair(r#"{"pairs":[]}"#).is_none());
         assert!(parse_dex_pair(r#"{"pairs":null}"#).is_none());
+    }
+
+    #[test]
+    fn a_moex_ticker_is_never_a_coins_artwork() {
+        // `GOLD` is a MOEX share and a crypto ticker: the exchange's market takes no coin art and
+        // spends no lookup on one.
+        assert_eq!(resolve(DataSource::Moex, "GOLD", "gold"), (None, false));
+        assert_eq!(resolve(DataSource::Moex, "IMOEX", "imoex"), (None, false));
     }
 
     #[test]

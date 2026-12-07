@@ -145,6 +145,7 @@ pub enum McpSource {
     Dexscreener,
     Alpaca,
     Yahoo,
+    Moex,
     Oanda,
 }
 
@@ -165,6 +166,7 @@ impl McpSource {
             Self::Dexscreener => DataSource::DexScreener,
             Self::Alpaca => DataSource::Alpaca,
             Self::Yahoo => DataSource::Yahoo,
+            Self::Moex => DataSource::Moex,
             Self::Oanda => DataSource::Oanda,
         }
     }

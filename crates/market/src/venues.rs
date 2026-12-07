@@ -14,6 +14,7 @@ use super::hyperliquid::Hyperliquid;
 use super::kalshi::Kalshi;
 use super::kraken::Kraken;
 use super::mexc::Mexc;
+use super::moex::Moex;
 use super::oanda::Oanda;
 use super::okx::Okx;
 use super::polymarket::Polymarket;
@@ -40,6 +41,7 @@ pub struct Venues {
     pub kalshi: Kalshi,
     pub kraken: Kraken,
     pub mexc: Mexc,
+    pub moex: Moex,
     pub oanda: Oanda,
     pub tiingo: Tiingo,
     pub okx: Okx,
@@ -66,6 +68,7 @@ impl Venues {
             kalshi: Kalshi::new(context),
             kraken: Kraken::new(context),
             mexc: Mexc::new(context),
+            moex: Moex::new(context),
             oanda: Oanda::new(context),
             tiingo: Tiingo::new(context),
             okx: Okx::new(context),
@@ -105,6 +108,7 @@ impl Venues {
             DataSource::Kalshi => &self.kalshi,
             DataSource::Kraken => &self.kraken,
             DataSource::Mexc => &self.mexc,
+            DataSource::Moex => &self.moex,
             DataSource::Oanda => &self.oanda,
             DataSource::Tiingo => &self.tiingo,
             DataSource::Okx => &self.okx,

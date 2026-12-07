@@ -3,11 +3,12 @@
 //! over `ctx` and returns a `ReplayDateSheetResult` only when the user commits or cancels.
 
 use crate::i18n::{datetime, tr};
-use eframe::egui::{self, Color32, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::clock::now_ms;
 use crate::service::system::timezone::local_utc_offset_secs;
-use crate::ui::icons::Icon;
+use crate::ui::icons::{self, Icon};
+use crate::ui::kit::outline::{self, Wash};
 use crate::ui::kit::{self, time_text::date_text};
 use crate::ui::kit::{sheet, time_text::time_text};
 use crate::ui::theme;
@@ -163,29 +164,94 @@ fn calendar_header(ui: &mut egui::Ui, state: &mut ReplayDateSheetState, lo: i64,
             .size(14.0),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
             let upper = local_fields(hi);
             let lower = local_fields(lo);
             let current = month_index(state.display_year, state.display_month);
-            if ui
-                .add_enabled(
-                    current < month_index(upper.0, upper.1),
-                    egui::Button::new("›").frame(false),
-                )
-                .clicked()
+            if month_button(ui, MonthStep::Next, current < month_index(upper.0, upper.1)).clicked()
             {
                 shift_month(state, 1);
             }
-            if ui
-                .add_enabled(
-                    current > month_index(lower.0, lower.1),
-                    egui::Button::new("‹").frame(false),
-                )
-                .clicked()
+            if month_button(
+                ui,
+                MonthStep::Previous,
+                current > month_index(lower.0, lower.1),
+            )
+            .clicked()
             {
                 shift_month(state, -1);
             }
         });
     });
+}
+
+/// Which way a month-step button moves the calendar. Its `egui::Id` comes from this, never from the
+/// translated tooltip, so the button keeps its state whatever the language.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum MonthStep {
+    Previous,
+    Next,
+}
+
+impl MonthStep {
+    fn icon(self) -> Icon {
+        match self {
+            Self::Previous => Icon::ChevronLeft,
+            Self::Next => Icon::ChevronRight,
+        }
+    }
+
+    fn tooltip(self) -> &'static str {
+        match self {
+            Self::Previous => tr!("Previous month"),
+            Self::Next => tr!("Next month"),
+        }
+    }
+}
+
+/// A month-step button: a 24-point square (`outline::HEIGHT`, level with the form controls), the
+/// glyph alone at rest, and on hover the outlined well's hairline and faint fill, as the outlined
+/// controls beside a form row have. Disabled (a month at the edge of the loaded data) it keeps the
+/// bare glyph in `text_tertiary()` and is out of reach: `add_enabled_ui` takes it off the pointer's
+/// path, so it is not hovered (no hand cursor, no tooltip) and a screen reader hears a disabled
+/// button.
+///
+/// A conscious local copy rather than `kit::hover_button` or `icons::button`, which stay as they
+/// are: both fill a bare plate (no hairline), and `hover_button` shows nothing until its row is
+/// hovered. These two are always visible and want the outlined controls' wash, so they would have
+/// had to be split out of a shared helper anyway.
+fn month_button(ui: &mut egui::Ui, step: MonthStep, enabled: bool) -> egui::Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(outline::HEIGHT), Sense::hover());
+        let response = ui
+            .interact(rect, ui.scope_id().with(step), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let response = crate::ui::accessibility::label(response, step.tooltip());
+        let wash = if !response.enabled() {
+            None
+        } else if response.is_pointer_button_down_on() {
+            Some(Wash::Open)
+        } else if response.hovered() {
+            Some(Wash::Hover)
+        } else {
+            None
+        };
+        if let Some(wash) = wash {
+            outline::paint_track(ui.painter(), rect, outline::RADIUS, wash);
+        }
+        icons::paint(
+            ui.painter(),
+            Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
+            step.icon(),
+            if response.enabled() {
+                theme::text_secondary()
+            } else {
+                theme::text_tertiary()
+            },
+        );
+        response.on_hover_text(step.tooltip())
+    })
+    .inner
 }
 
 fn calendar_grid(ui: &mut egui::Ui, state: &mut ReplayDateSheetState, lo: i64, hi: i64) {
@@ -471,6 +537,170 @@ mod tests {
         assert_eq!((state.display_year, state.display_month), (2025, 12));
         shift_month(&mut state, 2);
         assert_eq!((state.display_year, state.display_month), (2026, 2));
+    }
+
+    /// Bars from 2024-01-02 to 2024-03-28, local time: three months to step through.
+    fn three_months() -> Vec<i64> {
+        let lo = from_local(2024, 1, 2, 0, 0);
+        let hi = from_local(2024, 3, 28, 0, 0);
+        (0..)
+            .map(|day| lo + day * 86_400_000)
+            .take_while(|ms| *ms <= hi)
+            .collect()
+    }
+
+    /// Each month button is named on the accessibility tree, so the clicker finds it by its label,
+    /// and one at the edge of the loaded data takes no click.
+    #[test]
+    fn the_month_buttons_step_the_calendar_and_stop_at_its_edges() {
+        use crate::ui::render_tests::Clicker;
+        let timeline = three_months();
+        let mut state = ReplayDateSheetState::default();
+        state.open(&timeline);
+        let mut clicker = Clicker::new(egui::vec2(900.0, 1_400.0));
+        for _ in 0..3 {
+            clicker.frame(vec![], &mut |ui| {
+                show(ui.ctx(), &mut state, &timeline);
+            });
+        }
+        // The draft's midpoint sits in February, so both steps are open.
+        assert_eq!(
+            (state.display_year, state.display_month),
+            (2024, 2),
+            "the sheet opens on the draft's month"
+        );
+
+        let next = clicker.center_of(tr!("Next month"));
+        clicker.click_at(next, &mut |ui| {
+            show(ui.ctx(), &mut state, &timeline);
+        });
+        assert_eq!(state.display_month, 3, "Next month steps forward");
+        let next = clicker.center_of(tr!("Next month"));
+        clicker.click_at(next, &mut |ui| {
+            show(ui.ctx(), &mut state, &timeline);
+        });
+        assert_eq!(
+            state.display_month, 3,
+            "Next month is disabled at the last month"
+        );
+
+        let previous = clicker.center_of(tr!("Previous month"));
+        clicker.click_at(previous, &mut |ui| {
+            show(ui.ctx(), &mut state, &timeline);
+        });
+        assert_eq!(state.display_month, 2, "Previous month steps back");
+        let previous = clicker.center_of(tr!("Previous month"));
+        clicker.click_at(previous, &mut |ui| {
+            show(ui.ctx(), &mut state, &timeline);
+        });
+        assert_eq!(state.display_month, 1, "Previous month reaches January");
+        let previous = clicker.center_of(tr!("Previous month"));
+        clicker.click_at(previous, &mut |ui| {
+            show(ui.ctx(), &mut state, &timeline);
+        });
+        assert_eq!(
+            state.display_month, 1,
+            "Previous month is disabled at the first month"
+        );
+        assert!(state.is_open(), "a month step never closes the sheet");
+    }
+
+    /// A disabled step button is off the pointer's path, not merely quieter: `add_enabled_ui` is
+    /// what keeps it from being hovered, so no hand cursor and no tooltip show, while the enabled
+    /// one beside it is hovered.
+    #[test]
+    fn a_disabled_month_button_is_out_of_reach_of_the_pointer() {
+        use crate::ui::render_tests::Screen;
+        let mut screen = Screen::new(egui::vec2(200.0, 100.0));
+        let mut rect = Rect::NOTHING;
+        screen.run(vec![], |ui| {
+            rect = month_button(ui, MonthStep::Next, true).rect;
+        });
+        // The pointer needs a frame to be seen, and a second one to be seen hovering.
+        let mut states = Vec::new();
+        for _ in 0..2 {
+            screen.run(vec![egui::Event::PointerMoved(rect.center())], |ui| {
+                let response = month_button(ui, MonthStep::Next, false);
+                states.push((response.enabled(), response.hovered()));
+            });
+        }
+        assert_eq!(
+            states.last(),
+            Some(&(false, false)),
+            "a disabled button is neither enabled nor hovered"
+        );
+        states.clear();
+        for _ in 0..2 {
+            screen.run(vec![egui::Event::PointerMoved(rect.center())], |ui| {
+                let response = month_button(ui, MonthStep::Next, true);
+                states.push((response.enabled(), response.hovered()));
+            });
+        }
+        assert_eq!(
+            states.last(),
+            Some(&(true, true)),
+            "the enabled button beside it is hovered"
+        );
+    }
+
+    /// The month buttons under the pointer, in both themes, to look at the square, the icon and the
+    /// hover outline, and a sheet whose data covers one month only, where both are disabled:
+    /// `DEGENVIEW_GALLERY_DIR=<dir> cargo test --lib -- --ignored gallery_of_the_month_buttons`.
+    #[test]
+    #[ignore = "writes images for a person to look at"]
+    fn gallery_of_the_month_buttons() {
+        use crate::ui::render_tests::{Clicker, gallery_dir};
+        use crate::ui::theme::{AppTheme, RestoreDefaultTheme};
+        if gallery_dir().is_none() {
+            return;
+        }
+        let _restore = RestoreDefaultTheme;
+        let timeline = three_months();
+        let one_month: Vec<i64> = timeline
+            .iter()
+            .copied()
+            .filter(|ms| {
+                let (_, month, ..) = local_fields(*ms);
+                month == local_fields(timeline[0]).1
+            })
+            .collect();
+        for (name, app_theme) in [("dark", AppTheme::Dark), ("light", AppTheme::Light)] {
+            let mut clicker = Clicker::new(egui::vec2(520.0, 700.0));
+            theme::apply(clicker.ctx(), app_theme);
+            let mut state = ReplayDateSheetState::default();
+            state.open(&timeline);
+            let mut last = None;
+            for _ in 0..3 {
+                last = Some(clicker.frame_output(vec![], &mut |ui| {
+                    show(ui.ctx(), &mut state, &timeline);
+                }));
+            }
+            let at = clicker.center_of(tr!("Next month"));
+            // The pointer needs a frame to be seen, and a second one to be seen hovering.
+            for _ in 0..2 {
+                last = Some(
+                    clicker.frame_output(vec![egui::Event::PointerMoved(at)], &mut |ui| {
+                        show(ui.ctx(), &mut state, &timeline);
+                    }),
+                );
+            }
+            clicker.save(&format!("replay-month-buttons-{name}"), last.unwrap());
+
+            let mut clicker = Clicker::new(egui::vec2(520.0, 700.0));
+            theme::apply(clicker.ctx(), app_theme);
+            let mut state = ReplayDateSheetState::default();
+            state.open(&one_month);
+            let mut last = None;
+            for _ in 0..3 {
+                last = Some(clicker.frame_output(vec![], &mut |ui| {
+                    show(ui.ctx(), &mut state, &one_month);
+                }));
+            }
+            clicker.save(
+                &format!("replay-month-buttons-disabled-{name}"),
+                last.unwrap(),
+            );
+        }
     }
 
     /// The sheet is as tall as its content, not the window (a centred row inside a modal fills

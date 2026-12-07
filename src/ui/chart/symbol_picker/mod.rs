@@ -635,8 +635,8 @@ impl SymbolPicker {
         // The indices are few and all known: their tab lists them, not only the recent ones.
         if self.scope == Scope::Indices {
             return Rows::of(
-                search::us_indices().into_iter().filter(in_scope).collect(),
-                Some(tr!("US indices")),
+                search::indices().into_iter().filter(in_scope).collect(),
+                Some(tr!("Indices")),
             );
         }
         let recent: Vec<SearchResult> = self
