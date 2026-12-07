@@ -163,7 +163,7 @@ impl ChartCard {
                         let delay = self.shown_delay(symbol, source).map(|delay| {
                             let words = crate::model::labels::data_delay(delay);
                             let widths = DelayWidths {
-                                words: gap + measure(ui, &words, 12.0),
+                                words: gap + header_pill_size(ui, &words).x,
                                 badge: gap + crate::ui::kit::delay_badge_size(ui).x,
                             };
                             (delay, words, widths)
@@ -226,10 +226,11 @@ impl ChartCard {
                         }
                         match (fit.delay, delay) {
                             (Some(DelayMark::Words), Some((_, words, _))) => {
-                                ui.label(
-                                    egui::RichText::new(words)
-                                        .size(12.0)
-                                        .color(crate::ui::kit::Tone::Warning.text()),
+                                header_pill(
+                                    ui,
+                                    crate::ui::icons::Icon::ClockBadge,
+                                    &words,
+                                    crate::ui::kit::Tone::Warning.text(),
                                 )
                                 .on_hover_text(tr!("Data is delayed"));
                             }
@@ -494,7 +495,7 @@ fn pills_beside_star<R>(
 /// What says a market is late, after its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DelayMark {
-    /// `15 min delayed`.
+    /// `15 min delayed`, in a capsule like the session pill.
     Words,
     /// The "D" alone, where the words have no room.
     Badge,
@@ -503,7 +504,9 @@ pub(super) enum DelayMark {
 /// What each [`DelayMark`] takes of the title row, the gap before it included.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct DelayWidths {
+    /// The capsule with the words in it.
     pub words: f32,
+    /// The lone "D".
     pub badge: f32,
 }
 
@@ -542,13 +545,8 @@ pub(super) fn fit_title(room: f32, contexts: &[f32], delay: Option<DelayWidths>)
     }
 }
 
-/// "Pre-market" or "Post-market" beside a stock's name while its session is shut, with the icon in
-/// the session's colour; the size and fill of the replay badge.
-fn session_pill(ui: &mut egui::Ui, session: ExtendedSession) {
-    let (words, icon) = match session {
-        ExtendedSession::Pre => (tr!("Pre-market"), crate::ui::icons::Icon::SunMaxFill),
-        ExtendedSession::Post => (tr!("Post-market"), crate::ui::icons::Icon::MoonFill),
-    };
+/// The space a header capsule with `words` takes: icon, gap, words and padding.
+fn header_pill_size(ui: &egui::Ui, words: &str) -> Vec2 {
     let label = crate::ui::kit::galley(
         ui,
         words,
@@ -557,10 +555,26 @@ fn session_pill(ui: &mut egui::Ui, session: ExtendedSession) {
         crate::ui::kit::primary(0.7),
         f32::INFINITY,
     );
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(8.0 + 9.0 + 4.0 + label.size().x + 8.0, 20.0),
-        Sense::hover(),
+    Vec2::new(8.0 + 9.0 + 4.0 + label.size().x + 8.0, 20.0)
+}
+
+/// A header capsule: a tinted plate with a small icon and a 10-point caption, the size and fill of
+/// the replay badge. The session pills and a market's delay notice share it, so both look alike.
+fn header_pill(
+    ui: &mut egui::Ui,
+    icon: crate::ui::icons::Icon,
+    words: &str,
+    icon_color: egui::Color32,
+) -> egui::Response {
+    let label = crate::ui::kit::galley(
+        ui,
+        words,
+        10.0,
+        crate::ui::kit::MEDIUM,
+        crate::ui::kit::primary(0.7),
+        f32::INFINITY,
     );
+    let (rect, response) = ui.allocate_exact_size(header_pill_size(ui, words), Sense::hover());
     ui.painter()
         .rect_filled(rect, 10.0, crate::ui::kit::primary(0.06));
     crate::ui::icons::paint(
@@ -570,13 +584,24 @@ fn session_pill(ui: &mut egui::Ui, session: ExtendedSession) {
             Vec2::splat(9.0),
         ),
         icon,
-        theme::extended_session(session),
+        icon_color,
     );
     ui.painter().galley(
         Pos2::new(rect.left() + 21.0, rect.center().y - label.size().y / 2.0),
         label,
         crate::ui::kit::primary(0.7),
     );
+    response
+}
+
+/// "Pre-market" or "Post-market" beside a stock's name while its session is shut, with the icon in
+/// the session's colour; the size and fill of the replay badge.
+fn session_pill(ui: &mut egui::Ui, session: ExtendedSession) {
+    let (words, icon) = match session {
+        ExtendedSession::Pre => (tr!("Pre-market"), crate::ui::icons::Icon::SunMaxFill),
+        ExtendedSession::Post => (tr!("Post-market"), crate::ui::icons::Icon::MoonFill),
+    };
+    header_pill(ui, icon, words, theme::extended_session(session));
 }
 
 /// The "Chart settings" hover hint, except where a chart has no settings to open.
