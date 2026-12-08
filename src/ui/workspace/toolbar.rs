@@ -383,7 +383,7 @@ fn right_items(input: &ToolbarInput) -> Vec<Item> {
     layout.access = Some(tr!("Layout: {help}", help = help));
 
     let mut presets = Button::new("grid-preset", tr!("Select grid layout"))
-        .icon(Icon::RectLeft)
+        .icon(Icon::SplitColumns)
         .enabled(input.grid.is_some());
     presets.menu = Some(Menu::Grid);
 

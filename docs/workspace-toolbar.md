@@ -153,9 +153,10 @@ one per tab: `Chart` is `ToolbarAction::SetTimeframe` (`reload_for_timeframe`, t
   TradingView's own; 3 and 5 give the first column 65% of the width. The focused chart takes the first
   place, the others follow down each column. Places left over are filled with copies of the focused
   market chart. Portfolio cards and CoinMarketCap gauges are never copied (`Chart::can_copy`), so a tab
-  of those alone cannot grow, and a copy's drawing groups get ids of their own; charts left over are named and removed
-  only once confirmed, since removing a chart has no Undo. The preset the grid is in is checked and
-  picking it again changes nothing.
+  of those alone cannot grow, and a copy's drawing groups get ids of their own. Charts a smaller
+  preset has no place for are hidden, not removed: a larger preset shows them again with their
+  drawings and settings, and the card's cross still removes a chart for good. The preset the grid
+  is in is checked and picking it again changes nothing.
   With two or more market charts the menu has a second column, **Link charts**
   (`ui/workspace/link_charts.rs`, [what is linked](chart-sync.md)): a preset ends the menu, a switch
   leaves it open.

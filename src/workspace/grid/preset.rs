@@ -74,6 +74,11 @@ impl ChartWorkspace {
             charts.extend((0..missing).filter_map(|_| self.copy_chart(source, ctx)));
         }
         self.columns = preset.arrange(&charts, &mut self.next_id);
+        // A chart that comes back into a tab with linked symbols joins the current market, so the
+        // switch never says one thing while the charts show another.
+        if self.sync.symbol {
+            self.link_symbols(ctx);
+        }
         self.follow_shared_drawings();
     }
 }

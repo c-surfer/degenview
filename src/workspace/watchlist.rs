@@ -435,6 +435,13 @@ impl ChartWorkspace {
             })
         {
             let chart_id = self.charts[existing].id;
+            let hidden = self.charts[existing].hidden;
+            if hidden {
+                // A chart a smaller preset hid stays in the tab but not in the grid: a click on
+                // its row shows it again, rather than focusing something the user cannot see.
+                self.unhide_chart(chart_id, ctx);
+                self.place_in_grid(chart_id);
+            }
             self.charts[existing].apply_watchlist_metadata(item);
             self.focus_chart(chart_id);
             // The focused market is the tab's leader: this is a change of it like any other.
