@@ -71,7 +71,7 @@ Compare page, `open_compare_picker`; disabled where a chart cannot take one) |
 timeframe favorites (one compact button each, the current one lit) and then the
 timeframe dropdown (a chevron that turns up while the picker is open; it
 carries the current timeframe's name only when that timeframe is not starred) | Indicators | chart type | Replay, Alert | Undo, Redo. Right end, from the edge inwards: watchlist toggle, Object tree toggle (Alt+O), Market flow toggle | Pine Studio, Portfolio |
-snapshot menu, chart settings, layout menu, chart grid.
+snapshot menu, chart settings, chart grid, layout menu.
 
 - Every button is a `Button` (id, glyph, label, tooltip, enabled, lit, action). `measure` lays the
   labels out, `arrange` places the two runs, `paint_button` draws one. Tests use `arrange`, so the
@@ -80,8 +80,8 @@ snapshot menu, chart settings, layout menu, chart grid.
   icons stay (Replay and Alert are icon only at every width, their tooltips name them); a button without an icon (the timeframe, the layout name) keeps its text. If the runs still
   collide, the left run's `optional` buttons (the favorite timeframes) are left out, the last first,
   so a favorite never costs another button. If they still collide, the right run drops buttons from
-  its left end, the chart grid first. Never overlap. The narrowest window is 960 wide and keeps
-  everything but possibly the chart grid: both that and every other button are tested there.
+  its left end, the layout name first. Never overlap. The narrowest window is 960 wide and keeps
+  everything but possibly the layout name: both that and every other button are tested there.
 - The colours are neutral (`kit::primary` tints, `text_primary` / `text_secondary` /
   `text_tertiary`); the only colour is Replay's orange while a replay is open (state, not a control).
 - `replay/bar.rs` (the strip under the toolbar while a replay is open) uses the same flat style: its

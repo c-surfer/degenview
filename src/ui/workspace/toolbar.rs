@@ -1,7 +1,7 @@
 //! The chart window's toolbar, on the shared flat bar (`ui::kit::bar`). Left to right: the symbol
 //! of the focused chart, the timeframe, Indicators, the chart type, Replay and Alert (the last two
-//! icon only), Undo and Redo, in groups divided by separators. On the right: the chart grid menu
-//! (presets and linking) first, then the layout menu, chart settings, the snapshot menu, Portfolio,
+//! icon only), Undo and Redo, in groups divided by separators. On the right: the layout menu,
+//! then the chart grid menu (presets and linking), chart settings, the snapshot menu, Portfolio,
 //! Pine Studio and the watchlist toggle. The replay
 //! bar under it (`replay_bar.rs`) uses the same flat style. The symbol, chart type, Indicators and
 //! chart settings act on the focused chart.
@@ -409,11 +409,11 @@ fn right_items(input: &ToolbarInput) -> Vec<Item> {
     } else {
         tr!("Show Market Flow")
     };
-    // The bar drops its right run from the front: the grid menu, the only way to the link
-    // switches, leads it.
+    // The bar drops its right run from the front: the layout name leads, then the grid menu,
+    // the only way to the link switches, before chart settings.
     vec![
-        Item::Button(presets),
         Item::Button(layout),
+        Item::Button(presets),
         Item::Button(
             Button::new("chart-settings", tr!("Chart settings"))
                 .icon(Icon::Gear)
