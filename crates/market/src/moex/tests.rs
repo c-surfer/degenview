@@ -1648,6 +1648,10 @@ fn a_share_is_priced_from_its_last_trade_the_book_or_the_previous_close() {
     assert_eq!(sber.volume_24h, Some(836_509_624.0));
     assert_eq!(sber.volume_kind, Some(VolumeKind::QuoteCurrency));
     assert_eq!(sber.timestamp_ms, parse_msk("2026-12-06 16:39:08"));
+    assert!(
+        !sber.trade_time_unknown,
+        "`UPDATETIME` is when the trade happened"
+    );
 
     let gazp = quotes.get("GAZP").expect("GAZP");
     assert_eq!(gazp.price, 120.5, "the mid of the book");
@@ -1656,11 +1660,16 @@ fn a_share_is_priced_from_its_last_trade_the_book_or_the_previous_close() {
     let lkoh = quotes.get("LKOH").expect("LKOH");
     assert_eq!(lkoh.price, 6000.0, "the previous close");
     assert_eq!(lkoh.timestamp_ms, None);
+    assert!(
+        lkoh.trade_time_unknown,
+        "a previous close is no trade's time"
+    );
 
     // A last trade without a time is no fresh quote either: the system's clock is not the trade's.
     let tsta = quotes.get("TSTA").expect("TSTA");
     assert_eq!(tsta.price, 101.0);
     assert_eq!(tsta.timestamp_ms, None);
+    assert!(tsta.trade_time_unknown, "`UPDATETIME` is empty");
     assert_eq!(tsta.previous_day_price, Some(100.0));
 
     assert_eq!(
@@ -1707,6 +1716,7 @@ fn an_index_is_priced_from_its_current_value_against_its_previous_close() {
     assert_eq!(imoex.price, 2273.25);
     assert_eq!(imoex.previous_day_price, Some(2275.51));
     assert_eq!(imoex.timestamp_ms, parse_msk("2026-12-06 16:54:13"));
+    assert!(!imoex.trade_time_unknown);
     // An index has no volume: `VALTODAY` is turnover in roubles, not a count of anything.
     assert_eq!(imoex.volume_24h, None);
     assert_eq!(imoex.volume_kind, None);

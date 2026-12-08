@@ -179,6 +179,24 @@ const BITVAVO: [Timeframe; 13] = [
     Timeframe::MONTH_1,
 ];
 
+/// Bitstamp's candle steps: 1, 3, 5, 15 and 30 minutes, 1, 2, 4, 6 and 12 hours, one day and
+/// three. All are cut where this app cuts, checked against the API (a three-day bar opens on a
+/// multiple of three days since 1970-01-01); it has no week or month, which fold from days.
+const BITSTAMP: [Timeframe; 12] = [
+    minutes(1),
+    minutes(3),
+    minutes(5),
+    minutes(15),
+    minutes(30),
+    hours(1),
+    hours(2),
+    hours(4),
+    hours(6),
+    hours(12),
+    Timeframe::DAY_1,
+    days(3),
+];
+
 /// Hyperliquid's candle intervals: 1, 3, 5, 15 and 30 minutes, 1, 2, 4, 8 and 12 hours, `1d` and
 /// `3d`. All are cut where this app cuts, checked against the API: minutes and hours from UTC
 /// midnight, days at midnight and a `3d` on a multiple of three days since 1970-01-01. Left out:
@@ -347,6 +365,7 @@ impl DataSource {
             Self::Gate => &GATE,
             Self::Mexc => &MEXC,
             Self::Bitvavo => &BITVAVO,
+            Self::Bitstamp => &BITSTAMP,
             Self::Hyperliquid => &HYPERLIQUID,
             Self::Alpaca => &ALPACA,
             Self::Yahoo => &YAHOO,
@@ -360,12 +379,12 @@ impl DataSource {
     }
 
     /// Where the market `symbol` names cuts its buckets. Hours belong to a market, not to its
-    /// provider, so this is what everything outside this crate asks. Yahoo's futures and currency
-    /// pairs keep the forex trading day, `^VIX` has hours of its own, and MOEX's indices are cut
-    /// as its shares are in this build.
+    /// provider, so this is what everything outside this crate asks. Yahoo's currency pairs keep
+    /// the forex grid, its futures the grid of their session, and `^VIX` hours of its own; MOEX's
+    /// indices are cut as its shares are in this build.
     pub fn market_grid(self, symbol: &str) -> Grid {
-        if self.contract(symbol).is_some() {
-            return Grid::Forex;
+        if let Some(contract) = self.contract(symbol) {
+            return contract.grid;
         }
         match self.index(symbol).map(|index| index.hours) {
             Some(IndexHours::CboeFull) => Grid::CboeFull,
@@ -377,11 +396,14 @@ impl DataSource {
     }
 
     /// How late the prices of `symbol` are published; `None` where they are current. A provider
-    /// has a default and a market may say otherwise (a listed index's entry is authoritative, as
-    /// for its hours). Not what [`Self::bars_are_real_time`] answers: that is whether a chart's
+    /// has a default and a market may say otherwise (the entry of a listed index, future or
+    /// currency pair is authoritative, as for its hours). Not what [`Self::bars_are_real_time`] answers: that is whether a chart's
     /// last close can price an order, which Alpaca's daily bars cannot on a free plan. The app
     /// marks no delay for those, not knowing the plan.
     pub fn data_delay(self, symbol: &str) -> Option<Duration> {
+        if let Some(contract) = self.contract(symbol) {
+            return contract.delay;
+        }
         match self.index(symbol) {
             Some(index) => index.delay,
             None => self.default_delay(),
@@ -411,6 +433,7 @@ impl DataSource {
             | Self::Gate
             | Self::Mexc
             | Self::Bitvavo
+            | Self::Bitstamp
             | Self::Hyperliquid
             | Self::CoinGecko
             | Self::DexScreener
@@ -479,6 +502,14 @@ impl DataSource {
             .is_none_or(|contract| contract.trades_at(t_ms))
     }
 
+    /// Where trading stops in the bar of the market `symbol` names that opens at `opened_ms` and is
+    /// followed by the one that opens at `next_ms`: where the market shuts, when it does within the
+    /// bar (a future's week ends on Friday and a grain's hour at 14:20), else `next_ms`.
+    pub fn bar_end_ms(self, symbol: &str, opened_ms: i64, next_ms: i64) -> i64 {
+        self.contract(symbol)
+            .map_or(next_ms, |contract| contract.bar_end_ms(opened_ms, next_ms))
+    }
+
     /// Whether a countdown needs the provider to answer that the market is trading: biquote
     /// publishes no hours, and shuts its currencies, indices, shares and some of its tokens at
     /// times neither the clock nor its candles tell (a bar's bucket outlasts the shut).
@@ -505,6 +536,7 @@ impl DataSource {
             | Self::Gate
             | Self::Mexc
             | Self::Bitvavo
+            | Self::Bitstamp
             | Self::Hyperliquid
             | Self::Alpaca
             | Self::Yahoo

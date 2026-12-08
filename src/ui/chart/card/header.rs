@@ -3,6 +3,10 @@
 
 use super::*;
 use crate::i18n::tr;
+use crate::ui::paper::chart_trading::QUICK_TRADE_HEIGHT;
+
+/// The height of the title row, so that its middle is the header's title line.
+const TITLE_ROW: f32 = 2.0 * header_buttons::TITLE_LINE;
 
 impl ChartCard {
     /// How high the header stands: a second row only where the last one drawn needed it.
@@ -28,20 +32,14 @@ impl ChartCard {
         watchlists: &[WatchlistMembership],
         action: &mut ChartCardAction,
         drag_id: u64,
-        multi: bool,
     ) {
         let header_width = ui.available_width();
         // The body sets the card's own copy; the header is drawn from the market it is given.
         let places = source.quoted_decimals(symbol);
-        // A multi-chart card closes itself, and CoinMarketCap's single chart has nothing to close.
-        let show_close = multi || source == DataSource::CoinMarketCap;
-        let buttons_width = if show_close {
-            BTN_SIZE * 2.0 + BTN_GAP
-        } else {
-            BTN_SIZE
-        };
-        let buttons_reserved = buttons_width + BUTTONS_GAP_AFTER + BUTTONS_RIGHT_PAD;
-        // The right end holds the star, the close cross and little else.
+        // The right end holds the star, the cross and little else. A chart alone in its tab has no
+        // cross, except a CoinMarketCap gauge, which nothing else would remove.
+        let closable = self.closable || source == DataSource::CoinMarketCap;
+        let buttons_end = header_buttons::buttons_reach(closable);
         let paper_price = if self.paper.trading_enabled {
             candles
                 .last()
@@ -63,11 +61,11 @@ impl ChartCard {
             } else {
                 0.0
             }
-            // The star and close buttons and the gap after them.
-            + buttons_reserved
-            // And what the pills need beyond the buttons to stay clear of the price axis.
+            // The star and cross and the gap after them.
+            + buttons_end
+            // And what the pills need beyond it to stay clear of the price axis.
             + if paper_price.is_some() || live_pills {
-                (self.axis_clearance() - buttons_reserved).max(0.0)
+                (self.axis_clearance() - buttons_end).max(0.0)
             } else {
                 0.0
             };
@@ -100,10 +98,12 @@ impl ChartCard {
         let mut inline_change = None;
         ui.allocate_ui_with_layout(
             Vec2::new(ui.available_width(), self.header_height()),
-            egui::Layout::left_to_right(egui::Align::Center),
+            // Top-aligned: what shares the title line is placed on it, however tall the header is.
+            egui::Layout::left_to_right(egui::Align::Min),
             |ui| {
                 ui.dnd_drag_source(egui::Id::unique(("chart-drag", drag_id)), drag_id, |ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 20.0), Sense::hover());
+                    let (rect, _) =
+                        ui.allocate_exact_size(Vec2::new(10.0, TITLE_ROW), Sense::hover());
                     let color = theme::text_secondary().gamma_multiply(0.7);
                     for x in [-2.0, 2.0] {
                         for y in [-4.0, 0.0, 4.0] {
@@ -117,7 +117,10 @@ impl ChartCard {
                 ui.vertical(|ui| {
                     ui.set_width(title_content_width);
                     ui.spacing_mut().item_spacing.y = -3.0;
-                    ui.horizontal(|ui| {
+                    let row = Vec2::new(title_content_width, TITLE_ROW);
+                    let along = egui::Layout::left_to_right(egui::Align::Center);
+                    ui.allocate_ui_with_layout(row, along, |ui| {
+                        ui.set_min_height(TITLE_ROW);
                         ui.spacing_mut().item_spacing.x = 6.0;
                         let (icon_rect, icon_response) =
                             ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
@@ -132,6 +135,8 @@ impl ChartCard {
                         if icon_response.settings_tip(source).clicked() {
                             action.settings_requested = source != DataSource::CoinMarketCap;
                         }
+                        // The star and the cross keep their place however narrow the card: the
+                        // words make room.
                         let title_max_width = (title_content_width
                             - 26.0
                             - if show_replay_badge { 72.0 } else { 0.0 }
@@ -329,75 +334,14 @@ impl ChartCard {
                 });
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let favorite_icon = if is_favorite {
-                        Icon::StarFill
-                    } else {
-                        Icon::Star
-                    };
-                    let favorite_color = if is_favorite {
-                        theme::text_primary()
-                    } else {
-                        theme::text_secondary()
-                    };
-                    let favorite_tip = if is_favorite {
+                    let tip = if is_favorite {
                         tr!("Remove from watchlist")
                     } else {
                         tr!("Add to watchlist")
                     };
-                    ui.spacing_mut().item_spacing.x = BUTTONS_GAP_AFTER;
-                    ui.add_space(BUTTONS_RIGHT_PAD);
-                    // At the header's top, not centred in it: the star then sits the same distance
-                    // from the card's top edge as from its right edge.
-                    let favorite = ui
-                        .allocate_ui_with_layout(
-                            Vec2::new(buttons_width, HEADER_HEIGHT),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                ui.add_space(-1.0);
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = BTN_GAP;
-                                    let fav = icons::button(
-                                        ui,
-                                        favorite_icon,
-                                        BTN_SIZE,
-                                        favorite_color,
-                                        favorite_tip,
-                                    );
-                                    if show_close
-                                        && icons::button(
-                                            ui,
-                                            Icon::Xmark,
-                                            BTN_SIZE,
-                                            theme::text_secondary(),
-                                            tr!("Remove Chart"),
-                                        )
-                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .clicked()
-                                    {
-                                        action.remove_requested = true;
-                                    }
-                                    fav
-                                })
-                                .inner
-                            },
-                        )
-                        .inner;
-                    favorite.context_menu(|ui| {
-                        ui.label(egui::RichText::new(tr!("Add to Watchlist")).small().weak());
-                        for list in watchlists {
-                            let mut included = list.contains_market;
-                            if ui.checkbox(&mut included, &list.name).changed() {
-                                action.watchlist_change = Some((list.id, included));
-                                ui.close();
-                            }
-                        }
-                    });
-                    // The header is drawn over the plot, whose crosshair cursor would show here.
-                    favorite
-                        .clone()
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if favorite.clicked() {
-                        action.toggle_favorite = true;
+                    if header_buttons::buttons(ui, is_favorite, &tip, closable, watchlists, action)
+                    {
+                        action.remove_requested = true;
                     }
                     if paper_price.is_some() || self.live.pills_visible() {
                         // The header is drawn over the plot, so the pills would cover the price
@@ -409,7 +353,7 @@ impl ChartCard {
                         }
                     }
                     if let Some(price_text) = &paper_price
-                        && let Some(side) = pills_beside_star(
+                        && let Some(side) = pills_on_title_line(
                             ui,
                             chart_trading::quick_trade_width(ui, price_text),
                             |ui| chart_trading::quick_trade_buttons(ui, price_text),
@@ -419,7 +363,7 @@ impl ChartCard {
                     }
                     if let Some(entry) = self.live.order_entry
                         // Live pills: the broker's own bid and ask, never the chart's last price.
-                        && let Some(side) = pills_beside_star(
+                        && let Some(side) = pills_on_title_line(
                             ui,
                             crate::ui::broker::chart_trading::quick_trade_width(
                                 ui,
@@ -445,24 +389,12 @@ impl ChartCard {
     }
 }
 
-/// Compact size for the header buttons (favorite star and close cross).
-const BTN_SIZE: f32 = 18.0;
-
-/// Spacing between the star and close buttons in the unified container.
-const BTN_GAP: f32 = 2.0;
-
-/// Gap after the button group before adjacent elements like trade pills.
-const BUTTONS_GAP_AFTER: f32 = 4.0;
-
-/// Extra breathing room to the right of the rightmost header button.
-const BUTTONS_RIGHT_PAD: f32 = 3.0;
-
 /// The gap between the trade pills and the price axis they must stay left of.
 const AXIS_GAP: f32 = 8.0;
 
 impl ChartCard {
     /// How far from the header's right edge the trade pills must end: the price axis the header is
-    /// drawn over, and a gap. Zero before a plot has been drawn, which leaves the pills at the star.
+    /// drawn over, and a gap. Zero before a plot has been drawn, which leaves the pills at the corner.
     fn axis_clearance(&self) -> f32 {
         if self.axis_width > 0.0 {
             self.axis_width + AXIS_GAP
@@ -472,11 +404,10 @@ impl ChartCard {
     }
 }
 
-/// Draws a group of quick-trade pills in the header's right-to-left end, level with the favourite
-/// star: the star is pinned to the header's top, so the pills sit at the top too, lifted until
-/// their centre meets the star's (star 27 tall at -3.5, pill 24 tall at -2.0: both centre at 10).
-/// `width` is the pills' own, so the group takes exactly its room and nothing after it is pushed.
-fn pills_beside_star<R>(
+/// Draws a group of quick-trade pills in the header's right-to-left end, level with the header's
+/// buttons on the title line. `width` is the pills' own, so the group takes exactly its
+/// room and nothing after it is pushed.
+fn pills_on_title_line<R>(
     ui: &mut egui::Ui,
     width: f32,
     pills: impl FnOnce(&mut egui::Ui) -> R,
@@ -485,7 +416,7 @@ fn pills_beside_star<R>(
         Vec2::new(width, ui.available_height()),
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
-            ui.add_space(-2.0);
+            ui.add_space(header_buttons::TITLE_LINE - QUICK_TRADE_HEIGHT / 2.0);
             pills(ui)
         },
     )

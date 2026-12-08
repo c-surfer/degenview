@@ -258,29 +258,89 @@ mod tests {
         );
     }
 
+    /// A chart tab as rc.46 wrote it: sizes in weights of their own and the symbol link in
+    /// `sync_symbol`, both fields this build reads and never writes.
+    fn legacy_chart_row() -> serde_json::Value {
+        let indicators = json!({
+            "show_volume": false,
+            "show_rsi": false,
+            "show_ema": false,
+            "ema_period": 20,
+            "show_bollinger": false,
+            "show_trend_flips": false,
+        });
+        json!({
+            "id": 7,
+            "timeframe": "Hour",
+            "watchlist_visible": true,
+            "charts": [
+                { "id": 1, "symbol": "BTCUSDT", "source": "binance",
+                  "y_zoom": 1.0, "indicators": indicators },
+                { "id": 2, "symbol": "ETHUSDT", "source": "binance",
+                  "y_zoom": 1.0, "indicators": indicators },
+                { "id": 3, "symbol": "SOLUSDT", "source": "binance",
+                  "y_zoom": 1.0, "indicators": indicators },
+            ],
+            "columns": [
+                { "id": 10, "chart_ids": [1, 2] },
+                { "id": 11, "chart_ids": [3] },
+            ],
+            "focused": 1,
+            "sync_symbol": true,
+            "column_weights": [0.65, 0.35],
+            "row_weights": { "10": [0.25, 0.75] },
+        })
+    }
+
     #[test]
-    fn chart_tab_with_row_weights_restores_instead_of_landing_in_unknown() {
-        let tab = PersistedTab::Chart(Box::new(PersistedWorkspace {
-            id: 7,
-            timeframe: degenview_market_core::Timeframe::HOUR_1,
-            watchlist_visible: true,
-            charts: Vec::new(),
-            columns: Vec::new(),
-            focused: None,
-            sync: Default::default(),
-            sync_symbol: false,
-            active_view: None,
-            custom_title: None,
-            link: None,
-            column_weights: Vec::new(),
-            row_weights: std::collections::HashMap::from([(144, vec![1.0]), (145, vec![0.5, 0.5])]),
-            unsaved: None,
-            shared: Vec::new(),
-        }));
-        let encoded = serde_json::to_string(&tab).expect("serialize");
-        let decoded: PersistedTab = serde_json::from_str(&encoded).expect("deserialize");
-        assert!(matches!(decoded, PersistedTab::Chart(_)), "{decoded:?}");
-        assert_eq!(decoded, tab);
+    fn chart_tab_with_legacy_weights_restores_instead_of_landing_in_unknown() {
+        let row = legacy_chart_row();
+        let decoded: PersistedTab = serde_json::from_value(row.clone()).expect("deserialize");
+        let PersistedTab::Chart(saved) = decoded else {
+            panic!("a chart tab, not {decoded:?}");
+        };
+
+        // The old weights and the old symbol link are read, not written back.
+        let encoded = serde_json::to_value(PersistedTab::Chart(saved.clone())).expect("serialize");
+        for gone in ["sync_symbol", "column_weights", "row_weights"] {
+            assert!(encoded.get(gone).is_none(), "{gone} was written again");
+        }
+
+        let store: SharedStore = Arc::new(Mutex::new(Store::open_in_memory().unwrap()));
+        let book = crate::service::watchlist_quotes::WatchlistQuoteBook::default();
+        let ctx = eframe::egui::Context::default();
+        let mut workspace = crate::workspace::ChartWorkspace::restored(
+            *saved,
+            Arc::new(Mutex::new(crate::store::watchlist::WatchlistStore::new(
+                store.clone(),
+            ))),
+            book.clone(),
+            crate::service::watchlist_quotes::WatchlistQuoteCoordinator::new(book, Arc::new(|| {})),
+            store,
+            &ctx,
+        );
+
+        // Weight 0.65 / 0.35 became shares 65 / 35; 0.25 / 0.75 became 25 / 75.
+        let saved = workspace.persisted();
+        let sizes = degenview_chart_core::grid::sizes(&saved.columns);
+        assert_eq!(sizes.len(), 2);
+        assert_eq!(sizes[0].width, Some(65));
+        assert_eq!(sizes[0].heights, [25, 75]);
+        assert_eq!(sizes[1].width, Some(35));
+        assert!(sizes[1].heights.is_empty());
+
+        // The legacy symbol link moved into the one switch, and the timeframe link it cannot share
+        // with stayed off: the row has no `sync`, which alone would open linked.
+        assert!(saved.sync.symbol);
+        assert!(!saved.sync.timeframe);
+        assert!(!saved.sync.relinked);
+
+        // A later change that leaves the symbols on does not link the timeframes back.
+        let mut changed = saved.sync;
+        changed.horizontal_zoom = !changed.horizontal_zoom;
+        workspace.set_sync(changed, &ctx);
+        assert!(workspace.persisted().sync.symbol);
+        assert!(!workspace.persisted().sync.timeframe);
     }
 
     #[test]

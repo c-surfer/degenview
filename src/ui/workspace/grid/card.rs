@@ -1,4 +1,4 @@
-//! The chart cards of the grid: rounded, bordered panes separated by grid padding and splitters.
+//! The chart cards of the grid: rounded, bordered panes separated by the space between them.
 
 use crate::ui::theme;
 use eframe::egui::{self, Color32, Margin, Stroke, StrokeKind, Ui};
@@ -6,6 +6,10 @@ use eframe::egui::{self, Color32, Margin, Stroke, StrokeKind, Ui};
 /// Space between a card's edge and its inner content, keeping plots and controls inside the
 /// rounded border.
 pub const PADDING: i8 = 3;
+
+/// The space between two cards, and between a card and the grid's edge, drawn as the panel behind
+/// them: half of it comes off each side of a card.
+pub const GAP: f32 = 6.0;
 
 /// Corner radius for every grid card.
 pub const CORNER_RADIUS: f32 = 6.0;
@@ -23,8 +27,8 @@ fn border_stroke(outline: Option<Color32>) -> Stroke {
     Stroke::new(1.0, color)
 }
 
-/// Draws one card around `contents`, inset by [`PADDING`] on all sides. `outline` marks the
-/// card out (focus, replay).
+/// Draws one card inside `ui`, inset by half a [`GAP`] so neighbours keep [`GAP`] between them,
+/// with `contents` inside it. `outline` marks the card out (focus, replay).
 pub fn show<R>(ui: &mut Ui, outline: Option<Color32>, contents: impl FnOnce(&mut Ui) -> R) -> R {
     let drawn = egui::Frame::new()
         .fill(theme::surface())
@@ -49,6 +53,7 @@ mod tests {
     fn card_metrics_match_spec() {
         assert_eq!(PADDING, 3);
         assert_eq!(CORNER_RADIUS, 6.0);
+        assert_eq!(GAP, 6.0);
     }
 
     #[test]

@@ -1,11 +1,13 @@
 //! The workspace toolbar and what its buttons ask for.
 
 use super::alerts::AlertRequest;
+use super::chart::Chart;
 use super::{ChartWorkspace, WorkspaceAction};
 use crate::host::tradingview::Start;
 use crate::i18n::tr;
 use crate::model::ChartType;
 use crate::ui::chart::settings::ChartSettingsState;
+use crate::ui::workspace::grid::menu::{GridMenu, Linking};
 use crate::ui::workspace::layout_prompts::NamePrompt;
 use crate::ui::workspace::toolbar::{self, ToolbarAction};
 use degenview_market_core::{DataSource, InstrumentId, Listing, Timeframe};
@@ -31,13 +33,7 @@ impl ChartWorkspace {
         let autosave_on = active_view_id.is_some_and(|id| layout_index.autosave.contains(&id));
         self.follow_stored_layout();
         self.follow_shared_drawings();
-        // An Autosave layout also saves drawing-only edits; the toolbar's "unsaved" state does not
-        // count them, as before.
-        self.tick_autosave(
-            ctx,
-            dirty || (autosave_on && self.drawings_dirty()),
-            autosave_on,
-        );
+        self.tick_autosave(ctx, dirty, autosave_on);
         let symbol = self
             .focused_market_chart()
             .map(super::chart::Chart::display_title);
@@ -102,7 +98,21 @@ impl ChartWorkspace {
                 .charts
                 .iter()
                 .any(|chart| chart.is_market() && chart.source != DataSource::CoinMarketCap),
-            sync_symbol: self.sync_symbol,
+            grid: (!self.charts.is_empty()).then(|| GridMenu {
+                current: self.current_preset(),
+                most: self.most_preset_charts(),
+                link: (self.market_charts() > 1).then(|| Linking {
+                    sync: self.sync,
+                    excluded: self
+                        .charts
+                        .iter()
+                        .filter(|chart| {
+                            chart.is_market() && !chart.chart.takes_part_in_sync(chart.source)
+                        })
+                        .map(Chart::display_title)
+                        .collect(),
+                }),
+            }),
             snapshot: crate::ui::workspace::snapshot_menu::SnapshotMenu {
                 busy: self.snapshot_busy(),
                 working: self.snapshot_working(),
@@ -143,12 +153,8 @@ impl ChartWorkspace {
                 ToolbarAction::SetChartType(chart_type) => {
                     self.set_focused_chart_type(chart_type);
                 }
-                ToolbarAction::ApplyGridPreset(preset) => {
-                    self.apply_grid_preset(preset, ctx);
-                }
-                ToolbarAction::ToggleSyncSymbol => {
-                    self.toggle_sync_symbol(ctx);
-                }
+                ToolbarAction::ApplyPreset(preset) => self.pick_preset(preset, ctx),
+                ToolbarAction::SetSync(sync) => self.set_sync(sync, ctx),
                 ToolbarAction::OpenChartSettings => self.open_focused_chart_settings(),
                 ToolbarAction::ToggleReplay => self.toggle_replay(),
                 ToolbarAction::CreateAlert => self.create_alert_for_focused_chart(),
@@ -186,41 +192,6 @@ impl ChartWorkspace {
         }
         self.show_layout_sheets(ctx);
         actions
-    }
-
-    /// Turns Sync Symbol on or off, and when on, gives the other market charts of the tab the
-    /// focused chart's market.
-    ///
-    /// Sync Symbol exists for one market shown on several charts at different timeframes, so
-    /// turning it on unlinks the timeframes: a pick on one chart then stays on that chart, and
-    /// every chart keeps its own timeframe when the shared market changes.
-    fn toggle_sync_symbol(&mut self, ctx: &egui::Context) {
-        self.sync_symbol = !self.sync_symbol;
-        if self.sync_symbol && self.sync.timeframe {
-            self.set_sync(
-                crate::model::ChartSyncSettings {
-                    timeframe: false,
-                    ..self.sync
-                },
-                ctx,
-            );
-        }
-        if self.sync_symbol
-            && let Some(focused_id) = self.resolved_focused_id()
-            && let Some(item) = self
-                .charts
-                .iter()
-                .find(|chart| chart.id == focused_id && chart.is_market())
-                .map(|chart| {
-                    crate::model::watchlist::WatchlistInstrument::from_market(
-                        chart.source,
-                        &chart.symbol,
-                        chart.chart.title().unwrap_or(&chart.symbol),
-                    )
-                })
-        {
-            self.sync_other_market_charts(focused_id, &item, ctx);
-        }
     }
 
     /// Keeps a custom timeframe among the picker's chips (a preset or a pinned one changes
@@ -403,7 +374,7 @@ mod tests {
         let ctx = egui::Context::default();
         workspace.set_chart_timeframe(first, Timeframe::MINUTE_15, &ctx);
 
-        let dup_id = workspace.duplicate_chart(first, &ctx).expect("duplicated");
+        let dup_id = workspace.copy_chart(first, &ctx).expect("copied");
         let dup_tf = workspace
             .charts
             .iter()
@@ -411,263 +382,5 @@ mod tests {
             .unwrap()
             .timeframe_in(workspace.shared_timeframe);
         assert_eq!(dup_tf, Timeframe::MINUTE_15);
-    }
-
-    #[test]
-    fn apply_grid_preset_duplicates_focused_chart_when_needed() {
-        let mut workspace = empty_workspace(1);
-        let first = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
-        let ctx = egui::Context::default();
-        workspace.focused = Some(first);
-
-        assert_eq!(workspace.charts.len(), 1);
-        assert_eq!(workspace.columns.len(), 1);
-
-        workspace.apply_grid_preset(crate::model::GridLayoutPreset::ThreeLeftFocus, &ctx);
-
-        assert_eq!(workspace.charts.len(), 3);
-        assert_eq!(workspace.columns.len(), 2);
-        assert_eq!(workspace.columns[0].chart_ids.len(), 1);
-        assert_eq!(workspace.columns[1].chart_ids.len(), 2);
-        assert_eq!(workspace.columns[0].chart_ids[0], first);
-    }
-
-    #[test]
-    fn apply_grid_preset_four_grid_creates_two_by_two() {
-        let mut workspace = empty_workspace(1);
-        let first = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
-        let ctx = egui::Context::default();
-        workspace.focused = Some(first);
-
-        workspace.apply_grid_preset(crate::model::GridLayoutPreset::FourGrid, &ctx);
-
-        assert_eq!(workspace.charts.len(), 4);
-        assert_eq!(workspace.columns.len(), 2);
-        assert_eq!(workspace.columns[0].chart_ids.len(), 2);
-        assert_eq!(workspace.columns[1].chart_ids.len(), 2);
-    }
-
-    #[test]
-    fn apply_grid_preset_preserves_focus_or_falls_back_to_first() {
-        let mut workspace = empty_workspace(1);
-        let _first = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
-        let ctx = egui::Context::default();
-        workspace.focused = None;
-
-        workspace.apply_grid_preset(crate::model::GridLayoutPreset::TwoColumns, &ctx);
-        assert!(workspace.focused.is_some());
-    }
-
-    #[test]
-    fn apply_grid_preset_six_grid_creates_three_by_two_with_equal_weights() {
-        let mut workspace = empty_workspace(1);
-        let first = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
-        let ctx = egui::Context::default();
-        workspace.focused = Some(first);
-
-        workspace.apply_grid_preset(crate::model::GridLayoutPreset::SixGrid, &ctx);
-
-        assert_eq!(workspace.charts.len(), 6);
-        assert_eq!(workspace.columns.len(), 3);
-        for col in &workspace.columns {
-            assert_eq!(col.chart_ids.len(), 2);
-            let row_w = workspace.row_weights.get(&col.id).expect("row weights");
-            assert_eq!(row_w.len(), 2);
-            assert!((row_w[0] - 0.5).abs() < 1e-5);
-            assert!((row_w[1] - 0.5).abs() < 1e-5);
-        }
-        assert_eq!(workspace.column_weights.len(), 3);
-        for w in &workspace.column_weights {
-            assert!((*w - 1.0 / 3.0).abs() < 1e-5);
-        }
-    }
-
-    #[test]
-    fn toggle_sync_symbol_and_switch_chart_syncs_other_market_charts_preserving_timeframes() {
-        let mut workspace = empty_workspace(1);
-        let c1 = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
-        let c2 = chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
-        let ctx = egui::Context::default();
-        workspace.charts[0].own_timeframe = Some(Timeframe::HOUR_1);
-        workspace.charts[1].own_timeframe = Some(Timeframe::DAY_1);
-        workspace.focused = Some(c1);
-
-        workspace.toggle_sync_symbol(&ctx);
-        assert!(workspace.sync_symbol);
-        assert!(
-            !workspace.sync.timeframe,
-            "Sync Symbol unlinks timeframes: each chart keeps its own"
-        );
-        assert_eq!(workspace.charts[0].symbol, "BTCUSDT");
-        assert_eq!(workspace.charts[1].symbol, "BTCUSDT");
-        assert_eq!(
-            workspace.charts[0].timeframe_in(workspace.shared_timeframe),
-            Timeframe::HOUR_1
-        );
-        assert_eq!(
-            workspace.charts[1].timeframe_in(workspace.shared_timeframe),
-            Timeframe::DAY_1
-        );
-
-        let sol = crate::model::watchlist::WatchlistInstrument::from_market(
-            degenview_market_core::DataSource::Binance,
-            "SOLUSDT",
-            "SOLUSDT",
-        );
-        assert!(workspace.switch_chart(c2, &sol, &ctx));
-        assert_eq!(workspace.charts[0].symbol, "SOLUSDT");
-        assert_eq!(workspace.charts[1].symbol, "SOLUSDT");
-        assert_eq!(
-            workspace.charts[0].timeframe_in(workspace.shared_timeframe),
-            Timeframe::HOUR_1
-        );
-        assert_eq!(
-            workspace.charts[1].timeframe_in(workspace.shared_timeframe),
-            Timeframe::DAY_1
-        );
-    }
-
-    #[test]
-    fn sync_symbol_keeps_timeframes_independent_when_a_pick_changes_one_chart() {
-        let mut workspace = empty_workspace(1);
-        let _c1 = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
-        let _c2 = chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
-        let ctx = egui::Context::default();
-        workspace.toggle_sync_symbol(&ctx);
-        assert!(!workspace.sync.timeframe);
-
-        // A pick on the focused chart stays on it; the other chart keeps the shared timeframe.
-        workspace.focus_chart(workspace.charts[0].id);
-        assert!(workspace.apply_timeframe(Timeframe::HOUR_4, &ctx));
-        assert_eq!(
-            workspace.charts[0].timeframe_in(workspace.shared_timeframe),
-            Timeframe::HOUR_4
-        );
-        assert_ne!(
-            workspace.charts[1].timeframe_in(workspace.shared_timeframe),
-            Timeframe::HOUR_4
-        );
-
-        // Changing the shared market keeps both timeframes as they are.
-        let sol = crate::model::watchlist::WatchlistInstrument::from_market(
-            degenview_market_core::DataSource::Binance,
-            "SOLUSDT",
-            "SOLUSDT",
-        );
-        let c1 = workspace.charts[0].id;
-        assert!(workspace.switch_chart(c1, &sol, &ctx));
-        assert_eq!(workspace.charts[0].symbol, "SOLUSDT");
-        assert_eq!(workspace.charts[1].symbol, "SOLUSDT");
-        assert_eq!(
-            workspace.charts[0].timeframe_in(workspace.shared_timeframe),
-            Timeframe::HOUR_4
-        );
-        assert_ne!(
-            workspace.charts[1].timeframe_in(workspace.shared_timeframe),
-            Timeframe::HOUR_4
-        );
-    }
-
-    #[test]
-    fn switch_chart_syncs_other_market_charts_preserving_individual_timeframes_and_focus() {
-        let mut workspace = empty_workspace(1);
-        let c1 = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
-        let c2 = chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
-        let _c3 = chart_with_drawings(&mut workspace, "SOLUSDT", &[]);
-        let ctx = egui::Context::default();
-        workspace.charts[0].own_timeframe = Some(Timeframe::HOUR_1);
-        workspace.charts[1].own_timeframe = Some(Timeframe::HOUR_4);
-        workspace.charts[2].own_timeframe = Some(Timeframe::DAY_1);
-        workspace.focused = Some(c1);
-        workspace.sync_symbol = true;
-
-        let xrp = crate::model::watchlist::WatchlistInstrument::from_market(
-            degenview_market_core::DataSource::Binance,
-            "XRPUSDT",
-            "XRPUSDT",
-        );
-        // Switch on Chart 1
-        assert!(workspace.switch_chart(c1, &xrp, &ctx));
-        assert_eq!(workspace.charts[0].symbol, "XRPUSDT");
-        assert_eq!(workspace.charts[1].symbol, "XRPUSDT");
-        assert_eq!(workspace.charts[2].symbol, "XRPUSDT");
-        assert_eq!(
-            workspace.charts[0].timeframe_in(workspace.shared_timeframe),
-            Timeframe::HOUR_1
-        );
-        assert_eq!(
-            workspace.charts[1].timeframe_in(workspace.shared_timeframe),
-            Timeframe::HOUR_4
-        );
-        assert_eq!(
-            workspace.charts[2].timeframe_in(workspace.shared_timeframe),
-            Timeframe::DAY_1
-        );
-        assert_eq!(workspace.focused, Some(c1));
-        assert_eq!(workspace.timeframe(), Timeframe::HOUR_1);
-
-        let doge = crate::model::watchlist::WatchlistInstrument::from_market(
-            degenview_market_core::DataSource::Binance,
-            "DOGEUSDT",
-            "DOGEUSDT",
-        );
-        // Switch on Chart 2
-        assert!(workspace.switch_chart(c2, &doge, &ctx));
-        assert_eq!(workspace.charts[0].symbol, "DOGEUSDT");
-        assert_eq!(workspace.charts[1].symbol, "DOGEUSDT");
-        assert_eq!(workspace.charts[2].symbol, "DOGEUSDT");
-        assert_eq!(
-            workspace.charts[0].timeframe_in(workspace.shared_timeframe),
-            Timeframe::HOUR_1
-        );
-        assert_eq!(
-            workspace.charts[1].timeframe_in(workspace.shared_timeframe),
-            Timeframe::HOUR_4
-        );
-        assert_eq!(
-            workspace.charts[2].timeframe_in(workspace.shared_timeframe),
-            Timeframe::DAY_1
-        );
-        assert_eq!(workspace.focused, Some(c2));
-        assert_eq!(workspace.timeframe(), Timeframe::HOUR_4);
-    }
-
-    #[test]
-    fn persisted_workspace_sync_symbol_defaults_false_and_roundtrips() {
-        let workspace = empty_workspace(1);
-        let mut value = serde_json::to_value(workspace.persisted()).expect("serialize");
-        value.as_object_mut().expect("object").remove("sync_symbol");
-        let legacy: crate::workspace::PersistedWorkspace =
-            serde_json::from_value(value).expect("deserialize legacy");
-        assert!(!legacy.sync_symbol);
-
-        let mut workspace = empty_workspace(1);
-        workspace.sync_symbol = true;
-        let roundtrip: crate::workspace::PersistedWorkspace =
-            serde_json::from_value(serde_json::to_value(workspace.persisted()).expect("serialize"))
-                .expect("deserialize");
-        assert!(roundtrip.sync_symbol);
-    }
-
-    #[test]
-    fn apply_grid_preset_single_removes_other_charts_and_restores_single_column() {
-        let mut workspace = empty_workspace(1);
-        let first = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
-        let ctx = egui::Context::default();
-        workspace.focused = Some(first);
-
-        workspace.apply_grid_preset(crate::model::GridLayoutPreset::FourGrid, &ctx);
-        assert_eq!(workspace.charts.len(), 4);
-        assert_eq!(workspace.columns.len(), 2);
-
-        let second = workspace.charts[1].id;
-        workspace.focused = Some(second);
-
-        workspace.apply_grid_preset(crate::model::GridLayoutPreset::Single, &ctx);
-        assert_eq!(workspace.charts.len(), 1);
-        assert_eq!(workspace.charts[0].id, second);
-        assert_eq!(workspace.columns.len(), 1);
-        assert_eq!(workspace.columns[0].chart_ids, vec![second]);
-        assert_eq!(workspace.focused, Some(second));
     }
 }

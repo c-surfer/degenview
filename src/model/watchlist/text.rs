@@ -270,13 +270,14 @@ fn instrument_from(token: &str) -> Result<WatchlistInstrument, String> {
             }
             Ok(item(source, &symbol, &symbol, &symbol))
         }
-        DataSource::Mexc => {
+        DataSource::Mexc | DataSource::Bitstamp => {
             let symbol = rest.to_uppercase();
             if !(3..=20).contains(&symbol.len()) || !symbol.chars().all(is_upper_alphanumeric) {
-                return Err(format!(
-                    "Not a {} spot symbol (perpetuals and futures aren't supported)",
-                    source.display_name()
-                ));
+                return Err(tr!(
+                    "Not a {exchange} spot symbol (perpetuals and futures aren't supported)",
+                    exchange = source.display_name()
+                )
+                .to_string());
             }
             Ok(item(source, &symbol, &symbol, &symbol))
         }
@@ -614,7 +615,7 @@ mod tests {
 
     #[test]
     fn a_yahoo_future_or_currency_pair_imports_under_its_name_and_exports_as_it_came() {
-        let parsed = parse("YAHOO:gc=f\nYAHOO:EURUSD=X\nYAHOO:ES=F\nALPACA:GC=F");
+        let parsed = parse("YAHOO:gc=f\nYAHOO:EURUSD=X\nYAHOO:LE=F\nALPACA:GC=F");
         assert_eq!(
             instruments(&parsed),
             [("YAHOO", "GC=F"), ("YAHOO", "EURUSD=X")]
@@ -828,6 +829,16 @@ mod tests {
                 "{junk}"
             );
         }
+    }
+
+    #[test]
+    fn a_bitstamp_perpetual_is_refused_as_no_spot_symbol() {
+        let parsed = parse("BITSTAMP:BTCUSD.P");
+        assert!(parsed.rows.is_empty());
+        assert_eq!(
+            parsed.skipped[0].reason,
+            "Not a Bitstamp spot symbol (perpetuals and futures aren't supported)"
+        );
     }
 
     #[test]

@@ -196,7 +196,10 @@ pub struct Facts {
     pub status: ChartCanvas,
     pub alert: Option<AlertState>,
     pub order: Option<OrderFacts>,
-    pub can_close: bool,
+    /// The tab has other charts, so this one may be removed.
+    pub can_remove: bool,
+    /// A tab may hold a second one of this chart (not of a card or a CoinMarketCap gauge).
+    pub can_duplicate: bool,
 }
 
 impl Default for Facts {
@@ -227,7 +230,8 @@ impl Default for Facts {
             status: ChartCanvas::default(),
             alert: None,
             order: None,
-            can_close: false,
+            can_remove: false,
+            can_duplicate: true,
         }
     }
 }
@@ -246,7 +250,7 @@ pub enum Command {
     CopyPrice,
     Paste,
     DuplicateChart,
-    CloseChart,
+    RemoveChart,
     AddAlert,
     QuickOrder(QuickOrder),
     AddOrder,
@@ -922,9 +926,12 @@ fn background(context: &ChartContext, facts: &Facts) -> Vec<Entry> {
     let financials = facts
         .financials
         .then(|| Item::new(Command::OpenFinancials, tr!("Financials…")));
-    let mut utilities = vec![Item::new(Command::DuplicateChart, tr!("Duplicate chart"))];
-    if facts.can_close {
-        utilities.push(Item::new(Command::CloseChart, tr!("Close chart")));
+    let mut utilities = Vec::new();
+    if facts.can_duplicate {
+        utilities.push(Item::new(Command::DuplicateChart, tr!("Duplicate chart")));
+    }
+    if facts.can_remove {
+        utilities.push(Item::new(Command::RemoveChart, tr!("Remove chart")));
     }
     utilities.extend([
         Item::new(Command::ToggleTable, tr!("Table view")).checked(facts.table_open),

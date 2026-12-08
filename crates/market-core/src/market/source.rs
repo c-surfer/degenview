@@ -30,6 +30,7 @@ pub enum DataSource {
     Gate,
     Mexc,
     Bitvavo,
+    Bitstamp,
     Hyperliquid,
     CoinGecko,
     DexScreener,
@@ -56,6 +57,7 @@ impl DataSource {
             Self::Gate => "Gate.io",
             Self::Mexc => "MEXC",
             Self::Bitvavo => "Bitvavo",
+            Self::Bitstamp => "Bitstamp",
             Self::Hyperliquid => "Hyperliquid",
             Self::CoinGecko => "CoinGecko",
             Self::DexScreener => "DEXScreener",
@@ -83,6 +85,7 @@ impl DataSource {
             Self::Gate => "GATEIO",
             Self::Mexc => "MEXC",
             Self::Bitvavo => "BITVAVO",
+            Self::Bitstamp => "BITSTAMP",
             Self::Hyperliquid => "HYPERLIQUID",
             Self::CoinGecko => "COINGECKO",
             Self::DexScreener => "DEXSCREENER",
@@ -100,7 +103,7 @@ impl DataSource {
 
     /// Every source, in a fixed order used wherever the app needs to enumerate all of them. The
     /// symbol picker keeps its own order in `src/ui/chart/symbol_picker/search.rs::PROVIDERS`.
-    pub const ALL: [DataSource; 21] = [
+    pub const ALL: [DataSource; 22] = [
         DataSource::Binance,
         DataSource::Coinbase,
         DataSource::Okx,
@@ -110,6 +113,7 @@ impl DataSource {
         DataSource::Gate,
         DataSource::Mexc,
         DataSource::Bitvavo,
+        DataSource::Bitstamp,
         DataSource::Hyperliquid,
         DataSource::CoinGecko,
         DataSource::DexScreener,
@@ -154,6 +158,7 @@ impl DataSource {
             | Self::Gate
             | Self::Mexc
             | Self::Bitvavo
+            | Self::Bitstamp
             | Self::Hyperliquid => Some(30 * SECOND),
             Self::Alpaca
             | Self::Yahoo
@@ -266,14 +271,16 @@ impl DataSource {
     }
 
     /// Whether the volume bars have anything to draw for `symbol` at `timeframe`: its source
-    /// reports a volume, and it is not an index with none of its own in bars of that length, nor
-    /// a currency pair.
+    /// reports a volume, and it is not an index with none of its own in bars of that length, nor a
+    /// currency pair, nor a grain in bars of days or longer.
     pub fn provides_volume(self, symbol: &str, timeframe: Timeframe) -> bool {
         self.reports_volume()
             && self
                 .index(symbol)
                 .is_none_or(|index| index.has_volume(timeframe.is_intraday()))
-            && self.contract(symbol).is_none_or(Contract::has_volume)
+            && self
+                .contract(symbol)
+                .is_none_or(|contract| contract.has_volume(timeframe.is_intraday()))
     }
 
     /// Whether this source reports a volume per candle at all: turnover, or for Oanda and most of
@@ -291,6 +298,7 @@ impl DataSource {
                 | Self::Gate
                 | Self::Mexc
                 | Self::Bitvavo
+                | Self::Bitstamp
                 | Self::Hyperliquid
                 | Self::DexScreener
                 | Self::Alpaca
@@ -580,7 +588,7 @@ mod tests {
         // `ALL` is the app's enumeration of every source, not the symbol picker's list: the picker
         // searches `src/ui/chart/symbol_picker/search.rs::PROVIDERS`, which has its own order.
         // Here only MOEX's neighbours in `ALL` are pinned.
-        assert_eq!(DataSource::ALL.len(), 21);
+        assert_eq!(DataSource::ALL.len(), 22);
         let at = DataSource::ALL
             .iter()
             .position(|source| *source == moex)
@@ -635,6 +643,9 @@ mod tests {
         // The list is Yahoo's: another source's market of that name is not one.
         assert!(DataSource::Alpaca.index("^GSPC").is_none());
         assert_eq!(DataSource::Binance.syminfo_kind("BTCUSDT"), "crypto");
+        // A currency pair an exchange trades is its market, not a forex one: TradingView's
+        // `BITSTAMP:EURUSD` reads `crypto` and is listed under Crypto (checked 2026-12-07).
+        assert_eq!(DataSource::Bitstamp.syminfo_kind("EURUSD"), "crypto");
     }
 
     #[test]
@@ -650,7 +661,7 @@ mod tests {
             assert!(!yahoo.is_stock(symbol), "{symbol}");
             assert!(!yahoo.has_extended_hours(symbol), "{symbol}");
             assert!(!yahoo.is_index(symbol), "{symbol}");
-            assert_eq!(yahoo.market_grid(symbol), Grid::Forex, "{symbol}");
+            assert!(yahoo.market_grid(symbol).is_forex_day(), "{symbol}");
             assert_eq!(yahoo.syminfo_kind(symbol), kind, "{symbol}");
             assert_eq!(yahoo.price_currency(symbol), currency, "{symbol}");
             assert_eq!(yahoo.written_currency(symbol).as_deref(), Some(currency));
@@ -658,7 +669,8 @@ mod tests {
             for timeframe in [Timeframe::MINUTE_30, Timeframe::DAY_1, Timeframe::WEEK_1] {
                 assert_eq!(yahoo.provides_volume(symbol, timeframe), volume, "{symbol}");
             }
-            assert_eq!(yahoo.data_delay(symbol), None, "{symbol}");
+            let late = (kind == "futures").then(|| std::time::Duration::from_secs(600));
+            assert_eq!(yahoo.data_delay(symbol), late, "{symbol}");
         }
         // Stocks keep theirs, and the list is Yahoo's.
         assert_eq!(yahoo.market_grid("AAPL"), Grid::UsEquities);
@@ -747,7 +759,7 @@ mod tests {
         assert_eq!(DataSource::Binance.data_delay("^VIX"), None);
         // Settled bars must still be asked for until the late ones have arrived.
         for source in DataSource::ALL {
-            for symbol in ["^VIX", "^RUT", "AAPL"] {
+            for symbol in ["^VIX", "^RUT", "AAPL", "GC=F", "ZC=F"] {
                 let delay = source.data_delay(symbol).unwrap_or_default();
                 assert!(delay.as_secs() < 20 * 60, "{source:?} {symbol}");
             }

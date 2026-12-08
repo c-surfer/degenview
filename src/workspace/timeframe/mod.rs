@@ -37,19 +37,29 @@ impl ChartWorkspace {
     }
 
     /// Links or unlinks the charts. Navigation settings move nothing: they take effect with the
-    /// next pan or zoom. Linking the timeframes puts every chart on the focused one's at once,
-    /// so that the switch never says something the charts do not show.
-    pub fn set_sync(&mut self, sync: ChartSyncSettings, ctx: &egui::Context) {
+    /// next pan or zoom. Linking the symbols or the timeframes puts every chart on the focused
+    /// one's at once, so that the switch never says something the charts do not show.
+    pub fn set_sync(&mut self, mut sync: ChartSyncSettings, ctx: &egui::Context) {
+        // Linked symbols put every chart on one market, and each keeps its own timeframe: the
+        // two links cannot both be on. Turning symbols on turns timeframes off, and never links
+        // them back.
+        if sync.symbol && !self.sync.symbol {
+            sync.timeframe = false;
+        }
         if self.sync == sync {
             return;
         }
         let relink = sync.timeframe && !self.sync.timeframe;
+        let link_symbols = sync.symbol && !self.sync.symbol;
         let focused = self.timeframe();
         let relinked = sync.timeframe && (relink || self.sync.relinked);
         self.sync = ChartSyncSettings { relinked, ..sync };
         self.sync_hub.reset();
         if relink {
             self.link_timeframes(focused, ctx);
+        }
+        if link_symbols {
+            self.link_symbols(ctx);
         }
     }
 

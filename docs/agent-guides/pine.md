@@ -427,8 +427,15 @@
     algorithm, silent on others).
 - Drawing functions are exactly `drawings::{LINE,LABEL,BOX,LINEFILL,TABLE,POLYLINE}_MEMBERS` and
   `CHART_POINT_NAMES` (`handles` takes no `set_*`/`get_*`): misspelt members are compile errors;
-  editor offers these names. Drawings store bar indexes and `time_anchored`; `set_xloc` re-reads
-  coordinates and flips it. Label `yloc` stored with its price, ignored (may be `na`) above/below the
+  editor offers these names. A drawing keeps its x as the script wrote it: a bar index, or with
+  `time_anchored` a Unix ms time, which the getters return. Only `drawings::place_by_time`, as a
+  run's output is read, turns times into bar indexes: the first bar opening at or after the time,
+  past the data on `market::bucket::Calendar` (measured on TradingView; its viewport-dependent
+  choice of the earlier bar for a time in a gap far ahead on an intraday stock chart is not
+  copied). The calendar is `Session::calendar`: the chart's configured `Timeframe` (a length alone
+  would make a `30D` chart monthly), and none on a price-based chart, whose bars keep times of their
+  own (`SymbolInfo::bar_grid`). Coordinate setters and `set_xloc` store `na`; a `chart.point`'s `time` and `index` never
+  stand in for each other. Label `yloc` stored with its price, ignored (may be `na`) above/below the
   bar; `PineLayer::label_y` resolves it against the candle, price scale unaffected.
 - One table per position (`drawings::table::place_table`, measured on TradingView 2026-12-03):
   `table.new` and a `table.set_position` that moves a table delete the script's other table there,
@@ -1032,7 +1039,7 @@ functions and statements change), `reads.rs`, `locate.rs` (the blocks around a r
   `drawer_tabs_tests::inputs_fit_the_drawer` at five sizes).
 - Pine Studio with no scripts (`pine_studio::library::empty_library`): detail area `centered` +
   `intro`, the two ways to begin as footer; the script picker's list a short form with the same
-  picture (`empty_library::short`). No-match search stays the small "No matches" tile. Pictures: `cargo test --lib empty_library -- --ignored`
+  picture (`empty_library::short`). A search that finds nothing says so in one line. Pictures: `cargo test --lib empty_library -- --ignored`
   with `DEGENVIEW_GALLERY_DIR` set.
 - Problems copy button copies all problems (errors first); right-click a row copies it or just its
   message.

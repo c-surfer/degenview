@@ -1,12 +1,13 @@
 //! The chart window's toolbar, on the shared flat bar (`ui::kit::bar`). Left to right: the symbol
 //! of the focused chart, the timeframe, Indicators, the chart type, Replay and Alert (the last two
-//! icon only), Undo and Redo, in groups divided by separators. On the right: the layout menu,
-//! chart settings, the snapshot menu, Portfolio, Pine Studio and the watchlist toggle. The replay
+//! icon only), Undo and Redo, in groups divided by separators. On the right: the chart grid menu
+//! (presets and linking) first, then the layout menu, chart settings, the snapshot menu, Portfolio,
+//! Pine Studio and the watchlist toggle. The replay
 //! bar under it (`replay_bar.rs`) uses the same flat style. The symbol, chart type, Indicators and
 //! chart settings act on the focused chart.
 
 use crate::i18n::tr;
-use crate::model::ChartType;
+use crate::model::{ChartSyncSettings, ChartType};
 use crate::ui::chart::type_menu;
 use crate::ui::icons::{self, Icon};
 use crate::ui::kit::bar::{self, Glyph};
@@ -14,6 +15,8 @@ use crate::ui::kit::timeframe_picker::{self, TimeframePick};
 use crate::ui::kit::{self, BOLD, REGULAR, SEMIBOLD, size};
 use crate::ui::shortcut;
 use crate::ui::theme;
+use crate::ui::workspace::grid::menu::{self as grid_menu, GridMenu};
+use degenview_chart_core::grid;
 use degenview_market_core::{DataSource, Listing, Timeframe};
 use eframe::egui::{self, Color32, Id, Rect, Response, Sense, Ui, Vec2, pos2, vec2};
 use std::sync::Arc;
@@ -29,6 +32,8 @@ pub struct ToolbarInput<'a> {
     /// The market sources of the tab's charts: the picker warns of one that cannot draw a
     /// timeframe.
     pub sources: &'a [Listing],
+    /// `None` on a tab with no chart to arrange.
+    pub grid: Option<GridMenu>,
     pub layout_name: &'a str,
     pub unsaved: bool,
     pub autosave: AutosaveState,
@@ -50,8 +55,6 @@ pub struct ToolbarInput<'a> {
     pub replay_open: bool,
     /// There is a market to replay (or a replay to close).
     pub can_replay: bool,
-    /// Whether changing the market on one chart switches all other market charts in this tab.
-    pub sync_symbol: bool,
     /// What the camera menu needs: whether a snapshot is under way, and what the hosted rows lack.
     pub snapshot: crate::ui::workspace::snapshot_menu::SnapshotMenu<'a>,
 }
@@ -98,8 +101,9 @@ pub enum ToolbarAction {
     CompareSymbol,
     /// A type picked from the chart-type menu, for the focused chart.
     SetChartType(ChartType),
-    ApplyGridPreset(crate::model::GridLayoutPreset),
-    ToggleSyncSymbol,
+    ApplyPreset(grid::Preset),
+    /// What the tab's charts share, from the grid menu's link column.
+    SetSync(ChartSyncSettings),
     SaveLayout,
     ToggleAutosave,
     CopyLayout,
@@ -145,12 +149,12 @@ pub fn replay_tooltip(replay_open: bool, has_market: bool) -> &'static str {
 enum Menu {
     ChartType,
     Timeframe,
-    GridPreset,
+    Grid,
     Layout,
     Snapshot,
 }
 
-/// The popup of a button that owns one: the chart type, timeframe, layout and camera menus.
+/// The popup of a button that owns one: the chart type, timeframe, grid, layout and camera menus.
 type Item = bar::Item<ToolbarAction, Menu>;
 type Button = bar::Button<ToolbarAction, Menu>;
 
@@ -196,7 +200,21 @@ pub fn show(ui: &mut Ui, input: &ToolbarInput) -> Vec<ToolbarAction> {
                     None => {}
                 }
             }
-            Menu::GridPreset => grid_preset_popup(ui, response, input, actions),
+            Menu::Grid => {
+                match input
+                    .grid
+                    .as_ref()
+                    .and_then(|menu| grid_menu::show(ui, response, menu))
+                {
+                    Some(grid_menu::Pick::Preset(preset)) => {
+                        actions.push(ToolbarAction::ApplyPreset(preset));
+                    }
+                    Some(grid_menu::Pick::Sync(sync)) => {
+                        actions.push(ToolbarAction::SetSync(sync));
+                    }
+                    None => {}
+                }
+            }
             Menu::Layout => layout_popup(ui, response, input, actions),
             Menu::Snapshot => {
                 match crate::ui::workspace::snapshot_menu::menu(ui, response, &input.snapshot) {
@@ -364,9 +382,10 @@ fn right_items(input: &ToolbarInput) -> Vec<Item> {
     layout.menu = Some(Menu::Layout);
     layout.access = Some(tr!("Layout: {help}", help = help));
 
-    let mut grid_preset =
-        Button::new("grid-preset", tr!("Select grid layout")).icon(Icon::RectLeft);
-    grid_preset.menu = Some(Menu::GridPreset);
+    let mut presets = Button::new("grid-preset", tr!("Select grid layout"))
+        .icon(Icon::RectLeft)
+        .enabled(input.grid.is_some());
+    presets.menu = Some(Menu::Grid);
 
     let mut snapshot = Button::new("snapshot", tr!("Take a snapshot"))
         .icon(Icon::Camera)
@@ -390,8 +409,10 @@ fn right_items(input: &ToolbarInput) -> Vec<Item> {
     } else {
         tr!("Show Market Flow")
     };
+    // The bar drops its right run from the front: the grid menu, the only way to the link
+    // switches, leads it.
     vec![
-        Item::Button(grid_preset),
+        Item::Button(presets),
         Item::Button(layout),
         Item::Button(
             Button::new("chart-settings", tr!("Chart settings"))
@@ -432,74 +453,6 @@ fn right_items(input: &ToolbarInput) -> Vec<Item> {
                 .on_click(ToolbarAction::ToggleWatchlist),
         ),
     ]
-}
-
-/// The menu for picking a multi-chart grid preset in the style of TradingView.
-fn grid_preset_popup(
-    ui: &mut Ui,
-    response: &Response,
-    input: &ToolbarInput,
-    actions: &mut Vec<ToolbarAction>,
-) {
-    let presets = [
-        (crate::model::GridLayoutPreset::Single, tr!("1 chart")),
-        (crate::model::GridLayoutPreset::TwoColumns, tr!("2 charts")),
-        (
-            crate::model::GridLayoutPreset::ThreeLeftFocus,
-            tr!("3 charts"),
-        ),
-        (crate::model::GridLayoutPreset::FourGrid, tr!("4 charts")),
-        (crate::model::GridLayoutPreset::FiveSplit, tr!("5 charts")),
-        (crate::model::GridLayoutPreset::SixGrid, tr!("6 charts")),
-    ];
-
-    let mut rows: Vec<(&str, Option<&str>)> =
-        presets.iter().map(|(_, label)| (*label, None)).collect();
-    rows.push((tr!("Sync Symbol"), None));
-
-    kit::fitted_menu_rows(ui, response, egui::RectAlign::BOTTOM_END, &rows, |ui| {
-        for (preset, label) in presets {
-            let icon = Icon::RectLeft;
-            if kit::menu_item(ui, icon, label, true, false) {
-                actions.push(ToolbarAction::ApplyGridPreset(preset));
-                ui.close();
-            }
-        }
-        kit::menu_separator(ui);
-        if sync_symbol_row(ui, input.sync_symbol) {
-            actions.push(ToolbarAction::ToggleSyncSymbol);
-            ui.close();
-        }
-    });
-}
-
-fn sync_symbol_row(ui: &mut Ui, checked: bool) -> bool {
-    let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
-    let painter = ui.painter();
-    if response.hovered() {
-        painter.rect_filled(rect, 5.0, theme::selected_tint(true));
-    }
-    let color = theme::text_primary();
-    if checked {
-        icons::paint(
-            painter,
-            Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(11.0)),
-            Icon::Check,
-            color,
-        );
-    }
-    let label = kit::galley(
-        ui,
-        tr!("Sync Symbol"),
-        size::BODY,
-        REGULAR,
-        color,
-        f32::INFINITY,
-    );
-    let label_y = rect.center().y - label.size().y * 0.5;
-    painter.galley(pos2(rect.left() + 28.0, label_y), label, color);
-    response.clicked()
 }
 
 /// The menu under the layout button: what can be done with the layout.
@@ -782,7 +735,7 @@ mod tests {
             can_redo: false,
             replay_open: false,
             can_replay: focused,
-            sync_symbol: false,
+            grid: None,
             snapshot: crate::ui::workspace::snapshot_menu::SnapshotMenu {
                 busy: false,
                 working: false,
@@ -1332,6 +1285,26 @@ mod tests {
                 egui::Popup::is_any_open(&ctx),
                 "the click opened it at {width}"
             );
+        }
+    }
+
+    /// The grid menu is the only way to the link switches.
+    #[test]
+    fn the_grid_button_survives_the_narrowest_window() {
+        let layouts = Vec::new();
+        let input = input(&layouts, true);
+        for width in [1400.0, 960.0] {
+            let ctx = egui::Context::default();
+            let mut menus = Vec::new();
+            run(&ctx, screen(width), |ui| {
+                let (left, right) = (left_items(&input), right_items(&input));
+                let (_, buttons) = bar::geometry(ui, &left, &right, width);
+                menus = buttons
+                    .into_iter()
+                    .filter_map(|button| button.menu)
+                    .collect();
+            });
+            assert!(menus.contains(&Menu::Grid), "gone at {width}");
         }
     }
 

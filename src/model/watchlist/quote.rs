@@ -5,7 +5,6 @@ use crate::format::in_currency;
 use crate::i18n::{tr, tr_c};
 use crate::model::{PriceFormat, SmallPrices};
 use degenview_market_core::DataSource;
-use degenview_market_core::market::bucket::Grid;
 use degenview_market_core::market::quote::{ExtendedQuote, SourceQuote, VolumeKind};
 use degenview_market_core::market::session::forex;
 
@@ -31,6 +30,7 @@ impl ChangeBasis {
             | DataSource::Gate
             | DataSource::Mexc
             | DataSource::Bitvavo
+            | DataSource::Bitstamp
             | DataSource::Hyperliquid
             | DataSource::CoinGecko
             | DataSource::DexScreener
@@ -193,8 +193,9 @@ impl WatchlistQuote {
         // cannot date arrives without the time that says when it traded (`UPDATETIME` missing).
         // The arrival is when the request was made, not when the price was: dating either with it
         // would make the price look current, and the freshness windows are about a price, not a
-        // request.
-        let untimed = source == DataSource::Moex && quote.timestamp_ms.is_none();
+        // request. Bitstamp's ticker dates its answer too, and its last price is still the
+        // market's, so only a quote with no time of its own at all reads stale.
+        let undated = quote.trade_time_unknown && quote.timestamp_ms.is_none();
         Self {
             last: Some(quote.price),
             change,
@@ -202,12 +203,10 @@ impl WatchlistQuote {
             change_basis: Some(ChangeBasis::for_source(source)),
             volume: quote.volume_24h,
             volume_kind: quote.volume_kind,
-            timestamp_ms: if untimed {
-                None
-            } else {
-                quote.timestamp_ms.or(Some(received_at_ms))
-            },
-            freshness: if untimed {
+            // When the price was last the market's; unknown stays unknown.
+            timestamp_ms: (!quote.trade_time_unknown)
+                .then(|| quote.timestamp_ms.unwrap_or(received_at_ms)),
+            freshness: if undated {
                 Freshness::Stale
             } else {
                 match evaluate_freshness(
@@ -245,7 +244,10 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         | DataSource::Biquote => 5,
         // Every ticker is one request, which weighs 25 of Bitvavo's 1,000 a minute.
         // Hyperliquid's quotes are one query per dex, each weighing 20 of 1,200 a minute.
-        DataSource::Bitvavo | DataSource::DexScreener | DataSource::Hyperliquid => 10,
+        DataSource::Bitvavo
+        | DataSource::Bitstamp
+        | DataSource::DexScreener
+        | DataSource::Hyperliquid => 10,
         // MOEX's ISS is 15 minutes late and a round prices two whole boards: one request for the
         // shares and one for the indices.
         DataSource::Moex => 60,
@@ -277,6 +279,7 @@ pub fn maximum_age_secs(source: DataSource) -> i64 {
         | DataSource::Gate
         | DataSource::Mexc
         | DataSource::Bitvavo
+        | DataSource::Bitstamp
         | DataSource::Alpaca
         | DataSource::Yahoo
         | DataSource::Oanda
@@ -333,9 +336,13 @@ pub fn evaluate_freshness(
     // the last close for the delay after the open, and moves for as long after the close.
     let grid = source.market_grid(symbol);
     let market_ms = source.market_time_ms(symbol, now_ms);
-    // A currency market, and a future on the same days, rests over the weekend.
-    let weekend = (kept || grid == Grid::Forex) && !forex::is_open(now_ms);
-    if (grid.is_us_session() && !grid.is_open(market_ms)) || weekend {
+    // A currency market rests over the weekend, and a future also in the hours its exchange keeps
+    // between sessions.
+    let shut = match source.contract(symbol) {
+        Some(_) => !source.trades_at(symbol, market_ms),
+        None => kept && !forex::is_open(now_ms),
+    };
+    if (grid.is_us_session() && !grid.is_open(market_ms)) || shut {
         return Freshness::MarketClosed;
     }
     Freshness::Live
@@ -570,6 +577,7 @@ mod tests {
             volume_24h: None,
             volume_kind: None,
             timestamp_ms: None,
+            trade_time_unknown: true,
             extended: None,
             market_closed: false,
         };
@@ -587,6 +595,7 @@ mod tests {
         // A price that traded keeps its own time and reads as the exchange publishes it.
         let traded = SourceQuote {
             timestamp_ms: Some(MONDAY_10AM_EST - 60_000),
+            trade_time_unknown: false,
             price: 314.0,
             previous_day_price: Some(312.5),
             ..previous_close
@@ -599,6 +608,7 @@ mod tests {
         let untimed = SourceQuote {
             price: 5.0,
             previous_day_price: Some(5.0),
+            trade_time_unknown: false,
             ..previous_close
         };
         let quote =
@@ -617,6 +627,7 @@ mod tests {
             volume_24h: Some(10.0),
             volume_kind: None,
             timestamp_ms: None,
+            trade_time_unknown: true,
             extended: None,
             market_closed: false,
         };
@@ -630,6 +641,23 @@ mod tests {
         assert_eq!(quote.freshness, Freshness::Stale);
         // The change still comes from the previous close, as MOEX publishes it.
         assert_eq!(quote.change, Some(1.0));
+    }
+
+    #[test]
+    fn an_answer_is_dated_by_its_own_time_only_where_the_source_says_so() {
+        // Bitstamp's ticker dates its answer, not the trade: the row keeps no time a price alert
+        // could take, and the price it shows is still the market's, so it reads current.
+        let ticker = SourceQuote {
+            price: 47_606.73,
+            previous_day_price: Some(45_010.85),
+            timestamp_ms: Some(MONDAY_10AM_EST),
+            trade_time_unknown: true,
+            ..SourceQuote::default()
+        };
+        let quote =
+            WatchlistQuote::from_source(("BTCUSD", DataSource::Bitstamp), &ticker, MONDAY_10AM_EST);
+        assert_eq!(quote.timestamp_ms, None);
+        assert_eq!(quote.freshness, Freshness::Live);
     }
 
     #[test]
@@ -686,6 +714,7 @@ mod tests {
                 timestamp_ms: Some(priced_at),
                 extended: None,
                 market_closed: false,
+                trade_time_unknown: false,
             };
             WatchlistQuote::from_source(("X", source), &quote, wednesday).freshness
         };
@@ -855,14 +884,44 @@ mod tests {
         }
     }
 
+    /// A future is shut in the hours its exchange keeps between sessions, a currency pair is not,
+    /// and the grains keep long ones.
+    #[test]
+    fn a_future_is_shut_between_its_sessions() {
+        use degenview_market_core::calendar::parse_iso8601;
+        // Wednesday 2 December 2026: New York is five hours behind UTC.
+        let at = |text: &str| parse_iso8601(&format!("2026-12-02T{text}:00Z")).unwrap();
+        for (time, symbol, freshness) in [
+            // A future is 10 minutes late, so at 17:05 its prices are from before the close.
+            ("22:05", "GC=F", Freshness::Live),
+            // 17:30: the break of CME Globex.
+            ("22:30", "GC=F", Freshness::MarketClosed),
+            ("22:30", "ES=F", Freshness::MarketClosed),
+            ("22:30", "EURUSD=X", Freshness::Live),
+            ("23:30", "ES=F", Freshness::Live),
+            // 15:05: corn has shut for the day; 10:00 it trades; 08:50 it is between sessions.
+            ("20:05", "ZC=F", Freshness::MarketClosed),
+            ("20:05", "ES=F", Freshness::Live),
+            ("15:00", "ZC=F", Freshness::Live),
+            ("14:05", "ZC=F", Freshness::MarketClosed),
+        ] {
+            let now = at(time);
+            assert_eq!(
+                evaluate_freshness((symbol, DataSource::Yahoo), now, now),
+                freshness,
+                "{symbol} at {time} UTC"
+            );
+        }
+    }
+
     /// A future trades through the New York afternoon, where a stock has shut, and rests with the
     /// currency markets from Friday evening to Sunday evening.
     #[test]
     fn a_future_or_a_currency_pair_rests_at_the_weekend_not_after_the_stock_close() {
         // 2026-12-02 21:05 UTC, a Wednesday after the stock close; Saturday 2026-12-05 12:00 UTC;
-        // Sunday 2026-12-06 23:00 UTC, an hour after the week opens.
+        // Sunday 2026-12-06 23:30 UTC, after the week opens.
         let (after_close, saturday, sunday_evening) =
-            (1_796_245_500_000, 1_796_472_000_000, 1_796_598_000_000);
+            (1_796_245_500_000, 1_796_472_000_000, 1_796_599_800_000);
         for (at, symbol, freshness) in [
             (after_close, "GC=F", Freshness::Live),
             (after_close, "EURUSD=X", Freshness::Live),

@@ -8,12 +8,14 @@ use super::drawing::merge_remote_markets;
 use super::layout::autosave::AutosaveState;
 use crate::i18n::tr;
 
-use super::{ChartWorkspace, PersistedChart, PersistedWorkspace, UnsavedBase};
+use super::{ChartWorkspace, PersistedWorkspace, UnsavedBase};
 use crate::clock::now_ms;
+use crate::model::drawings::market::MarketDrawings;
 use crate::model::drawings::synced::SyncedDrawing;
 use crate::model::watchlist::new_id;
-use crate::model::{ChartColumn, ChartConfig, LayoutSnapshot, SavedView};
+use crate::model::{ChartConfig, ChartStudies, LayoutSnapshot, SavedView};
 use crate::ui::workspace::layout_prompts::{self, NameOutcome, NamePrompt, UnsavedChoice};
+use degenview_chart_core::grid;
 use eframe::egui;
 
 impl ChartWorkspace {
@@ -22,40 +24,20 @@ impl ChartWorkspace {
             id: self.id,
             timeframe: self.shared_timeframe,
             watchlist_visible: self.watchlist_pane.is_visible(),
-            charts: self
-                .charts
-                .iter()
-                .map(|chart| PersistedChart {
-                    id: chart.id,
-                    symbol: chart.symbol.clone(),
-                    source: chart.source,
-                    timeframe: chart.own_timeframe,
-                    log_scale: chart.scale_mode.is_logarithmic(),
-                    scale_mode: Some(chart.scale_mode),
-                    y_zoom: chart.chart.y_zoom(),
-                    indicators: chart.indicators,
-                    appearance: chart.chart.appearance(),
-                    drawings: chart.stored_drawings(),
-                    pine_instances: chart.chart.pine_instances().to_vec(),
-                    candle_count: chart.chart.visible_candles() as i64,
-                    viewport: chart.chart.saved_viewport(),
-                    title: chart.chart.title().map(str::to_owned),
-                    pm_series: chart.pm_series.clone(),
-                    image_url: chart.image_url.clone(),
-                    card: chart.card,
-                    overlays: chart.overlays.clone(),
-                    legend_collapsed: chart.chart.legend_collapsed(),
-                })
-                .collect(),
+            watchlist_shows_detail: self.watchlist_pane.shows_detail(),
+            charts: self.charts.iter().map(Chart::persisted).collect(),
             columns: self.columns.clone(),
             focused: self.focused,
+            next_id: self.next_id,
             sync: self.sync,
-            sync_symbol: self.sync_symbol,
+            // The symbol link is one of the sync switches now.
+            sync_symbol: false,
             active_view: self.layout.active_view_id,
             custom_title: self.custom_title.clone(),
             link: self.link,
-            column_weights: self.column_weights.clone(),
-            row_weights: self.row_weights.clone(),
+            // Sizes live on the columns themselves; the old weights are read-only.
+            column_weights: Vec::new(),
+            row_weights: std::collections::HashMap::new(),
             unsaved: self.unsaved_base(),
             shared: self.shared.unsaved.clone(),
         }
@@ -67,7 +49,7 @@ impl ChartWorkspace {
             .layout
             .baseline
             .as_ref()
-            .filter(|_| self.is_dirty())
+            .filter(|_| self.fingerprint_changed())
             .cloned();
         let drawings = self.drawings_dirty().then(|| {
             self.layout
@@ -84,15 +66,43 @@ impl ChartWorkspace {
     pub(super) fn restore_baseline(&mut self, unsaved: Option<UnsavedBase>) {
         self.set_baseline();
         if let Some(UnsavedBase { layout, drawings }) = unsaved {
-            if layout.is_some() {
-                self.layout.baseline = layout;
+            if let Some(mut layout) = layout {
+                self.complete_studies(&mut layout);
+                self.layout.baseline = Some(layout);
             }
             if let Some(drawings) = drawings {
                 self.layout.saved_drawings = drawings.into_iter().collect();
-                self.layout.drawings_version += 1;
             }
         }
         self.merge_stored_layout();
+    }
+
+    /// A base stored by a build that did not compare indicators and scripts holds none. They
+    /// come from the saved layout's row, which is what was saved; for a chart it does not hold,
+    /// or a tab with no layout, from the chart as it is now.
+    fn complete_studies(&self, base: &mut LayoutSnapshot) {
+        if base.configs.iter().all(|config| config.studies.is_some()) {
+            return;
+        }
+        let saved = self.active_view();
+        let now = self.layout_snapshot();
+        for config in base.configs.iter_mut().filter(|c| c.studies.is_none()) {
+            let row = saved
+                .iter()
+                .flat_map(|view| &view.charts)
+                .find(|chart| chart.id == config.id);
+            config.studies = match row {
+                Some(row) => {
+                    let (indicators, scripts) = row.opened_studies();
+                    Some(ChartStudies::new(indicators, &scripts))
+                }
+                None => now
+                    .configs
+                    .iter()
+                    .find(|other| other.id == config.id)
+                    .and_then(|other| other.studies.clone()),
+            };
+        }
     }
 
     pub fn layout_snapshot(&self) -> LayoutSnapshot {
@@ -110,20 +120,32 @@ impl ChartWorkspace {
                     appearance: chart.chart.appearance(),
                     card: chart.card,
                     overlays: chart.overlays.clone(),
+                    studies: Some(ChartStudies::new(
+                        chart.indicators,
+                        chart.chart.pine_instances(),
+                    )),
                 })
                 .collect(),
             columns: self
                 .columns
                 .iter()
-                .map(|column| column.chart_ids.clone())
+                .map(|column| column.chart_ids().to_vec())
                 .collect(),
+            sizes: grid::sizes(&self.columns),
             sync: self.sync,
         }
     }
 
-    /// Whether the layout differs from the last saved fingerprint. Zoom, focus,
-    /// and watchlist edits do not count.
+    /// Whether the tab holds anything the saved layout does not: what "(unsaved)" says, what the
+    /// "save changes?" question asks about and what Autosave writes. Zoom, pane heights and
+    /// folding, focus and watchlist edits do not count, nor do shared drawings, which are stored
+    /// as they are made.
     pub fn is_dirty(&self) -> bool {
+        self.fingerprint_changed() || self.drawings_dirty()
+    }
+
+    /// Whether the charts, their arrangement, settings or indicators differ from the last save.
+    fn fingerprint_changed(&self) -> bool {
         self.layout
             .baseline
             .as_ref()
@@ -137,7 +159,6 @@ impl ChartWorkspace {
     /// Records the layout as saved: its fingerprint, and the drawings it holds.
     pub(super) fn set_baseline(&mut self) {
         self.layout.baseline = Some(self.layout_snapshot());
-        self.layout.saved_drawings_version = self.layout.drawings_version;
         self.layout.saved_drawings = self
             .charts
             .iter()
@@ -166,14 +187,13 @@ impl ChartWorkspace {
         let Some(view) = self.active_view() else {
             return;
         };
-        let was_dirty = self.drawings_dirty();
-        let mut changed = false;
-        let mut diverged = false;
         for saved in &view.charts {
             let Some(chart) = self.charts.iter_mut().find(|chart| chart.id == saved.id) else {
                 continue;
             };
-            let remote = saved.drawings.clone();
+            let mut remote = saved.drawings.clone();
+            // As the chart will hold them, or rows merged elsewhere would read as an edit here.
+            remote.normalize();
             let base = self
                 .layout
                 .saved_drawings
@@ -185,27 +205,22 @@ impl ChartWorkspace {
             }
             let local = chart.stored_drawings();
             let merged = merge_remote_markets(&base, &local, &remote);
-            diverged |= merged != remote;
             if merged != local {
                 chart.set_stored_drawings(merged);
-                changed = true;
             }
             self.layout.saved_drawings.insert(chart.id, remote);
         }
-        if changed {
-            self.layout.drawings_version += 1;
-            // Nothing here beyond what is already stored: no save is due.
-            if !was_dirty && !diverged {
-                self.layout.saved_drawings_version = self.layout.drawings_version;
-            }
-        }
     }
 
-    /// Drawings changed since the layout was last saved. The layout's fingerprint leaves drawings
-    /// out (a drag must not mark a layout as edited), so an Autosave layout watches this too:
-    /// without it a drawing would only reach the saved layout, and other Macs, by accident.
-    pub(super) fn drawings_dirty(&self) -> bool {
-        self.layout.drawings_version != self.layout.saved_drawings_version
+    /// Whether a drawing only this tab holds differs from the last save: one of a chart's own, or,
+    /// on a tab with no saved layout, one shared within it.
+    fn drawings_dirty(&self) -> bool {
+        let none = MarketDrawings::default();
+        let own = self.charts.iter().any(|chart| {
+            let saved = self.layout.saved_drawings.get(&chart.id).unwrap_or(&none);
+            !chart.stored_drawings_are(saved)
+        });
+        own || (self.layout.active_view_id.is_none() && !self.shared.unsaved.is_empty())
     }
 
     pub(super) fn load_saved_views(&self) -> Vec<SavedView> {
@@ -345,16 +360,9 @@ impl ChartWorkspace {
             last_opened_at_ms,
             autosave,
             sync: persisted.sync,
-            column_weights: if persisted.column_weights.is_empty() {
-                None
-            } else {
-                Some(persisted.column_weights)
-            },
-            row_weights: if persisted.row_weights.is_empty() {
-                None
-            } else {
-                Some(persisted.row_weights)
-            },
+            // Sizes live on the columns themselves; the old weights are read-only.
+            column_weights: None,
+            row_weights: None,
         }
     }
 
@@ -482,6 +490,8 @@ impl ChartWorkspace {
         self.script_popover = None;
         self.overlay_popover = None;
         self.removing_chart = None;
+        self.applying_preset = None;
+        self.grid_resize = None;
     }
 
     /// Rebuilds the workspace from a saved layout; the one place a layout is applied.
@@ -492,30 +502,20 @@ impl ChartWorkspace {
                 .push(Chart::restored(saved.clone(), view.timeframe, ctx));
         }
         self.shared_timeframe = view.timeframe;
-        self.next_id = self
-            .charts
-            .iter()
-            .map(|chart| chart.id)
-            .max()
-            .map_or(1, |max| max + 1);
         let chart_ids: Vec<u64> = self.charts.iter().map(|chart| chart.id).collect();
-        self.columns =
-            ChartColumn::resolved(view.columns.as_deref(), &chart_ids, &mut self.next_id);
+        self.reserve_ids(chart_ids.iter().copied());
+        self.columns = grid::resolved(view.columns.as_deref(), &chart_ids, &mut self.next_id);
+        // Layouts from before columns carried their sizes kept them in weights of their own.
+        crate::model::adopt_legacy_weights(
+            &mut self.columns,
+            view.column_weights.as_deref().unwrap_or_default(),
+            view.row_weights.as_ref().unwrap_or(&Default::default()),
+        );
         self.focused = self.charts.first().map(|chart| chart.id);
         self.replay.forget_source_chart();
         // The saved charts already carry the timeframes that go with these settings.
         self.sync = view.sync;
         self.sync_hub.reset();
-        if let Some(weights) = &view.column_weights {
-            self.column_weights = weights.clone();
-        } else {
-            self.column_weights.clear();
-        }
-        if let Some(row_weights) = &view.row_weights {
-            self.row_weights = row_weights.clone();
-        } else {
-            self.row_weights.clear();
-        }
         self.drop_rulers();
         self.forget_replaced_charts();
         self.layout.active_view_id = Some(view.id);
@@ -601,10 +601,12 @@ impl ChartWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::alert::pine::PineAlertSubscription;
     use crate::model::{Drawing, DrawingCommand};
     use crate::workspace::test_support::{
         chart_with_drawings, drawing_ids, empty_workspace, rectangle, unreadable,
     };
+    use degenview_market_core::lock::lock;
     use degenview_market_core::{DataSource, InstrumentId};
 
     /// What another Mac's edit looks like once iCloud Sync has stored it: the saved layout's
@@ -733,11 +735,86 @@ mod tests {
         assert_eq!(ids, [1, 3, 7]);
     }
 
+    fn chart_on(workspace: &mut ChartWorkspace, symbol: &str) -> u64 {
+        let market = InstrumentId::new(DataSource::Binance, symbol);
+        workspace
+            .add_chart_for(&market, &eframe::egui::Context::default())
+            .chart_id
+    }
+
+    /// A tab with a chart removed: the id it had.
+    fn tab_with_a_removed_chart() -> (ChartWorkspace, u64) {
+        let mut workspace = empty_workspace(8);
+        chart_on(&mut workspace, "BTCUSDT");
+        let removed = chart_on(&mut workspace, "ETHUSDT");
+        workspace.remove_chart(removed);
+        (workspace, removed)
+    }
+
+    #[test]
+    fn a_restart_does_not_hand_out_a_removed_charts_id_again() {
+        let (workspace, removed) = tab_with_a_removed_chart();
+
+        let mut restored = restart(&workspace);
+
+        assert!(chart_on(&mut restored, "SOLUSDT") > removed);
+    }
+
+    #[test]
+    fn an_old_tab_row_does_not_hand_out_an_id_a_script_alert_still_names() {
+        let (workspace, removed) = tab_with_a_removed_chart();
+        let alert: PineAlertSubscription = serde_json::from_value(serde_json::json!({
+            "id": 1, "workspace_id": 8, "chart_id": removed, "instance_id": 1,
+            "script_name": "S", "symbol_key": "binance:ETHUSDT", "timeframe": "1h",
+            "source_hash": "h", "created_at_ms": 0,
+        }))
+        .expect("an alert");
+        lock(&workspace.store)
+            .replace_pine_subscriptions(&[alert])
+            .expect("stored");
+        let mut row = serde_json::to_value(workspace.persisted()).expect("encode");
+        row.as_object_mut().expect("a tab row").remove("next_id");
+
+        let mut restored = reopen(&workspace, &row.to_string());
+
+        assert!(chart_on(&mut restored, "SOLUSDT") > removed);
+    }
+
+    #[test]
+    fn opening_a_layout_does_not_hand_out_an_id_the_tab_has_used() {
+        let mut workspace = empty_workspace(8);
+        chart_on(&mut workspace, "BTCUSDT");
+        assert!(workspace.save_named("One".to_owned(), None));
+        let layout = workspace.load_saved_views()[0].clone();
+        let removed = chart_on(&mut workspace, "ETHUSDT");
+
+        workspace.apply_saved_view(&layout, &eframe::egui::Context::default());
+
+        assert!(chart_on(&mut workspace, "SOLUSDT") > removed);
+    }
+
     /// What a restart does: the tab row is written, read back and restored over the same store.
     fn restart(workspace: &ChartWorkspace) -> ChartWorkspace {
         let row = serde_json::to_string(&workspace.persisted()).expect("encode");
+        reopen(workspace, &row)
+    }
+
+    /// Restarts from the row a build that compared no indicators or scripts would have stored.
+    fn restart_from_a_base_without_studies(workspace: &ChartWorkspace) -> ChartWorkspace {
+        let mut row = serde_json::to_value(workspace.persisted()).expect("encode");
+        let configs = row["unsaved"]["layout"]["configs"]
+            .as_array_mut()
+            .expect("an unsaved layout base");
+        for config in configs {
+            let config = config.as_object_mut().expect("a chart config");
+            config.remove("studies").expect("compared now");
+        }
+        reopen(workspace, &row.to_string())
+    }
+
+    fn reopen(workspace: &ChartWorkspace, row: &str) -> ChartWorkspace {
         ChartWorkspace::restored(
-            serde_json::from_str(&row).expect("decode"),
+            serde_json::from_str(row).expect("decode"),
             workspace.watchlist.clone(),
             workspace.quote_book.clone(),
             workspace.quote_coordinator.clone(),
@@ -757,7 +834,10 @@ mod tests {
 
         assert_eq!(live_ids(&restored, chart), [1, 2, 3]);
         assert!(restored.drawings_dirty());
-        assert!(!restored.is_dirty(), "the layout itself was saved");
+        assert!(
+            !restored.fingerprint_changed(),
+            "the layout itself was saved"
+        );
         assert!(restored.flush_autosave());
         assert_eq!(restored.load_saved_views()[0].charts[0].drawings.count(), 3);
     }
@@ -1011,26 +1091,25 @@ mod tests {
     }
 
     #[test]
-    fn drawing_edits_mark_drawings_dirty_but_not_the_layout_fingerprint() {
+    fn drawing_edits_mark_the_layout_unsaved_until_they_are_saved_or_taken_back() {
         let mut workspace = empty_workspace(8);
         let chart = chart_with_drawings(&mut workspace, "BTCUSDT", &[1]);
         workspace.mark_clean();
         assert!(!workspace.drawings_dirty());
 
+        let ctx = eframe::egui::Context::default();
         workspace.apply_drawing_commands(chart, vec![DrawingCommand::Add(rectangle(2, 500))]);
-        assert!(workspace.drawings_dirty());
-        assert!(
-            !workspace.is_dirty(),
-            "a drawing never marks the layout as edited"
-        );
+        assert!(workspace.is_dirty());
+        assert!(!workspace.fingerprint_changed());
+        workspace.undo(&ctx);
+        assert!(!workspace.is_dirty(), "back to what is saved");
+        workspace.redo(&ctx);
+        assert!(workspace.is_dirty());
         workspace.mark_clean();
-        assert!(!workspace.drawings_dirty(), "saving takes them in");
+        assert!(!workspace.is_dirty(), "saving takes them in");
 
-        workspace.undo(&eframe::egui::Context::default());
-        assert!(workspace.drawings_dirty(), "undo changes drawings too");
-        workspace.mark_clean();
-        workspace.redo(&eframe::egui::Context::default());
-        assert!(workspace.drawings_dirty());
+        workspace.undo(&ctx);
+        assert!(workspace.is_dirty(), "undo changes drawings too");
     }
 
     #[test]
@@ -1063,13 +1142,122 @@ mod tests {
         );
         assert!(!workspace.drawings_dirty());
 
-        // A layout with Autosave off keeps today's behaviour: a drawing alone writes nothing.
+        // A layout with Autosave off writes nothing, and stays unsaved.
         let mut manual = empty_workspace(9);
         let chart = chart_with_drawings(&mut manual, "ETHUSDT", &[]);
         assert!(manual.save_named("Manual".to_owned(), Some(false)));
         manual.apply_drawing_commands(chart, vec![DrawingCommand::Add(rectangle(1, 100))]);
         assert!(manual.flush_autosave());
         assert_eq!(manual.load_saved_views()[0].charts[0].drawings.count(), 0);
+        assert!(manual.is_dirty());
+    }
+
+    #[test]
+    fn a_drawing_marks_a_manual_layout_unsaved_and_asks_before_another_opens() {
+        let mut workspace = empty_workspace(8);
+        let chart = chart_with_drawings(&mut workspace, "BTCUSDT", &[1]);
+        assert!(workspace.save_named("Other".to_owned(), None));
+        let other = workspace.layout.active_view_id.unwrap();
+        assert!(workspace.save_named("Nico".to_owned(), None));
+        assert!(!workspace.is_dirty());
+
+        workspace.apply_drawing_commands(chart, vec![DrawingCommand::Add(rectangle(2, 500))]);
+        assert!(workspace.is_dirty(), "the drawing is only in this tab");
+
+        workspace.request_open_saved_view(other, &eframe::egui::Context::default());
+        assert_eq!(
+            workspace.layout.pending_open_id,
+            Some(other),
+            "it asks first"
+        );
+        assert_eq!(live_ids(&workspace, chart), [1, 2], "nothing is dropped");
+        assert!(
+            restart(&workspace).is_dirty(),
+            "still unsaved after a restart"
+        );
+
+        assert!(workspace.save_active(true));
+        assert!(!workspace.is_dirty());
+        assert_eq!(
+            workspace.load_saved_views()[1].charts[0].drawings.count(),
+            2
+        );
+    }
+
+    #[test]
+    fn indicators_and_scripts_mark_the_layout_unsaved_until_taken_back() {
+        let mut workspace = empty_workspace(8);
+        let chart = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
+        assert!(workspace.save_named("Nico".to_owned(), None));
+
+        workspace.charts[0].indicators.show_ema = true;
+        assert!(workspace.is_dirty(), "a built-in indicator was added");
+        workspace.charts[0].indicators.show_ema = false;
+        assert!(!workspace.is_dirty());
+
+        let card = &mut workspace.charts[0].chart;
+        let script = card.add_pine_instance(None, "Mine", "plot(close)");
+        assert!(workspace.is_dirty(), "a script was added");
+        assert!(workspace.save_active(true));
+
+        let card = &mut workspace.charts[0].chart;
+        card.set_pine_visible(script, false);
+        assert!(workspace.is_dirty(), "its settings changed");
+        assert!(
+            restart(&workspace).is_dirty(),
+            "still unsaved after a restart"
+        );
+        workspace.charts[0].chart.set_pine_visible(script, true);
+        assert!(!workspace.is_dirty());
+
+        workspace.charts[0].chart.remove_pine_instance(script);
+        assert!(workspace.is_dirty(), "a script was removed");
+        assert_eq!(live_ids(&workspace, chart), Vec::<u64>::new());
+    }
+
+    /// A base without them, taken as "no indicators", would match no chart that has any, and the
+    /// tab would stay unsaved for good. What was saved is in the layout's row.
+    #[test]
+    fn a_base_stored_without_studies_takes_them_from_the_saved_layout() {
+        use crate::model::chart::price_scale::PriceScaleMode;
+        let mut workspace = empty_workspace(8);
+        chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
+        workspace.charts[0].indicators.show_ema = true;
+        let card = &mut workspace.charts[0].chart;
+        card.add_pine_instance(None, "Mine", "plot(close)");
+        assert!(workspace.save_named("Nico".to_owned(), None));
+        let saved_mode = workspace.charts[0].scale_mode;
+
+        workspace.charts[0].scale_mode = PriceScaleMode::Logarithmic;
+        let mut restored = restart_from_a_base_without_studies(&workspace);
+        assert!(restored.is_dirty());
+        restored.charts[0].scale_mode = saved_mode;
+        assert!(!restored.is_dirty(), "the only edit was taken back");
+
+        // An indicator the older build changed without marking it is still not in the layout.
+        workspace.charts[0].indicators.show_volume = true;
+        let mut restored = restart_from_a_base_without_studies(&workspace);
+        restored.charts[0].scale_mode = saved_mode;
+        assert!(restored.is_dirty());
+        restored.charts[0].indicators.show_volume = false;
+        assert!(!restored.is_dirty());
+    }
+
+    #[test]
+    fn folding_or_resizing_a_script_pane_is_not_an_edit() {
+        let mut workspace = empty_workspace(8);
+        chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
+        let card = &mut workspace.charts[0].chart;
+        card.add_pine_instance(None, "Mine", "plot(close)");
+        assert!(workspace.save_named("Nico".to_owned(), None));
+
+        let card = &mut workspace.charts[0].chart;
+        let mut instances = card.pine_instances().to_vec();
+        instances[0].pane.collapsed = true;
+        instances[0].pane.share = Some(0.3);
+        card.set_pine_instances(instances);
+
+        assert!(!workspace.is_dirty());
     }
 
     #[test]
@@ -1092,6 +1280,30 @@ mod tests {
         let market = workspace.charts[0].drawing_market();
         assert_eq!(reopened.charts[0].drawings.count(), 3);
         assert!(reopened.charts[0].drawings.get(&market)[1].locked());
+    }
+
+    #[test]
+    fn watchlist_shows_detail_defaults_to_visible_for_old_tabs() {
+        let workspace = empty_workspace(42);
+        let row = r#"{"id":42,"timeframe":"Hour","watchlist_visible":true,"charts":[],"columns":[],"focused":null}"#;
+
+        let restored = reopen(&workspace, row);
+
+        assert!(restored.watchlist_pane.shows_detail());
+    }
+
+    #[test]
+    fn watchlist_shows_detail_persists_across_restart() {
+        for shows_detail in [true, false] {
+            let mut workspace = empty_workspace(42);
+            workspace.watchlist_pane.set_visible(true);
+            workspace.watchlist_pane.set_shows_detail(shows_detail);
+
+            let restored = restart(&workspace);
+
+            assert_eq!(restored.watchlist_pane.shows_detail(), shows_detail);
+            assert!(restored.watchlist_pane.is_visible());
+        }
     }
 }
 

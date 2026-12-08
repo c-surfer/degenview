@@ -11,6 +11,7 @@ const UNLINKED: ChartSyncSettings = ChartSyncSettings {
     relinked: false,
     horizontal_position: true,
     horizontal_zoom: true,
+    symbol: false,
 };
 
 /// Two charts on the one-hour timeframe, the first focused.
@@ -134,6 +135,49 @@ fn each_charts_timeframe_is_saved_and_restored() {
     let reopened: Vec<_> = saved.charts.iter().map(|chart| chart.timeframe).collect();
     assert_eq!(reopened, [Some(Timeframe::DAY_1), None]);
     assert!(!saved.sync.timeframe);
+}
+
+#[test]
+fn turning_linked_symbols_on_unlinks_the_timeframes_for_good() {
+    let ctx = egui::Context::default();
+    let (mut workspace, _, second) = rig(&ctx);
+    workspace.set_sync(UNLINKED, &ctx);
+    workspace.focus_chart(second);
+    workspace.pick_timeframe(Timeframe::DAY_1, &ctx);
+    assert_eq!(
+        timeframes(&workspace),
+        [Timeframe::HOUR_1, Timeframe::DAY_1]
+    );
+
+    workspace.set_sync(
+        ChartSyncSettings {
+            symbol: true,
+            ..UNLINKED
+        },
+        &ctx,
+    );
+    assert!(workspace.sync.symbol);
+    assert!(!workspace.sync.timeframe, "the two links cannot both be on");
+    assert_eq!(
+        timeframes(&workspace),
+        [Timeframe::HOUR_1, Timeframe::DAY_1],
+        "linking symbols never relinks the timeframes"
+    );
+
+    // A later change that leaves the symbols on does not turn the timeframe link back on.
+    workspace.set_sync(
+        ChartSyncSettings {
+            symbol: true,
+            horizontal_zoom: false,
+            ..workspace.sync
+        },
+        &ctx,
+    );
+    assert!(!workspace.sync.timeframe);
+    assert_eq!(
+        timeframes(&workspace),
+        [Timeframe::HOUR_1, Timeframe::DAY_1]
+    );
 }
 
 #[test]

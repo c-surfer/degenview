@@ -16,7 +16,6 @@ use crate::pine::logs::LogHistory;
 use crate::pine::outputs::rebase::BarMap;
 use crate::pine::outputs::style_overrides::{StyleOverrides, StyleRow, style_rows};
 use crate::pine::syntax::token::Diagnostic;
-use crate::pine::time::bucket::seconds_of;
 use degenview_market_core::{Kline, Timeframe};
 use eframe::egui;
 use std::collections::{HashMap, HashSet};
@@ -175,7 +174,7 @@ impl Declared {
 
 /// One instance's last run, cached so the chart does not recompile every frame.
 struct Run {
-    source: String,
+    source: Arc<str>,
     inputs: HashMap<String, StoredInput>,
     /// The series the run was started for: its output is of these bars.
     series: Series,
@@ -559,11 +558,11 @@ impl ChartRuns {
         let worker = PineWorker::new(
             WorkerConfig {
                 theme: chart.theme,
-                source: instance.source.clone(),
+                source: instance.source.to_string(),
                 inputs: instance.input_values(),
                 symbol: chart.series.symbol.clone(),
                 bar_seconds: chart.series.bar_seconds,
-                timeframe_seconds: chart.series.timeframe.map(seconds_of),
+                timeframe: chart.series.timeframe,
                 series: held_series.clone(),
             },
             repaint.clone(),

@@ -10,6 +10,7 @@ pub(in crate::workspace) mod market_state;
 pub(in crate::workspace) mod settings;
 pub(in crate::workspace) mod snapshot;
 pub(in crate::workspace) mod symbol_picker;
+mod symbol_sync;
 
 use super::PersistedChart;
 use crate::host::portfolio::card::CardRuntime;
@@ -17,7 +18,6 @@ use crate::model::IndicatorConfig;
 use crate::model::chart::countdown::{Countdown, CountdownInput};
 use crate::model::chart::price_scale::PriceScaleMode;
 use crate::model::overlay::OverlayList;
-use crate::model::pine::bundled;
 use crate::model::portfolio::card::PortfolioCard;
 use crate::model::watchlist::WatchlistInstrument;
 use crate::service::{self};
@@ -104,12 +104,20 @@ pub(super) struct Chart {
 
 /// The market a chart shows, as undo puts it back: what names it and how it is titled, never the
 /// candles, which are fetched again.
+#[derive(Clone, PartialEq)]
 pub(super) struct MarketState {
     symbol: String,
     source: DataSource,
     title: Option<String>,
     image_url: Option<String>,
     pm_series: Vec<PmSeries>,
+}
+
+impl MarketState {
+    /// Whether a chart showing this market can have indicators and scripts.
+    pub(super) fn takes_indicators(&self) -> bool {
+        self.source.takes_indicators()
+    }
 }
 
 /// What one fetch brought back: the candles the chart reads, and for a multi-choice prediction
@@ -199,6 +207,12 @@ impl Chart {
         self.card.is_none()
     }
 
+    /// Whether a tab may hold a second one: a market chart. A portfolio card and a CoinMarketCap
+    /// gauge show one thing there is only one of.
+    pub(super) fn can_copy(&self) -> bool {
+        self.is_market() && self.source != DataSource::CoinMarketCap
+    }
+
     /// Whether the source answered that it lists no such market: nothing to stream, and some
     /// venues close the whole connection that asks.
     pub(super) fn is_unlisted(&self) -> bool {
@@ -237,6 +251,7 @@ impl Chart {
             | DataSource::Gate
             | DataSource::Mexc
             | DataSource::Bitvavo
+            | DataSource::Bitstamp
             | DataSource::CoinGecko
             | DataSource::Alpaca
             | DataSource::Yahoo
@@ -339,12 +354,37 @@ impl Chart {
         self.forget_candles();
     }
 
+    /// Everything a session or a layout keeps of the chart, and a copy of it is made from.
+    pub(super) fn persisted(&self) -> PersistedChart {
+        PersistedChart {
+            id: self.id,
+            symbol: self.symbol.clone(),
+            source: self.source,
+            timeframe: self.own_timeframe,
+            log_scale: self.scale_mode.is_logarithmic(),
+            scale_mode: Some(self.scale_mode),
+            y_zoom: self.chart.y_zoom(),
+            indicators: self.indicators,
+            appearance: self.chart.appearance(),
+            drawings: self.stored_drawings(),
+            pine_instances: self.chart.pine_instances().to_vec(),
+            candle_count: self.chart.visible_candles() as i64,
+            viewport: self.chart.saved_viewport(),
+            title: self.chart.title().map(str::to_owned),
+            pm_series: self.pm_series.clone(),
+            image_url: self.image_url.clone(),
+            card: self.card,
+            overlays: self.overlays.clone(),
+            legend_collapsed: self.chart.legend_collapsed(),
+        }
+    }
+
     pub(super) fn restored(
         saved: PersistedChart,
         timeframe: Timeframe,
         ctx: &egui::Context,
     ) -> Self {
-        let instances = saved.instances();
+        let (indicators, instances) = saved.opened_studies();
         let scale_mode = saved.price_scale_mode();
         let mut chart = Self::blank(saved.id, saved.symbol, saved.source);
         chart.card = saved.card;
@@ -361,40 +401,9 @@ impl Chart {
         chart.chart.set_legend_collapsed(saved.legend_collapsed);
         chart.chart.set_visible_candles(saved.candle_count as usize);
         chart.chart.restore_viewport(saved.viewport);
-        chart.indicators = saved.indicators;
-        chart.adopt_legacy_rsi();
-        if !chart.source.takes_indicators() {
-            // A layout saved before these charts stopped taking indicators.
-            chart.indicators = IndicatorConfig::default();
-            chart.chart.set_pine_instances(Vec::new());
-        }
+        chart.indicators = indicators;
         chart.set_stored_drawings(saved.drawings);
         chart
-    }
-
-    /// A layout saved before RSI had a pane of its own holds it as a flag of the built-in
-    /// indicators, drawn as a band of the price plot. It becomes the bundled RSI, hidden if its eye
-    /// was off, so the chart keeps its RSI where an RSI belongs. A chart that already has the
-    /// bundled one (another build wrote the flag back) keeps just that.
-    fn adopt_legacy_rsi(&mut self) {
-        let Some(hidden) = self.indicators.take_legacy_rsi() else {
-            return;
-        };
-        let Some(rsi) = bundled::find("rsi") else {
-            return;
-        };
-        let script_id = bundled::script_id(rsi);
-        let has_it = self
-            .chart
-            .pine_instances()
-            .iter()
-            .any(|instance| instance.script_id.as_deref() == Some(script_id.as_str()));
-        if !has_it {
-            let id = self
-                .chart
-                .add_pine_instance(Some(script_id), rsi.name.text(), rsi.source);
-            self.chart.set_pine_visible(id, !hidden);
-        }
     }
 
     pub(super) fn fetch(&mut self, timeframe: Timeframe, ctx: &egui::Context) {
@@ -546,6 +555,9 @@ impl Chart {
             // `^VIX` trades thirteen hours of its five days.
             Grid::CboeFull if timeframe.is_intraday() => (13 * 5, 24 * 7),
             Grid::Utc => (1, 1),
+            grid if grid.is_forex_day() && timeframe.is_intraday() => {
+                (grid.open_week_ms() / 60_000, 7 * 24 * 60)
+            }
             _ => (5, 7),
         };
         let needed = usize::try_from(gap.saturating_mul(trading) / clock).unwrap_or(usize::MAX);

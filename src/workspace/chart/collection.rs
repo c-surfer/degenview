@@ -11,6 +11,7 @@ use crate::model::watchlist::WatchlistInstrument;
 use crate::model::{ChartType, Drawing, IndicatorConfig};
 use crate::service::provider_message;
 use crate::workspace::ChartWorkspace;
+use degenview_chart_core::grid;
 use degenview_market::venue::search::SearchResult;
 use degenview_market_core::{DataSource, InstrumentId, Kline, Timeframe};
 use eframe::egui;
@@ -84,7 +85,7 @@ impl ChartWorkspace {
         let ordered = self
             .columns
             .iter()
-            .flat_map(|column| column.chart_ids.iter())
+            .flat_map(|column| column.chart_ids().iter())
             .filter_map(|id| self.charts.iter().find(|chart| chart.id == *id))
             .filter(|chart| chart.is_market());
         ordered
@@ -180,59 +181,6 @@ impl ChartWorkspace {
         }
     }
 
-    /// Adds a chart for `instrument` creating a new chart even if the same market is already charted.
-    pub fn force_add_chart_for(
-        &mut self,
-        instrument: &InstrumentId,
-        ctx: &egui::Context,
-    ) -> AddChartOutcome {
-        self.add_chart_with_symbol(&instrument.symbol, instrument.source, ctx);
-        let chart_id = self.charts.last().map_or(0, |chart| chart.id);
-        AddChartOutcome {
-            chart_id,
-            created: true,
-        }
-    }
-
-    /// Duplicates an existing chart by id into the grid.
-    pub fn duplicate_chart(&mut self, chart_id: u64, ctx: &egui::Context) -> Option<u64> {
-        let chart = self.charts.iter().find(|c| c.id == chart_id)?;
-        if let Some(card) = chart.card {
-            let id = self.fresh_id();
-            self.charts.push(Chart::portfolio_card(id, card));
-            self.place_in_grid(id);
-            self.focused = Some(id);
-            return Some(id);
-        }
-        let shared = self.shared_timeframe;
-        let start = self.timeframe();
-        let (instrument, title, image_url, scale_mode, indicators, appearance, timeframe) = (
-            InstrumentId::new(chart.source, &chart.symbol),
-            chart.chart.title().map(str::to_owned),
-            chart.image_url.clone(),
-            chart.scale_mode,
-            chart.indicators,
-            chart.chart.appearance(),
-            chart.timeframe_in(shared),
-        );
-        let outcome = self.force_add_chart_for(&instrument, ctx);
-        let new_id = outcome.chart_id;
-        if let Some(new_chart) = self.charts.iter_mut().find(|c| c.id == new_id) {
-            if let Some(title) = title {
-                new_chart.chart.set_title(Some(title));
-            }
-            new_chart.image_url = image_url;
-            new_chart.scale_mode = scale_mode;
-            new_chart.indicators = indicators;
-            new_chart.chart.set_appearance(appearance);
-            new_chart.own_timeframe = (timeframe != shared).then_some(timeframe);
-            if timeframe != start {
-                new_chart.fetch(timeframe, ctx);
-            }
-        }
-        Some(new_id)
-    }
-
     /// Sets a single market chart's timeframe and reloads its candles.
     #[allow(dead_code)]
     pub fn set_chart_timeframe(
@@ -242,19 +190,6 @@ impl ChartWorkspace {
         ctx: &egui::Context,
     ) {
         self.reload_chart_timeframe(chart_id, timeframe, ctx);
-    }
-
-    /// Closes a chart and focuses an adjacent chart.
-    pub fn close_chart(&mut self, chart_id: u64) {
-        if self.charts.len() <= 1 {
-            return;
-        }
-        let focused_before = self.focused;
-        self.remove_chart(chart_id);
-        if focused_before == Some(chart_id) || self.focused.is_none() {
-            self.focused = self.charts.first().map(|c| c.id);
-        }
-        self.validate_grid_weights();
     }
 
     /// Adds a portfolio card to the grid, or focuses the one already showing the same kind for
@@ -279,6 +214,14 @@ impl ChartWorkspace {
         AddChartOutcome {
             chart_id: id,
             created: true,
+        }
+    }
+
+    /// Moves the counter past `used`. It only ever goes up: a script alert, or an automation
+    /// client, goes on naming a chart that was removed, and must not find another one there.
+    pub(in crate::workspace) fn reserve_ids(&mut self, used: impl IntoIterator<Item = u64>) {
+        for id in used {
+            self.next_id = self.next_id.max(id.saturating_add(1));
         }
     }
 
@@ -346,6 +289,36 @@ impl ChartWorkspace {
         self.charts.push(chart);
         self.place_in_grid(id);
         self.focused = Some(id);
+    }
+
+    /// A second chart like `chart_id`, with its drawings, indicators, scripts and view, under an
+    /// id of its own. Not yet in the grid. Alerts watch the chart they were made on, so a copy has
+    /// none. `None` for what a tab holds one of ([`Chart::can_copy`]).
+    pub(in crate::workspace) fn copy_chart(
+        &mut self,
+        chart_id: u64,
+        ctx: &egui::Context,
+    ) -> Option<u64> {
+        let mut saved = self
+            .charts
+            .iter()
+            .find(|chart| chart.id == chart_id && chart.can_copy())?
+            .persisted();
+        saved.id = self.fresh_id();
+        saved.drawings.regroup();
+        let id = saved.id;
+        self.charts
+            .push(Chart::restored(saved, self.shared_timeframe, ctx));
+        Some(id)
+    }
+
+    /// Adds a copy of a chart to the grid and turns to it.
+    pub(in crate::workspace) fn duplicate_chart(&mut self, chart_id: u64, ctx: &egui::Context) {
+        if let Some(copy) = self.copy_chart(chart_id, ctx) {
+            self.place_in_grid(copy);
+            self.focused = Some(copy);
+            self.follow_shared_drawings();
+        }
     }
 
     pub(in crate::workspace) fn add_from_search(
@@ -481,12 +454,9 @@ impl ChartWorkspace {
         self.reconcile_selection();
         self.history.forget_chart(chart_id);
         if self.focused == Some(chart_id) {
-            self.focused = None;
+            self.focused = grid::neighbour(&self.columns, chart_id);
         }
-        for column in &mut self.columns {
-            column.chart_ids.retain(|id| *id != chart_id);
-        }
-        self.columns.retain(|column| !column.chart_ids.is_empty());
+        grid::remove(&mut self.columns, chart_id);
         // The replay moves onto another chart's bars.
         if self.replay.steps_through(chart_id) {
             self.replay.rebase_on_new_bars(None);
@@ -512,39 +482,6 @@ impl ChartWorkspace {
         item: &WatchlistInstrument,
         ctx: &egui::Context,
     ) -> bool {
-        if !self.switch_chart_without_sync(chart_id, item, ctx) {
-            return false;
-        }
-        if self.sync_symbol {
-            self.sync_other_market_charts(chart_id, item, ctx);
-        }
-        true
-    }
-
-    pub(in crate::workspace) fn sync_other_market_charts(
-        &mut self,
-        source_chart_id: u64,
-        item: &WatchlistInstrument,
-        ctx: &egui::Context,
-    ) {
-        let other_ids: Vec<u64> = self
-            .charts
-            .iter()
-            .filter(|chart| chart.id != source_chart_id && chart.is_market())
-            .map(|chart| chart.id)
-            .collect();
-        for other_id in other_ids {
-            self.switch_chart_without_sync(other_id, item, ctx);
-        }
-        self.focus_chart(source_chart_id);
-    }
-
-    fn switch_chart_without_sync(
-        &mut self,
-        chart_id: u64,
-        item: &WatchlistInstrument,
-        ctx: &egui::Context,
-    ) -> bool {
         let Some(chart) = self.charts.iter_mut().find(|chart| chart.id == chart_id) else {
             return false;
         };
@@ -560,9 +497,15 @@ impl ChartWorkspace {
         true
     }
 
-    /// The chart shows another market than its candles: loads them, and forgets what refers to
-    /// the old ones (the views a zoom could go back to, the series Tab Linking compares).
+    /// The chart shows another market than its candles: [`Self::reload_market`], and turns to it.
     pub(in crate::workspace) fn market_changed(&mut self, chart_id: u64, ctx: &egui::Context) {
+        self.reload_market(chart_id, ctx);
+        self.focus_chart(chart_id);
+    }
+
+    /// Loads the candles of the market the chart was given, and forgets what refers to the old
+    /// ones (the views a zoom could go back to, the series Tab Linking compares).
+    pub(in crate::workspace) fn reload_market(&mut self, chart_id: u64, ctx: &egui::Context) {
         self.follow_shared_drawings();
         let shared = self.shared_timeframe;
         if let Some(chart) = self.charts.iter_mut().find(|chart| chart.id == chart_id) {
@@ -577,7 +520,6 @@ impl ChartWorkspace {
         self.tools.forget_chart(chart_id);
         self.link_state.series_changed();
         self.forget_views(Some(chart_id));
-        self.focus_chart(chart_id);
     }
 
     /// Gives the cards on this tab their portfolios. Cheap to call every frame.
@@ -600,6 +542,7 @@ impl ChartWorkspace {
         )
     }
 
+    /// The watchlist row that stands for `chart`.
     /// The watchlist row that stands for `chart`.
     pub(in crate::workspace) fn favorite_item(&self, chart: &Chart) -> WatchlistInstrument {
         if let Some(card) = chart.card {

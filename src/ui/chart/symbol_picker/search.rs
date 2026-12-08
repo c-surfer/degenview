@@ -39,7 +39,7 @@ const RELATED_LIMIT: usize = 6;
 
 /// The markets the picker lists, in the order the providers are asked (and so the order exchanges
 /// that list the same market appear in).
-pub const PROVIDERS: [DataSource; 18] = [
+pub const PROVIDERS: [DataSource; 19] = [
     DataSource::Binance,
     DataSource::Coinbase,
     DataSource::Okx,
@@ -49,6 +49,7 @@ pub const PROVIDERS: [DataSource; 18] = [
     DataSource::Gate,
     DataSource::Mexc,
     DataSource::Bitvavo,
+    DataSource::Bitstamp,
     DataSource::Hyperliquid,
     DataSource::DexScreener,
     DataSource::CoinGecko,
@@ -328,6 +329,7 @@ pub fn venue_group(source: DataSource) -> &'static str {
         | DataSource::Gate
         | DataSource::Mexc
         | DataSource::Bitvavo
+        | DataSource::Bitstamp
         | DataSource::Hyperliquid => tr!("Crypto exchanges"),
         DataSource::DexScreener | DataSource::CoinGecko => tr!("DEX & aggregators"),
         DataSource::Alpaca
@@ -362,6 +364,7 @@ pub fn trading_kind(result: &SearchResult) -> &'static str {
         | DataSource::Gate
         | DataSource::Mexc
         | DataSource::Bitvavo
+        | DataSource::Bitstamp
         | DataSource::Hyperliquid => tr!("Spot"),
         DataSource::DexScreener => tr!("DEX"),
         DataSource::CoinGecko => tr!("Aggregate"),
@@ -636,6 +639,7 @@ fn related_markets(asset: &str) -> Vec<SearchResult> {
         DataSource::Gate,
         DataSource::Mexc,
         DataSource::Bitvavo,
+        DataSource::Bitstamp,
         DataSource::Hyperliquid,
     ]
     .into_iter()
@@ -682,6 +686,9 @@ mod tests {
         assert!(Scope::Forex.includes(DataSource::Tiingo));
         assert!(!Scope::Crypto.includes(DataSource::Tiingo));
         assert!(!Scope::Forex.includes(DataSource::Binance));
+        // Its EUR/USD and GBP/USD are listed under Crypto, as TradingView lists them.
+        assert!(Scope::Crypto.includes(DataSource::Bitstamp));
+        assert!(!Scope::Forex.includes(DataSource::Bitstamp));
         assert!(Scope::Predictions.includes(DataSource::Polymarket));
         assert!(Scope::Predictions.includes(DataSource::Kalshi));
         assert!(!Scope::Predictions.includes(DataSource::Binance));
@@ -867,6 +874,7 @@ mod tests {
             DataSource::Gate,
             DataSource::Mexc,
             DataSource::Bitvavo,
+            DataSource::Bitstamp,
             DataSource::Hyperliquid,
             DataSource::DexScreener,
             DataSource::CoinGecko,

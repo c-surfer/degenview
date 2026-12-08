@@ -270,7 +270,10 @@ fn row_of<'a>(rows: &'a HashMap<String, Row>, symbol: &str) -> Option<&'a Row> {
 /// with none of them has no price to show and is no quote.
 ///
 /// Only a price that traded now carries a time: a previous close has none of its own, and dating it
-/// with the last trade's would make a security that has not traded look current.
+/// with the last trade's would make a security that has not traded look current. A price with no
+/// trade instant at all (`UPDATETIME` empty) says so through `trade_time_unknown`, so the row keeps
+/// no time and is not read as current, while a price that traded at a moment the answer names keeps
+/// its own.
 fn quote_of(row: &Row) -> Option<SourceQuote> {
     let (price, traded) = match row.last {
         Some(last) => (last, true),
@@ -282,12 +285,14 @@ fn quote_of(row: &Row) -> Option<SourceQuote> {
     if price <= 0.0 {
         return None;
     }
+    let timestamp_ms = if traded { row.timestamp_ms } else { None };
     Some(SourceQuote {
         price,
         previous_day_price: row.previous,
         volume_24h: row.value_today,
         volume_kind: row.value_today.map(|_| VolumeKind::QuoteCurrency),
-        timestamp_ms: if traded { row.timestamp_ms } else { None },
+        timestamp_ms,
+        trade_time_unknown: timestamp_ms.is_none(),
         extended: None,
         market_closed: false,
     })

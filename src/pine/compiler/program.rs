@@ -216,6 +216,12 @@ pub struct SymbolInfo {
 }
 
 impl SymbolInfo {
+    /// Where the market cuts the chart's bars; `None` for a price-based chart.
+    pub fn bar_grid(&self) -> Option<degenview_market_core::market::bucket::Grid> {
+        // A price-based chart's bars are not the market's: its calendar says nothing of them.
+        (!self.chart.is_price_based()).then_some(self.grid)
+    }
+
     /// The market time the data arriving at `now_ms` has reached: what "has this bar closed?" is
     /// asked of. `timenow` and log times stay the clock's.
     pub fn market_time_ms(&self, now_ms: i64) -> i64 {
@@ -653,6 +659,7 @@ mod tests {
             style: LineStyle::Solid,
             width: 1,
             curved: false,
+            time_anchored: false,
             force_overlay,
         }
     }

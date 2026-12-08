@@ -593,7 +593,6 @@ fn pill_span(card: &ChartCard, width: f32) -> (f32, f32) {
                             &[],
                             &mut said,
                             1,
-                            false,
                         );
                     });
             });
@@ -761,7 +760,6 @@ fn stock_header_frame(
                 &[],
                 &mut ChartCardAction::default(),
                 1,
-                false,
             );
         }));
     }
@@ -838,7 +836,6 @@ fn a_forex_pairs_change_is_written_to_the_places_it_is_quoted_in() {
             &[],
             &mut ChartCardAction::default(),
             1,
-            false,
         );
     });
     let words = Screen::words(&output);
@@ -915,7 +912,6 @@ fn a_late_markets_header_always_says_so() {
                     &[],
                     &mut ChartCardAction::default(),
                     1,
-                    false,
                 );
             }));
         }
@@ -954,7 +950,6 @@ fn a_late_markets_header_words_explain_themselves() {
                 &[],
                 &mut ChartCardAction::default(),
                 1,
-                false,
             );
         })
     };
@@ -1015,7 +1010,6 @@ fn only_a_cmc_series_writes_its_value_under_the_title() {
                 &[],
                 &mut ChartCardAction::default(),
                 1,
-                false,
             );
         });
         let series = !cmc::is_latest(symbol);
@@ -1064,6 +1058,96 @@ fn a_cmc_gauge_stays_clear_of_the_header() {
                     "{symbol} at {size:?}: {word:?} at {at:?} is under the header"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn the_headers_handle_name_and_buttons_stand_on_one_line() {
+    use crate::ui::render_tests::Screen;
+    let _restore = theme::RestoreDefaultTheme;
+    let bar = candle(64_000.0, 64_348.0);
+    let mut card = ChartCard::default();
+    card.set_closable(true);
+    card.bar_change = BarChange::new(&bar, Some(64_000.0), theme::UP);
+    let candles = [bar];
+    // A wide card's header is one row; a narrow one wraps the change under the name.
+    for (width, rows) in [(500.0, 1), (230.0, 2)] {
+        let mut screen = Screen::new(egui::vec2(width, 60.0));
+        let mut output = None;
+        for _ in 0..4 {
+            let height = card.header_height();
+            output = Some(screen.run(Vec::new(), |ui| {
+                theme::sync(ui.ctx());
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ui, |ui| {
+                        ui.allocate_ui(egui::vec2(width, height), |ui| {
+                            card.header(
+                                ui,
+                                "BTC-USD",
+                                DataSource::Coinbase,
+                                &candles,
+                                false,
+                                false,
+                                &[],
+                                &mut ChartCardAction::default(),
+                                1,
+                            );
+                        });
+                    });
+            }));
+        }
+        assert_eq!(card.header_wraps.get(), rows == 2, "at {width}");
+        let (mut handle, mut name, mut glyphs) = (Vec::new(), None, Vec::new());
+        let (mut name_end, mut change_start) = (0.0_f32, None);
+        for clipped in output.expect("ran").shapes {
+            let rect = clipped.shape.visual_bounding_rect();
+            match &clipped.shape {
+                egui::Shape::Circle(circle) if circle.radius == 1.0 => handle.push(rect.center().y),
+                egui::Shape::Text(text) if text.galley.text() == "BTC-USD" => {
+                    name = Some(text.pos.y + text.galley.size().y / 2.0);
+                    name_end = text.pos.x + text.galley.size().x;
+                }
+                egui::Shape::Text(text) if text.galley.text().starts_with('+') => {
+                    change_start = Some(text.pos);
+                }
+                egui::Shape::Path(_) => glyphs.push(rect),
+                _ => {}
+            }
+        }
+        // The handle's two columns of three dots, centred on the middle pair.
+        let handle = handle.iter().sum::<f32>() / handle.len() as f32;
+        for (what, at) in [("handle", handle), ("name", name.expect("a name"))]
+            .into_iter()
+            .chain(glyphs.iter().map(|rect| ("button", rect.center().y)))
+        {
+            assert!(
+                (at - header_buttons::TITLE_LINE).abs() < 0.6,
+                "the {what} is at {at} at {width}"
+            );
+        }
+        // The star and the cross share the right end, cross outermost.
+        let star = glyphs
+            .iter()
+            .min_by(|a, b| a.left().total_cmp(&b.left()))
+            .expect("a star");
+        let cross = glyphs
+            .iter()
+            .max_by(|a, b| a.right().total_cmp(&b.right()))
+            .expect("a cross");
+        assert!(star.left() > name_end, "{star:?} over the name at {width}");
+        assert!(
+            cross.right() > width - 40.0,
+            "{cross:?} not in the corner at {width}"
+        );
+        assert!(
+            star.right() <= cross.left(),
+            "the star {star:?} and the cross {cross:?} overlap at {width}"
+        );
+        if rows == 1 {
+            let change = change_start.expect("the change on the title row");
+            assert!(star.left() > change.x, "{star:?} over the change");
         }
     }
 }
