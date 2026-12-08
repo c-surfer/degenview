@@ -30,6 +30,10 @@ pub struct ChartConfig {
     /// only in a base the session stored with a build that did not compare them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub studies: Option<ChartStudies>,
+    /// The chart is kept in the tab but hidden from the grid (a smaller preset hid it): showing
+    /// or hiding it is a change to the layout. Left out of a shown chart's entry.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 /// The built-in indicators and Pine scripts on a chart, as a layout's fingerprint compares them.
@@ -143,6 +147,7 @@ mod tests {
                     card: None,
                     overlays: Default::default(),
                     studies: None,
+                    hidden: false,
                 },
                 ChartConfig {
                     id: 2,
@@ -154,6 +159,7 @@ mod tests {
                     card: None,
                     overlays: Default::default(),
                     studies: None,
+                    hidden: false,
                 },
             ],
             columns: vec![vec![1], vec![2]],
@@ -185,6 +191,7 @@ mod tests {
                 card: None,
                 overlays: Default::default(),
                 studies: None,
+                hidden: false,
             }],
             columns: vec![vec![1]],
             sizes: Vec::new(),

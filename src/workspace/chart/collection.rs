@@ -70,13 +70,60 @@ pub struct AddChartOutcome {
 }
 
 impl ChartWorkspace {
-    /// How many charts show a market: the ones that can be linked (cards show no time axis).
+    /// How many charts show a market: the ones in the grid that can be linked (cards show no
+    /// time axis). Hidden charts are not counted.
     pub(in crate::workspace) fn market_charts(&self) -> usize {
-        self.charts.iter().filter(|chart| chart.is_market()).count()
+        self.visible_charts()
+            .filter(|chart| chart.is_market())
+            .count()
     }
 
+    /// How many charts the grid shows. Charts a smaller preset hid are still in the tab, but they
+    /// are not drawn, focused, streamed or reported.
     pub fn chart_count(&self) -> usize {
-        self.charts.len()
+        self.visible_charts().count()
+    }
+
+    /// The charts the grid shows, in the order they were made.
+    pub(in crate::workspace) fn visible_charts(&self) -> impl Iterator<Item = &Chart> {
+        self.charts.iter().filter(|chart| !chart.hidden)
+    }
+
+    /// The ids of the charts the grid shows, in the order they were made.
+    pub(in crate::workspace) fn visible_chart_ids(&self) -> Vec<u64> {
+        self.visible_charts().map(|chart| chart.id).collect()
+    }
+
+    /// Whether the grid shows the chart: a chart a smaller preset hid is not, until it is shown.
+    pub(in crate::workspace) fn is_visible(&self, chart_id: u64) -> bool {
+        self.charts
+            .iter()
+            .any(|chart| chart.id == chart_id && !chart.hidden)
+    }
+
+    /// A tab always shows a chart: when a preset, a removal or a restored layout leaves none, the
+    /// first chart it holds comes back into the grid.
+    pub(in crate::workspace) fn show_first_if_none_visible(&mut self) {
+        if self.charts.is_empty() || self.charts.iter().any(|chart| !chart.hidden) {
+            return;
+        }
+        let Some(chart) = self.charts.iter_mut().find(|chart| chart.hidden) else {
+            return;
+        };
+        chart.hidden = false;
+        let id = chart.id;
+        self.place_in_grid(id);
+    }
+
+    /// The columns of a tab restored from `persisted`, for the charts it shows. Charts a saved
+    /// layout kept hidden stay in the tab, out of the grid, until a larger preset shows them.
+    pub(in crate::workspace) fn resolved_visible_columns(
+        &mut self,
+        persisted: Option<&[grid::ChartColumn]>,
+    ) -> Vec<grid::ChartColumn> {
+        self.show_first_if_none_visible();
+        let visible = self.visible_chart_ids();
+        grid::resolved(persisted, &visible, &mut self.next_id)
     }
 
     /// Every chart's identity and state, in layout order (column by column). No market data.
@@ -167,6 +214,11 @@ impl ChartWorkspace {
             .find(|chart| InstrumentId::new(chart.source, &chart.symbol).is_same_market(instrument))
         {
             let chart_id = existing.id;
+            // A market a smaller preset hid comes back where the grid has room for it.
+            if !self.is_visible(chart_id) {
+                self.unhide_chart(chart_id, ctx);
+                self.place_in_grid(chart_id);
+            }
             self.focus_chart(chart_id);
             return AddChartOutcome {
                 chart_id,
@@ -201,6 +253,11 @@ impl ChartWorkspace {
             .find(|chart| chart.card.is_some_and(|shown| shown.same_card(&card)))
         {
             let chart_id = existing.id;
+            // A card a smaller preset hid comes back where the grid has room for it.
+            if !self.is_visible(chart_id) {
+                self.reveal_chart(chart_id);
+                self.place_in_grid(chart_id);
+            }
             self.focus_chart(chart_id);
             return AddChartOutcome {
                 chart_id,
@@ -246,11 +303,11 @@ impl ChartWorkspace {
 
     pub(in crate::workspace) fn resolved_focused_id(&self) -> Option<u64> {
         if let Some(id) = self.focused
-            && self.charts.iter().any(|chart| chart.id == id)
+            && self.is_visible(id)
         {
             return Some(id);
         }
-        self.charts.first().map(|chart| chart.id)
+        self.visible_charts().next().map(|chart| chart.id)
     }
 
     /// A chart on `symbol` that starts fetching, in the look the user chose for new charts (see
@@ -457,10 +514,121 @@ impl ChartWorkspace {
             self.focused = grid::neighbour(&self.columns, chart_id);
         }
         grid::remove(&mut self.columns, chart_id);
+        // A removal is for good; but the tab keeps showing a chart, so a hidden one comes back.
+        self.show_first_if_none_visible();
+        self.reconcile_focus();
         // The replay moves onto another chart's bars.
         if self.replay.steps_through(chart_id) {
             self.replay.rebase_on_new_bars(None);
             self.replay.forget_source_chart();
+        }
+    }
+
+    /// Takes the chart out of the grid but keeps it in the tab: a smaller preset has no place for
+    /// it. It is not drawn, focused, streamed or fetched until [`Self::unhide_chart`] shows it
+    /// again, and everything in the workspace that named it by id lets go of it.
+    pub(in crate::workspace) fn hide_chart(&mut self, chart_id: u64) {
+        let Some(index) = self.chart_index(chart_id) else {
+            return;
+        };
+        if self.charts[index].hidden {
+            return;
+        }
+        // The tab always shows one chart: the last one in the grid stays.
+        if self.visible_charts().count() <= 1 {
+            return;
+        }
+        let next_focus =
+            (self.focused == Some(chart_id)).then(|| grid::neighbour(&self.columns, chart_id));
+        // Everything that names the chart by id: panels, a question, a selection, the sheets.
+        self.sync_hub.forget(chart_id);
+        self.overlay_hub.forget_chart(chart_id);
+        self.script_setups.forget_chart(chart_id);
+        self.tools.forget_chart(chart_id);
+        self.history.forget_chart(chart_id);
+        if self.settings_chart == Some(chart_id) {
+            self.settings_chart = None;
+            self.settings_baseline = None;
+        }
+        if self.context.tree_chart == Some(chart_id) {
+            self.context.tree_chart = None;
+        }
+        if self.context.table_chart == Some(chart_id) {
+            self.context.table_chart = None;
+        }
+        if self.context.stats_chart == Some(chart_id) {
+            self.context.stats_chart = None;
+        }
+        if self.context.logs.chart == Some(chart_id) {
+            self.context.logs.chart = None;
+        }
+        if self
+            .selected_indicator
+            .is_some_and(|(chart, _)| chart == chart_id)
+        {
+            self.selected_indicator = None;
+        }
+        if self.removing_chart == Some(chart_id) {
+            self.removing_chart = None;
+        }
+        if self
+            .crosshair
+            .is_some_and(|crosshair| crosshair.owner_id == chart_id)
+        {
+            self.crosshair = None;
+        }
+        // Nothing is asked of the provider for it any more: the request still out is dropped.
+        let chart = &mut self.charts[index];
+        chart.hidden = true;
+        chart.inbox = None;
+        chart.older_inbox = None;
+        chart.loading = false;
+        chart.card_runtime = None;
+        grid::remove(&mut self.columns, chart_id);
+        if self.focused == Some(chart_id) {
+            self.focused = next_focus.flatten();
+        }
+        // The tab still shows a chart: hiding the one on its own would leave nothing.
+        self.show_first_if_none_visible();
+        self.reconcile_focus();
+        if self.replay.steps_through(chart_id) {
+            self.replay.rebase_on_new_bars(None);
+            self.replay.forget_source_chart();
+        }
+    }
+
+    /// Shows a chart a smaller preset hid: its candles are fetched again, as none arrived while it
+    /// was away. It goes into the grid with the preset that asks for it (or `place_in_grid`), not
+    /// here: the grid shape is the preset's to arrange.
+    pub(in crate::workspace) fn unhide_chart(&mut self, chart_id: u64, ctx: &egui::Context) {
+        let shared = self.shared_timeframe;
+        let Some(chart) = self.charts.iter_mut().find(|chart| chart.id == chart_id) else {
+            return;
+        };
+        if !chart.hidden {
+            return;
+        }
+        chart.hidden = false;
+        let timeframe = chart.timeframe_in(shared);
+        chart.fetch(timeframe, ctx);
+    }
+
+    /// Marks the chart as shown without asking for its candles: a card never fetches, and the
+    /// caller that shows it puts it in the grid.
+    fn reveal_chart(&mut self, chart_id: u64) {
+        if let Some(chart) = self
+            .charts
+            .iter_mut()
+            .find(|chart| chart.id == chart_id && chart.hidden)
+        {
+            chart.hidden = false;
+        }
+    }
+
+    /// A focus that points at a hidden or gone chart follows the grid.
+    fn reconcile_focus(&mut self) {
+        if self.focused.is_none_or(|id| !self.is_visible(id)) {
+            self.focused = self.resolved_focused_id();
         }
     }
 

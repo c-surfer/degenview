@@ -95,17 +95,15 @@ impl ChartWorkspace {
             can_redo: self.history.can_redo(),
             replay_open: self.replay.is_bar_visible(),
             can_replay: self
-                .charts
-                .iter()
+                .visible_charts()
                 .any(|chart| chart.is_market() && chart.source != DataSource::CoinMarketCap),
-            grid: (!self.charts.is_empty()).then(|| GridMenu {
+            grid: (self.chart_count() > 0).then(|| GridMenu {
                 current: self.current_preset(),
                 most: self.most_preset_charts(),
                 link: (self.market_charts() > 1).then(|| Linking {
                     sync: self.sync,
                     excluded: self
-                        .charts
-                        .iter()
+                        .visible_charts()
                         .filter(|chart| {
                             chart.is_market() && !chart.chart.takes_part_in_sync(chart.source)
                         })
@@ -153,7 +151,7 @@ impl ChartWorkspace {
                 ToolbarAction::SetChartType(chart_type) => {
                     self.set_focused_chart_type(chart_type);
                 }
-                ToolbarAction::ApplyPreset(preset) => self.pick_preset(preset, ctx),
+                ToolbarAction::ApplyPreset(preset) => self.apply_preset(preset, ctx),
                 ToolbarAction::SetSync(sync) => self.set_sync(sync, ctx),
                 ToolbarAction::OpenChartSettings => self.open_focused_chart_settings(),
                 ToolbarAction::ToggleReplay => self.toggle_replay(),

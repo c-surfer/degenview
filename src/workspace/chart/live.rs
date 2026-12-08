@@ -18,6 +18,11 @@ impl ChartWorkspace {
     pub fn update_market_data(&mut self, ctx: &egui::Context) {
         let shared = self.shared_timeframe;
         for chart in &mut self.charts {
+            // A chart a smaller preset hid is kept, not watched: nothing is asked of the
+            // provider for it, and no answer is read for it, until it is shown again.
+            if chart.hidden {
+                continue;
+            }
             let timeframe = chart.timeframe_in(shared);
             chart.receive_fetch(timeframe);
             chart.receive_older(timeframe);
@@ -91,7 +96,9 @@ impl ChartWorkspace {
         let charts = self
             .charts
             .iter()
-            .filter(|chart| chart.is_market() && chart.source == source && !chart.is_unlisted())
+            .filter(|chart| {
+                chart.is_market() && !chart.hidden && chart.source == source && !chart.is_unlisted()
+            })
             .filter_map(|chart| {
                 let instrument = InstrumentId::new(source, chart.symbol.as_str());
                 (instrument.listing() == listing).then(|| {
@@ -134,7 +141,8 @@ impl ChartWorkspace {
     ) -> impl Iterator<Item = &'a mut Chart> {
         let source = listing.source;
         charts.iter_mut().filter(move |chart| {
-            chart.source == source
+            !chart.hidden
+                && chart.source == source
                 && listing
                     .plan(chart.timeframe_in(shared))
                     .is_some_and(|plan| plan.base() == base)
@@ -327,6 +335,35 @@ mod tests {
 
     /// Hyperliquid closes the connection that subscribes to a name it does not list, and one
     /// connection carries every chart.
+    #[test]
+    fn a_hidden_chart_is_not_streamed_though_it_is_still_in_the_tab() {
+        let mut workspace = empty_workspace(1);
+        workspace.shared_timeframe = Timeframe::MINUTE_1;
+        for (id, symbol) in [(1, "BTCUSDT"), (2, "ETHUSDT")] {
+            workspace
+                .charts
+                .push(Chart::blank(id, symbol, DataSource::Binance));
+        }
+        let listing = InstrumentId::new(DataSource::Binance, "BTCUSDT").listing();
+        let names = |workspace: &ChartWorkspace| -> Vec<String> {
+            workspace
+                .wanted_feeds(listing)
+                .into_iter()
+                .flat_map(|(_, symbols)| symbols)
+                .map(|symbol| symbol.as_str().to_owned())
+                .collect()
+        };
+        assert_eq!(names(&workspace), ["BTCUSDT", "ETHUSDT"]);
+
+        workspace.hide_chart(2);
+        assert_eq!(workspace.charts.len(), 2, "kept, not deleted");
+        assert_eq!(names(&workspace), ["BTCUSDT"]);
+
+        // Shown again, it is streamed as before.
+        workspace.unhide_chart(2, &egui::Context::default());
+        assert_eq!(names(&workspace), ["BTCUSDT", "ETHUSDT"]);
+    }
+
     #[test]
     fn a_market_the_source_does_not_list_is_not_streamed() {
         let mut workspace = empty_workspace(1);

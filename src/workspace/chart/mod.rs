@@ -100,6 +100,10 @@ pub(super) struct Chart {
     /// The card's own price demand and feeds, made the first frame it is drawn with an app that
     /// has portfolios (`ChartWorkspace::set_card_env`). Dropping it releases the demand.
     pub(super) card_runtime: Option<CardRuntime>,
+    /// The chart is kept in the tab but not shown in the grid: a smaller preset hid it instead of
+    /// deleting it, and a larger one brings it back. A hidden chart is in no column, fetches no
+    /// candles, streams no live bar and runs no script until it is shown again.
+    pub(super) hidden: bool,
 }
 
 /// The market a chart shows, as undo puts it back: what names it and how it is titled, never the
@@ -191,6 +195,7 @@ impl Chart {
             image_url: None,
             card: None,
             card_runtime: None,
+            hidden: false,
         }
     }
 
@@ -376,6 +381,7 @@ impl Chart {
             card: self.card,
             overlays: self.overlays.clone(),
             legend_collapsed: self.chart.legend_collapsed(),
+            hidden: self.hidden,
         }
     }
 
@@ -388,12 +394,17 @@ impl Chart {
         let scale_mode = saved.price_scale_mode();
         let mut chart = Self::blank(saved.id, saved.symbol, saved.source);
         chart.card = saved.card;
+        chart.hidden = saved.hidden;
         chart.chart.set_title(saved.title);
         chart.pm_series = saved.pm_series;
         chart.overlays = saved.overlays;
         chart.image_url = saved.image_url;
         chart.own_timeframe = saved.timeframe;
-        chart.fetch(saved.timeframe.unwrap_or(timeframe), ctx);
+        // A chart a smaller preset hid is kept for a larger one, not watched: it fetches nothing
+        // until it is shown again, which asks for its candles then.
+        if !chart.hidden {
+            chart.fetch(saved.timeframe.unwrap_or(timeframe), ctx);
+        }
         chart.scale_mode = scale_mode;
         chart.chart.set_y_zoom(saved.y_zoom);
         chart.chart.set_appearance(saved.appearance);
@@ -407,7 +418,9 @@ impl Chart {
     }
 
     pub(super) fn fetch(&mut self, timeframe: Timeframe, ctx: &egui::Context) {
-        if !self.is_market() {
+        // A hidden chart is kept in the tab, not watched: nothing is asked of the provider for
+        // it, whatever asked (a restore, a timeframe change, a market change).
+        if !self.is_market() || self.hidden {
             return;
         }
         let (sender, receiver) = mpsc::channel();
@@ -527,6 +540,7 @@ impl Chart {
     /// change. The market and the timeframe are fetched when they change, whatever this says.
     pub(super) fn refresh_due(&self) -> bool {
         self.is_market()
+            && !self.hidden
             && self.inbox.is_none()
             && self.last_fetch.elapsed() >= self.refresh_after(crate::clock::now_ms())
             && !self
@@ -599,7 +613,7 @@ impl Chart {
         replay_cut: Option<i64>,
         ctx: &egui::Context,
     ) {
-        if !self.is_market() || !self.pm_series.is_empty() {
+        if !self.is_market() || self.hidden || !self.pm_series.is_empty() {
             return;
         }
         let Some(end) = market::history::page_end(&self.candles) else {
@@ -1212,6 +1226,7 @@ mod tests {
             image_url: Some("https://img/fed.png".into()),
             overlays: Default::default(),
             legend_collapsed: false,
+            hidden: false,
         };
         let encoded = serde_json::to_value(&saved).expect("serialize");
         assert_eq!(encoded["pm_series"][0]["tokenID"], "111");

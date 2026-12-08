@@ -7,7 +7,7 @@ use crate::ui::kit;
 use crate::ui::theme;
 use crate::ui::workspace::link_charts;
 use degenview_chart_core::grid;
-use eframe::egui::{self, Color32, Rect, Response, Sense, Stroke, Ui, Vec2, vec2};
+use eframe::egui::{self, Color32, Rect, Response, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 /// The room between the two columns, with the rule down its middle.
 const DIVIDER: f32 = 11.0;
@@ -135,20 +135,80 @@ fn preset_gap(height: f32) -> f32 {
     (free / (rows - 1.0)).max(0.0)
 }
 
-/// A preset's shape in a menu row's icon slot: the frame, its columns and each column's cards.
+/// A preset's shape in a menu row's icon slot: a rounded hairline frame with one filled card for
+/// each chart of the preset, the cards one gap in from the frame and from each other.
+///
+/// Every edge is measured on the screen's own pixel grid, so the frame keeps its one point of width
+/// (two device pixels on a doubled screen) and no line smears across two.
 fn preset_glyph(painter: &egui::Painter, rect: Rect, preset: grid::Preset, color: Color32) {
-    let stroke = Stroke::new(1.0, color);
-    painter.rect_stroke(rect, 2.0, stroke, egui::StrokeKind::Inside);
-    let columns = grid::spans(rect.width(), &preset.column_shares());
-    for (&(from, to), &rows) in columns.iter().zip(preset.rows()) {
-        let (left, right) = (rect.left() + from, rect.left() + to);
-        if from > 0.0 {
-            painter.vline(left, rect.y_range(), stroke);
-        }
-        for &(top, _) in grid::spans(rect.height(), &vec![1; rows]).iter().skip(1) {
-            painter.hline(left..=right, rect.top() + top, stroke);
+    /// The frame's hairline, and the room kept between it and the cards and between two cards.
+    const HAIRLINE: f32 = 1.0;
+    const GAP: f32 = 1.0;
+
+    let scale = painter.ctx().pixels_per_point();
+    let px = |at: f32| (at * scale).round() as i32;
+    let point = |at: i32| at as f32 / scale;
+    let (hairline, gap) = (px(HAIRLINE).max(1), px(GAP).max(1));
+    let frame = Rect::from_min_max(
+        pos2(point(px(rect.left())), point(px(rect.top()))),
+        pos2(point(px(rect.right())), point(px(rect.bottom()))),
+    );
+    painter.rect_stroke(
+        frame,
+        2.0,
+        Stroke::new(HAIRLINE, color),
+        egui::StrokeKind::Inside,
+    );
+    let (left, top) = (
+        px(frame.left()) + hairline + gap,
+        px(frame.top()) + hairline + gap,
+    );
+    let (right, bottom) = (
+        px(frame.right()) - hairline - gap,
+        px(frame.bottom()) - hairline - gap,
+    );
+    // The cards are the shape's share of the room left inside the frame; the faint ink leaves the
+    // frame, and so the preset's outline, the stronger mark.
+    let ink = color.gamma_multiply(0.72);
+    let cards = split(left, right, &preset.column_shares(), gap);
+    for (column, (across, across_end)) in cards.into_iter().enumerate() {
+        let heights = vec![1; preset.rows()[column]];
+        for (down, down_end) in split(top, bottom, &heights, gap) {
+            if across_end > across && down_end > down {
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        pos2(point(across), point(down)),
+                        pos2(point(across_end), point(down_end)),
+                    ),
+                    0.0,
+                    ink,
+                );
+            }
         }
     }
+}
+
+/// `shares` runs from `from` to `to`, `gap` pixels apart, each edge on a whole pixel: the runs meet
+/// the pixel grid exactly instead of landing between two of its lines.
+fn split(from: i32, to: i32, shares: &[u32], gap: i32) -> Vec<(i32, i32)> {
+    let count = shares.len() as i32;
+    let total: u64 = shares.iter().map(|&share| u64::from(share.max(1))).sum();
+    let room = to - from - gap * (count - 1);
+    if count == 0 || total == 0 || room < count {
+        return Vec::new();
+    }
+    let at = |cum: u64| from + (f64::from(room) * cum as f64 / total as f64).round() as i32;
+    let mut before = 0;
+    shares
+        .iter()
+        .enumerate()
+        .map(|(index, &share)| {
+            let start = before;
+            before += u64::from(share.max(1));
+            let edge = gap * index as i32;
+            (at(start) + edge, at(before) + edge)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -307,5 +367,110 @@ mod tests {
         let last = rig.at("6 charts").expect("the last preset");
         assert!((first.y - heading.y).abs() <= 4.0, "{first:?} {heading:?}");
         assert!((last.y - note.y).abs() <= 8.0, "{last:?} {note:?}");
+    }
+
+    /// A frame large enough to hold a glyph, at the scale the context is set to.
+    fn screen_frame() -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(240.0, 200.0))),
+            ..Default::default()
+        }
+    }
+
+    /// What one preset's glyph painted in one frame: each rectangle's shape, its stroke and fill.
+    fn glyph_shapes(
+        ctx: &egui::Context,
+        slot: Rect,
+        preset: grid::Preset,
+    ) -> Vec<(Rect, Stroke, Color32)> {
+        let mut output = ctx.run_ui(screen_frame(), |ui| {
+            preset_glyph(ui.painter(), slot, preset, Color32::WHITE);
+        });
+        output.textures_delta.clear();
+        output
+            .shapes
+            .into_iter()
+            .filter_map(|clipped| match clipped.shape {
+                Shape::Rect(shape) => Some((shape.rect, shape.stroke, shape.fill)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_preset_glyphs_keep_to_their_slot_on_the_pixel_grid() {
+        // A slot whose origin sits between the pixels, so the glyph has to snap its edges.
+        let slot = Rect::from_min_size(pos2(10.25, 10.5), Vec2::splat(12.0));
+        for pixels_per_point in [1.5, 2.0] {
+            let ctx = egui::Context::default();
+            ctx.set_pixels_per_point(pixels_per_point);
+            // The scale takes hold at the start of the next pass.
+            let mut frame = ctx.run_ui(screen_frame(), |_| {});
+            frame.textures_delta.clear();
+            let scale = ctx.pixels_per_point();
+            assert!(
+                (scale - pixels_per_point).abs() < 1e-6,
+                "drawn at {scale} pixels per point"
+            );
+            let on_grid = |at: f32| ((at * scale).round() - at * scale).abs() < 1e-3;
+            for preset in grid::PRESETS {
+                let shapes = glyph_shapes(&ctx, slot, preset);
+                let (mut frame, mut cards) = (None, Vec::new());
+                for (rect, stroke, fill) in shapes {
+                    for at in [rect.min.x, rect.min.y, rect.max.x, rect.max.y] {
+                        assert!(
+                            on_grid(at),
+                            "{scale}: {rect:?} of {} charts sits between the pixels",
+                            preset.charts()
+                        );
+                    }
+                    if stroke.width > 0.0 {
+                        assert!(
+                            frame.replace((rect, stroke.width)).is_none(),
+                            "{scale}: {} charts have one frame",
+                            preset.charts()
+                        );
+                    } else if fill.a() > 0 {
+                        cards.push(rect);
+                    }
+                }
+                let (frame, stroke) = frame.expect("every preset is drawn inside a frame");
+                assert_eq!(
+                    cards.len(),
+                    preset.charts(),
+                    "{scale}: a card per chart in {:?}",
+                    preset.rows()
+                );
+                // Snapping rounds outwards by under half a device pixel at most.
+                assert!(
+                    slot.expand(0.5 / scale).contains_rect(frame),
+                    "{scale}: {frame:?} leaves {slot:?}"
+                );
+                let inner = frame.shrink(stroke);
+                for card in &cards {
+                    assert!(
+                        card.width() > 0.0 && card.height() > 0.0,
+                        "{scale}: {card:?} is not a card"
+                    );
+                    assert!(
+                        inner.contains_rect(*card),
+                        "{scale}: {card:?} crosses the frame at {inner:?}"
+                    );
+                }
+                // Neighbours keep a whole device pixel between them.
+                let apart = |one: f32, other: f32| ((one - other) * scale).abs() >= 1.0 - 1e-3;
+                for (index, one) in cards.iter().enumerate() {
+                    for other in &cards[index + 1..] {
+                        assert!(
+                            apart(one.max.x, other.min.x)
+                                || apart(other.max.x, one.min.x)
+                                || apart(one.max.y, other.min.y)
+                                || apart(other.max.y, one.min.y),
+                            "{scale}: {one:?} and {other:?} touch"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

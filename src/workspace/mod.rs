@@ -307,8 +307,6 @@ pub struct ChartWorkspace {
     tools: DrawingTools,
     /// The chart a header ✕ asked to remove, awaiting confirmation.
     removing_chart: Option<u64>,
-    /// A grid preset that closes charts; waiting for the confirmation.
-    applying_preset: Option<degenview_chart_core::grid::Preset>,
     settings_state: ChartSettingsState,
     crosshair: Option<CrosshairInfo>,
     /// Drawing, indicator, market and view edits as undoable steps.
@@ -461,7 +459,6 @@ impl ChartWorkspace {
             overlay_popover: None,
             tools: DrawingTools::default(),
             removing_chart: None,
-            applying_preset: None,
             settings_state: ChartSettingsState::default(),
             crosshair: None,
             history: UndoHistory::default(),
@@ -606,14 +603,13 @@ impl ChartWorkspace {
             .collect();
         workspace.reserve_ids(next_id.checked_sub(1));
         workspace.reserve_ids(chart_ids.iter().copied().chain(alerted));
-        workspace.columns = resolved_columns(Some(&columns), &chart_ids, &mut workspace.next_id);
+        // Charts a smaller preset hid stay in the tab, out of the grid, until a larger one shows
+        // them; a layout with none shown opens the first.
+        workspace.columns = workspace.resolved_visible_columns(Some(&columns));
         // Rows from before columns carried their sizes kept them in weights of their own.
         crate::model::adopt_legacy_weights(&mut workspace.columns, &column_weights, &row_weights);
-        if workspace
-            .focused
-            .is_none_or(|id| !workspace.charts.iter().any(|c| c.id == id))
-        {
-            workspace.focused = workspace.charts.first().map(|chart| chart.id);
+        if workspace.focused.is_none_or(|id| !workspace.is_visible(id)) {
+            workspace.focused = workspace.resolved_focused_id();
         }
         workspace.restore_baseline(unsaved);
         workspace.shared = drawing::shared::SharedDrawings::with_unsaved(shared);
@@ -886,9 +882,6 @@ impl ChartWorkspace {
         }
         if let Some(chart_id) = self.removing_chart {
             self.confirm_chart_removal(&ctx, chart_id);
-        }
-        if let Some(preset) = self.applying_preset {
-            self.confirm_preset(&ctx, preset);
         }
         self.show_setup_dialog(&ctx);
         actions.extend(self.show_alert_editor(&ctx));
@@ -1232,6 +1225,7 @@ mod tests {
                     card: None,
                     overlays: Default::default(),
                     legend_collapsed: false,
+                    hidden: false,
                 },
                 PersistedChart {
                     timeframe: None,
@@ -1278,6 +1272,7 @@ mod tests {
                     card: None,
                     overlays: Default::default(),
                     legend_collapsed: false,
+                    hidden: false,
                 },
             ],
             columns: vec![ChartColumn::new(10, vec![1]), ChartColumn::new(11, vec![2])],

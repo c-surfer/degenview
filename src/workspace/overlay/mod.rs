@@ -559,7 +559,8 @@ impl super::ChartWorkspace {
     pub(super) fn tick_overlays(&mut self, ctx: &egui::Context) {
         let shared = self.shared_timeframe;
         for chart in &self.charts {
-            if chart.is_market() {
+            // A hidden chart's compared markets are not fetched either: nothing shows them.
+            if chart.is_market() && !chart.hidden {
                 let first = chart.candles.first().map(|candle| candle.open_time);
                 self.overlay_hub.sync_chart(
                     chart.id,

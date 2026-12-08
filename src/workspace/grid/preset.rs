@@ -1,22 +1,25 @@
-//! Bringing the tab's charts into one of the grid's named shapes: which charts stay, which go (once
-//! confirmed) and which are copied to fill the places left. The shapes and the choice of charts are
+//! Bringing the tab's charts into one of the grid's named shapes: which charts stay, which are
+//! hidden away and which are shown or copied to fill the places left. A smaller shape keeps the
+//! charts it has no place for in the tab (they come back with a larger one), so a preset never
+//! deletes anything: only the cross on a card does. The shapes and the choice of charts are
 //! `degenview_chart_core::grid`'s.
 
-use crate::i18n::{tr, tr_n};
 use crate::workspace::ChartWorkspace;
 use degenview_chart_core::grid::{PRESETS, Preset};
 use eframe::egui;
 
 impl ChartWorkspace {
-    /// The preset the grid is in, if it is in one.
+    /// The preset the grid is in, if it is in one. The charts a smaller preset hid are not in the
+    /// grid, so a tab showing one chart is in the one-chart preset however many it keeps.
     pub(in crate::workspace) fn current_preset(&self) -> Option<Preset> {
         PRESETS
             .into_iter()
             .find(|preset| preset.matches(&self.columns))
     }
 
-    /// The most charts a preset can ask for here: short of charts, it copies one, and a tab of
-    /// cards and gauges alone has none to copy.
+    /// The most charts a preset can ask for here: the ones the grid shows, the ones a smaller
+    /// preset hid (they can be shown again), and a chart to copy for the rest when there is one.
+    /// A tab of cards and gauges alone has none to copy.
     pub(in crate::workspace) fn most_preset_charts(&self) -> usize {
         match self.preset_source() {
             Some(_) => usize::MAX,
@@ -24,12 +27,12 @@ impl ChartWorkspace {
         }
     }
 
-    /// The chart copied into places no chart is there to take.
+    /// The chart copied into places no chart is there to take: the focused one, else the first
+    /// the grid shows.
     fn preset_source(&self) -> Option<u64> {
         let focused = self.resolved_focused_id();
         let market = |id: Option<u64>| {
-            self.charts
-                .iter()
+            self.visible_charts()
                 .find(|chart| chart.can_copy() && id.is_none_or(|id| chart.id == id))
                 .map(|chart| chart.id)
         };
@@ -38,75 +41,37 @@ impl ChartWorkspace {
             .or_else(|| market(None))
     }
 
-    /// Takes a preset picked in the toolbar. One that closes charts asks first: a closed chart
-    /// cannot be undone.
-    pub(in crate::workspace) fn pick_preset(&mut self, preset: Preset, ctx: &egui::Context) {
+    /// Brings the grid into `preset`. Charts it has no place for are hidden, not deleted: they
+    /// stay in the tab, dark, until a larger preset has a place for them. Places no chart fills
+    /// are given to the charts a smaller preset hid, in the order they are kept, and only then to
+    /// copies of one shown chart.
+    pub(in crate::workspace) fn apply_preset(&mut self, preset: Preset, ctx: &egui::Context) {
+        // The shape it is in moves nothing, and a shape the tab has too few charts for (and none
+        // to copy) is not one it can be brought into.
         if preset.matches(&self.columns) || preset.charts() > self.most_preset_charts() {
             return;
         }
-        if preset
-            .plan(&self.columns, self.resolved_focused_id())
-            .close
-            .is_empty()
-        {
-            self.apply_preset(preset, ctx);
-        } else {
-            self.applying_preset = Some(preset);
-        }
-    }
-
-    pub(in crate::workspace) fn confirm_preset(&mut self, ctx: &egui::Context, preset: Preset) {
-        let closing = preset.plan(&self.columns, self.resolved_focused_id()).close;
-        if closing.is_empty() {
-            // The charts it would have closed are gone already.
-            self.applying_preset = None;
-            return;
-        }
-        let names: Vec<String> = closing
-            .iter()
-            .filter_map(|id| self.charts.iter().find(|chart| chart.id == *id))
-            .map(|chart| chart.display_title())
-            .collect();
-        let title = tr_n!(
-            names.len(),
-            "Remove {count} chart?",
-            "Remove {count} charts?"
-        );
-        let message = tr!(
-            "These leave this tab: {charts}. You can add them again from the symbol search.",
-            charts = names.join(", ")
-        );
-        let result = crate::ui::kit::confirm(
-            ctx,
-            egui::Id::unique("grid-preset"),
-            &crate::ui::kit::Confirm {
-                icon: crate::ui::icons::Icon::Trash,
-                title: &title,
-                message: &message,
-                destructive: tr!("Remove"),
-            },
-        );
-        if result == Some(crate::ui::kit::ConfirmOutcome::Confirmed) {
-            self.apply_preset(preset, ctx);
-        }
-        if result.is_some() {
-            self.applying_preset = None;
-        }
-    }
-
-    pub(in crate::workspace) fn apply_preset(&mut self, preset: Preset, ctx: &egui::Context) {
-        let source = self.preset_source();
         let plan = preset.plan(&self.columns, self.resolved_focused_id());
-        // Phase 2 (fork): instead of deleting the charts a preset has no place for, keep them in
-        // the tab and hide them (they come back when a larger preset is picked). Until then the
-        // author's behaviour stands: the extra charts are removed after `confirm_preset`, and a
-        // chart removed this way is gone for good (`Remove chart` deletes the same way).
         for chart in plan.close {
-            self.remove_chart(chart);
+            self.hide_chart(chart);
         }
         let mut charts = plan.keep;
-        if let Some(source) = source {
-            charts.extend((0..plan.missing).filter_map(|_| self.copy_chart(source, ctx)));
+        if plan.missing > 0 {
+            // The charts a smaller preset hid come back before any is copied.
+            let hidden: Vec<u64> = self
+                .charts
+                .iter()
+                .filter(|chart| chart.hidden)
+                .map(|chart| chart.id)
+                .collect();
+            for chart in hidden.into_iter().take(plan.missing) {
+                self.unhide_chart(chart, ctx);
+                charts.push(chart);
+            }
+        }
+        let missing = preset.charts().saturating_sub(charts.len());
+        if let Some(source) = self.preset_source() {
+            charts.extend((0..missing).filter_map(|_| self.copy_chart(source, ctx)));
         }
         self.columns = preset.arrange(&charts, &mut self.next_id);
         self.follow_shared_drawings();

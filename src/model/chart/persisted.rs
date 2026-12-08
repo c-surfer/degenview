@@ -66,6 +66,12 @@ pub struct PersistedChart {
     /// The indicator legend's rows are folded away. Left out of the row while they are not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub legend_collapsed: bool,
+    /// The chart is kept in the tab but not shown in the grid: a smaller preset hid it rather
+    /// than deleting it, and a larger one brings it back. A hidden chart fetches nothing and runs
+    /// nothing. Left out of the row while the chart is shown, so an older build reads it as shown
+    /// and a layout that hid none is byte-for-byte what it writes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 impl PersistedChart {
@@ -135,6 +141,7 @@ mod tests {
             card: None,
             overlays: Default::default(),
             legend_collapsed: false,
+            hidden: false,
         }
     }
 
@@ -469,5 +476,21 @@ mod tests {
         // sync sees no difference.
         let row = serde_json::to_value(chart()).unwrap();
         assert!(!row.as_object().unwrap().contains_key("overlays"));
+    }
+
+    #[test]
+    fn a_hidden_chart_is_written_and_an_old_row_reads_as_shown() {
+        let mut saved = chart();
+        saved.hidden = true;
+        let encoded = serde_json::to_value(&saved).unwrap();
+        assert_eq!(encoded["hidden"], true);
+        let decoded: PersistedChart = serde_json::from_value(encoded).unwrap();
+        assert!(decoded.hidden);
+
+        // A row from a build that had no hiding has no key, and a shown chart writes none.
+        let shown = serde_json::to_value(chart()).unwrap();
+        assert!(!shown.as_object().unwrap().contains_key("hidden"));
+        let restored: PersistedChart = serde_json::from_value(shown).unwrap();
+        assert!(!restored.hidden);
     }
 }

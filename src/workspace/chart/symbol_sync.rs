@@ -11,9 +11,10 @@ use degenview_market_core::{DataSource, InstrumentId};
 use eframe::egui;
 
 impl Chart {
-    /// Whether the chart takes part in linked symbols.
+    /// Whether the chart takes part in linked symbols. A hidden chart is not shown, so it neither
+    /// leads nor follows until it is back in the grid.
     pub(in crate::workspace) fn shares_symbol(&self) -> bool {
-        self.is_market() && self.source != DataSource::CoinMarketCap
+        self.is_market() && !self.hidden && self.source != DataSource::CoinMarketCap
     }
 
     /// Whether the chart shows `market`, with the same choices of a prediction market.

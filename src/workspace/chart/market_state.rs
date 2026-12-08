@@ -20,6 +20,7 @@ impl ChartWorkspace {
         for chart in &mut self.charts {
             chart.said_open = false;
             if !chart.is_market()
+                || chart.hidden
                 || !chart.source.counts_down_only_while_said_open()
                 || !chart.chart.appearance().canvas.bar_countdown
             {

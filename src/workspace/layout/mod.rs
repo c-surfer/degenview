@@ -124,6 +124,7 @@ impl ChartWorkspace {
                         chart.indicators,
                         chart.chart.pine_instances(),
                     )),
+                    hidden: chart.hidden,
                 })
                 .collect(),
             columns: self
@@ -490,7 +491,6 @@ impl ChartWorkspace {
         self.script_popover = None;
         self.overlay_popover = None;
         self.removing_chart = None;
-        self.applying_preset = None;
         self.grid_resize = None;
     }
 
@@ -504,14 +504,15 @@ impl ChartWorkspace {
         self.shared_timeframe = view.timeframe;
         let chart_ids: Vec<u64> = self.charts.iter().map(|chart| chart.id).collect();
         self.reserve_ids(chart_ids.iter().copied());
-        self.columns = grid::resolved(view.columns.as_deref(), &chart_ids, &mut self.next_id);
+        // Charts the layout kept hidden stay in the tab, out of the grid.
+        self.columns = self.resolved_visible_columns(view.columns.as_deref());
         // Layouts from before columns carried their sizes kept them in weights of their own.
         crate::model::adopt_legacy_weights(
             &mut self.columns,
             view.column_weights.as_deref().unwrap_or_default(),
             view.row_weights.as_ref().unwrap_or(&Default::default()),
         );
-        self.focused = self.charts.first().map(|chart| chart.id);
+        self.focused = self.visible_chart_ids().first().copied();
         self.replay.forget_source_chart();
         // The saved charts already carry the timeframes that go with these settings.
         self.sync = view.sync;

@@ -14312,12 +14312,6 @@ msgstr ""
 msgid "Remove {chart}?"
 msgstr ""
 
-#: src/workspace/grid/preset.rs
-msgid "Remove {count} chart?"
-msgid_plural "Remove {count} charts?"
-msgstr[0] ""
-msgstr[1] ""
-
 #: src/model/chart/context/mod.rs
 msgid "Remove {count} drawing"
 msgid_plural "Remove {count} drawings"
@@ -18679,11 +18673,6 @@ msgstr ""
 
 #: src/ui/portfolio/tab/mod.rs
 msgid "These Transactions Can't Be Valued"
-msgstr ""
-
-#: src/workspace/grid/preset.rs
-msgid ""
-"These leave this tab: {charts}. You can add them again from the symbol search."
 msgstr ""
 
 #: src/ui/settings/sync.rs

@@ -173,7 +173,10 @@ impl ChartWorkspace {
         self.charts
             .iter()
             .enumerate()
-            .filter(|(_, chart)| chart.is_market() && chart.chart.body_rect().is_positive())
+            .filter(|(_, chart)| {
+                // A hidden chart is not drawn, so the place it last had is stale.
+                chart.is_market() && !chart.hidden && chart.chart.body_rect().is_positive()
+            })
             .map(|(index, chart)| Region {
                 index,
                 body: chart.chart.body_rect(),
@@ -338,7 +341,8 @@ impl ChartWorkspace {
         chart_id: u64,
     ) -> Result<Capture, CaptureError> {
         let index = self.chart_index(chart_id).ok_or(CaptureError::NoChart)?;
-        if !self.charts[index].is_market() {
+        // A hidden chart is not drawn, so the place it last had is stale and it is no picture.
+        if !self.charts[index].is_market() || self.charts[index].hidden {
             return Err(CaptureError::NoMarketChart);
         }
         self.freeze_chart(ctx, index, None).map(Capture::Single)

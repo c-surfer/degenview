@@ -22407,15 +22407,6 @@ msgstr "复制图表"
 msgid "Remove chart"
 msgstr "移除图表"
 
-#: src/workspace/grid/preset.rs
-msgid "These leave this tab: {charts}. You can add them again from the symbol search."
-msgstr "以下图表将从此标签页移除：{charts}。你可以通过标的搜索重新添加。"
-
-#: src/workspace/grid/preset.rs
-msgid "Remove {count} chart?"
-msgid_plural "Remove {count} charts?"
-msgstr[0] "移除 {count} 个图表？"
-
 #: src/ui/workspace/link_charts.rs
 msgid "Sync symbol"
 msgstr "同步标的"

@@ -173,7 +173,7 @@ impl ChartWorkspace {
         let Some(index) = self.chart_index(chart_id) else {
             return;
         };
-        if !self.charts[index].is_market() {
+        if !self.charts[index].is_market() || self.charts[index].hidden {
             self.say("This chart cannot be saved as an image.", true);
             return;
         }
@@ -297,7 +297,7 @@ impl ChartWorkspace {
     ) -> Result<(PngReceiver, SnapshotDimensions), CaptureError> {
         if !self
             .chart_index(chart_id)
-            .is_some_and(|index| self.charts[index].is_market())
+            .is_some_and(|index| self.charts[index].is_market() && !self.charts[index].hidden)
         {
             return Err(CaptureError::NoMarketChart);
         }

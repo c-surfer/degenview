@@ -9049,7 +9049,7 @@ msgstr "Связать вкладки"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Link charts"
-msgstr "Связывание графиков"
+msgstr "Синхронизация"
 
 #: src/ui/window/tab_bar/mod.rs
 msgid "Linked tab: {color} ({synced})"
@@ -18744,7 +18744,7 @@ msgstr "Вертикальная линия"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Vertical scales remain independent."
-msgstr "Вертикальные ценовые шкалы остаются независимыми."
+msgstr "Шкалы цен отдельно"
 
 #: src/pine_studio/menu_bar/mod.rs
 msgid "View"
@@ -24352,17 +24352,6 @@ msgstr "Дублировать график"
 #: src/model/chart/context/mod.rs
 msgid "Remove chart"
 msgstr "Удалить график"
-
-#: src/workspace/grid/preset.rs
-msgid "These leave this tab: {charts}. You can add them again from the symbol search."
-msgstr "Эти графики покинут вкладку: {charts}. Их можно снова добавить через поиск символов."
-
-#: src/workspace/grid/preset.rs
-msgid "Remove {count} chart?"
-msgid_plural "Remove {count} charts?"
-msgstr[0] "Удалить {count} график?"
-msgstr[1] "Удалить {count} графика?"
-msgstr[2] "Удалить {count} графиков?"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Sync symbol"

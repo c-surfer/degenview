@@ -13288,12 +13288,6 @@ msgstr "वॉच हटाएँ"
 msgid "Remove {chart}?"
 msgstr "{chart} हटाएँ?"
 
-#: src/workspace/grid/preset.rs
-msgid "Remove {count} chart?"
-msgid_plural "Remove {count} charts?"
-msgstr[0] "{count} चार्ट हटाएँ?"
-msgstr[1] "{count} चार्ट हटाएँ?"
-
 #: src/model/chart/context/mod.rs
 msgid "Remove {count} drawing"
 msgid_plural "Remove {count} drawings"
@@ -17360,10 +17354,6 @@ msgstr "खर्च करने के लिए कुछ नहीं है
 #: src/ui/portfolio/tab/mod.rs
 msgid "These Transactions Can't Be Valued"
 msgstr "इन लेन-देन की वैल्यू नहीं निकाली जा सकती"
-
-#: src/workspace/grid/preset.rs
-msgid "These leave this tab: {charts}. You can add them again from the symbol search."
-msgstr "ये इस टैब से हट जाएँगे: {charts}। आप इन्हें सिंबल खोज से दोबारा जोड़ सकते हैं।"
 
 #: src/ui/settings/sync.rs
 msgid "These would have left a portfolio with more sold than bought, so they wait until the missing transactions arrive."

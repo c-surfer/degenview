@@ -22679,16 +22679,6 @@ msgstr "Chart duplizieren"
 msgid "Remove chart"
 msgstr "Chart entfernen"
 
-#: src/workspace/grid/preset.rs
-msgid "These leave this tab: {charts}. You can add them again from the symbol search."
-msgstr "Diese verlassen diesen Tab: {charts}. Du kannst sie über die Symbolsuche wieder hinzufügen."
-
-#: src/workspace/grid/preset.rs
-msgid "Remove {count} chart?"
-msgid_plural "Remove {count} charts?"
-msgstr[0] "{count} Chart entfernen?"
-msgstr[1] "{count} Charts entfernen?"
-
 #: src/ui/workspace/link_charts.rs
 msgid "Sync symbol"
 msgstr "Symbol synchronisieren"

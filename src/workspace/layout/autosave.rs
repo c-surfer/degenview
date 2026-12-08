@@ -128,6 +128,7 @@ mod tests {
                 card: None,
                 overlays: Default::default(),
                 studies: None,
+                hidden: false,
             }],
             columns: vec![vec![1]],
             sizes: Vec::new(),

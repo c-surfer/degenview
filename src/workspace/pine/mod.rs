@@ -424,7 +424,7 @@ impl ChartWorkspace {
     pub fn pine_datasets(&self) -> Vec<(ChartKey, String, String)> {
         self.charts
             .iter()
-            .filter(|chart| chart.is_market())
+            .filter(|chart| chart.is_market() && !chart.hidden)
             .map(|chart| {
                 (
                     self.chart_key(chart.id),
@@ -446,7 +446,7 @@ impl ChartWorkspace {
             .map_or(0, |elapsed| elapsed.as_millis() as i64);
         self.charts
             .iter()
-            .filter(|chart| chart.is_market())
+            .filter(|chart| chart.is_market() && !chart.hidden)
             .map(|chart| {
                 let (bars, run) = ChartRun::feed(
                     chart.chart.construction(chart.source),

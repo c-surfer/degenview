@@ -77,7 +77,7 @@ impl ChartWorkspace {
         paper_host: &mut PaperHost,
         window: egui::Rect,
     ) {
-        if self.charts.is_empty() {
+        if self.chart_count() == 0 {
             egui::Frame::new()
                 .inner_margin(egui::Margin::same(10))
                 .show(ui, |ui| self.show_empty_state(ui));
@@ -100,7 +100,7 @@ impl ChartWorkspace {
             .map(|(index, chart)| (chart.id, index))
             .collect();
         let focused = self.focused;
-        let multi = self.charts.len() > 1;
+        let multi = self.chart_count() > 1;
         let crosshair = self.crosshair;
         let mut crosshair_update: Option<CrosshairInfo> = None;
         let mut hover_update: Option<(u64, crate::model::Anchor)> = None;
@@ -136,7 +136,7 @@ impl ChartWorkspace {
             .map(|range| (range.from_ms, range.to_ms));
         let mut logs_picked: Option<(i64, i64)> = None;
         let shared_timeframe = self.shared_timeframe;
-        let closable = self.charts.len() > 1;
+        let closable = self.chart_count() > 1;
         let replay_active = self.replay.is_active();
         let mut replay_picked: Option<(u64, i64)> = None;
         // Linked navigation needs another chart to follow.
@@ -730,7 +730,7 @@ impl ChartWorkspace {
         if deselect_indicator {
             self.selected_indicator = None;
         }
-        let setup_charts: Vec<u64> = self.charts.iter().map(|chart| chart.id).collect();
+        let setup_charts: Vec<u64> = self.visible_chart_ids();
         for chart_id in setup_charts {
             self.apply_setup_events(chart_id);
             self.apply_point_moves(chart_id);

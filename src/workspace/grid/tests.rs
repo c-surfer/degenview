@@ -190,9 +190,8 @@ fn a_preset_with_places_to_spare_copies_the_focused_chart() {
     let mut rig = Rig::new(&["BTCUSDT", "ETHUSDT"]);
     rig.workspace.focus_chart(rig.ids[1]);
     let ctx = rig.ctx.clone();
-    rig.workspace.pick_preset(PRESETS[3], &ctx);
+    rig.workspace.apply_preset(PRESETS[3], &ctx);
 
-    assert!(rig.workspace.applying_preset.is_none(), "nothing to ask");
     assert_eq!(
         symbols(&rig.workspace),
         ["ETHUSDT", "BTCUSDT", "ETHUSDT", "ETHUSDT"]
@@ -202,16 +201,48 @@ fn a_preset_with_places_to_spare_copies_the_focused_chart() {
 }
 
 #[test]
-fn a_preset_that_removes_charts_waits_to_be_confirmed() {
-    let mut rig = Rig::new(&["BTCUSDT", "ETHUSDT", "SOLUSDT"]);
-    rig.workspace.focus_chart(rig.ids[2]);
+fn a_smaller_preset_hides_the_charts_it_has_no_place_for_and_a_larger_one_brings_them_back() {
+    let mut rig = Rig::new(&[
+        "BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "ADAUSDT", "DOGEUSDT",
+    ]);
     let ctx = rig.ctx.clone();
-    rig.workspace.pick_preset(PRESETS[0], &ctx);
-    assert_eq!(rig.workspace.applying_preset, Some(PRESETS[0]));
-    assert_eq!(rig.workspace.chart_count(), 3);
+    rig.workspace.apply_preset(PRESETS[5], &ctx);
+    let all = rig.ids.clone();
+    assert_eq!(rig.workspace.chart_count(), 6);
+    rig.workspace.mark_clean();
 
+    // 6 → 1: five charts leave the grid but stay in the tab, idle.
     rig.workspace.apply_preset(PRESETS[0], &ctx);
-    assert_eq!(symbols(&rig.workspace), ["SOLUSDT"]);
+    assert!(
+        rig.workspace.is_dirty(),
+        "which charts are shown is the layout"
+    );
+    assert_eq!(rig.workspace.charts.len(), 6, "nothing was deleted");
+    assert_eq!(rig.workspace.visible_chart_ids().len(), 1);
+    assert_eq!(reading_order(&rig.workspace.columns).len(), 1);
+    assert_eq!(
+        rig.workspace
+            .charts
+            .iter()
+            .filter(|chart| chart.hidden)
+            .count(),
+        5
+    );
+    assert_eq!(rig.workspace.current_preset(), Some(PRESETS[0]));
+    let shown = rig.workspace.visible_chart_ids()[0];
+    assert!(all.contains(&shown));
+
+    // 1 → 6: the same charts come back, not copies.
+    rig.workspace.apply_preset(PRESETS[5], &ctx);
+    assert_eq!(rig.workspace.chart_count(), 6);
+    assert_eq!(rig.workspace.charts.len(), 6);
+    assert!(rig.workspace.charts.iter().all(|chart| !chart.hidden));
+    let mut back = rig.workspace.visible_chart_ids();
+    let mut before = all.clone();
+    back.sort_unstable();
+    before.sort_unstable();
+    assert_eq!(back, before);
+    assert_eq!(rig.workspace.current_preset(), Some(PRESETS[5]));
 }
 
 #[test]
@@ -220,7 +251,7 @@ fn the_preset_the_grid_is_in_moves_nothing() {
     rig.workspace.focus_chart(rig.ids[1]);
     let before = rig.workspace.columns.clone();
     let ctx = rig.ctx.clone();
-    rig.workspace.pick_preset(PRESETS[1], &ctx);
+    rig.workspace.apply_preset(PRESETS[1], &ctx);
 
     assert_eq!(rig.workspace.columns, before);
 }
@@ -233,7 +264,7 @@ fn a_gauge_is_never_multiplied() {
     let mut rig = Rig::new(&["BTCUSDT"]);
     let id = rig.workspace.add_chart_for(&gauge, &ctx).chart_id;
     rig.workspace.focus_chart(id);
-    rig.workspace.pick_preset(PRESETS[3], &ctx);
+    rig.workspace.apply_preset(PRESETS[3], &ctx);
     let gauges = |workspace: &ChartWorkspace| {
         workspace
             .charts
@@ -246,7 +277,7 @@ fn a_gauge_is_never_multiplied() {
 
     let mut alone = empty_workspace(1);
     let id = alone.add_chart_for(&gauge, &ctx).chart_id;
-    alone.pick_preset(PRESETS[1], &ctx);
+    alone.apply_preset(PRESETS[1], &ctx);
     alone.duplicate_chart(id, &ctx);
     assert_eq!(alone.chart_count(), 1);
 }
@@ -290,7 +321,7 @@ fn a_tab_of_cards_alone_cannot_grow() {
     let mut workspace = empty_workspace(1);
     workspace.add_card(PortfolioCard::new(CardKind::Value, None));
     let ctx = eframe::egui::Context::default();
-    workspace.pick_preset(PRESETS[1], &ctx);
+    workspace.apply_preset(PRESETS[1], &ctx);
 
     assert_eq!(workspace.chart_count(), 1);
 }
@@ -343,4 +374,140 @@ fn only_a_chart_with_company_has_a_cross_to_remove_it() {
     beside.press(cross);
     beside.release(cross);
     assert!(beside.workspace.removing_chart.is_some());
+}
+
+#[test]
+fn hiding_a_chart_takes_the_focus_to_one_the_grid_still_shows() {
+    let mut rig = Rig::new(&["BTCUSDT", "ETHUSDT", "SOLUSDT"]);
+    rig.workspace.focus_chart(rig.ids[1]);
+    rig.workspace.hide_chart(rig.ids[1]);
+
+    let index = rig.workspace.chart_index(rig.ids[1]).expect("still kept");
+    assert!(rig.workspace.charts[index].hidden);
+    assert_ne!(rig.workspace.focused, Some(rig.ids[1]));
+    let focused = rig.workspace.resolved_focused_id().expect("a chart");
+    assert!(rig.workspace.is_visible(focused));
+    assert!(!reading_order(&rig.workspace.columns).contains(&rig.ids[1]));
+
+    // The last chart the grid shows cannot be hidden: a tab always shows one.
+    rig.workspace.hide_chart(rig.ids[0]);
+    rig.workspace.hide_chart(rig.ids[2]);
+    assert!(rig.workspace.chart_count() >= 1);
+    assert_eq!(
+        rig.workspace
+            .charts
+            .iter()
+            .filter(|chart| !chart.hidden)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_hidden_chart_is_not_streamed_and_runs_no_script() {
+    let mut rig = Rig::new(&["BTCUSDT", "ETHUSDT"]);
+    rig.workspace.hide_chart(rig.ids[1]);
+
+    assert_eq!(rig.workspace.pine_datasets().len(), 1);
+    assert_eq!(rig.workspace.charts_candles().len(), 1);
+    assert_eq!(
+        rig.workspace.pine_datasets()[0].0.chart_id,
+        rig.workspace.visible_chart_ids()[0]
+    );
+}
+
+#[test]
+fn a_restart_keeps_hidden_charts_out_of_the_grid_and_out_of_the_fetch() {
+    let mut rig = Rig::new(&["BTCUSDT", "ETHUSDT", "SOLUSDT"]);
+    let ctx = rig.ctx.clone();
+    rig.workspace.apply_preset(PRESETS[0], &ctx);
+    let shown = rig.workspace.visible_chart_ids();
+    assert_eq!(shown.len(), 1);
+
+    let saved = rig.workspace.persisted();
+    assert_eq!(saved.charts.len(), 3);
+    assert_eq!(saved.charts.iter().filter(|chart| chart.hidden).count(), 2);
+    assert_eq!(
+        saved
+            .columns
+            .iter()
+            .flat_map(|column| column.chart_ids())
+            .count(),
+        1,
+        "a hidden chart is in no column"
+    );
+    let json = serde_json::to_string(&saved).expect("serialize");
+    let restored = ChartWorkspace::restored(
+        serde_json::from_str(&json).expect("deserialize"),
+        rig.workspace.watchlist.clone(),
+        rig.workspace.quote_book.clone(),
+        rig.workspace.quote_coordinator.clone(),
+        rig.workspace.store.clone(),
+        &ctx,
+    );
+
+    assert_eq!(restored.charts.len(), 3);
+    assert_eq!(restored.visible_chart_ids(), shown);
+    assert_eq!(reading_order(&restored.columns), shown);
+    for chart in restored.charts.iter().filter(|chart| chart.hidden) {
+        assert!(chart.inbox.is_none() && !chart.loading, "nothing fetched");
+        assert!(chart.candles.is_empty());
+    }
+}
+
+#[test]
+fn a_layout_saved_without_the_hidden_key_opens_every_chart_shown() {
+    let rig = Rig::new(&["BTCUSDT", "ETHUSDT"]);
+    // What a build that did not know about hiding wrote.
+    let mut row = serde_json::to_value(rig.workspace.persisted()).expect("encode");
+    for chart in row["charts"].as_array_mut().expect("charts") {
+        chart.as_object_mut().expect("chart").remove("hidden");
+    }
+    let restored = ChartWorkspace::restored(
+        serde_json::from_value(row).expect("decode"),
+        rig.workspace.watchlist.clone(),
+        rig.workspace.quote_book.clone(),
+        rig.workspace.quote_coordinator.clone(),
+        rig.workspace.store.clone(),
+        &rig.ctx,
+    );
+    assert_eq!(restored.charts.len(), 2);
+    assert_eq!(restored.chart_count(), 2);
+    assert!(restored.charts.iter().all(|chart| !chart.hidden));
+}
+
+#[test]
+fn a_cross_still_deletes_a_chart_a_preset_only_hid() {
+    let mut rig = Rig::new(&["BTCUSDT", "ETHUSDT", "SOLUSDT"]);
+    rig.workspace.hide_chart(rig.ids[1]);
+    assert_eq!(rig.workspace.charts.len(), 3);
+
+    rig.workspace.remove_chart(rig.ids[1]);
+    assert_eq!(rig.workspace.charts.len(), 2, "gone for good");
+    assert!(rig.workspace.chart_index(rig.ids[1]).is_none());
+
+    // Removing the only chart the grid shows brings a hidden one back, so the tab shows one.
+    rig.workspace.hide_chart(rig.ids[2]);
+    rig.workspace.remove_chart(rig.ids[0]);
+    assert_eq!(rig.workspace.charts.len(), 1);
+    assert_eq!(rig.workspace.chart_count(), 1);
+    assert!(rig.workspace.is_visible(rig.ids[2]));
+}
+
+#[test]
+fn adding_a_market_a_preset_hid_brings_that_chart_back_and_focuses_it() {
+    let mut rig = Rig::new(&["BTCUSDT", "ETHUSDT"]);
+    rig.workspace.hide_chart(rig.ids[1]);
+    assert_eq!(rig.workspace.chart_count(), 1);
+
+    let outcome = rig
+        .workspace
+        .add_chart_for(&InstrumentId::new(DataSource::Binance, "ETHUSDT"), &rig.ctx);
+
+    assert_eq!(outcome.chart_id, rig.ids[1]);
+    assert!(!outcome.created, "the chart was reused, not added again");
+    assert_eq!(rig.workspace.charts.len(), 2);
+    assert!(rig.workspace.is_visible(rig.ids[1]));
+    assert_eq!(rig.workspace.focused, Some(rig.ids[1]));
+    assert!(reading_order(&rig.workspace.columns).contains(&rig.ids[1]));
 }
