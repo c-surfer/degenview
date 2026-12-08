@@ -11,7 +11,7 @@ permissions:
 
 env:
   RUST_TOOLCHAIN: "1.100.0"
-  TAG: "v0.6.0-rc.46-ru"
+  TAG: "v0.6.0-rc.47-ru"
 
 jobs:
   windows:
@@ -37,7 +37,7 @@ jobs:
           cargo build --release --locked --bin degenview
           mkdir -p dist
           7z a "dist/DegenView-${{ env.TAG }}-windows-x64.zip" ./target/release/degenview.exe \
-            ./assets/fonts/OFL-JetBrainsMono.txt ./assets/fonts/OFL-NotoSansSymbols2.txt ./assets/fonts/OFL-Inter.txt ./assets/fonts/OFL-NotoSansSC.txt ./assets/fonts/README.md
+            ./assets/fonts/OFL-JetBrainsMono.txt ./assets/fonts/OFL-NotoSansSymbols2.txt ./assets/fonts/OFL-Inter.txt ./assets/fonts/OFL-NotoSansSC.txt ./assets/fonts/OFL-NotoSansDevanagari.txt ./assets/fonts/README.md
 
       - name: Build Windows Installer (Setup Exe)
         shell: bash
@@ -83,7 +83,7 @@ jobs:
           cp target/release/degenview pkg/
           cp assets/brand/DegenView-512-rounded.png pkg/degenview.png
           cp packaging/degenview.desktop pkg/
-          cp assets/fonts/OFL-JetBrainsMono.txt assets/fonts/OFL-NotoSansSymbols2.txt assets/fonts/OFL-Inter.txt assets/fonts/OFL-NotoSansSC.txt pkg/licenses/
+          cp assets/fonts/OFL-JetBrainsMono.txt assets/fonts/OFL-NotoSansSymbols2.txt assets/fonts/OFL-Inter.txt assets/fonts/OFL-NotoSansSC.txt assets/fonts/OFL-NotoSansDevanagari.txt pkg/licenses/
           cp assets/fonts/README.md pkg/licenses/FONTS.md
           tar -czf "dist/DegenView-${{ env.TAG }}-linux-x64.tar.gz" -C pkg .
 
@@ -200,7 +200,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/flatpak.yml
     with:
-      bundle-prefix: DegenView-v0.6.0-rc.46-ru-linux
+      bundle-prefix: DegenView-v0.6.0-rc.47-ru-linux
       branch: beta
       arm64: false
 
@@ -238,33 +238,28 @@ jobs:
         run: |
           cat << 'EOF' > release-notes.md
           ## Что нового и исправлено / Custom Improvements
-          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.46`.
-          * **Новое от автора**: синхронизация рисунков с тремя режимами (глобус: нет / в раскладке / глобально), источник biquote без ключа, фьючерсы и валютные пары Yahoo Finance (GC=F, CL=F, EURUSD=X), вставка рисунков как в TradingView, `fillgaps` в Pine `fill()`, страница Graphics с VSync, иконки металлов/флагов/индексов, исправления iCloud Sync.
-          * **Маркеры и подписи**: размеры и отступы меток скриптов, yloc-подписей и plotchar как в TradingView.
-          * **Мультичарт-сетка**: поддержка от 1 до 6 графиков с интерактивными разделителями (drag splitters) и пресетами.
-          * **Синхронизация символа**: один актив на всех графиках в один клик («Синхр. символ»), при этом у каждого графика остаётся свой таймфрейм.
-          * **Оповещения**: новый тип «Пересечение / Crossing» — срабатывает при пересечении уровня в любую сторону; все 5 типов умещаются в одном ряду.
-          * **Строка состояния**: все переключатели выровнены по одной линии; окно свойств рисунка центрируется и закрывается кликом вне его, двойной клик по рисунку больше не сворачивает подвалы.
-          * **Независимые таймфреймы**: индивидуальный ТФ на каждом графике с сохранением в раскладке; «Синхр. символ» их не сбрасывает.
-          * **Сворачивание индикаторов**: двойной клик по пустой области графика мгновенно сворачивает/разворачивает все подвалы.
-          * **Стиль иконок панели**: настройка в «Вид» (Стандартный или Компактный 28px).
-          * **Часовой пояс графиков**: выбор часового пояса в настройках с учётом летнего времени и сессионных дат.
-          * **Звуковые оповещения**: выбор звука (`Lite Hammer`, `Piano`, `Your Suffer`) и числа повторов с усиленной громкостью.
-          * **Скругление карточек и стиль**: аккуратные карточки со скруглением 6px и тонкий 1px/2px акцентный разделитель.
-          * **Линия цены и таймер**: контрастная линия текущей цены точками, как в оригинале, и обратный отсчёт времени закрытия бара.
+          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.47`.
+          * **Новое от автора**: Setup Assistant при первом запуске, новый единый пикер индикаторов с избранным и недавними, Bitstamp, фьючерсы/казначейские облигации/зерновые Yahoo Finance с собственными сессиями, 10-минутная задержка фьючерсов, исправления Pine для последнего бара и рисунков по времени, новая ось цен и обратный отсчёт, скруглённые окна Windows 11, хинди.
+          * **Меню сетки**: все четыре синхронизации в одном меню (`Синхр. символ`, `Синхр. таймфрейм`, `Синхр. позиция`, `Синхр. масштаб`), короткие подписи и аккуратные глифы раскладок 1–6.
+          * **Смена раскладки**: при уменьшении числа графиков лишние **скрываются**, а не удаляются; при возврате к большему числу те же графики появляются со своими рисунками, индикаторами и настройками. Крестик по-прежнему удаляет график насовсем.
+          * **Синхронизация символа**: один актив на всех видимых графиках, у каждого остаётся свой таймфрейм; Ctrl+Z откатывает все графики одним шагом, гейджи не затрагиваются.
+          * **Оформление**: официальная иконка автора, наши иконки `test_Degen`/`my_Degen`, карточки со скруглением 6 px и тонкими разделителями.
+          * **Surfer PRO**: страница лицензии в настройках, индикатор `[s]RSI`, PRO-превью в пикере.
+          * **MOEX**: акции и индексы Московской биржи, русский корневой сертификат TLS, корректная датировка неторговавшихся бумаг.
+          * **Исправления**: клик по скрытому графику в watchlist снова показывает его, а после роста раскладки при включённой синхронизации символа вернувшиеся графики получают текущий рынок.
 
           ### Downloads
 
           | Platform | Arch | Link |
           | --- | --- | --- |
-          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.46-ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.46-ru/DegenView-v0.6.0-rc.46-ru-macos-arm64.dmg) |
-          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.46-ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.46-ru/DegenView-v0.6.0-rc.46-ru-macos-x64.dmg) |
-          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.46-ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.46-ru/DegenView-v0.6.0-rc.46-ru-macos-arm64.zip) |
-          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.46-ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.46-ru/DegenView-v0.6.0-rc.46-ru-macos-x64.zip) |
-          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.46-ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.46-ru/DegenView-v0.6.0-rc.46-ru-windows-x64-setup.exe) |
-          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.46-ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.46-ru/DegenView-v0.6.0-rc.46-ru-windows-x64.zip) |
-          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.46-ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.46-ru/DegenView-v0.6.0-rc.46-ru-linux-x64.tar.gz) |
-          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.46-ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.46-ru/DegenView-v0.6.0-rc.46-ru-linux-x64.flatpak) |
+          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.47-ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.47-ru/DegenView-v0.6.0-rc.47-ru-macos-arm64.dmg) |
+          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.47-ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.47-ru/DegenView-v0.6.0-rc.47-ru-macos-x64.dmg) |
+          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.47-ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.47-ru/DegenView-v0.6.0-rc.47-ru-macos-arm64.zip) |
+          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.47-ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.47-ru/DegenView-v0.6.0-rc.47-ru-macos-x64.zip) |
+          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.47-ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.47-ru/DegenView-v0.6.0-rc.47-ru-windows-x64-setup.exe) |
+          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.47-ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.47-ru/DegenView-v0.6.0-rc.47-ru-windows-x64.zip) |
+          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.47-ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.47-ru/DegenView-v0.6.0-rc.47-ru-linux-x64.tar.gz) |
+          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.47-ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.47-ru/DegenView-v0.6.0-rc.47-ru-linux-x64.flatpak) |
           EOF
 
           gh release create ${{ env.TAG }} release-assets/* \
