@@ -75,6 +75,8 @@ pub(super) struct WindowEnv {
     pub(super) session_save_error: SessionSaveError,
     pub(super) updates: UpdateHost,
     pub(super) setup: SetupAssistant,
+    /// The Surfer licence dialog, shown over the window with the focus.
+    pub(super) surfer: crate::ui::surfer::SurferDialog,
     pub(super) snapshots: SnapshotHost,
     pub(super) liquidations: crate::host::liquidation::LiquidationHost,
     pub(super) fundamentals: Option<crate::host::fundamentals::FundamentalsHost>,
@@ -231,6 +233,7 @@ fn show_window(
         }
         show_restart_prompt(&ctx, env, &update);
         show_session_save_error(&ctx, &env.session_save_error);
+        env.surfer.show(&ctx);
         env.mcp_questions.show(&ctx);
         let cycle = ui.input_mut(|input| {
             // macOS reaches these two through File ▸ New Tab / Close Tab.
@@ -381,6 +384,7 @@ impl DegenViewApp {
             session_save_error: self.session.error().clone(),
             updates: self.updates.clone(),
             setup: self.setup.clone(),
+            surfer: self.surfer.clone(),
             snapshots: self.snapshots.clone(),
             liquidations: self.liquidations.clone(),
             fundamentals: self.fundamentals.clone(),
@@ -641,6 +645,20 @@ impl DegenViewApp {
     /// Shows the Settings window: from the macOS menu, or the strip's button and Ctrl+, elsewhere.
     pub(super) fn open_settings(&self, ctx: &egui::Context) {
         self.open_settings_page(ctx, |host| host.set_open(true));
+    }
+
+    /// Opens the Surfer PRO licence dialog over the window in front. The dialog draws in the
+    /// focused tab window, so the window is raised and repainted.
+    pub(super) fn open_surfer(&mut self, ctx: &egui::Context) {
+        self.surfer.open();
+        if self.tabs.windows().focused_window().is_none() {
+            self.add_tab(None);
+        }
+        if let Some(window) = self.tabs.windows().focused_window() {
+            raise_viewport(ctx, TabWindowHost::viewport_id(window));
+            ctx.request_repaint_of(TabWindowHost::viewport_id(window));
+        }
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
     }
 
     /// Opens the Setup Assistant over the window the person last worked in, which comes forward:

@@ -48,8 +48,26 @@ pub const DOCS_URL: &str = "https://docs.degenview.app";
 /// The project's GitHub organisation and the website's support page (which has the Buy Me a Coffee
 /// link among other ways to help), linked from the strip's right end on every platform and, on
 /// macOS, from the Help menu too. Settings ▸ About reuses the same URL.
-pub const GITHUB_URL: &str = "https://github.com/degenview";
-pub const COFFEE_URL: &str = "https://degenview.app/support/";
+pub const COFFEE_URL: &str = "https://teletype.in/@crypto_surfer1/cj0l38Bvict";
+
+/// What a link at the strip's right end opens.
+#[derive(Clone, Copy)]
+enum LinkTarget {
+    /// A page in the browser.
+    Page(&'static str),
+    /// The Surfer PRO licence dialog.
+    Surfer,
+}
+
+/// One gray link at the strip's right end: its name (also the widget's id), what it opens, and
+/// either the owner's logo or an icon of ours.
+struct StripLink {
+    name: &'static str,
+    target: LinkTarget,
+    logo: Option<egui::ImageSource<'static>>,
+    glyph: Option<icons::Icon>,
+    size: f32,
+}
 /// The hairline between two tabs at rest.
 const SEPARATOR_HEIGHT: f32 = 16.0;
 const TAB_GAP: f32 = 2.0;
@@ -141,6 +159,8 @@ pub enum TabBarEvent {
     New,
     /// The settings button was clicked (Windows and Linux; macOS has Settings in its menu).
     OpenSettings,
+    /// The Surfer button was clicked: show the licence dialog over this window.
+    OpenSurfer,
     /// The update mark was clicked: the app decides what that means for the update's phase.
     UpdateClicked,
     /// The pointer pressed on `tab` and started dragging; `grab` is its offset inside the tab.
@@ -394,24 +414,27 @@ impl TabBar<'_> {
             }
         }
 
-        // Two gray links at the far right: the project on GitHub, and a coffee for its maker.
+        // Two gray links at the far right: the Surfer licence dialog, and a coffee for the
+        // support page of this build.
         let links = [
-            (
-                tr!("View project on GitHub"),
-                GITHUB_URL,
-                egui::include_image!("../../../../assets/brand/github.svg"),
-                14.0,
-            ),
-            (
-                tr!("Support this project by buying me a coffee"),
-                COFFEE_URL,
-                egui::include_image!("../../../../assets/brand/coffee.svg"),
-                // The cup fills about three quarters of its 24 grid, where the GitHub mark
-                // fills all of its box, so it is drawn larger to look the same size.
-                19.0,
-            ),
+            StripLink {
+                name: tr!("Surfer PRO licence"),
+                target: LinkTarget::Surfer,
+                logo: None,
+                glyph: Some(icons::Icon::Key),
+                size: 14.0,
+            },
+            StripLink {
+                name: tr!("Support this project"),
+                target: LinkTarget::Page(COFFEE_URL),
+                logo: Some(egui::include_image!("../../../../assets/brand/coffee.svg")),
+                glyph: None,
+                // The cup fills about three quarters of its 24 grid, where a logo fills all of
+                // its box, so it is drawn larger to look the same size.
+                size: 19.0,
+            },
         ];
-        for (index, (name, url, logo, size)) in links.into_iter().enumerate() {
+        for (index, link) in links.into_iter().enumerate() {
             let rect = Rect::from_min_size(
                 pos2(
                     links_left + 3.0 + index as f32 * LINK_BUTTON_WIDTH,
@@ -419,9 +442,9 @@ impl TabBar<'_> {
                 ),
                 vec2(LINK_BUTTON_WIDTH - 2.0, full.height() - 8.0),
             );
-            let button = ui.interact(rect, self.id(name), chrome::title_bar_button());
-            let button = crate::ui::accessibility::label(button, name)
-                .on_hover_text(name)
+            let button = ui.interact(rect, self.id(link.name), chrome::title_bar_button());
+            let button = crate::ui::accessibility::label(button, link.name)
+                .on_hover_text(link.name)
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             let color = if button.hovered() {
                 painter.rect_filled(rect, 6.0, theme::ink(18));
@@ -429,10 +452,17 @@ impl TabBar<'_> {
             } else {
                 theme::text_secondary()
             };
-            let glyph = Rect::from_center_size(rect.center(), Vec2::splat(size));
-            egui::Image::new(logo).tint(color).paint_at(ui, glyph);
+            let glyph = Rect::from_center_size(rect.center(), Vec2::splat(link.size));
+            match (link.logo, link.glyph) {
+                (Some(logo), _) => egui::Image::new(logo).tint(color).paint_at(ui, glyph),
+                (None, Some(icon)) => icons::paint(&painter, glyph, icon, color),
+                (None, None) => {}
+            }
             if button.clicked() {
-                ctx.open_url(egui::OpenUrl::new_tab(url));
+                match link.target {
+                    LinkTarget::Page(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
+                    LinkTarget::Surfer => events.push(TabBarEvent::OpenSurfer),
+                }
             }
         }
 

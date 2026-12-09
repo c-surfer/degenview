@@ -106,6 +106,8 @@ pub enum TabRequest {
     CloseWindow(WindowId),
     /// The settings button or its shortcut (Windows and Linux): show the Settings window.
     OpenSettings,
+    /// The Surfer button: show the licence dialog over the window in front.
+    OpenSurfer,
 }
 
 /// What a strip shows of a drag, in the host's terms; the app adds the tab titles.
@@ -522,6 +524,7 @@ impl TabWindowHost {
                 }
                 TabBarEvent::New => state.requests.push(TabRequest::New(window)),
                 TabBarEvent::OpenSettings => state.requests.push(TabRequest::OpenSettings),
+                TabBarEvent::OpenSurfer => state.requests.push(TabRequest::OpenSurfer),
                 TabBarEvent::MoveToNewWindow(tab) => {
                     Self::detach(&mut state, tab, None);
                 }
@@ -1142,6 +1145,7 @@ mod tests {
                 TabBarEvent::Close(2),
                 TabBarEvent::New,
                 TabBarEvent::OpenSettings,
+                TabBarEvent::OpenSurfer,
             ],
         );
         assert_eq!(host.window(window).unwrap().active, 3);
@@ -1152,7 +1156,8 @@ mod tests {
             vec![
                 TabRequest::Close(2),
                 TabRequest::New(window),
-                TabRequest::OpenSettings
+                TabRequest::OpenSettings,
+                TabRequest::OpenSurfer
             ]
         );
         assert!(host.take_requests().is_empty());

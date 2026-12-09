@@ -193,6 +193,8 @@ pub struct DegenViewApp {
     updates: UpdateHost,
     /// The Setup Assistant: asks about keys and accounts the first time, and when a step is new.
     setup: SetupAssistant,
+    /// The Surfer PRO licence dialog, opened from the tab strip or Help ▸ Surfer….
+    surfer: crate::ui::surfer::SurferDialog,
     /// Set by Settings' Restart: open the app again when it exits, so a choice that applies at
     /// startup takes effect. Cleared when the quit is called off.
     reopen_on_exit: bool,
@@ -485,6 +487,7 @@ impl DegenViewApp {
             pine_host,
             updates,
             setup,
+            surfer: crate::ui::surfer::SurferDialog::new(),
             reopen_on_exit: false,
             sync,
             script_signature: 0,

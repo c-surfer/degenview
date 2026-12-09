@@ -607,10 +607,6 @@ msgstr "ATR-Länge"
 msgid "About"
 msgstr "Über"
 
-#: src/ui/settings/api_keys.rs
-msgid "About Surfer PRO"
-msgstr "Über Surfer PRO"
-
 #: src/ui/settings/brokers.rs
 msgid "About this key"
 msgstr "Zu diesem Schlüssel"
@@ -689,7 +685,7 @@ msgid "Actions for {ticker} {kind}"
 msgstr "Aktionen für {ticker} {kind}"
 
 #: src/ui/alert/center.rs src/ui/alert/script_list.rs
-#: src/ui/settings/api_keys.rs src/ui/settings/provider_card.rs
+#: src/ui/settings/provider_card.rs src/ui/surfer/mod.rs
 msgid "Active"
 msgstr "Aktiv"
 
@@ -3482,8 +3478,8 @@ msgstr "Zeitauflösung"
 #: src/pine_studio/editor/diff_view.rs src/pine_studio/editor/find.rs
 #: src/ui/chart/symbol_picker/footer.rs src/ui/indicator_picker/footer.rs
 #: src/ui/kit/dialog/mod.rs src/ui/paper/tables.rs src/ui/setup/mod.rs
-#: src/ui/snapshot_studio/window/mod.rs src/ui/tradingview/done.rs
-#: src/ui/window/chrome.rs
+#: src/ui/snapshot_studio/window/mod.rs src/ui/surfer/mod.rs
+#: src/ui/tradingview/done.rs src/ui/window/chrome.rs
 msgid "Close"
 msgstr "Schließen"
 
@@ -4282,7 +4278,7 @@ msgstr "Der Schlüssel konnte nicht entfernt werden: {error}"
 msgid "Could not remove the keys: {error}"
 msgstr "Die Schlüssel konnten nicht entfernt werden: {error}"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Could not remove the license: {error}"
 msgstr "Die Lizenz konnte nicht entfernt werden: {error}"
 
@@ -4350,7 +4346,7 @@ msgstr "Konnte nicht im Schlüsselbund gespeichert werden: {reason}"
 msgid "Could not save your themes: {error}"
 msgstr "Deine Themes konnten nicht gespeichert werden: {error}"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/settings/api_keys.rs src/ui/surfer/mod.rs
 msgid "Could not save: {error}"
 msgstr "Speichern nicht möglich: {error}"
 
@@ -4987,10 +4983,6 @@ msgstr "DegenView ist aktuell"
 #: src/ui/snapshot_studio/window/toolbar.rs
 msgid "DegenView mark"
 msgstr "DegenView-Logo"
-
-#: src/native_bridge.rs
-msgid "DegenView on GitHub"
-msgstr "DegenView auf GitHub"
 
 #: src/ui/setup/words.rs
 msgid "DegenView reads TradingView’s data only when you choose to import."
@@ -8156,7 +8148,7 @@ msgstr "In Verwendung"
 msgid "In-App Banners"
 msgstr "In-App-Banner"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Inactive"
 msgstr "Inaktiv"
 
@@ -8885,19 +8877,19 @@ msgstr "Bibliothek"
 msgid "License"
 msgstr "Lizenz"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License Key"
 msgstr "Lizenzschlüssel"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License active until {end_date} (User: {nickname})"
 msgstr "Lizenz aktiv bis {end_date} (Benutzer: {nickname})"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License removed. Basic RSI mode is active."
 msgstr "Lizenz entfernt. Der Basis-RSI-Modus ist aktiv."
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License verification failed"
 msgstr "Lizenzprüfung fehlgeschlagen"
 
@@ -13374,7 +13366,7 @@ msgstr "Schlüssel entfernen"
 msgid "Remove Keys"
 msgstr "Schlüssel entfernen"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Remove License"
 msgstr "Lizenz entfernen"
 
@@ -16151,16 +16143,24 @@ msgid "Support DegenView"
 msgstr "DegenView unterstützen"
 
 #: src/ui/window/tab_bar/mod.rs
-msgid "Support this project by buying me a coffee"
-msgstr "Dieses Projekt unterstützen und mir einen Kaffee spendieren"
+msgid "Support this project"
+msgstr "Dieses Projekt unterstützen"
 
-#: src/ui/settings/api_keys.rs
-msgid "Surfer License"
-msgstr "Surfer-Lizenz"
+#: src/ui/surfer/mod.rs
+msgid "Surfer PRO"
+msgstr "Surfer PRO"
 
-#: src/ui/settings/window.rs
+#: src/ui/surfer/mod.rs
 msgid "Surfer PRO indicators license & cloud authentication."
 msgstr "Surfer-PRO-Indikatorlizenz und Cloud-Authentifizierung."
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Surfer PRO licence"
+msgstr "Surfer-PRO-Lizenz"
+
+#: src/native_bridge.rs
+msgid "Surfer…"
+msgstr "Surfer…"
 
 #: src/model/alert/mod.rs src/model/portfolio/mod.rs
 msgid "Swiss Franc"
@@ -16400,7 +16400,7 @@ msgstr "Vorlagen"
 msgid "Test"
 msgstr "Testen"
 
-#: src/ui/settings/ai.rs src/ui/settings/api_keys.rs
+#: src/ui/settings/ai.rs src/ui/settings/api_keys.rs src/ui/surfer/mod.rs
 msgid "Test Connection"
 msgstr "Verbindung testen"
 
@@ -16862,7 +16862,7 @@ msgstr "Die Verbindung wurde unterbrochen ({reason}) Die angezeigten Orders und 
 msgid "The connection dropped, trying again"
 msgstr "Verbindung unterbrochen, neuer Versuch"
 
-#: src/ui/settings/ai.rs src/ui/settings/api_keys.rs
+#: src/ui/settings/ai.rs src/ui/settings/api_keys.rs src/ui/surfer/mod.rs
 msgid "The connection test stopped unexpectedly."
 msgstr "Der Verbindungstest wurde unerwartet abgebrochen."
 
@@ -19067,10 +19067,6 @@ msgstr "Mit „View“ kann DegenView Guthaben und Orders lesen. Mit „Trade“
 msgid "View only"
 msgstr "Nur ansehen"
 
-#: src/ui/window/tab_bar/mod.rs
-msgid "View project on GitHub"
-msgstr "Projekt auf GitHub ansehen"
-
 #: src/ui/portfolio/sheets.rs
 msgid "Viewing"
 msgstr "Angezeigt"
@@ -19543,10 +19539,6 @@ msgstr "Trefferquote"
 #: src/pine_studio/drawer/figures.rs src/ui/pine/report.rs
 msgid "Win rate"
 msgstr "Trefferquote"
-
-#: src/ui/settings/api_keys.rs
-msgid "Without a license, the [s]RSI indicator operates in basic mode (RSI + Stochastic + ATR). A valid license unlocks Overbought/Oversold Clouds, MTF Background, Extra Signals, and Divergence Validation."
-msgstr "Ohne Lizenz arbeitet der [s]RSI-Indikator im Basismodus (RSI + Stochastic + ATR). Eine gültige Lizenz schaltet Wolken für überkaufte/überverkaufte Bereiche, MTF-Hintergrund, Extrasignale und Divergenzvalidierung frei."
 
 #: src/ui/tradingview/choose/symbols.rs
 msgid "Without an Alpaca key, US stocks are matched on Yahoo Finance, which needs none. Add an Alpaca key in Settings to chart them on Alpaca’s own feed instead."

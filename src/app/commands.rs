@@ -75,9 +75,7 @@ impl DegenViewApp {
                 NativeCommand::OpenDocs => {
                     ctx.open_url(egui::OpenUrl::new_tab(tab_bar::DOCS_URL));
                 }
-                NativeCommand::OpenGitHub => {
-                    ctx.open_url(egui::OpenUrl::new_tab(tab_bar::GITHUB_URL));
-                }
+                NativeCommand::OpenSurfer => self.open_surfer(ctx),
                 NativeCommand::OpenCoffee => {
                     ctx.open_url(egui::OpenUrl::new_tab(tab_bar::COFFEE_URL));
                 }
@@ -292,6 +290,7 @@ impl DegenViewApp {
                 }
                 TabRequest::Close(tab) => self.tabs.request_close(ctx, tab),
                 TabRequest::OpenSettings => self.open_settings(ctx),
+                TabRequest::OpenSurfer => self.open_surfer(ctx),
                 TabRequest::CloseWindow(window) => match self.tabs.windows().close_window(window) {
                     WindowClose::Quit => self.request_quit(ctx),
                     WindowClose::CloseTabs => {

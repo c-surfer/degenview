@@ -606,10 +606,6 @@ msgstr "ATR अवधि"
 msgid "About"
 msgstr "परिचय"
 
-#: src/ui/settings/api_keys.rs
-msgid "About Surfer PRO"
-msgstr "Surfer PRO के बारे में"
-
 #: src/ui/settings/brokers.rs
 msgid "About this key"
 msgstr "इस कुंजी के बारे में"
@@ -688,7 +684,7 @@ msgid "Actions for {ticker} {kind}"
 msgstr "{ticker} {kind} के लिए कार्रवाइयाँ"
 
 #: src/ui/alert/center.rs src/ui/alert/script_list.rs
-#: src/ui/settings/api_keys.rs src/ui/settings/provider_card.rs
+#: src/ui/settings/provider_card.rs src/ui/surfer/mod.rs
 msgid "Active"
 msgstr "सक्रिय"
 
@@ -3481,8 +3477,8 @@ msgstr "क्लॉक रिज़ॉल्यूशन"
 #: src/pine_studio/editor/diff_view.rs src/pine_studio/editor/find.rs
 #: src/ui/chart/symbol_picker/footer.rs src/ui/indicator_picker/footer.rs
 #: src/ui/kit/dialog/mod.rs src/ui/paper/tables.rs src/ui/setup/mod.rs
-#: src/ui/snapshot_studio/window/mod.rs src/ui/tradingview/done.rs
-#: src/ui/window/chrome.rs
+#: src/ui/snapshot_studio/window/mod.rs src/ui/surfer/mod.rs
+#: src/ui/tradingview/done.rs src/ui/window/chrome.rs
 msgid "Close"
 msgstr "बंद करें"
 
@@ -4281,7 +4277,7 @@ msgstr "कुंजी हटाई नहीं जा सकी: {error}"
 msgid "Could not remove the keys: {error}"
 msgstr "कुंजियाँ हटाई नहीं जा सकीं: {error}"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Could not remove the license: {error}"
 msgstr "लाइसेंस नहीं हटाया जा सका: {error}"
 
@@ -4349,7 +4345,7 @@ msgstr "कीरिंग में सहेजा नहीं जा सक�
 msgid "Could not save your themes: {error}"
 msgstr "आपकी थीम सहेजी नहीं जा सकीं: {error}"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/settings/api_keys.rs src/ui/surfer/mod.rs
 msgid "Could not save: {error}"
 msgstr "सहेजा नहीं जा सका: {error}"
 
@@ -4986,10 +4982,6 @@ msgstr "DegenView अप-टू-डेट है"
 #: src/ui/snapshot_studio/window/toolbar.rs
 msgid "DegenView mark"
 msgstr "DegenView का निशान"
-
-#: src/native_bridge.rs
-msgid "DegenView on GitHub"
-msgstr "GitHub पर DegenView"
 
 #: src/ui/setup/words.rs
 msgid "DegenView reads TradingView’s data only when you choose to import."
@@ -8155,7 +8147,7 @@ msgstr "उपयोग में"
 msgid "In-App Banners"
 msgstr "ऐप के अंदर बैनर"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Inactive"
 msgstr "निष्क्रिय"
 
@@ -8884,19 +8876,19 @@ msgstr "लाइब्रेरी"
 msgid "License"
 msgstr "लाइसेंस"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License Key"
 msgstr "लाइसेंस कुंजी"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License active until {end_date} (User: {nickname})"
 msgstr "लाइसेंस {end_date} तक सक्रिय (उपयोगकर्ता: {nickname})"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License removed. Basic RSI mode is active."
 msgstr "लाइसेंस हटा दिया गया। बेसिक RSI मोड सक्रिय है।"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License verification failed"
 msgstr "लाइसेंस सत्यापन विफल रहा"
 
@@ -13373,7 +13365,7 @@ msgstr "कुंजी हटाएँ"
 msgid "Remove Keys"
 msgstr "कुंजियाँ हटाएँ"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Remove License"
 msgstr "लाइसेंस हटाएँ"
 
@@ -16150,16 +16142,24 @@ msgid "Support DegenView"
 msgstr "DegenView को सपोर्ट करें"
 
 #: src/ui/window/tab_bar/mod.rs
-msgid "Support this project by buying me a coffee"
-msgstr "मुझे एक कॉफ़ी पिलाकर इस प्रोजेक्ट का साथ दें"
+msgid "Support this project"
+msgstr "इस प्रोजेक्ट का समर्थन करें"
 
-#: src/ui/settings/api_keys.rs
-msgid "Surfer License"
-msgstr "Surfer लाइसेंस"
+#: src/ui/surfer/mod.rs
+msgid "Surfer PRO"
+msgstr "Surfer PRO"
 
-#: src/ui/settings/window.rs
+#: src/ui/surfer/mod.rs
 msgid "Surfer PRO indicators license & cloud authentication."
 msgstr "Surfer PRO इंडिकेटर लाइसेंस और क्लाउड प्रमाणीकरण।"
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Surfer PRO licence"
+msgstr "Surfer PRO लाइसेंस"
+
+#: src/native_bridge.rs
+msgid "Surfer…"
+msgstr "Surfer…"
 
 #: src/model/alert/mod.rs src/model/portfolio/mod.rs
 msgid "Swiss Franc"
@@ -16399,7 +16399,7 @@ msgstr "टेम्पलेट"
 msgid "Test"
 msgstr "टेस्ट करें"
 
-#: src/ui/settings/ai.rs src/ui/settings/api_keys.rs
+#: src/ui/settings/ai.rs src/ui/settings/api_keys.rs src/ui/surfer/mod.rs
 msgid "Test Connection"
 msgstr "कनेक्शन टेस्ट करें"
 
@@ -16861,7 +16861,7 @@ msgstr "कनेक्शन टूट गया ({reason}) इसके लौ
 msgid "The connection dropped, trying again"
 msgstr "कनेक्शन टूट गया, फिर कोशिश हो रही है"
 
-#: src/ui/settings/ai.rs src/ui/settings/api_keys.rs
+#: src/ui/settings/ai.rs src/ui/settings/api_keys.rs src/ui/surfer/mod.rs
 msgid "The connection test stopped unexpectedly."
 msgstr "कनेक्शन टेस्ट अचानक रुक गया।"
 
@@ -19066,10 +19066,6 @@ msgstr "View से DegenView बैलेंस और ऑर्डर पढ�
 msgid "View only"
 msgstr "सिर्फ़ देखना"
 
-#: src/ui/window/tab_bar/mod.rs
-msgid "View project on GitHub"
-msgstr "GitHub पर प्रोजेक्ट देखें"
-
 #: src/ui/portfolio/sheets.rs
 msgid "Viewing"
 msgstr "देख रहे हैं"
@@ -19542,10 +19538,6 @@ msgstr "विन रेट"
 #: src/pine_studio/drawer/figures.rs src/ui/pine/report.rs
 msgid "Win rate"
 msgstr "जीत दर"
-
-#: src/ui/settings/api_keys.rs
-msgid "Without a license, the [s]RSI indicator operates in basic mode (RSI + Stochastic + ATR). A valid license unlocks Overbought/Oversold Clouds, MTF Background, Extra Signals, and Divergence Validation."
-msgstr "बिना लाइसेंस, [s]RSI इंडिकेटर बेसिक मोड (RSI + Stochastic + ATR) में चलता है। वैध लाइसेंस ओवरबॉट/ओवरसोल्ड क्लाउड, MTF पृष्ठभूमि, अतिरिक्त सिग्नल और डाइवर्जेंस सत्यापन खोलता है।"
 
 #: src/ui/tradingview/choose/symbols.rs
 msgid "Without an Alpaca key, US stocks are matched on Yahoo Finance, which needs none. Add an Alpaca key in Settings to chart them on Alpaca’s own feed instead."

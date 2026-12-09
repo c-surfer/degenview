@@ -17,8 +17,8 @@ pub enum NativeCommand {
     OpenSetupAssistant,
     /// Help ▸ DegenView Documentation.
     OpenDocs,
-    /// Help ▸ DegenView on GitHub.
-    OpenGitHub,
+    /// Help ▸ Surfer…, the licence dialog.
+    OpenSurfer,
     /// Help ▸ Buy Me a Coffee.
     OpenCoffee,
     SaveCurrentLayout,
@@ -164,7 +164,7 @@ mod menu_titles {
             // Help.
             "openSetupAssistant:" => tr!("Setup Assistant…").to_string(),
             "openDocs:" => tr!("DegenView Documentation").to_string(),
-            "openGitHub:" => tr!("DegenView on GitHub").to_string(),
+            "openSurfer:" => tr!("Surfer…").to_string(),
             "openCoffee:" => tr!("Help supporting this project").to_string(),
             _ => return None,
         })
@@ -335,8 +335,8 @@ mod platform {
         push(NativeCommand::OpenDocs);
     }
 
-    extern "C-unwind" fn open_github(_d: &AnyObject, _s: Sel, _sender: Option<&AnyObject>) {
-        push(NativeCommand::OpenGitHub);
+    extern "C-unwind" fn open_surfer(_d: &AnyObject, _s: Sel, _sender: Option<&AnyObject>) {
+        push(NativeCommand::OpenSurfer);
     }
 
     extern "C-unwind" fn open_coffee(_d: &AnyObject, _s: Sel, _sender: Option<&AnyObject>) {
@@ -618,7 +618,7 @@ mod platform {
         );
         install_action(delegate_class, sel!(openDocs:), open_docs);
         install_action(delegate_class, sel!(importTradingView:), import_tradingview);
-        install_action(delegate_class, sel!(openGitHub:), open_github);
+        install_action(delegate_class, sel!(openSurfer:), open_surfer);
         install_action(delegate_class, sel!(openCoffee:), open_coffee);
         // The View menu's `NSMenuDelegate` method.
         install_action(
@@ -809,13 +809,13 @@ mod platform {
         menubar.addItem(&top_level(mtm, menu_titles::WINDOW, &window_menu));
         app.setWindowsMenu(Some(&window_menu));
 
-        // Help: the Setup Assistant, then the user guide, the project's GitHub organisation and the
-        // maintainer's Buy Me a Coffee page.
+        // Help: the Setup Assistant, then the user guide, the Surfer licence and the support
+        // page of this build.
         let help_menu = submenu(mtm, menu_titles::HELP);
         for selector in [
             sel!(openSetupAssistant:),
             sel!(openDocs:),
-            sel!(openGitHub:),
+            sel!(openSurfer:),
             sel!(openCoffee:),
         ] {
             let item = menu_item(mtm, selector, ns_string!(""));
@@ -1491,7 +1491,7 @@ mod menu_title_tests {
         "selectPreviousTab:",
         "openSetupAssistant:",
         "openDocs:",
-        "openGitHub:",
+        "openSurfer:",
         "openCoffee:",
     ];
 

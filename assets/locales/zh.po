@@ -604,10 +604,6 @@ msgstr "ATR 长度"
 msgid "About"
 msgstr "关于"
 
-#: src/ui/settings/api_keys.rs
-msgid "About Surfer PRO"
-msgstr "关于 Surfer PRO"
-
 #: src/ui/settings/brokers.rs
 msgid "About this key"
 msgstr "关于此密钥"
@@ -686,7 +682,7 @@ msgid "Actions for {ticker} {kind}"
 msgstr "{ticker} {kind} 的操作"
 
 #: src/ui/alert/center.rs src/ui/alert/script_list.rs
-#: src/ui/settings/api_keys.rs src/ui/settings/provider_card.rs
+#: src/ui/settings/provider_card.rs src/ui/surfer/mod.rs
 msgid "Active"
 msgstr "活跃"
 
@@ -3456,8 +3452,8 @@ msgstr "时钟精度"
 #: src/pine_studio/editor/diff_view.rs src/pine_studio/editor/find.rs
 #: src/ui/chart/symbol_picker/footer.rs src/ui/indicator_picker/footer.rs
 #: src/ui/kit/dialog/mod.rs src/ui/paper/tables.rs src/ui/setup/mod.rs
-#: src/ui/snapshot_studio/window/mod.rs src/ui/tradingview/done.rs
-#: src/ui/window/chrome.rs
+#: src/ui/snapshot_studio/window/mod.rs src/ui/surfer/mod.rs
+#: src/ui/tradingview/done.rs src/ui/window/chrome.rs
 msgid "Close"
 msgstr "关闭"
 
@@ -4251,7 +4247,7 @@ msgstr "无法移除密钥：{error}"
 msgid "Could not remove the keys: {error}"
 msgstr "无法移除密钥：{error}"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Could not remove the license: {error}"
 msgstr "无法移除许可证：{error}"
 
@@ -4319,7 +4315,7 @@ msgstr "无法保存到密钥环：{reason}"
 msgid "Could not save your themes: {error}"
 msgstr "无法保存你的主题：{error}"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/settings/api_keys.rs src/ui/surfer/mod.rs
 msgid "Could not save: {error}"
 msgstr "无法保存：{error}"
 
@@ -4955,10 +4951,6 @@ msgstr "DegenView 已是最新版本"
 #: src/ui/snapshot_studio/window/toolbar.rs
 msgid "DegenView mark"
 msgstr "DegenView 标记"
-
-#: src/native_bridge.rs
-msgid "DegenView on GitHub"
-msgstr "GitHub 上的 DegenView"
 
 #: src/ui/setup/words.rs
 msgid "DegenView reads TradingView’s data only when you choose to import."
@@ -8120,7 +8112,7 @@ msgstr "使用中"
 msgid "In-App Banners"
 msgstr "应用内横幅"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Inactive"
 msgstr "未激活"
 
@@ -8849,19 +8841,19 @@ msgstr "库"
 msgid "License"
 msgstr "许可证"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License Key"
 msgstr "许可证密钥"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License active until {end_date} (User: {nickname})"
 msgstr "许可证有效期至 {end_date}（用户：{nickname}）"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License removed. Basic RSI mode is active."
 msgstr "许可证已移除。当前为 RSI 基础模式。"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License verification failed"
 msgstr "许可证验证失败"
 
@@ -13330,7 +13322,7 @@ msgstr "移除密钥"
 msgid "Remove Keys"
 msgstr "移除密钥"
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Remove License"
 msgstr "移除许可证"
 
@@ -16097,16 +16089,24 @@ msgid "Support DegenView"
 msgstr "支持 DegenView"
 
 #: src/ui/window/tab_bar/mod.rs
-msgid "Support this project by buying me a coffee"
-msgstr "请我喝杯咖啡，支持这个项目"
+msgid "Support this project"
+msgstr "支持这个项目"
 
-#: src/ui/settings/api_keys.rs
-msgid "Surfer License"
-msgstr "Surfer 许可证"
+#: src/ui/surfer/mod.rs
+msgid "Surfer PRO"
+msgstr "Surfer PRO"
 
-#: src/ui/settings/window.rs
+#: src/ui/surfer/mod.rs
 msgid "Surfer PRO indicators license & cloud authentication."
 msgstr "Surfer PRO 指标许可证与云端认证。"
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Surfer PRO licence"
+msgstr "Surfer PRO 许可证"
+
+#: src/native_bridge.rs
+msgid "Surfer…"
+msgstr "Surfer…"
 
 #: src/model/alert/mod.rs src/model/portfolio/mod.rs
 msgid "Swiss Franc"
@@ -16346,7 +16346,7 @@ msgstr "模板"
 msgid "Test"
 msgstr "测试"
 
-#: src/ui/settings/ai.rs src/ui/settings/api_keys.rs
+#: src/ui/settings/ai.rs src/ui/settings/api_keys.rs src/ui/surfer/mod.rs
 msgid "Test Connection"
 msgstr "测试连接"
 
@@ -16807,7 +16807,7 @@ msgstr "连接已中断（{reason}）。恢复前，显示的订单和余额可�
 msgid "The connection dropped, trying again"
 msgstr "连接已中断，正在重试"
 
-#: src/ui/settings/ai.rs src/ui/settings/api_keys.rs
+#: src/ui/settings/ai.rs src/ui/settings/api_keys.rs src/ui/surfer/mod.rs
 msgid "The connection test stopped unexpectedly."
 msgstr "连接测试意外中断。"
 
@@ -19007,10 +19007,6 @@ msgstr "View 允许 DegenView 读取余额和订单。Trade 允许它下单和�
 msgid "View only"
 msgstr "仅查看"
 
-#: src/ui/window/tab_bar/mod.rs
-msgid "View project on GitHub"
-msgstr "在 GitHub 上查看项目"
-
 #: src/ui/portfolio/sheets.rs
 msgid "Viewing"
 msgstr "查看中"
@@ -19483,10 +19479,6 @@ msgstr "胜率"
 #: src/pine_studio/drawer/figures.rs src/ui/pine/report.rs
 msgid "Win rate"
 msgstr "胜率"
-
-#: src/ui/settings/api_keys.rs
-msgid "Without a license, the [s]RSI indicator operates in basic mode (RSI + Stochastic + ATR). A valid license unlocks Overbought/Oversold Clouds, MTF Background, Extra Signals, and Divergence Validation."
-msgstr "没有许可证时，[s]RSI 指标以基础模式运行（RSI + Stochastic + ATR）。有效许可证可解锁超买/超卖云、MTF 背景、额外信号和背离验证。"
 
 #: src/ui/tradingview/choose/symbols.rs
 msgid "Without an Alpaca key, US stocks are matched on Yahoo Finance, which needs none. Add an Alpaca key in Settings to chart them on Alpaca’s own feed instead."

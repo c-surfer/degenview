@@ -639,10 +639,6 @@ msgstr ""
 msgid "About"
 msgstr ""
 
-#: src/ui/settings/api_keys.rs
-msgid "About Surfer PRO"
-msgstr ""
-
 #: src/ui/settings/brokers.rs
 msgid "About this key"
 msgstr ""
@@ -727,8 +723,8 @@ msgstr ""
 
 #: src/ui/alert/center.rs
 #: src/ui/alert/script_list.rs
-#: src/ui/settings/api_keys.rs
 #: src/ui/settings/provider_card.rs
+#: src/ui/surfer/mod.rs
 msgid "Active"
 msgstr ""
 
@@ -3708,6 +3704,7 @@ msgstr ""
 #: src/ui/paper/tables.rs
 #: src/ui/setup/mod.rs
 #: src/ui/snapshot_studio/window/mod.rs
+#: src/ui/surfer/mod.rs
 #: src/ui/tradingview/done.rs
 #: src/ui/window/chrome.rs
 msgid "Close"
@@ -4559,7 +4556,7 @@ msgstr ""
 msgid "Could not remove the keys: {error}"
 msgstr ""
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Could not remove the license: {error}"
 msgstr ""
 
@@ -4635,6 +4632,7 @@ msgid "Could not save your themes: {error}"
 msgstr ""
 
 #: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Could not save: {error}"
 msgstr ""
 
@@ -5310,10 +5308,6 @@ msgstr ""
 
 #: src/ui/snapshot_studio/window/toolbar.rs
 msgid "DegenView mark"
-msgstr ""
-
-#: src/native_bridge.rs
-msgid "DegenView on GitHub"
 msgstr ""
 
 #: src/ui/setup/words.rs
@@ -8699,7 +8693,7 @@ msgstr ""
 msgid "In-App Banners"
 msgstr ""
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Inactive"
 msgstr ""
 
@@ -9494,19 +9488,19 @@ msgstr ""
 msgid "License"
 msgstr ""
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License Key"
 msgstr ""
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License active until {end_date} (User: {nickname})"
 msgstr ""
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License removed. Basic RSI mode is active."
 msgstr ""
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "License verification failed"
 msgstr ""
 
@@ -14286,7 +14280,7 @@ msgstr ""
 msgid "Remove Keys"
 msgstr ""
 
-#: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Remove License"
 msgstr ""
 
@@ -17220,15 +17214,23 @@ msgid "Support DegenView"
 msgstr ""
 
 #: src/ui/window/tab_bar/mod.rs
-msgid "Support this project by buying me a coffee"
+msgid "Support this project"
 msgstr ""
 
-#: src/ui/settings/api_keys.rs
-msgid "Surfer License"
+#: src/ui/surfer/mod.rs
+msgid "Surfer PRO"
 msgstr ""
 
-#: src/ui/settings/window.rs
+#: src/ui/surfer/mod.rs
 msgid "Surfer PRO indicators license & cloud authentication."
+msgstr ""
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Surfer PRO licence"
+msgstr ""
+
+#: src/native_bridge.rs
+msgid "Surfer…"
 msgstr ""
 
 #: src/model/alert/mod.rs
@@ -17484,6 +17486,7 @@ msgstr ""
 
 #: src/ui/settings/ai.rs
 #: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Test Connection"
 msgstr ""
 
@@ -17999,6 +18002,7 @@ msgstr ""
 
 #: src/ui/settings/ai.rs
 #: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "The connection test stopped unexpectedly."
 msgstr ""
 
@@ -20381,10 +20385,6 @@ msgstr ""
 msgid "View only"
 msgstr ""
 
-#: src/ui/window/tab_bar/mod.rs
-msgid "View project on GitHub"
-msgstr ""
-
 #: src/ui/portfolio/sheets.rs
 msgid "Viewing"
 msgstr ""
@@ -20906,13 +20906,6 @@ msgstr ""
 #: src/pine_studio/drawer/figures.rs
 #: src/ui/pine/report.rs
 msgid "Win rate"
-msgstr ""
-
-#: src/ui/settings/api_keys.rs
-msgid ""
-"Without a license, the [s]RSI indicator operates in basic mode (RSI + "
-"Stochastic + ATR). A valid license unlocks Overbought/Oversold Clouds, MTF "
-"Background, Extra Signals, and Divergence Validation."
 msgstr ""
 
 #: src/ui/tradingview/choose/symbols.rs

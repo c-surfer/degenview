@@ -11,7 +11,6 @@ use crate::model::alert::{
 use crate::model::labels;
 use crate::model::mcp::McpAction;
 use crate::platform;
-use crate::service::surfer::SurferKeyStore;
 use crate::ui::icons::{self, Icon};
 use crate::ui::kit::{Tone, time_text::relative_time};
 use crate::ui::settings::ai::AiSettingsInput;
@@ -31,7 +30,7 @@ pub const SIDEBAR_WIDTH: f32 = 224.0;
 /// The Settings window: the sidebar and a 616-point page.
 pub const WINDOW_SIZE: Vec2 = Vec2::new(840.0, 600.0);
 /// The smallest the window can be made: tall enough for every sidebar row.
-pub const MIN_SIZE: Vec2 = Vec2::new(520.0, 570.0);
+pub const MIN_SIZE: Vec2 = Vec2::new(520.0, 540.0);
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum SettingsSection {
@@ -44,7 +43,6 @@ pub enum SettingsSection {
     Tiingo,
     Brokers,
     CoinMarketCap,
-    Surfer,
     SecEdgar,
     Ai,
     Notifications,
@@ -58,7 +56,7 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 18] = [
         Self::Appearance,
         Self::PineStudio,
         Self::Graphics,
@@ -67,7 +65,6 @@ impl SettingsSection {
         Self::Tiingo,
         Self::Brokers,
         Self::CoinMarketCap,
-        Self::Surfer,
         Self::SecEdgar,
         Self::Ai,
         Self::Notifications,
@@ -97,7 +94,6 @@ impl SettingsSection {
             Self::Tiingo => "Tiingo",
             Self::Brokers => tr!("Brokers"),
             Self::CoinMarketCap => "CoinMarketCap",
-            Self::Surfer => "Surfer",
             Self::SecEdgar => "SEC EDGAR",
             Self::Ai => tr!("AI Assistant"),
             Self::Notifications => tr!("Notifications"),
@@ -122,7 +118,6 @@ impl SettingsSection {
             Self::Tiingo => Color32::from_rgb(88, 86, 214),
             Self::Brokers => Color32::from_rgb(255, 112, 67),
             Self::CoinMarketCap => Color32::from_rgb(10, 132, 255),
-            Self::Surfer => Color32::from_rgb(0, 199, 190),
             Self::SecEdgar => Color32::from_rgb(125, 150, 185),
             Self::Ai => Color32::from_rgb(255, 214, 10),
             Self::Notifications => Color32::from_rgb(48, 209, 88),
@@ -147,7 +142,6 @@ impl SettingsSection {
             Self::Tiingo => "tiingo",
             Self::Brokers => "brokers",
             Self::CoinMarketCap => "coinmarketcap",
-            Self::Surfer => "surfer",
             Self::SecEdgar => "secedgar",
             Self::Ai => "ai",
             Self::Notifications => "notifications",
@@ -391,7 +385,6 @@ impl SettingsSection {
             Self::Tiingo => Icon::TiingoMark,
             Self::Brokers => Icon::ArrowLeftRight,
             Self::CoinMarketCap => Icon::CoinMarketCapMark,
-            Self::Surfer => Icon::Key,
             Self::SecEdgar => Icon::SecEdgarMark,
             Self::Ai => Icon::Sparkles,
             Self::Notifications => Icon::BellBadge,
@@ -590,15 +583,6 @@ pub fn show(
                 section,
                 tr!("Market sentiment charts, with optional higher API rate limits."),
                 |ui| api_keys::coinmarketcap_body(ui, &mut forms.api_keys),
-            );
-        }
-        SettingsSection::Surfer => {
-            let store = SurferKeyStore::shared();
-            page_shell(
-                &mut page,
-                section,
-                tr!("Surfer PRO indicators license & cloud authentication."),
-                |ui| api_keys::surfer_body(ui, &mut forms.api_keys, store),
             );
         }
         SettingsSection::Ai => {
