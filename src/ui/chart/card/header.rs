@@ -340,8 +340,7 @@ impl ChartCard {
                     } else {
                         tr!("Add to watchlist")
                     };
-                    if header_buttons::buttons(ui, is_favorite, &tip, closable, watchlists, action)
-                    {
+                    if header_buttons::buttons(ui, is_favorite, tip, closable, watchlists, action) {
                         action.remove_requested = true;
                     }
                     if paper_price.is_some() || self.live.pills_visible() {

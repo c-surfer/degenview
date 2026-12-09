@@ -147,7 +147,7 @@ pub fn header(
                 } else {
                     tr!("Add to Favorites")
                 };
-                if header_buttons::buttons(ui, is_favorite, &tip, true, watchlists, action) {
+                if header_buttons::buttons(ui, is_favorite, tip, true, watchlists, action) {
                     action.remove_requested = true;
                 }
             });
