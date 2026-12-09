@@ -1,13 +1,17 @@
-//! Venue prefixes: `BINANCE:BTCUSDT`, `nasdaq: aapl`. One reading for the watchlist import and
-//! the symbol picker, so a line that imports also finds its market when typed.
+//! Venue prefixes: `BINANCE:BTCUSDT`, `nasdaq: aapl`. One reading for the watchlist import, the
+//! symbol picker and the symbols of Pine scripts ([`resolve`]), so a line that imports also finds
+//! its market when typed and a script can ask for it.
 //!
 //! A prefix is a provider's watchlist slug ([`DataSource::watchlist_slug`]) or a US stock
-//! exchange, which Alpaca serves. Anything else (KUCOIN, BITFINEX, HKEX) names a venue no provider
+//! exchange. An exchange names a listing, not a provider: the caller says who the user's US stocks
+//! come from (`us_stocks`: Alpaca once its keys are saved, else Yahoo Finance, which needs none).
+//! Anything else (POLONIEX, BITFINEX, HKEX) names a venue no provider
 //! here lists; the parse keeps the prefix so callers can say so.
 
 use crate::DataSource;
+use crate::market::crypto_cap;
 
-/// US listings on these venues map to Alpaca, which serves US equities.
+/// The US stock exchanges, whose listings Alpaca and Yahoo Finance both serve.
 pub const US_EXCHANGES: [&str; 7] = [
     "NASDAQ",
     "NYSE",
@@ -29,32 +33,73 @@ pub struct VenueQuery {
     pub symbol: String,
 }
 
-/// The provider a venue prefix names, in any case and with stray spaces: a watchlist slug, or a
-/// US stock exchange (Alpaca).
-pub fn source_for_prefix(prefix: &str) -> Option<DataSource> {
-    let prefix = prefix.trim();
-    if US_EXCHANGES
+fn is_us_exchange(prefix: &str) -> bool {
+    US_EXCHANGES
         .iter()
-        .any(|exchange| exchange.eq_ignore_ascii_case(prefix))
-    {
-        return Some(DataSource::Alpaca);
+        .any(|exchange| exchange.eq_ignore_ascii_case(prefix.trim()))
+}
+
+/// The provider a venue prefix names, in any case and with stray spaces: a watchlist slug, or
+/// `us_stocks` for a US stock exchange.
+pub fn source_for_prefix(prefix: &str, us_stocks: DataSource) -> Option<DataSource> {
+    if is_us_exchange(prefix) {
+        return Some(us_stocks);
     }
-    DataSource::from_watchlist_slug(prefix)
+    DataSource::from_watchlist_slug(prefix.trim())
+}
+
+/// A US exchange's ticker as `source` writes it: Yahoo Finance puts a share class after a hyphen
+/// (`BRK-B`) where the exchanges and Alpaca write a dot.
+pub fn us_ticker(source: DataSource, ticker: &str) -> String {
+    if source == DataSource::Yahoo {
+        ticker.replace('.', "-")
+    } else {
+        ticker.to_owned()
+    }
 }
 
 /// Splits `text` at its first colon into a venue and a symbol. `None` when there is no colon.
-pub fn parse(text: &str) -> Option<VenueQuery> {
+pub fn parse(text: &str, us_stocks: DataSource) -> Option<VenueQuery> {
     let (prefix, symbol) = text.split_once(':')?;
+    let symbol = symbol.trim();
     Some(VenueQuery {
-        source: source_for_prefix(prefix),
+        source: source_for_prefix(prefix, us_stocks),
         prefix: prefix.trim().to_uppercase(),
-        symbol: symbol.trim().to_owned(),
+        symbol: if is_us_exchange(prefix) {
+            us_ticker(us_stocks, symbol)
+        } else {
+            symbol.to_owned()
+        },
+    })
+}
+
+/// The market a symbol names, wherever symbols are written as text (a Pine script's
+/// `request.security`, a script alert's key): `PREFIX:REST` is `REST` on the provider the prefix
+/// names ([`source_for_prefix`]), a bare ticker that is one of the crypto market-cap indices
+/// (`TOTAL`, `BTC.D`) is that index, and any other bare text is a Binance symbol as written, the
+/// chart's default source. `None` for a prefix no provider serves: it is never guessed.
+pub fn resolve(text: &str, us_stocks: DataSource) -> Option<(DataSource, String)> {
+    if let Some(query) = parse(text, us_stocks) {
+        return Some((query.source?, query.symbol));
+    }
+    Some(match crypto_cap::find(text) {
+        Some(cap) => (DataSource::CryptoCap, cap.symbol.to_owned()),
+        None => (DataSource::Binance, text.to_owned()),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With Alpaca's keys saved; the keyless reading has its own tests.
+    fn parse(text: &str) -> Option<VenueQuery> {
+        super::parse(text, DataSource::Alpaca)
+    }
+
+    fn resolve(text: &str) -> Option<(DataSource, String)> {
+        super::resolve(text, DataSource::Alpaca)
+    }
 
     fn source(text: &str) -> Option<DataSource> {
         parse(text).and_then(|query| query.source)
@@ -69,6 +114,7 @@ mod tests {
             ("KRAKEN", DataSource::Kraken),
             ("BYBIT", DataSource::Bybit),
             ("BITGET", DataSource::Bitget),
+            ("KUCOIN", DataSource::KuCoin),
             ("GATEIO", DataSource::Gate),
             ("MEXC", DataSource::Mexc),
             ("BITSTAMP", DataSource::Bitstamp),
@@ -82,6 +128,7 @@ mod tests {
             ("POLYMARKET", DataSource::Polymarket),
             ("KALSHI", DataSource::Kalshi),
             ("CMC", DataSource::CoinMarketCap),
+            ("CRYPTOCAP", DataSource::CryptoCap),
         ] {
             assert_eq!(source(&format!("{slug}:X")), Some(expected), "{slug}");
         }
@@ -99,6 +146,28 @@ mod tests {
     }
 
     #[test]
+    fn without_alpaca_keys_a_us_exchange_is_served_by_yahoo() {
+        for exchange in US_EXCHANGES {
+            assert_eq!(
+                super::resolve(&format!("{exchange}:AAPL"), DataSource::Yahoo),
+                Some((DataSource::Yahoo, "AAPL".to_owned())),
+                "{exchange}"
+            );
+        }
+        // Yahoo writes a share class after a hyphen, only for what an exchange named.
+        assert_eq!(
+            super::resolve("NYSE:BRK.B", DataSource::Yahoo),
+            Some((DataSource::Yahoo, "BRK-B".to_owned()))
+        );
+        assert_eq!(resolve("NYSE:BRK.B").unwrap().1, "BRK.B");
+        // A prefix that names its provider is that provider's, whoever serves the exchanges.
+        assert_eq!(
+            super::resolve("ALPACA:AAPL", DataSource::Yahoo),
+            Some((DataSource::Alpaca, "AAPL".to_owned()))
+        );
+    }
+
+    #[test]
     fn a_prefix_is_read_in_any_case_and_with_spaces() {
         let query = parse("  Binance : btcusdt ").unwrap();
         assert_eq!(query.source, Some(DataSource::Binance));
@@ -109,11 +178,67 @@ mod tests {
 
     #[test]
     fn a_venue_no_provider_serves_keeps_its_prefix() {
-        for prefix in ["KUCOIN", "BITFINEX", "HKEX", "SSE", "CME", "FX"] {
+        for prefix in ["POLONIEX", "BITFINEX", "HKEX", "SSE", "CME", "FX"] {
             let query = parse(&format!("{}:BTCUSDT", prefix.to_lowercase())).unwrap();
             assert_eq!(query.source, None, "{prefix}");
             assert_eq!(query.prefix, prefix);
             assert_eq!(query.symbol, "BTCUSDT");
+        }
+    }
+
+    fn resolved(text: &str, source: DataSource, symbol: &str) {
+        assert_eq!(resolve(text), Some((source, symbol.to_owned())), "{text}");
+    }
+
+    #[test]
+    fn a_prefix_names_its_provider_in_any_case_and_a_us_exchange_is_alpaca() {
+        resolved("BINANCE:ETHUSDT", DataSource::Binance, "ETHUSDT");
+        resolved("coinbase: BTC-USD", DataSource::Coinbase, "BTC-USD");
+        resolved("NASDAQ:AAPL", DataSource::Alpaca, "AAPL");
+        resolved("yahoo:MSFT", DataSource::Yahoo, "MSFT");
+        // Only the first colon splits.
+        resolved(
+            "hyperliquid:xyz:SP500",
+            DataSource::Hyperliquid,
+            "xyz:SP500",
+        );
+    }
+
+    #[test]
+    fn a_venue_nothing_serves_resolves_to_nothing_and_is_never_guessed() {
+        for text in ["NOPE:X", "POLONIEX:BTCUSDT", "CME:ES1!", ":BTC"] {
+            assert_eq!(resolve(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_bare_ticker_is_a_crypto_market_cap_or_else_a_binance_symbol() {
+        for (text, symbol) in [
+            ("TOTAL", "TOTAL"),
+            ("total3", "TOTAL3"),
+            ("BTC.D", "BTC.D"),
+            ("btcd", "BTC.D"),
+            ("ETH.D", "ETH.D"),
+        ] {
+            resolved(text, DataSource::CryptoCap, symbol);
+        }
+        for text in ["ETHUSDT", "BTC", "ethusdt", "TOTALX"] {
+            resolved(text, DataSource::Binance, text);
+        }
+    }
+
+    #[test]
+    fn the_exchange_of_the_indices_resolves_with_its_ticker_as_written() {
+        resolved("CRYPTOCAP:TOTAL3", DataSource::CryptoCap, "TOTAL3");
+        // The venue's grammar names the market, not this: it files `btc.d` as `BTC.D`.
+        resolved("cryptocap:btc.d", DataSource::CryptoCap, "btc.d");
+    }
+
+    #[test]
+    fn every_provider_a_prefix_names_is_a_source_that_resolves_back() {
+        for source in DataSource::ALL {
+            let text = format!("{}:X", source.watchlist_slug());
+            assert_eq!(resolve(&text).map(|found| found.0), Some(source));
         }
     }
 

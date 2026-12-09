@@ -4,6 +4,7 @@
 //! sidebar uses for clicks, drags and menus.
 
 use crate::i18n::{tr, tr_c, tr_n};
+use crate::model::PriceFormat;
 use crate::model::watchlist;
 use crate::model::watchlist::layout::Flags;
 use crate::model::watchlist::quote::{Direction, WatchlistQuote};
@@ -18,12 +19,14 @@ use crate::ui::watchlist::style::{
     self as style, CHART_GAP, CHART_WIDTH, COLUMN_GAP, LEADING_INSET, LOGO_GAP, ROW_HEIGHT_COMPACT,
     ROW_HEIGHT_WITH_SUBTITLE, SCROLL_BAR, TRAILING_INSET,
 };
+use degenview_market_core::market::option::OptionContract;
 use degenview_market_core::market::quote::ExtendedSession;
 use degenview_market_core::market::trend::Trend;
 use degenview_market_core::{DataSource, InstrumentId};
 use eframe::egui::{
     self, Align2, Color32, FontId, Id, Pos2, Rect, Response, Sense, Stroke, Vec2, text::LayoutJob,
 };
+use std::borrow::Cow;
 
 pub type QuoteLookup<'a> = &'a dyn Fn(&InstrumentId) -> Option<WatchlistQuote>;
 
@@ -62,7 +65,7 @@ pub fn icon_base_symbol(item: &WatchlistInstrument) -> String {
         | DataSource::Bitget
         | DataSource::Mexc
         | DataSource::Bitstamp) => source.base_asset(symbol),
-        DataSource::Coinbase | DataSource::Okx | DataSource::Bitvavo => {
+        DataSource::Coinbase | DataSource::Okx | DataSource::KuCoin | DataSource::Bitvavo => {
             symbol.split('-').next().unwrap_or(symbol).to_uppercase()
         }
         DataSource::Kraken => symbol.split('/').next().unwrap_or(symbol).to_uppercase(),
@@ -82,9 +85,28 @@ pub fn icon_base_symbol(item: &WatchlistInstrument) -> String {
             .clone()
             .unwrap_or_else(|| item.name.clone()),
         // A MOEX market is one SECID (`SBER`, `IMOEX`), never a pair.
-        DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex => symbol.to_uppercase(),
+        DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex | DataSource::CryptoCap => {
+            symbol.to_uppercase()
+        }
         DataSource::CoinMarketCap => "CMC".to_owned(),
     }
+}
+
+/// The contract an option's row is of.
+fn contract(item: &WatchlistInstrument) -> Option<OptionContract> {
+    item.card
+        .is_none()
+        .then(|| item.instrument.source.option(&item.instrument.symbol))
+        .flatten()
+}
+
+/// The name a row leads with. A narrow row cuts a contract's full name before its strike, so an
+/// option's row leads with strike and right, and its stock and date open the line below.
+fn title(item: &WatchlistInstrument) -> Cow<'_, str> {
+    contract(item).map_or_else(
+        || Cow::Borrowed(item.shown_name()),
+        |contract| Cow::Owned(contract.strike_name()),
+    )
 }
 
 /// The line under the name: the provider ("Binance"). Where the short label says
@@ -95,7 +117,11 @@ pub fn subtitle(item: &WatchlistInstrument) -> String {
     if item.card.is_some() {
         return item.label.clone();
     }
-    let source = item.instrument.source.display_name();
+    let source = item.instrument.source.name_beside(&item.instrument.symbol);
+    if let Some(contract) = contract(item) {
+        let expiry = contract.expiry_text();
+        return format!("{} {expiry} · {source}", contract.root);
+    }
     // A prediction market's label is the provider's opaque token (rows saved before it was
     // dropped still carry it), so only the provider names the row.
     if item.instrument.source.is_prediction_market()
@@ -300,10 +326,7 @@ pub fn instrument_row(ui: &mut egui::Ui, item: &WatchlistInstrument, row: &RowSt
     let quote = quote.filter(|_| item.card.is_none());
     let direction = watchlist::quote::direction(quote);
     let source = Some(item.instrument.source);
-    let places = item
-        .instrument
-        .source
-        .quoted_decimals(&item.instrument.symbol);
+    let format = PriceFormat::quoted(item.instrument.source, &item.instrument.symbol);
     // A late market is marked by its name, and says so under the pointer.
     let delay = item
         .instrument
@@ -328,7 +351,7 @@ pub fn instrument_row(ui: &mut egui::Ui, item: &WatchlistInstrument, row: &RowSt
                         Color32::from_rgb(255, 159, 10).gamma_multiply(alpha),
                     )
                 } else {
-                    let price = watchlist::quote::last_text(quote, source, places);
+                    let price = watchlist::quote::last_text(quote, source, format);
                     if change_under_price {
                         let price = kit::digits(
                             ui,
@@ -340,7 +363,7 @@ pub fn instrument_row(ui: &mut egui::Ui, item: &WatchlistInstrument, row: &RowSt
                         );
                         let change = kit::digits(
                             ui,
-                            &watchlist::quote::change_text(quote, source, places),
+                            &watchlist::quote::change_text(quote, source, format),
                             size::SUBHEADLINE,
                             kit::REGULAR,
                             change_color,
@@ -360,7 +383,7 @@ pub fn instrument_row(ui: &mut egui::Ui, item: &WatchlistInstrument, row: &RowSt
                 }
             }
             WatchlistColumn::Change => (
-                watchlist::quote::change_text(quote, source, places),
+                watchlist::quote::change_text(quote, source, format),
                 change_color,
             ),
             WatchlistColumn::ChangePercent => {
@@ -373,7 +396,10 @@ pub fn instrument_row(ui: &mut egui::Ui, item: &WatchlistInstrument, row: &RowSt
                     .price_currency(&item.instrument.symbol);
                 (watchlist::quote::volume_text(quote, &currency), weak)
             }
-            WatchlistColumn::Exchange => (item.instrument.source.display_name().to_owned(), weak),
+            WatchlistColumn::Exchange => {
+                let venue = item.instrument.source.name_beside(&item.instrument.symbol);
+                (venue.to_owned(), weak)
+            }
             WatchlistColumn::Status => {
                 let freshness = quote.map_or(watchlist::quote::Freshness::Unavailable, |quote| {
                     quote.freshness
@@ -408,13 +434,13 @@ pub fn instrument_row(ui: &mut egui::Ui, item: &WatchlistInstrument, row: &RowSt
     let delay_room = delay.map_or(0.0, |_| BADGE_GAP + kit::delay_badge_size(ui).x);
     let name = kit::galley(
         ui,
-        item.shown_name(),
+        &title(item),
         size::BODY + 1.0,
         kit::SEMIBOLD,
         text_color,
         name_width - marker.map_or(0.0, |_| MARKER_ROOM) - delay_room,
     );
-    // A pre or post market price stands beside this one: a dot in the session's colour by the
+    // An extended-hours price stands beside this one: a dot in the session's colour by the
     // name, as TradingView marks a symbol. The details card gives the price.
     let name_end = name_left + name.size().x;
     let name_middle = if row.display.shows_description {
@@ -481,6 +507,11 @@ pub fn instrument_row(ui: &mut egui::Ui, item: &WatchlistInstrument, row: &RowSt
                     ),
                     ExtendedSession::Post => tr!(
                         "Post-market {price} ({percent})",
+                        price = price,
+                        percent = percent
+                    ),
+                    ExtendedSession::Overnight => tr!(
+                        "Overnight {price} ({percent})",
                         price = price,
                         percent = percent
                     ),
@@ -788,6 +819,23 @@ mod tests {
             "0xdeadbeef",
         );
         assert_eq!(subtitle(&saved), "Polymarket");
+    }
+
+    #[test]
+    fn an_options_row_leads_with_what_tells_its_contracts_apart() {
+        let put = item(
+            DataSource::Yahoo,
+            "AAPL270115P00350000",
+            "AAPL Jan 15 2027 350 Put",
+            "AAPL270115P00350000",
+        );
+        assert_eq!(title(&put), "350 Put");
+        assert_eq!(
+            subtitle(&put),
+            format!("AAPL Jan 15 2027 · {}", DataSource::Yahoo.display_name())
+        );
+        let share = item(DataSource::Yahoo, "AAPL", "Apple Inc.", "AAPL");
+        assert_eq!(title(&share), "Apple Inc.");
     }
 
     #[test]

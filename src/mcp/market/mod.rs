@@ -87,6 +87,7 @@ pub fn source_id(source: DataSource) -> &'static str {
         DataSource::Kraken => "kraken",
         DataSource::Bybit => "bybit",
         DataSource::Bitget => "bitget",
+        DataSource::KuCoin => "kucoin",
         DataSource::Gate => "gateio",
         DataSource::Mexc => "mexc",
         DataSource::Bitvavo => "bitvavo",
@@ -100,6 +101,7 @@ pub fn source_id(source: DataSource) -> &'static str {
         DataSource::Oanda => "oanda",
         DataSource::Tiingo => "tiingo",
         DataSource::Biquote => "biquote",
+        DataSource::CryptoCap => "cryptocap",
         DataSource::Polymarket => "polymarket",
         DataSource::Kalshi => "kalshi",
         DataSource::CoinMarketCap => "coinmarketcap",
@@ -188,7 +190,7 @@ pub struct QuoteInfo {
     /// `rolling_24h`, `previous_close` or `window`.
     pub change_basis: Option<String>,
     pub volume: Option<f64>,
-    /// What `volume` counts: `quote_currency`, `shares` or `base`.
+    /// What `volume` counts: `quote_currency`, `shares`, `contracts` or `base`.
     pub volume_unit: Option<String>,
     /// When the provider priced it (or, failing that, when DegenView received it), ISO-8601 UTC.
     pub as_of: Option<String>,
@@ -215,6 +217,7 @@ fn volume_unit(kind: VolumeKind) -> &'static str {
     match kind {
         VolumeKind::QuoteCurrency => "quote_currency",
         VolumeKind::Shares => "shares",
+        VolumeKind::Contracts => "contracts",
         VolumeKind::Base => "base",
     }
 }

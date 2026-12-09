@@ -55,7 +55,7 @@ const QUOTE_POLL: Duration = Duration::from_millis(100);
 const DEFAULT_ENTRY_PAGE: usize = 100;
 
 /// Providers searched when the caller names none: every one a market can be charted from.
-const ALL_SOURCES: [McpSource; 18] = [
+const ALL_SOURCES: [McpSource; 19] = [
     McpSource::Binance,
     McpSource::Coinbase,
     McpSource::Okx,
@@ -74,6 +74,7 @@ const ALL_SOURCES: [McpSource; 18] = [
     McpSource::Moex,
     McpSource::Oanda,
     McpSource::Biquote,
+    McpSource::Cryptocap,
 ];
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -84,7 +85,7 @@ pub struct MarketRef {
     /// The provider's own symbol, as `degenview_search_symbols` returns it: `BTCUSDT` (binance;
     /// `BTCUSDT.P` is its USDⓈ-M perpetual, which has no 1s candles),
     /// `BTC-USD` (coinbase), `BTC-USDT` (okx), `BTC/USD` (kraken), `BTCUSDT` (bybit; `BTCUSDT.P` is its linear perpetual), `BTCUSDT` (bitget; `BTCUSDT.P` is its USDT perpetual), `BTC_USDT` (gateio), `BTCUSDT` (mexc), `BTC-EUR` (bitvavo), `BTCUSD` (bitstamp), `bitcoin` (coingecko), `chain/address` (dexscreener), `AAPL`
-    /// (alpaca), `SBER` or `IMOEX` (moex).
+    /// (alpaca), `SBER` or `IMOEX` (moex), `TOTAL` or `BTC.D` (cryptocap).
     #[schemars(length(min = 1, max = 128))]
     pub symbol: String,
 }
@@ -501,7 +502,7 @@ fn search_all(
 impl DegenViewMcp {
     #[tool(
         name = "degenview_search_symbols",
-        description = "Search the market data providers for symbols by ticker or name. Returns, per hit, the `source` and `symbol` to pass to degenview_add_chart, degenview_get_quotes, degenview_create_price_alert and the watchlist tools, plus how the app labels it. Searches Binance, Coinbase, OKX, Kraken, Bybit, Bitget, Gate.io, MEXC, Bitvavo, Bitstamp, Hyperliquid, CoinGecko, DEXScreener, Yahoo Finance stocks, indices, futures and currency pairs, MOEX shares and indices, biquote (currencies, metals, indices, shares and coins; indicative prices) and (with API keys) Alpaca stocks and Oanda forex side by side. Binance, Bybit and Bitget hits ending in `.P` (`BTCUSDT.P`) are linear perpetual futures (USDⓈ-M on Binance, USDT-margined on Bitget), priced apart from the spot pair. Hyperliquid names are case-sensitive, as it lists them: perpetuals `BTC`, `kPEPE` and, on dexes others deploy, `xyz:SP500` (S&P 500); spot pairs `PURR/USDC` or numbered like `@107`; a provider that fails is reported in `source_errors` while the others still answer. Hits only prove the provider lists the market; ask degenview_get_quotes for a price.",
+        description = "Search the market data providers for symbols by ticker or name. Returns, per hit, the `source` and `symbol` to pass to degenview_add_chart, degenview_get_quotes, degenview_create_price_alert and the watchlist tools, plus how the app labels it. Searches Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Hyperliquid, CoinGecko, DEXScreener, Yahoo Finance stocks, indices, futures and currency pairs, MOEX shares and indices, biquote (currencies, metals, indices, shares and coins; indicative prices), the crypto market caps (source `cryptocap`: `TOTAL`, `TOTAL2`, `TOTAL3`, `BTC.D`, `ETH.D`, `USDT.D`; CoinMarketCap's unofficial website data) and (with API keys) Alpaca stocks and Oanda forex side by side. Binance, Bybit and Bitget hits ending in `.P` (`BTCUSDT.P`) are linear perpetual futures (USDⓈ-M on Binance, USDT-margined on Bitget), priced apart from the spot pair. Hyperliquid names are case-sensitive, as it lists them: perpetuals `BTC`, `kPEPE` and, on dexes others deploy, `xyz:SP500` (S&P 500); spot pairs `PURR/USDC` or numbered like `@107`; a provider that fails is reported in `source_errors` while the others still answer. Hits only prove the provider lists the market; ask degenview_get_quotes for a price.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -693,6 +694,7 @@ impl DegenViewMcp {
         };
         self.still_allowed(&client, Permission::MarketsRead)?;
         let meta = CandleMeta {
+            session: Default::default(),
             workspace_id: 0,
             chart_id: 0,
             instrument: instrument.clone(),

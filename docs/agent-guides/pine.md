@@ -1,5 +1,24 @@
 # Pine and Pine Studio guidance
 
+## Pine Studio preview history
+
+The preview runs the script over its history range (`pine_studio::preview::history`): 500 candles
+(the default), 5,000 (`SCRIPT_DEPTH`), 20,000 or 99,000 (`FULL_CANDLES`), saved on this computer as
+`scriptPreview.range`. At 500 the series is each fetch of the newest candles, so it moves on with the
+market and nothing is paged.
+
+A longer range fetches the same newest 500, then pages older ones with the chart tabs' rules
+(`market::history`). Each page is a work queue job of its own, so a provider with one worker serves
+others between pages, and the pages are collected until there are 5,000 candles or ten of them before
+the script sees them. Loaded history is never longer than the range; new candles add to it, as on a
+chart, until it is a page over (`history::bound`), because cutting one for each that opens would start
+the script over on every bar. A shorter range drops the oldest candles and the pages on their way;
+scrolling never loads past the range, so a backtest does not change by looking at it. Sources that
+hold less answer less: the report prints the dates and the bar count of the run whose figures it
+shows. A script that needs more than the runtime's deadline (`Limits::deadline_seconds`, 40 s) over a long
+range fails as it would on a chart. Chart and picker runs use `work_queue::SCRIPTS`, never the
+workers that fetch candles.
+
 ## Runtime
 
 - Pine engine stays under `src/pine/`; it and Pine domain types in `model/` are pure (no egui
@@ -544,12 +563,25 @@
     A stock's `""` is unmeasured.
     Ordinary `ta.*` still pushes history per loop iteration (audit items 20/21).
 
-- `session.regular` / `session.extended` are `"regular"` / `"extended"`, as `syminfo.session` is
-  (always `"regular"`); read on TradingView 2026-12-04.
+- `session.regular` / `session.extended` are `"regular"` / `"extended"`, as `syminfo.session` is;
+  read on TradingView 2026-12-04. On a stock chart (`SymbolInfo::grid`) `syminfo.session` is
+  `"extended"`, `"24h"` or `"23h"` for those candles, and `syminfo.tickerid` carries the
+  session (`ALPACA:AAPL@extended`, `model::chart::session_choice`), so
+  `request.security(syminfo.tickerid, …)` reads the chart's hours and a plain symbol the regular
+  ones. `ticker.new`/`modify`/`inherit`/`standard` set that suffix; `adjustment` is dropped.
+  `ticker.new` without a session takes an extended intraday chart's, and no other. A request of a
+  day or more is always the regular session's candles, the chart's own symbol included
+  (`security_call::regular_hours`).
+  Probed on TradingView 2026-12-08 (`AAPL`, hourly): `timeframe.change("D")`, `time_tradingday`,
+  `ta.vwap` and `strategy.risk.max_intraday_filled_orders` start the day at 04:00 extended, 20:00
+  on 24 hours and 21:00 on 23 hours, as ours do on the same bar times. Reading `session.is*` on its
+  23 hour chart fails there ("Internal server study error"), so those flags are by analogy.
 - `session.*` reads `trading_session::MarketSessions` by `syminfo.type`: crypto 24x7 UTC (session =
   UTC day); `stock` New York 09:30-16:00 weekdays, pre- from 04:00, post- to 20:00 (on a half day,
-  `session::is_early_close`, regular to 13:00 and post- to 17:00). Charts show the
-  regular session, so `isfirstbar`/`islastbar` equal their `_regular` forms; a bar of a day or more
+  `session::is_early_close`, regular to 13:00 and post- to 17:00). On a regular chart
+  `isfirstbar`/`islastbar` equal their `_regular` forms, on an extended or 24 hour one they mark the
+  ends of the day shown (probed 2026-12-08: night bars are none of `ismarket`, `ispremarket`,
+  `ispostmarket`, and the 09:00 hourly bar is still pre market); a bar of a day or more
   is a whole session (`ismarket` true, pre/post false). First/last bar from the neighbouring bar's
   open time (`histories["time"]`), stateless. Known gap: `hour`, `dayofweek`, `time(..., session)` and
   other calendar parts default to UTC, not the exchange zone, so stocks differ from TradingView;
@@ -780,6 +812,19 @@
     through `Session::through_site`.
   - Not covered: `Session::output` still builds the whole output after every update, and a
     collection the script grows with the chart is copied by the first tick write to it.
+
+### Symbols a script names
+
+`request.security("<symbol>", …)` and a script alert's key read their symbol with
+`degenview_market_core::market::venue::resolve`, the reading the watchlist import and the symbol
+picker use, so a script can name every market they list: `BINANCE:ETHUSDT`, `NASDAQ:AAPL` (the US
+exchanges are Alpaca's with keys saved, else Yahoo Finance's, which needs none), `CRYPTOCAP:TOTAL3`, and bare `TOTAL` or `BTC.D` for the crypto market caps. Any other
+bare symbol is Binance's, as written; a prefix nothing serves resolves to nothing and the script gets
+PINE4022 (`unserved_symbol_message`). There is no table of prefixes of Pine's own: add a provider's
+slug in `DataSource::watchlist_slug` and scripts have it.
+
+Known gap, unchanged: inside a `request.security` expression `syminfo.*` still describes the chart's
+symbol, not the requested one.
 
 ### request.security slices
 

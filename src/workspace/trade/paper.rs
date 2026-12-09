@@ -30,9 +30,14 @@ impl ChartWorkspace {
             if !self.trade.panel_visible && !host.tracks(&instrument.key) {
                 continue;
             }
-            // Bars that may be minutes old cannot price an order: those charts are priced from
+            // Bars that may be minutes old cannot price an order, and nor can a price made outside
+            // the regular session, which orders are not filled in: those charts are priced from
             // the market's real-time snapshot instead.
-            let quote = if chart.source.bars_are_real_time(timeframe) {
+            let quote = if chart.shown_session.is_regular()
+                && chart
+                    .source
+                    .bars_are_real_time(&chart.symbol, timeframe, chart.shown_session)
+            {
                 chart.candles.last().and_then(|candle| {
                     paper_quote(
                         instrument.key,
@@ -128,11 +133,10 @@ impl ChartWorkspace {
     }
 
     pub(in crate::workspace) fn supports_paper_trading(source: DataSource) -> bool {
-        // A CoinMarketCap chart is an index of the market, not a market to trade. MOEX's sessions,
-        // holidays and lunch break are not modelled, so its quote reads as open at night and on a
-        // weekend and an order would fill at the last session's close: paper trading for MOEX
-        // arrives with its sessions.
-        !matches!(source, DataSource::CoinMarketCap | DataSource::Moex)
+        // MOEX's sessions, holidays and lunch break are not modelled, so its quote reads as open at
+        // night and on a weekend and an order would fill at the last session's close: paper
+        // trading for MOEX arrives with its sessions.
+        source.has_tradable_price() && !matches!(source, DataSource::Moex)
     }
 
     /// Runs what the chart overlay asked for and returns why any of it failed, for the panel to
@@ -251,6 +255,21 @@ mod tests {
         // MOEX's sessions, holidays and lunch break are not modelled: a night or weekend order
         // would fill at the last session's close, so no paper panel is offered for it in v1.
         assert!(!ChartWorkspace::supports_paper_trading(DataSource::Moex));
+        assert!(ChartWorkspace::supports_paper_trading(DataSource::Binance));
+        assert!(ChartWorkspace::supports_paper_trading(DataSource::Alpaca));
+        assert!(ChartWorkspace::supports_paper_trading(
+            DataSource::Polymarket
+        ));
+    }
+
+    #[test]
+    fn coinmarketcap_index_cards_and_crypto_market_caps_are_not_paper_markets() {
+        assert!(!ChartWorkspace::supports_paper_trading(
+            DataSource::CoinMarketCap
+        ));
+        assert!(!ChartWorkspace::supports_paper_trading(
+            DataSource::CryptoCap
+        ));
         assert!(ChartWorkspace::supports_paper_trading(DataSource::Binance));
         assert!(ChartWorkspace::supports_paper_trading(DataSource::Alpaca));
         assert!(ChartWorkspace::supports_paper_trading(

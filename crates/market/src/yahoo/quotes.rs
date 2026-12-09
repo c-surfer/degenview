@@ -91,7 +91,7 @@ fn parse(
                 previous_day_price: number(symbol, entry.get("regularMarketPreviousClose"))
                     .filter(|close| *close > 0.0),
                 volume_24h: volume,
-                volume_kind: volume.map(|_| VolumeKind::Shares),
+                volume_kind: volume.map(|_| volume_kind(symbol)),
                 timestamp_ms: seconds(entry.get("regularMarketTime")),
                 // Only a stock has a pre and post market.
                 extended: (DataSource::Yahoo.is_stock(symbol) && !session::is_trading(now_ms))
@@ -132,7 +132,16 @@ fn extended_quote(symbol: &str, entry: &Value, regular_close: f64) -> Option<Ext
         ))
     })
     .filter(|&(_, timestamp, named)| {
-        timestamp >= regular_ms && session::extended_session(timestamp) == Some(named)
+        let day = session::local_day(regular_ms);
+        let in_session = match named {
+            // Yahoo has no night: what it calls post market is that, however late in the
+            // evening it is stamped.
+            ExtendedSession::Post => {
+                session::local_day(timestamp) == day && timestamp >= session::close_ms(day)
+            }
+            _ => session::extended_session(timestamp) == Some(named),
+        };
+        timestamp >= regular_ms && in_session
     })
     .max_by_key(|&(_, timestamp, _)| timestamp)?;
     Some(ExtendedQuote {
@@ -146,9 +155,26 @@ fn extended_quote(symbol: &str, entry: &Value, regular_close: f64) -> Option<Ext
     })
 }
 
+/// What the volume of `symbol` counts.
+fn volume_kind(symbol: &str) -> VolumeKind {
+    let yahoo = DataSource::Yahoo;
+    if yahoo.contract(symbol).is_some() || yahoo.option(symbol).is_some() {
+        VolumeKind::Contracts
+    } else {
+        VolumeKind::Shares
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_future_and_an_option_trade_in_contracts() {
+        assert_eq!(volume_kind("AAPL"), VolumeKind::Shares);
+        assert_eq!(volume_kind("GC=F"), VolumeKind::Contracts);
+        assert_eq!(volume_kind("AAPL261218C00200000"), VolumeKind::Contracts);
+    }
     use crate::ports::fakes::Rig;
     use crate::yahoo::tests::{QUOTES_AFTER_HOURS, venue};
 
@@ -193,6 +219,19 @@ mod tests {
         assert_eq!(extended.price, 192.0);
         assert_eq!(extended.regular_close, 190.5);
         assert_eq!(extended.previous_close, Some(188.0));
+    }
+
+    #[test]
+    fn a_post_price_stamped_just_after_eight_is_still_the_post_market() {
+        // Monday 16 November 2026: closed at 16:00 New York, traded last at 20:00:01.
+        let entry = serde_json::json!({
+            "regularMarketTime": 1_794_862_800_i64,
+            "postMarketPrice": 191.0,
+            "postMarketTime": 1_794_877_201_i64,
+        });
+        let extended = extended_quote("AAPL", &entry, 190.5).expect("extended");
+        assert_eq!(extended.session, ExtendedSession::Post);
+        assert_eq!(extended.price, 191.0);
     }
 
     #[test]

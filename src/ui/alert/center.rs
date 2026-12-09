@@ -1040,7 +1040,10 @@ fn rule_row(
         format!(
             "{} · {}",
             alert.asset.name,
-            alert.asset.source().display_name()
+            alert
+                .asset
+                .source()
+                .name_beside(&alert.asset.instrument.symbol)
         )
     } else {
         alert.note.clone()
@@ -1246,7 +1249,10 @@ fn history_row(
     let caption = format!(
         "{} · {}",
         event.asset.name,
-        event.asset.source().display_name()
+        event
+            .asset
+            .source()
+            .name_beside(&event.asset.instrument.symbol)
     );
     let event_id = event.id;
     identity(

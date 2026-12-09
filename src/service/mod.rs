@@ -30,10 +30,11 @@ pub(in crate::service) mod wiring;
 pub mod work_queue;
 
 use degenview_market::candles::normalize;
-use degenview_market::error::ProviderError;
+use degenview_market::error::{ErrorKind, ProviderError};
 use degenview_market::venue::Venue;
 use degenview_market::venue::candles::{CandleRequest, Span};
 use degenview_market::venue::exchange::ExchangeVenue;
+use degenview_market::venue::options::OptionChain;
 use degenview_market::venue::search::{SearchResult, StockListing};
 use degenview_market_core::exchange::Exchange;
 use degenview_market_core::market::cmc::LatestReading;
@@ -163,14 +164,7 @@ pub fn fetch_candles(request: &CandleRequest<'_>) -> Result<Vec<Kline>, Provider
     let timeframe = request.timeframe;
     let tail = |limit: u32| fetch(&CandleRequest::latest(symbol, timeframe, limit as usize));
     match cache::policy(symbol.listing(), timeframe) {
-        Some(policy) => cache::fetch(
-            source,
-            symbol.as_str(),
-            timeframe,
-            limit as u32,
-            policy,
-            tail,
-        ),
+        Some(policy) => cache::fetch(symbol, timeframe, limit as u32, policy, tail),
         None => tail(limit as u32),
     }
 }
@@ -231,24 +225,22 @@ impl From<Vec<Kline>> for LiveCandles {
     }
 }
 
-/// [`fetch_klines`], and for a source that streams its candles and folds `timeframe` from finer
+/// [`fetch_candles`]' newest `limit` for a chart, and for a source that streams its candles and folds `timeframe` from finer
 /// ones, one more small request for those candles of the newest bucket (one bucket's
 /// worth, after the folded answer). A failed second request leaves `bars` empty: the candles are
 /// still good.
 pub fn fetch_klines_live(
-    source: DataSource,
-    symbol: &str,
+    symbol: &VenueSymbol,
     timeframe: Timeframe,
     limit: u32,
 ) -> Result<LiveCandles, ProviderError> {
-    let symbol = VenueSymbol::new(source, symbol);
-    let candles = fetch_candles(&CandleRequest::latest(&symbol, timeframe, limit as usize))?;
+    let candles = fetch_candles(&CandleRequest::latest(symbol, timeframe, limit as usize))?;
     let bars = symbol
         .plan(timeframe)
         .filter(|plan| !plan.is_native() && streams_candles(symbol.listing()))
         .and_then(|plan| {
             let base = fetch_candles(&CandleRequest::latest(
-                &symbol,
+                symbol,
                 plan.base(),
                 plan.per_target(),
             ))
@@ -313,6 +305,19 @@ pub fn stock_listing(
     match source {
         DataSource::Yahoo => wiring::venues().yahoo.stock_listing(ticker),
         _ => wiring::venues().alpaca.stock_listing(ticker),
+    }
+}
+
+/// `source`'s options on `underlying` that expire on `expiry` (a day since 1970-01-01), or on the
+/// nearest date there is one. Never from a frame.
+pub fn option_chain(
+    source: DataSource,
+    underlying: &str,
+    expiry: Option<i64>,
+) -> Result<OptionChain, ProviderError> {
+    match for_source(source).option_chains() {
+        Some(chains) => chains.fetch_option_chain(underlying, expiry),
+        None => Err(ProviderError::new(source, ErrorKind::UnknownSymbol)),
     }
 }
 

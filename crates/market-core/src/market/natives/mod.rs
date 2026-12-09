@@ -6,9 +6,12 @@
 //! nearby length (`Grid::fold_base` says what nests).
 
 use super::bucket::{FoldPlan, Grid};
+use super::crypto_cap;
 use super::samples;
 use super::source::DataSource;
 use crate::market::index::IndexHours;
+use crate::market::option;
+use crate::market::session::SessionMode;
 use crate::{TimeUnit, Timeframe};
 use std::time::Duration;
 
@@ -122,6 +125,25 @@ const MEXC: [Timeframe; 10] = [
     hours(8),
     Timeframe::DAY_1,
     Timeframe::WEEK_1,
+    Timeframe::MONTH_1,
+];
+
+/// KuCoin's candle `type`s: 1, 3, 5, 15 and 30 minutes, 1, 2, 4, 6, 8 and 12 hours, `1day` and
+/// `1month`, which is the calendar month. Left out: its `1week` starts on a Thursday (weeks counted
+/// from 1970-01-01), so weeks fold from days.
+const KUCOIN: [Timeframe; 13] = [
+    minutes(1),
+    minutes(3),
+    minutes(5),
+    minutes(15),
+    minutes(30),
+    hours(1),
+    hours(2),
+    hours(4),
+    hours(6),
+    hours(8),
+    hours(12),
+    Timeframe::DAY_1,
     Timeframe::MONTH_1,
 ];
 
@@ -289,6 +311,10 @@ const MOEX: [Timeframe; 6] = [
     Timeframe::MONTH_1,
 ];
 
+/// What Yahoo has of an option contract: it answers its 5 to 60 minute candles with no row at all,
+/// so everything intraday folds from the minute (measured 2026-12-08).
+const YAHOO_OPTION: [Timeframe; 2] = [minutes(1), Timeframe::DAY_1];
+
 /// Oanda's granularities: S5, S10, S15, S30, M1, M2, M4, M5, M10, M15, M30, H1, H2, H4, H6, H8,
 /// H12, D and W. Every request asks Oanda for UTC alignment (`alignmentTimezone=UTC`,
 /// `dailyAlignment=0`, `weeklyAlignment=Monday`), so these bars open on the UTC grid like every
@@ -353,7 +379,7 @@ pub const GECKOTERMINAL_HISTORY_DAYS: i64 = 180;
 
 impl DataSource {
     /// The candle lengths the source serves itself, shortest first. Empty for a source that has no
-    /// candles to ask for (CoinGecko builds them from prices, the line charts are not candles).
+    /// candles to ask for (CoinGecko and the crypto market caps build them from readings, the line charts are not candles).
     pub fn natives(self) -> &'static [Timeframe] {
         match self {
             Self::Binance => &BINANCE,
@@ -362,6 +388,7 @@ impl DataSource {
             Self::Kraken => &KRAKEN,
             Self::Bybit => &BYBIT,
             Self::Bitget => &BITGET,
+            Self::KuCoin => &KUCOIN,
             Self::Gate => &GATE,
             Self::Mexc => &MEXC,
             Self::Bitvavo => &BITVAVO,
@@ -374,8 +401,19 @@ impl DataSource {
             Self::Tiingo => &TIINGO,
             Self::Biquote => &BIQUOTE,
             Self::DexScreener => &GECKOTERMINAL,
-            Self::CoinGecko | Self::Polymarket | Self::Kalshi | Self::CoinMarketCap => &[],
+            Self::CoinGecko
+            | Self::CryptoCap
+            | Self::Polymarket
+            | Self::Kalshi
+            | Self::CoinMarketCap => &[],
         }
+    }
+
+    /// The candle lengths of the market `symbol` names that are fewer than its listing's
+    /// ([`Self::natives`]); `None` where the listing's are the market's.
+    pub(crate) fn own_natives(self, symbol: &str) -> Option<&'static [Timeframe]> {
+        // Alpaca serves a contract every length it serves a share.
+        (self == Self::Yahoo && self.option(symbol).is_some()).then_some(YAHOO_OPTION.as_slice())
     }
 
     /// Where the market `symbol` names cuts its buckets. Hours belong to a market, not to its
@@ -404,17 +442,32 @@ impl DataSource {
         if let Some(contract) = self.contract(symbol) {
             return contract.delay;
         }
+        if self.option(symbol).is_some() {
+            return Some(option::DELAY);
+        }
         match self.index(symbol) {
             Some(index) => index.delay,
             None => self.default_delay(),
         }
     }
 
+    /// How far behind the clock the candles of `symbol` over `session` may arrive: the market's own
+    /// delay, and for Alpaca's hours outside the regular session, which come from SIP and Blue
+    /// Ocean, the quarter hour a Basic account gets them late. The plan is not known here, and
+    /// whatever asks "has this bar closed?" must not call a bar finished before it has arrived.
+    /// Nothing on screen marks it as [`Self::data_delay`] is marked.
+    pub fn bars_delay(self, symbol: &str, session: SessionMode) -> Option<Duration> {
+        if self == Self::Alpaca && !session.is_regular() {
+            return Some(Duration::from_secs(15 * 60));
+        }
+        self.data_delay(symbol)
+    }
+
     /// The market time the data of `symbol` arriving at `now_ms` has reached: what "has this bar
     /// closed?" is asked of, since the last bar of a late market is still filling after the clock
     /// passes its close.
-    pub fn market_time_ms(self, symbol: &str, now_ms: i64) -> i64 {
-        self.data_delay(symbol)
+    pub fn market_time_ms(self, symbol: &str, session: SessionMode, now_ms: i64) -> i64 {
+        self.bars_delay(symbol, session)
             .map_or(now_ms, |delay| now_ms - delay.as_millis() as i64)
     }
 
@@ -430,6 +483,7 @@ impl DataSource {
             | Self::Kraken
             | Self::Bybit
             | Self::Bitget
+            | Self::KuCoin
             | Self::Gate
             | Self::Mexc
             | Self::Bitvavo
@@ -442,6 +496,7 @@ impl DataSource {
             | Self::Oanda
             | Self::Tiingo
             | Self::Biquote
+            | Self::CryptoCap
             | Self::Polymarket
             | Self::Kalshi
             | Self::CoinMarketCap => None,
@@ -460,9 +515,87 @@ impl DataSource {
     }
 
     /// Whether `symbol` has a pre and post market beside its regular session. An index is only
-    /// calculated in the session.
+    /// calculated in the session, and an option trades in it.
     pub fn has_extended_hours(self, symbol: &str) -> bool {
-        self.market_grid(symbol) == Grid::UsEquities && self.index(symbol).is_none()
+        self.market_grid(symbol) == Grid::UsEquities
+            && self.index(symbol).is_none()
+            && self.option(symbol).is_none()
+    }
+
+    /// The hours an intraday chart of `symbol` can be switched between, TradingView's order. None
+    /// where there is no choice: no stock, or a provider with the regular session alone. Yahoo
+    /// has no night.
+    pub fn sessions(self, symbol: &str) -> &'static [SessionMode] {
+        use SessionMode::{Extended, Hours23, Hours24, Regular};
+        if !self.has_extended_hours(symbol) {
+            return &[];
+        }
+        match self {
+            Self::Alpaca => &[Regular, Extended, Hours24, Hours23],
+            Self::Yahoo => &[Regular, Extended],
+            _ => &[],
+        }
+    }
+
+    /// The hours a stock's menu lists: all of them where its provider has a choice and Alpaca
+    /// can show the ones it lacks ([`Self::session_market`]).
+    pub fn session_choices(self, symbol: &str) -> &'static [SessionMode] {
+        use SessionMode::{Extended, Hours23, Hours24, Regular};
+        let own = self.sessions(symbol);
+        if own.is_empty() || (self != Self::Alpaca && alpaca_name(symbol).is_none()) {
+            own
+        } else {
+            &[Regular, Extended, Hours24, Hours23]
+        }
+    }
+
+    /// Where the candles of `symbol` over `session` come from, and the name they go by there:
+    /// the chart's own provider where it has those hours, else Alpaca, the one with a night.
+    pub fn session_market(self, symbol: &str, session: SessionMode) -> Option<(Self, String)> {
+        if self.sessions(symbol).contains(&session) {
+            Some((self, symbol.to_owned()))
+        } else if self.session_choices(symbol).contains(&session) {
+            Some((Self::Alpaca, alpaca_name(symbol)?))
+        } else {
+            None
+        }
+    }
+
+    /// The hours a chart of `symbol` at `timeframe` shows when `wanted` is chosen for it: the
+    /// regular session from a day up, else [`Self::session_held`].
+    pub fn session_shown(
+        self,
+        symbol: &str,
+        timeframe: Timeframe,
+        wanted: SessionMode,
+    ) -> SessionMode {
+        if timeframe.is_intraday() {
+            self.session_held(symbol, wanted)
+        } else {
+            SessionMode::Regular
+        }
+    }
+
+    /// The most of `wanted` that `symbol`'s provider has: those hours; else, for a night asked
+    /// of one that has none, its pre-market and after-hours; else the regular session.
+    pub fn session_held(self, symbol: &str, wanted: SessionMode) -> SessionMode {
+        let held = self.sessions(symbol);
+        if held.contains(&wanted) {
+            wanted
+        } else if !wanted.is_regular() && held.contains(&SessionMode::Extended) {
+            SessionMode::Extended
+        } else {
+            SessionMode::Regular
+        }
+    }
+
+    /// [`Self::market_grid`] for a series that shows `session`.
+    pub fn session_grid(self, symbol: &str, session: SessionMode) -> Grid {
+        if !session.is_regular() && self.sessions(symbol).contains(&session) {
+            session.grid()
+        } else {
+            self.market_grid(symbol)
+        }
     }
 
     /// The grid the opening times of the bars of `symbol` can be counted on past the data held.
@@ -533,6 +666,7 @@ impl DataSource {
             | Self::Kraken
             | Self::Bybit
             | Self::Bitget
+            | Self::KuCoin
             | Self::Gate
             | Self::Mexc
             | Self::Bitvavo
@@ -546,6 +680,8 @@ impl DataSource {
             | Self::Biquote
             | Self::DexScreener => self.plan(timeframe).is_some(),
             Self::CoinGecko => samples::chart_days(timeframe, 1).is_some(),
+            // Its readings are five minutes apart, or coarser where a longer candle is built.
+            Self::CryptoCap => samples::divides(timeframe, crypto_cap::FINEST_SPACING_MS),
             // Their lines are drawn from points a minute or more apart.
             Self::Polymarket | Self::Kalshi => !timeframe.is_subminute(),
             Self::CoinMarketCap => true,
@@ -566,6 +702,16 @@ impl DataSource {
             Self::Biquote => false,
             _ => true,
         }
+    }
+}
+
+/// What Alpaca calls a stock Yahoo calls `symbol`. A share class is `BRK-B` there and `BRK.B`
+/// here; preferred shares and warrants (`BAC-PL`, `-WT`) are spelled by other rules, so none.
+fn alpaca_name(symbol: &str) -> Option<String> {
+    match symbol.split_once('-') {
+        None => Some(symbol.to_owned()),
+        Some((root, class)) if class.len() == 1 => Some(format!("{root}.{class}")),
+        Some(_) => None,
     }
 }
 

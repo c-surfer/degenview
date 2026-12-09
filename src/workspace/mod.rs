@@ -1206,6 +1206,7 @@ mod tests {
             watchlist_shows_detail: false,
             charts: vec![
                 PersistedChart {
+                    session: Default::default(),
                     timeframe: None,
                     id: 1,
                     symbol: "BTCUSDT".into(),
@@ -1228,6 +1229,7 @@ mod tests {
                     hidden: false,
                 },
                 PersistedChart {
+                    session: Default::default(),
                     timeframe: None,
                     id: 2,
                     symbol: "ETHUSDT".into(),

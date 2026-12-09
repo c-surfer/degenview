@@ -23,6 +23,7 @@ use crate::service::discovery::coin_index;
 use degenview_market::venue::coins::CoinDirectory;
 use degenview_market_core::DataSource;
 use degenview_market_core::lock::lock;
+use degenview_market_core::market::crypto_cap::Art;
 use degenview_market_core::market::emblem::Mark;
 use degenview_market_core::market::grammar::biquote::Class;
 use serde_json::Value;
@@ -211,6 +212,7 @@ fn base_symbol(source: DataSource, symbol: &str) -> String {
         | DataSource::Kraken
         | DataSource::Bybit
         | DataSource::Bitget
+        | DataSource::KuCoin
         | DataSource::Gate
         | DataSource::Mexc
         | DataSource::Bitvavo
@@ -250,11 +252,22 @@ fn resolve(source: DataSource, ticker: &str, base: &str) -> (Option<String>, boo
     {
         return (None, false);
     }
+    // A market cap has no artwork; a dominance is a share of one coin, whose artwork it wears.
+    if source == DataSource::CryptoCap {
+        return match source.crypto_cap(ticker).map(|cap| cap.art) {
+            Some(Art::Coin(coin)) => resolve(
+                DataSource::Binance,
+                &format!("{coin}USDT"),
+                &coin.to_lowercase(),
+            ),
+            _ => (None, false),
+        };
+    }
     if has_no_artwork(source, ticker) {
         return (None, false);
     }
     if source.trades_us_session() {
-        return stock_icon(ticker);
+        return stock_icon(&company_ticker(source, ticker));
     }
     match source.biquote_class(ticker) {
         Some(Class::Stock) => return stock_icon(ticker),
@@ -393,6 +406,13 @@ fn static_icon(symbol: &str) -> Option<String> {
     verified(format!("{STATIC_CDN}/{}.png", symbol.to_lowercase()))
 }
 
+/// The ticker whose company artwork a stock market is drawn with: an option's is its underlying's.
+fn company_ticker(source: DataSource, ticker: &str) -> String {
+    source
+        .multiple_of(ticker)
+        .unwrap_or_else(|| ticker.to_owned())
+}
+
 /// Company artwork for equities of any stock source, keyed by uppercase exchange ticker: the first
 /// of two public sets that has one. The answer says whether a set could not be asked (or answered
 /// with an error) and none had it, so that miss is retried soon rather than remembered for a day.
@@ -498,6 +518,13 @@ fn parse_dex_pair(body: &str) -> Option<DexPairIcon> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_option_is_drawn_with_the_artwork_of_what_it_is_on() {
+        let of = |ticker| company_ticker(DataSource::Yahoo, ticker);
+        assert_eq!(of("AAPL261218C00200000"), "AAPL");
+        assert_eq!(of("BRK-B"), "BRK-B");
+    }
 
     use crate::service::cache::disk::DiskCache;
     use std::sync::Arc;

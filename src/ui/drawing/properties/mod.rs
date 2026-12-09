@@ -349,7 +349,7 @@ impl DrawingProperties {
             self.width = self.sheet_width(ui);
             ui.set_width(self.width);
             ui.spacing_mut().item_spacing.y = 0.0;
-            outcome = self.body(ui, templates);
+            outcome = kit::sheet::per_window(ui, |ui| self.body(ui, templates));
         });
         // A press outside the window dismisses it, unless a picker or the calendar opened from it
         // owns the press: those are the pop-ups of the dialog, not the world around it.
