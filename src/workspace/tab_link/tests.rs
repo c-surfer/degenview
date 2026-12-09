@@ -431,18 +431,19 @@ fn a_view_delivered_while_the_tab_is_hidden_waits_for_its_next_draw_even_if_the_
 }
 
 #[test]
-fn choosing_an_already_open_market_in_the_watchlist_is_announced() {
+fn choosing_a_market_another_chart_shows_is_announced() {
     let ctx = egui::Context::default();
     let mut workspace = empty_workspace(1);
     let first = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
-    let second = chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
+    chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
     workspace.focused = Some(first);
     workspace.set_link(Some(LinkColor::Orange));
     assert!(workspace.take_link_signals().is_empty());
 
-    // The user clicks ETH in the watchlist: it is already on the tab, so its chart takes the focus.
+    // The user clicks ETH in the watchlist while the first chart is focused: the focused chart
+    // takes it, though the tab shows it already, and the tab still tells its group about it.
     workspace.open_watchlist_instrument(&row("ETHUSDT"), &ctx);
-    assert_eq!(workspace.focused, Some(second), "focus moved");
+    assert_eq!(workspace.focused, Some(first), "the focus stays");
     let signals = workspace.take_link_signals();
     assert_eq!(signals.len(), 1, "{signals:?}");
     assert!(matches!(&signals[0], LinkSignal::Market(m) if m.instrument.symbol == "ETHUSDT"));

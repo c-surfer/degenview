@@ -177,7 +177,15 @@ impl Scope {
             && match self {
                 Self::Indices => result.source.is_index(&result.full_symbol),
                 // What the Options tab searches for is what a contract is on.
-                Self::Stocks | Self::Options => result.source.is_stock(&result.full_symbol),
+                Self::Stocks => {
+                    result.source.is_stock(&result.full_symbol)
+                        // MOEX's shares and funds are not US stocks (`DataSource::is_stock`), but
+                        // they are the exchange's stocks to this tab, as the picker classifies
+                        // them; its indices stay under Indices.
+                        || (result.source == DataSource::Moex
+                            && !result.source.is_index(&result.full_symbol))
+                }
+                Self::Options => result.source.is_stock(&result.full_symbol),
                 Self::Forex => {
                     result.source.is_forex() || is_contract_of(result, ContractKind::Currency)
                 }
@@ -904,6 +912,7 @@ mod tests {
         assert_eq!(
             Scope::Indices.venues(),
             [
+                DataSource::CryptoCap,
                 DataSource::Yahoo,
                 DataSource::Tiingo,
                 DataSource::Oanda,
@@ -923,6 +932,7 @@ mod tests {
                 DataSource::Yahoo,
                 DataSource::Tiingo,
                 DataSource::Oanda,
+                DataSource::Moex,
                 DataSource::Biquote,
             ]
         );
