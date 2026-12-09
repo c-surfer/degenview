@@ -427,19 +427,25 @@ impl ChartWorkspace {
             return;
         }
         let instrument = &item.instrument;
-        // With symbols linked the charts here move to the row's market, whether or not one of
-        // them shows it already.
+        // The chart the click acts on: the tab's leader with the symbols linked, else the focused
+        // market chart. A row never jumps to another chart that happens to show its market
+        // already: two charts of one market, each with its own timeframe and drawings, are what a
+        // layout of several charts is for.
         let linked = self.linked_target(instrument.source);
-        if linked.is_none()
-            && let Some(existing) = self.charts.iter().position(|chart| {
-                InstrumentId::new(chart.source, &chart.symbol).is_same_market(instrument)
-            })
-        {
+        // Only a market chart is given the market: a focused portfolio card keeps its own.
+        let focused = self.focused_market_chart().map(|chart| chart.id);
+        if let Some(target) = linked.or(focused) {
+            self.replace_chart_market(target, item, None, ctx);
+            self.announce_market(item);
+            return;
+        }
+        // No chart of this tab takes a market: one already showing the row's market comes back
+        // (a smaller preset may have hidden it), and otherwise the market gets a chart of its own.
+        if let Some(existing) = self.charts.iter().position(|chart| {
+            InstrumentId::new(chart.source, &chart.symbol).is_same_market(instrument)
+        }) {
             let chart_id = self.charts[existing].id;
-            let hidden = self.charts[existing].hidden;
-            if hidden {
-                // A chart a smaller preset hid stays in the tab but not in the grid: a click on
-                // its row shows it again, rather than focusing something the user cannot see.
+            if self.charts[existing].hidden {
                 self.unhide_chart(chart_id, ctx);
                 self.place_in_grid(chart_id);
             }
@@ -449,14 +455,7 @@ impl ChartWorkspace {
             self.announce_market(item);
             return;
         }
-        // Only a market chart is given the market: a focused portfolio card keeps its own.
-        let focused = self.focused_market_chart().map(|chart| chart.id);
-        if let Some(target) = linked.or(focused) {
-            self.replace_chart_market(target, item, None, ctx);
-            self.announce_market(item);
-        } else {
-            self.add_chart_from_instrument(item, ctx);
-        }
+        self.add_chart_from_instrument(item, ctx);
     }
 
     pub(super) fn add_chart_from_instrument(
@@ -487,7 +486,7 @@ mod tests {
     use crate::service::tradingview::cache::testing::Scratch;
     use crate::store::{SharedStore, Store};
     use crate::workspace::ChartWorkspace;
-    use crate::workspace::test_support::empty_workspace;
+    use crate::workspace::test_support::{chart_with_drawings, empty_workspace};
     use degenview_market_core::{DataSource, InstrumentId};
     use eframe::egui;
     use std::sync::{Arc, Mutex};
@@ -586,5 +585,78 @@ mod tests {
         }
         frame(&ctx, &mut workspace, &paper, delete());
         assert_eq!(entries(&workspace), 1);
+    }
+
+    fn row(source: DataSource, symbol: &str) -> WatchlistInstrument {
+        WatchlistInstrument::new(InstrumentId::new(source, symbol), symbol, symbol)
+    }
+
+    /// What each chart of the tab shows, in the tab's own order.
+    fn markets(workspace: &ChartWorkspace) -> Vec<String> {
+        workspace
+            .charts
+            .iter()
+            .map(|chart| chart.symbol.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_row_opens_in_the_focused_chart_even_when_another_shows_it() {
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(2);
+        let first = chart_with_drawings(&mut workspace, "BTCUSDT", &[]);
+        let second = chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
+        workspace.focused = Some(second);
+
+        workspace.open_watchlist_instrument(&row(DataSource::Binance, "BTCUSDT"), &ctx);
+
+        // Both charts show the market, each with its own timeframe and drawings: the click does
+        // not jump to the chart that showed it already.
+        assert_eq!(markets(&workspace), ["BTCUSDT", "BTCUSDT"]);
+        assert_eq!(workspace.chart_count(), 2);
+        assert_eq!(workspace.focused, Some(second));
+        assert_eq!(workspace.charts[0].id, first);
+    }
+
+    #[test]
+    fn a_row_on_a_focused_card_adds_the_market_beside_it() {
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(2);
+        let card = crate::model::portfolio::card::PortfolioCard::new(
+            crate::model::portfolio::card::CardKind::Value,
+            None,
+        );
+        let card_id = workspace.add_card(card).chart_id;
+        workspace.focused = Some(card_id);
+
+        workspace.open_watchlist_instrument(&row(DataSource::Binance, "BTCUSDT"), &ctx);
+
+        assert_eq!(workspace.chart_count(), 2);
+        let market = workspace
+            .charts
+            .iter()
+            .find(|chart| chart.is_market())
+            .expect("a market chart");
+        assert_eq!(market.symbol, "BTCUSDT");
+        assert!(workspace.charts.iter().any(|chart| chart.id == card_id));
+    }
+
+    #[test]
+    fn a_linked_row_moves_every_chart_of_the_tab() {
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(3);
+        chart_with_drawings(&mut workspace, "ETHUSDT", &[]);
+        let second = chart_with_drawings(&mut workspace, "SOLUSDT", &[]);
+        chart_with_drawings(&mut workspace, "XRPUSDT", &[]);
+        let linked = crate::model::ChartSyncSettings {
+            symbol: true,
+            ..workspace.sync
+        };
+        workspace.set_sync(linked, &ctx);
+        workspace.focused = Some(second);
+
+        workspace.open_watchlist_instrument(&row(DataSource::Binance, "BTCUSDT"), &ctx);
+
+        assert_eq!(markets(&workspace), ["BTCUSDT", "BTCUSDT", "BTCUSDT"]);
     }
 }
