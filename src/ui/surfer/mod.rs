@@ -8,7 +8,7 @@ use crate::service::surfer::{self, SurferKeyStore, SurferLicenseState};
 use crate::service::work_queue::{self, Pending};
 use crate::ui::icons::Icon;
 use crate::ui::kit::loading::LoadingIndicator;
-use crate::ui::kit::{self, Autosave, Tone, destructive_button, field};
+use crate::ui::kit::{self, Autosave, Tone, field};
 use crate::ui::settings::card::StatusMessage;
 use crate::ui::settings::window::status_message;
 use eframe::egui::{self, Color32, Id};
@@ -63,17 +63,20 @@ impl SurferDialog {
             ctx.request_repaint_after(TEST_REPAINT);
         }
         let (text, tone) = form.badge();
+        // One row of buttons, left to right: Test Connection, then the red Remove License; the
+        // dialog is closed with its X (Escape and a click outside close it too), so there is no
+        // Close button to spare the room.
         let spec = kit::dialog::Dialog {
             icon: Icon::Key,
             tint: TINT,
             title: tr!("Surfer PRO"),
-            message: tr!("Surfer PRO indicators license & cloud authentication."),
-            accept: tr!("Test Connection"),
-            dismiss: tr!("Close"),
-            leading: None,
-            destructive: false,
+            message: tr!("License of the Surfer PRO indicator"),
+            accept: tr!("Remove License"),
+            dismiss: "",
+            leading: Some(tr!("Test Connection")),
+            destructive: true,
             cautious: false,
-            accept_enabled: form.can_save() && !form.is_testing(),
+            accept_enabled: form.configured,
             focus_body: true,
         };
         let mut test_now = false;
@@ -100,17 +103,10 @@ impl SurferDialog {
             if key.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                 test_now = true;
             }
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                if form.is_testing() {
-                    ui.add(LoadingIndicator::new().size(14.0));
-                } else if form.configured && destructive_button(ui, tr!("Remove License")).clicked()
-                {
-                    form.remove(store);
-                    form.autosave.cancel();
-                }
-            });
+            if form.is_testing() {
+                ui.add_space(10.0);
+                ui.add(LoadingIndicator::new().size(14.0));
+            }
             if let Some(status) = &form.status {
                 ui.add_space(8.0);
                 status_message(ui, &status.text(), status.is_error);
@@ -121,8 +117,10 @@ impl SurferDialog {
         }
         let mut close = false;
         match outcome {
-            Some(kit::dialog::Outcome::Accepted) | Some(kit::dialog::Outcome::Leading) => {
-                form.start_test(Some(ctx), store);
+            Some(kit::dialog::Outcome::Leading) => form.start_test(Some(ctx), store),
+            Some(kit::dialog::Outcome::Accepted) => {
+                form.remove(store);
+                form.autosave.cancel();
             }
             Some(kit::dialog::Outcome::Dismissed) => {
                 // Whatever was typed and not yet saved goes in with the closing, as the licence

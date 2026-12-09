@@ -3452,8 +3452,8 @@ msgstr "时钟精度"
 #: src/pine_studio/editor/diff_view.rs src/pine_studio/editor/find.rs
 #: src/ui/chart/symbol_picker/footer.rs src/ui/indicator_picker/footer.rs
 #: src/ui/kit/dialog/mod.rs src/ui/paper/tables.rs src/ui/setup/mod.rs
-#: src/ui/snapshot_studio/window/mod.rs src/ui/surfer/mod.rs
-#: src/ui/tradingview/done.rs src/ui/window/chrome.rs
+#: src/ui/snapshot_studio/window/mod.rs src/ui/tradingview/done.rs
+#: src/ui/window/chrome.rs
 msgid "Close"
 msgstr "关闭"
 
@@ -8848,6 +8848,10 @@ msgstr "许可证密钥"
 #: src/ui/surfer/mod.rs
 msgid "License active until {end_date} (User: {nickname})"
 msgstr "许可证有效期至 {end_date}（用户：{nickname}）"
+
+#: src/ui/surfer/mod.rs
+msgid "License of the Surfer PRO indicator"
+msgstr "Surfer PRO 指标许可证"
 
 #: src/ui/surfer/mod.rs
 msgid "License removed. Basic RSI mode is active."
@@ -16095,10 +16099,6 @@ msgstr "支持这个项目"
 #: src/ui/surfer/mod.rs
 msgid "Surfer PRO"
 msgstr "Surfer PRO"
-
-#: src/ui/surfer/mod.rs
-msgid "Surfer PRO indicators license & cloud authentication."
-msgstr "Surfer PRO 指标许可证与云端认证。"
 
 #: src/ui/window/tab_bar/mod.rs
 msgid "Surfer PRO licence"

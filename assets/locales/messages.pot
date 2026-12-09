@@ -3704,7 +3704,6 @@ msgstr ""
 #: src/ui/paper/tables.rs
 #: src/ui/setup/mod.rs
 #: src/ui/snapshot_studio/window/mod.rs
-#: src/ui/surfer/mod.rs
 #: src/ui/tradingview/done.rs
 #: src/ui/window/chrome.rs
 msgid "Close"
@@ -9494,6 +9493,10 @@ msgstr ""
 
 #: src/ui/surfer/mod.rs
 msgid "License active until {end_date} (User: {nickname})"
+msgstr ""
+
+#: src/ui/surfer/mod.rs
+msgid "License of the Surfer PRO indicator"
 msgstr ""
 
 #: src/ui/surfer/mod.rs
@@ -17219,10 +17222,6 @@ msgstr ""
 
 #: src/ui/surfer/mod.rs
 msgid "Surfer PRO"
-msgstr ""
-
-#: src/ui/surfer/mod.rs
-msgid "Surfer PRO indicators license & cloud authentication."
 msgstr ""
 
 #: src/ui/window/tab_bar/mod.rs

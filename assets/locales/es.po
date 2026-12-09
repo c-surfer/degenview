@@ -3478,8 +3478,8 @@ msgstr "Resolución del reloj"
 #: src/pine_studio/editor/diff_view.rs src/pine_studio/editor/find.rs
 #: src/ui/chart/symbol_picker/footer.rs src/ui/indicator_picker/footer.rs
 #: src/ui/kit/dialog/mod.rs src/ui/paper/tables.rs src/ui/setup/mod.rs
-#: src/ui/snapshot_studio/window/mod.rs src/ui/surfer/mod.rs
-#: src/ui/tradingview/done.rs src/ui/window/chrome.rs
+#: src/ui/snapshot_studio/window/mod.rs src/ui/tradingview/done.rs
+#: src/ui/window/chrome.rs
 msgid "Close"
 msgstr "Cerrar"
 
@@ -8884,6 +8884,10 @@ msgstr "Clave de licencia"
 #: src/ui/surfer/mod.rs
 msgid "License active until {end_date} (User: {nickname})"
 msgstr "Licencia activa hasta el {end_date} (Usuario: {nickname})"
+
+#: src/ui/surfer/mod.rs
+msgid "License of the Surfer PRO indicator"
+msgstr "Licencia del indicador Surfer PRO"
 
 #: src/ui/surfer/mod.rs
 msgid "License removed. Basic RSI mode is active."
@@ -16149,10 +16153,6 @@ msgstr "Apoyar este proyecto"
 #: src/ui/surfer/mod.rs
 msgid "Surfer PRO"
 msgstr "Surfer PRO"
-
-#: src/ui/surfer/mod.rs
-msgid "Surfer PRO indicators license & cloud authentication."
-msgstr "Licencia de los indicadores Surfer PRO y autenticación en la nube."
 
 #: src/ui/window/tab_bar/mod.rs
 msgid "Surfer PRO licence"

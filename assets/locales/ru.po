@@ -1,7 +1,6 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"#-#-#-#-#  ru.po (DegenView)  #-#-#-#-#\n"
 "Project-Id-Version: DegenView\n"
 "Report-Msgid-Bugs-To: \n"
 "Last-Translator: DegenView\n"
@@ -10,9 +9,9 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"#-#-#-#-#  ru.po (DegenView)  #-#-#-#-#\n"
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 "#-#-#-#-#  surfer-ru.po  #-#-#-#-#\n"
-"Content-Type: text/plain; charset=UTF-8\n"
 
 #: src/model/editor_theme/codec/mod.rs
 msgid "\"fontFamily\" is not a usable font name."
@@ -212,21 +211,6 @@ msgstr "1 год"
 msgid "180 days"
 msgstr "180 дней"
 
-#: src/ui/watchlist/rows.rs
-msgctxt "sparkline column"
-msgid "1M"
-msgstr "1М"
-
-#: src/ui/market_flow/flow.rs
-msgctxt "net over the last hour, column head"
-msgid "1h"
-msgstr "1ч"
-
-#: src/ui/market_flow/flow.rs
-msgctxt "net over the last minute, column head"
-msgid "1m"
-msgstr "1м"
-
 #: src/model/alert/mod.rs
 msgid "2 times"
 msgstr "2 раза"
@@ -235,29 +219,9 @@ msgstr "2 раза"
 msgid "20,000 bars"
 msgstr "20 000 баров"
 
-#: src/model/chart/session_choice.rs
-msgctxt "trading session"
-msgid "23 hours"
-msgstr "23 часа"
-
-#: src/model/chart/session_choice.rs
-msgctxt "session button"
-msgid "23h"
-msgstr "23 ч"
-
-#: src/model/chart/session_choice.rs
-msgctxt "trading session"
-msgid "24 hours"
-msgstr "24 часа"
-
 #: src/ui/portfolio/overview/hero.rs src/ui/portfolio/statistics/hero.rs
 msgid "24h"
 msgstr "24ч"
-
-#: src/model/chart/session_choice.rs
-msgctxt "session button"
-msgid "24h"
-msgstr "24 ч"
 
 #: src/ui/portfolio/holdings.rs
 msgid "24h %"
@@ -294,11 +258,6 @@ msgstr "5 000 баров"
 #: src/pine_studio/preview/history.rs
 msgid "500 bars"
 msgstr "500 баров"
-
-#: src/ui/market_flow/flow.rs
-msgctxt "net over the last 5 minutes, column head"
-msgid "5m"
-msgstr "5м"
 
 #: src/pine_studio/drawer/simulation.rs
 msgid "5th percentile"
@@ -1241,11 +1200,6 @@ msgstr "Выравнивание"
 msgid "All"
 msgstr "Все"
 
-#: src/pine_studio/ai/review_view.rs
-msgctxt "select changes"
-msgid "All"
-msgstr "Все"
-
 #: src/ui/portfolio/transactions.rs
 msgid "All Assets"
 msgstr "Все активы"
@@ -1506,11 +1460,6 @@ msgstr "Неоднозначный раздел"
 #: src/ui/fundamentals/summary/model.rs
 msgid "Amount"
 msgstr "Сумма"
-
-#: src/ui/trade/order_sheet/form.rs
-msgctxt "order size"
-msgid "Amount"
-msgstr "Количество"
 
 #: src/service/snapshot/providers/imgbb.rs
 msgid "An API key has no spaces and is at most 128 plain characters."
@@ -1825,11 +1774,6 @@ msgstr "Фон дуг"
 msgid "Area"
 msgstr "Область"
 
-#: src/ui/snapshot_studio/window/toolbar.rs
-msgctxt "what the image shows"
-msgid "Area"
-msgstr "Область"
-
 #: src/model/editor_theme/roles.rs
 msgid "Arithmetic, comparison, assignment and ?: operators."
 msgstr "Арифметические, логические операторы сравнения, присваивания и ?:."
@@ -1878,16 +1822,6 @@ msgstr "Как указано в скрипте"
 #: src/pine_studio/ai/prompt.rs
 msgid "Ask"
 msgstr "Спросить"
-
-#: src/ui/chart/symbol_picker/options/rows.rs
-msgctxt "option chain column"
-msgid "Ask"
-msgstr "Аск"
-
-#: src/ui/market_flow/book/ladder.rs
-msgctxt "order book"
-msgid "Ask"
-msgstr "Аск"
 
 #: src/pine_studio/ai/panel.rs
 msgid "Ask a question about the script"
@@ -2082,11 +2016,6 @@ msgstr "Awesome Oscillator"
 msgid "B"
 msgstr "B"
 
-#: src/ui/drawing/layer/menu.rs
-msgctxt "bold button"
-msgid "B"
-msgstr "Ж"
-
 #: src/ui/chart/card/values_tooltip.rs
 msgid "BB basis"
 msgstr "База BB"
@@ -2100,16 +2029,6 @@ msgid "BB upper"
 msgstr "Верхняя BB"
 
 #: src/ui/broker/chart_trading.rs src/ui/trade/tables.rs
-msgid "BUY"
-msgstr "ПОКУПКА"
-
-#: src/model/paper/format.rs
-msgctxt "badge"
-msgid "BUY"
-msgstr "ПОКУПКА"
-
-#: src/model/paper/note.rs
-msgctxt "order side in a sentence"
 msgid "BUY"
 msgstr "ПОКУПКА"
 
@@ -2217,19 +2136,8 @@ msgstr "Бар {index} находится за пределами последн
 msgid "Bar {time}"
 msgstr "Бар {time}"
 
-#: src/model/paper/note.rs
-msgctxt "price a fill used"
-msgid "BarFallback"
-msgstr "Цена бара (резерв)"
-
 #: src/model/chart/kind.rs src/model/pattern/bars.rs
 #: src/ui/chart/card/crosshair.rs src/ui/chart/settings/style.rs
-msgid "Bars"
-msgstr "Бары"
-
-#: src/pine_studio/profiler/ui.rs src/ui/drawing/properties/forecast_pages.rs
-#: src/ui/drawing/properties/style.rs src/ui/replay/bar.rs
-msgctxt "number of bars"
 msgid "Bars"
 msgstr "Бары"
 
@@ -2332,11 +2240,6 @@ msgstr "Лучший · {ticker}"
 msgid "Bid"
 msgstr "Bid"
 
-#: src/ui/chart/symbol_picker/options/rows.rs
-msgctxt "option chain column"
-msgid "Bid"
-msgstr "Bid"
-
 #: src/ui/chart/symbol_picker/detail/mod.rs
 msgid "Bid / ask"
 msgstr "Bid / Аск"
@@ -2348,11 +2251,6 @@ msgstr "Bid {price}"
 #: src/ui/market_flow/book/ladder.rs
 msgid "Bid {size} ({worth})"
 msgstr "Bid {size} ({worth})"
-
-#: src/model/paper/note.rs
-msgctxt "price a fill used"
-msgid "BidAsk"
-msgstr "Бид/Аск"
 
 #: src/model/pine/bundled/mod.rs
 msgid "Bill Williams' histogram: a 5-period average of the midpoint minus a 34-period one. Green bars are rising and red bars falling; crossing zero is a momentum shift."
@@ -2526,11 +2424,6 @@ msgstr "Пробой максимума предыдущего дня"
 msgid "Breaks prior day low"
 msgstr "Пробой минимума предыдущего дня"
 
-#: src/ui/chart/card/crosshair.rs
-msgctxt "readout label"
-msgid "Brick"
-msgstr "Кирпич"
-
 #: src/ui/chart/card/overlay_card.rs src/ui/chart/object_tree/mod.rs
 #: src/ui/chart/settings/compare.rs src/ui/drawing/layer/menu.rs
 msgid "Bring forward"
@@ -2655,14 +2548,6 @@ msgstr "Кнопки"
 msgid "Buy"
 msgstr "Покупка"
 
-#: src/model/broker/ticket.rs src/model/paper/format.rs src/trading/draft.rs
-#: src/trading/edit/mod.rs src/ui/broker/panel.rs
-#: src/ui/market_flow/book/tape.rs src/ui/portfolio/transaction_editor.rs
-#: src/ui/portfolio/transactions.rs src/ui/trade/order_sheet/open_orders.rs
-msgctxt "side"
-msgid "Buy"
-msgstr "Купить"
-
 #: src/ui/portfolio/empty.rs
 msgid "Buy BTC"
 msgstr "Купить BTC"
@@ -2718,11 +2603,6 @@ msgstr "Автор: {author} · {license}"
 #: src/ui/drawing/properties/coordinates.rs
 msgid "C"
 msgstr "C"
-
-#: src/ui/chart/card/crosshair.rs
-msgctxt "readout label: close"
-msgid "C"
-msgstr "З"
 
 #: src/model/pine/bundled/mod.rs
 msgid "CCI"
@@ -2950,24 +2830,9 @@ msgstr[2] "Отменено {done} из {total} ордеров. {error} (и ещ
 msgid "Cancelled"
 msgstr "Отменено"
 
-#: src/model/mcp/activity.rs
-msgctxt "MCP call"
-msgid "Cancelled"
-msgstr "Отменено"
-
-#: src/trading/paper/backend.rs
-msgctxt "order status"
-msgid "Cancelled"
-msgstr "Отменён"
-
 #: src/model/broker/ticket.rs
 msgid "Cancelling"
 msgstr "Отмена"
-
-#: src/trading/paper/backend.rs
-msgctxt "order status"
-msgid "Cancelling"
-msgstr "Отменяется"
 
 #: src/pine_studio/profiler/ui.rs
 msgid "Cancelling…"
@@ -3046,21 +2911,6 @@ msgstr "Денежный поток Чайкина"
 #: src/pine_studio/drawer/simulation.rs
 msgid "Chance of a loss"
 msgstr "Вероятность убытка"
-
-#: src/pine_studio/menu_bar/edit.rs
-msgctxt "changed lines of the script"
-msgid "Change"
-msgstr "Изменение"
-
-#: src/model/watchlist/mod.rs
-msgctxt "price change, column header"
-msgid "Change"
-msgstr "Изм."
-
-#: src/model/watchlist/mod.rs
-msgctxt "price change, spoken in full"
-msgid "Change"
-msgstr "Изменение"
 
 #: src/model/watchlist/mod.rs
 msgid "Change %"
@@ -3225,11 +3075,6 @@ msgstr "Каналы"
 msgid "Chart"
 msgstr "График"
 
-#: src/pine_studio/inputs.rs
-msgctxt "input timeframe"
-msgid "Chart"
-msgstr "График"
-
 #: src/ui/chart/settings/canvas.rs
 msgid "Chart basic styles"
 msgstr "Основные стили графика"
@@ -3371,19 +3216,9 @@ msgstr "Проверка…"
 msgid "Chg"
 msgstr "Изм."
 
-#: src/ui/chart/card/values_tooltip.rs
-msgctxt "readout label"
-msgid "Chg"
-msgstr "Изм."
-
 #: src/model/watchlist/mod.rs
 msgid "Chg%"
 msgstr "Изм.%"
-
-#: src/ui/tradingview/mod.rs
-msgctxt "import step"
-msgid "Choose"
-msgstr "Выбор"
 
 #: src/ui/tradingview/choose/mod.rs src/ui/tradingview/result.rs
 msgid "Choose Folder…"
@@ -3671,15 +3506,10 @@ msgstr "Точность таймера"
 #: src/pine_studio/editor/diff_view.rs src/pine_studio/editor/find.rs
 #: src/ui/chart/symbol_picker/footer.rs src/ui/indicator_picker/footer.rs
 #: src/ui/kit/dialog/mod.rs src/ui/paper/tables.rs src/ui/setup/mod.rs
-#: src/ui/snapshot_studio/window/mod.rs src/ui/surfer/mod.rs
-#: src/ui/tradingview/done.rs src/ui/window/chrome.rs
+#: src/ui/snapshot_studio/window/mod.rs src/ui/tradingview/done.rs
+#: src/ui/window/chrome.rs
 msgid "Close"
 msgstr "Закрыть"
-
-#: src/model/chart/kind.rs src/model/chart/table.rs
-msgctxt "price"
-msgid "Close"
-msgstr "Закрытие"
 
 #: src/pine_studio/ai/review_view.rs
 msgid "Close (Esc)"
@@ -3902,11 +3732,6 @@ msgid "Colour {hex}"
 msgstr "Цвет {hex}"
 
 #: src/model/chart/kind.rs
-msgid "Columns"
-msgstr "Столбцы"
-
-#: src/ui/watchlist/sidebar/header.rs src/ui/watchlist/sidebar/menus.rs
-msgctxt "watchlist columns"
 msgid "Columns"
 msgstr "Столбцы"
 
@@ -5028,11 +4853,6 @@ msgstr "Паттерн Cypher"
 msgid "D"
 msgstr "D"
 
-#: src/model/labels.rs
-msgctxt "badge beside a delayed price"
-msgid "D"
-msgstr "D"
-
 #: src/ui/chart/symbol_picker/search.rs
 msgid "DEX"
 msgstr "DEX"
@@ -5097,11 +4917,6 @@ msgstr "Дата и время, {label}"
 #: src/model/drawings/tool.rs src/ui/window/tab_link_menu/mod.rs
 msgid "Date range"
 msgstr "Временной диапазон"
-
-#: src/trading/model.rs
-msgctxt "order duration"
-msgid "Day"
-msgstr "День"
 
 #: src/model/session_stats/mod.rs
 msgid "Day closes up"
@@ -5262,11 +5077,6 @@ msgstr "Угол наклона"
 #: src/ui/alert/center.rs
 msgid "Delayed"
 msgstr "С задержкой"
-
-#: src/model/watchlist/quote.rs
-msgctxt "watchlist status"
-msgid "Delayed"
-msgstr "Задержка"
 
 #: src/model/alert/notification.rs
 msgid "Delayed {symbol} price alert"
@@ -5709,16 +5519,6 @@ msgstr "Каналы Дончиана"
 msgid "Done"
 msgstr "Готово"
 
-#: src/model/mcp/activity.rs
-msgctxt "MCP call"
-msgid "Done"
-msgstr "Готово"
-
-#: src/ui/tradingview/mod.rs
-msgctxt "import step"
-msgid "Done"
-msgstr "Готово"
-
 #: src/pine_studio/library/unsaved.rs src/ui/workspace/layout_prompts.rs
 msgid "Don’t Save"
 msgstr "Не сохранять"
@@ -5996,16 +5796,6 @@ msgstr "EMA"
 msgid "EMA period"
 msgstr "Период EMA"
 
-#: src/model/paper/format.rs
-msgctxt "badge"
-msgid "ENTRY"
-msgstr "ВХОД"
-
-#: src/model/chart/session_choice.rs
-msgctxt "session button: extended trading hours"
-msgid "ETH"
-msgstr "ETH"
-
 #: src/ui/fundamentals/labels.rs
 msgid "EV to EBITDA"
 msgstr "EV/EBITDA"
@@ -6101,11 +5891,6 @@ msgstr "Доходность по прибыли"
 
 #: src/pine_studio/ai/prompt.rs src/ui/alert/center.rs
 #: src/ui/portfolio/asset_detail.rs src/ui/portfolio/transactions.rs
-msgid "Edit"
-msgstr "Правка"
-
-#: src/native_bridge.rs src/pine_studio/menu_bar/mod.rs
-msgctxt "menu bar"
 msgid "Edit"
 msgstr "Правка"
 
@@ -6481,16 +6266,6 @@ msgstr "Весь макет"
 msgid "Entry"
 msgstr "Вход"
 
-#: src/ui/paper/tables.rs
-msgctxt "journal entry"
-msgid "Entry"
-msgstr "Запись"
-
-#: src/model/paper/note.rs
-msgctxt "order role in a sentence"
-msgid "Entry"
-msgstr "Вход"
-
 #: src/ui/mcp/activity.rs
 msgid "Entry id: {id}"
 msgstr "ID записи: {id}"
@@ -6684,11 +6459,6 @@ msgstr "Развернуть раздел"
 msgid "Expired"
 msgstr "Истёк"
 
-#: src/trading/paper/backend.rs
-msgctxt "order status"
-msgid "Expired"
-msgstr "Истёк"
-
 #: src/ui/chart/symbol_picker/detail/mod.rs
 msgid "Expires"
 msgstr "Экспирация"
@@ -6785,11 +6555,6 @@ msgstr "Продлить точку контроля (POC)"
 #: src/ui/drawing/properties/style.rs
 msgid "Extend right"
 msgstr "Продлить вправо"
-
-#: src/model/chart/session_choice.rs
-msgctxt "trading session"
-msgid "Extended"
-msgstr "Расширенная"
 
 #: src/model/drawings/tool.rs
 msgid "Extended line"
@@ -6977,11 +6742,6 @@ msgstr "Суммы в {currency}"
 msgid "File"
 msgstr "Файл"
 
-#: src/native_bridge.rs
-msgctxt "menu bar"
-msgid "File"
-msgstr "Файл"
-
 #: src/workspace/watchlist.rs
 msgid "File Error"
 msgstr "Ошибка файла"
@@ -7043,11 +6803,6 @@ msgstr "Укажите адрес этого Mac в локальной сети"
 msgid "Fill in this computer's address on the local network"
 msgstr "Укажите адрес этого компьютера в локальной сети"
 
-#: src/trading/model.rs
-msgctxt "order duration"
-msgid "Fill or kill"
-msgstr "Исполнить сразу или отклонить (FOK)"
-
 #: src/ui/settings/window.rs
 msgid "Fill sound"
 msgstr "Звук исполнения"
@@ -7057,11 +6812,6 @@ msgid "Fill the bands"
 msgstr "Заливка полос"
 
 #: src/model/broker/ticket.rs src/model/paper/format.rs src/ui/broker/panel.rs
-msgid "Filled"
-msgstr "Исполнен"
-
-#: src/trading/paper/backend.rs
-msgctxt "order status"
 msgid "Filled"
 msgstr "Исполнен"
 
@@ -7273,11 +7023,6 @@ msgstr "Исправьте исходные данные и импортируй
 msgid "Fixed"
 msgstr "Исправлено"
 
-#: src/ui/window/update_sheet/mod.rs
-msgctxt "release notes heading"
-msgid "Fixed"
-msgstr "Исправлено"
-
 #: src/model/drawings/tool.rs
 msgid "Fixed range volume profile"
 msgstr "Профиль объёма фиксированного диапазона"
@@ -7443,11 +7188,6 @@ msgstr "Периодичность"
 msgid "From"
 msgstr "От"
 
-#: src/ui/chart/card/crosshair.rs
-msgctxt "readout label"
-msgid "From"
-msgstr "От"
-
 #: src/ui/portfolio/tab/mod.rs
 msgid "From CoinMarketCap…"
 msgstr "Из CoinMarketCap…"
@@ -7531,11 +7271,6 @@ msgstr "Фиксированный квадрат Ганна"
 #: src/ui/chart/session_stats_view/mod.rs
 msgid "Gap"
 msgstr "Гэп"
-
-#: src/ui/mcp/activity.rs
-msgctxt "audit log row"
-msgid "Gap"
-msgstr "Разрыв"
 
 #: src/model/session_stats/mod.rs
 msgid "Gap fill"
@@ -7646,11 +7381,6 @@ msgstr "Перейти к строке {line}"
 msgid "Goes to the Logs tab. {example} shows its value; {open} and {close} are braces."
 msgstr "Выводит на вкладку «Логи». {example} показывает значение; {open} и {close} — фигурные скобки."
 
-#: src/trading/model.rs
-msgctxt "order duration"
-msgid "Good til cancelled"
-msgstr "Действителен до отмены (GTC)"
-
 #: src/model/chart/canvas/mod.rs
 msgid "Gradient"
 msgstr "Градиент"
@@ -7707,11 +7437,6 @@ msgstr "Валовая прибыль"
 msgid "Group"
 msgstr "Группа"
 
-#: src/model/tradingview/plan/drawings.rs src/ui/chart/object_tree/mod.rs
-msgctxt "a group of drawings in the Object tree"
-msgid "Group"
-msgstr "Группа"
-
 #: src/ui/portfolio/sheets.rs
 msgid "Group transactions and track them together."
 msgstr "Группируйте транзакции и отслеживайте их вместе."
@@ -7739,11 +7464,6 @@ msgstr "Фон поля номеров строк"
 #: src/model/editor_theme/roles.rs
 msgid "Gutter separator"
 msgstr "Разделитель поля номеров строк"
-
-#: src/ui/chart/card/crosshair.rs
-msgctxt "readout label: high"
-msgid "H"
-msgstr "В"
 
 #: src/model/chart/kind.rs
 msgid "HLC Area"
@@ -7817,11 +7537,6 @@ msgstr "Удержано: максимум этого не допускает"
 #: src/ui/settings/mcp/permissions_sheet.rs
 msgid "Held to the remote ceiling, and every change waits for your approval."
 msgstr "Ограничено удалённым лимитом, и каждое изменение ждёт вашего подтверждения."
-
-#: src/native_bridge.rs
-msgctxt "menu bar"
-msgid "Help"
-msgstr "Справка"
 
 #: src/native_bridge.rs
 msgid "Help supporting this project"
@@ -8268,19 +7983,9 @@ msgstr "Рынки Hyperliquid записываются как BTC, xyz:SP500 и
 msgid "H{part} '{year}"
 msgstr "{part} пг. '{year}"
 
-#: src/ui/drawing/layer/menu.rs
-msgctxt "italic button"
-msgid "I"
-msgstr "К"
-
 #: src/ui/chart/object_tree/mod.rs
 msgid "INDICATORS"
 msgstr "ИНДИКАТОРЫ"
-
-#: src/ui/chart/symbol_picker/options/rows.rs
-msgctxt "option chain column"
-msgid "IV"
-msgstr "IV"
 
 #: src/model/pine/bundled/mod.rs
 msgid "Ichimoku Cloud"
@@ -8349,11 +8054,6 @@ msgstr "Политика конфиденциальности ImgBB"
 #: src/service/snapshot/providers/imgbb.rs
 msgid "ImgBB terms of service"
 msgstr "Условия использования ImgBB"
-
-#: src/trading/model.rs
-msgctxt "order duration"
-msgid "Immediate or cancel"
-msgstr "Исполнить немедленно или отменить (IOC)"
 
 #: src/pine_studio/ai/panel.rs
 msgid "Implement this plan"
@@ -8533,11 +8233,6 @@ msgid "Indent guides"
 msgstr "Направляющие отступов"
 
 #: src/ui/chart/symbol_picker/search.rs
-msgid "Index"
-msgstr "Индекс"
-
-#: src/pine_studio/debug/panel/bar_break.rs
-msgctxt "bar index"
 msgid "Index"
 msgstr "Индекс"
 
@@ -8931,11 +8626,6 @@ msgstr "Ключевые слова"
 msgid "KuCoin markets are written BASE-QUOTE, like BTC-USDT"
 msgstr "Рынки KuCoin записываются как БАЗОВАЯ-КОТИРУЕМАЯ, например BTC-USDT"
 
-#: src/ui/chart/card/crosshair.rs
-msgctxt "readout label: low"
-msgid "L"
-msgstr "Н"
-
 #: src/ui/trade/venue_pill.rs
 msgid "LIVE"
 msgstr "LIVE"
@@ -8947,16 +8637,6 @@ msgstr "LIVE {tag}"
 #: src/ui/trade/venue_pill.rs
 msgid "LIVE · {name}"
 msgstr "LIVE · {name}"
-
-#: src/model/paper/format.rs
-msgctxt "badge"
-msgid "LMT"
-msgstr "ЛИМИТ"
-
-#: src/model/paper/format.rs
-msgctxt "badge"
-msgid "LONG"
-msgstr "ЛОНГ"
 
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "Label"
@@ -9005,11 +8685,6 @@ msgid "Largest · {name} {share}"
 msgstr "Крупнейший · {name} {share}"
 
 #: src/model/watchlist/mod.rs
-msgid "Last"
-msgstr "Посл."
-
-#: src/ui/chart/symbol_picker/options/rows.rs
-msgctxt "option chain column"
 msgid "Last"
 msgstr "Посл."
 
@@ -9088,11 +8763,6 @@ msgstr "Метка последнего значения"
 #: src/ui/trade/order_sheet/form.rs
 msgid "Last {price}"
 msgstr "Посл. {price}"
-
-#: src/model/paper/note.rs
-msgctxt "price a fill used"
-msgid "LastPriceFallback"
-msgstr "Последняя цена (резерв)"
 
 #: src/app/window.rs src/ui/settings/window.rs
 msgid "Later"
@@ -9254,6 +8924,10 @@ msgid "License active until {end_date} (User: {nickname})"
 msgstr "Лицензия активна до {end_date} (Пользователь: {nickname})"
 
 #: src/ui/surfer/mod.rs
+msgid "License of the Surfer PRO indicator"
+msgstr "Лицензия индикатора Surfer PRO"
+
+#: src/ui/surfer/mod.rs
 msgid "License removed. Basic RSI mode is active."
 msgstr "Лицензия удалена. Включён базовый режим RSI."
 
@@ -9273,17 +8947,6 @@ msgstr "Похож на RSI, но рассчитывается по типичн
 msgid "Limit"
 msgstr "Лимит"
 
-#: src/trading/broker/backend.rs src/trading/model.rs
-#: src/trading/paper/backend.rs
-msgctxt "order type"
-msgid "Limit"
-msgstr "Лимитный"
-
-#: src/model/paper/note.rs
-msgctxt "order type in a sentence"
-msgid "Limit"
-msgstr "лимитный"
-
 #: src/trading/confirm.rs src/trading/edit/mod.rs
 #: src/ui/trade/order_sheet/form.rs
 msgid "Limit price"
@@ -9298,16 +8961,6 @@ msgid "Limited"
 msgstr "Ограничено"
 
 #: src/ui/chart/settings/overlay.rs src/ui/drawing/properties/style.rs
-msgid "Line"
-msgstr "Линия"
-
-#: src/model/chart/kind.rs
-msgctxt "chart type"
-msgid "Line"
-msgstr "Линия"
-
-#: src/ui/chart/card/crosshair.rs
-msgctxt "readout label"
 msgid "Line"
 msgstr "Линия"
 
@@ -9537,16 +9190,6 @@ msgstr "Ликвидность"
 
 #: src/model/watchlist/quote.rs src/ui/alert/editor.rs
 #: src/ui/chart/card/crosshair.rs src/ui/replay/bar.rs
-msgid "Live"
-msgstr "В реальном времени"
-
-#: src/model/labels.rs
-msgctxt "Oanda environment"
-msgid "Live"
-msgstr "Реальная"
-
-#: src/trading/model.rs
-msgctxt "venue kind"
 msgid "Live"
 msgstr "В реальном времени"
 
@@ -9862,11 +9505,6 @@ msgstr "Учётные данные MCP не могут быть защищен�
 msgid "MCP credentials cannot be protected against edits to the database on this computer ({error})"
 msgstr "Учётные данные MCP не могут быть защищены от изменений базы данных на этом компьютере ({error})"
 
-#: src/model/paper/format.rs
-msgctxt "badge"
-msgid "MKT"
-msgstr "МАРКЕТ"
-
 #: src/model/watchlist/text.rs
 msgid "MOEX tickers are written like SBER or IMOEX"
 msgstr "Тикеры MOEX записываются, например, как SBER или IMOEX"
@@ -9976,22 +9614,6 @@ msgstr "Размер маркера"
 #: src/ui/market_flow/mod.rs src/ui/trade/tables.rs
 msgid "Market"
 msgstr "Рынок"
-
-#: src/ui/portfolio/transaction_editor.rs
-msgctxt "fill with the market price"
-msgid "Market"
-msgstr "Рынок"
-
-#: src/model/broker/ticket.rs src/trading/broker/backend.rs
-#: src/trading/model.rs src/trading/paper/backend.rs src/ui/trade/tables.rs
-msgctxt "order type"
-msgid "Market"
-msgstr "Рынок"
-
-#: src/model/paper/note.rs
-msgctxt "order type in a sentence"
-msgid "Market"
-msgstr "рыночный"
 
 #: src/ui/fundamentals/labels.rs src/ui/fundamentals/summary/model.rs
 msgid "Market capitalization"
@@ -10198,16 +9820,6 @@ msgstr "Средняя точка"
 msgid "Midline averages and a projected cloud that frames the trend."
 msgstr "Средние линии и проецируемое облако, обрамляющее тренд."
 
-#: src/native_bridge.rs
-msgctxt "menu bar"
-msgid "Minimize"
-msgstr "Свернуть"
-
-#: src/ui/window/chrome.rs
-msgctxt "window button"
-msgid "Minimize"
-msgstr "Свернуть"
-
 #: src/model/paper/ticket.rs
 msgid "Minimum is {minimum}."
 msgstr "Минимум: {minimum}."
@@ -10239,11 +9851,6 @@ msgstr "Отзеркалено"
 #: src/model/portfolio/csv.rs
 msgid "Missing columns: {columns}."
 msgstr "Отсутствуют столбцы: {columns}."
-
-#: src/ui/chart/card/crosshair.rs
-msgctxt "readout label"
-msgid "Mkt"
-msgstr "Рын."
 
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "Mode"
@@ -10633,11 +10240,6 @@ msgstr "Никогда не синхронизируются: кэш рыноч�
 #: src/model/chart/canvas/mod.rs
 msgid "Never visible"
 msgstr "Скрыты"
-
-#: src/ui/window/update_sheet/mod.rs
-msgctxt "release notes heading"
-msgid "New"
-msgstr "Новое"
 
 #: src/ui/paper/header.rs
 msgid "New Account…"
@@ -11285,11 +10887,6 @@ msgstr "Непроцентные доходы"
 msgid "None"
 msgstr "Нет"
 
-#: src/pine_studio/ai/review_view.rs
-msgctxt "select changes"
-msgid "None"
-msgstr "Ничего"
-
 #: src/ui/tradingview/words.rs
 msgid "None of its charts has a market, so it isn’t imported"
 msgstr "Ни одному из его графиков не сопоставлен рынок, поэтому он не импортируется"
@@ -11470,11 +11067,6 @@ msgstr "Ещё не опубликован"
 #: src/model/drawings/tool.rs
 msgid "Note"
 msgstr "Заметка"
-
-#: src/trading/confirm.rs
-msgctxt "warning row"
-msgid "Note"
-msgstr "Примечание"
 
 #: src/ui/portfolio/asset_detail.rs src/ui/portfolio/transaction_editor.rs
 #: src/ui/portfolio/transactions.rs
@@ -11688,11 +11280,6 @@ msgstr "Количество строк"
 #: src/model/editor_theme/roles.rs
 msgid "Numbers"
 msgstr "Числа"
-
-#: src/ui/chart/card/crosshair.rs
-msgctxt "readout label: open"
-msgid "O"
-msgstr "О"
 
 #: src/ui/chart/settings/style.rs
 msgid "O columns"
@@ -11959,16 +11546,6 @@ msgstr "Процент непрозрачности"
 msgid "Open"
 msgstr "Открыть"
 
-#: src/model/broker/ticket.rs src/trading/paper/backend.rs
-msgctxt "order status"
-msgid "Open"
-msgstr "Открыт"
-
-#: src/model/chart/kind.rs src/model/chart/table.rs
-msgctxt "price"
-msgid "Open"
-msgstr "Открытие"
-
 #: src/ui/chart/symbol_picker/detail/mod.rs
 msgid "Open 24/5"
 msgstr "Открыт 24/5"
@@ -12051,11 +11628,6 @@ msgstr "Открыть в новой вкладке"
 #: src/model/chart/snapshot/mod.rs
 msgid "Open in new tab"
 msgstr "Открыть в новой вкладке"
-
-#: src/ui/chart/symbol_picker/options/rows.rs
-msgctxt "option chain column"
-msgid "Open int."
-msgstr "Откр. инт."
 
 #: src/ui/chart/symbol_picker/detail/mod.rs
 msgid "Open interest"
@@ -12153,20 +11725,10 @@ msgstr "Операционная маржа"
 msgid "Operators"
 msgstr "Операторы"
 
-#: src/ui/chart/symbol_picker/search.rs
-msgctxt "market kind"
-msgid "Option"
-msgstr "Опцион"
-
 #: src/ui/portfolio/transaction_editor.rs src/ui/setup/words.rs
 #: src/ui/trade/order_sheet/form.rs src/ui/webhook/editor.rs
 msgid "Optional"
 msgstr "Необязательно"
-
-#: src/ui/chart/symbol_picker/search.rs
-msgctxt "symbol picker tab"
-msgid "Options"
-msgstr "Опционы"
 
 #: src/ui/drawing/content/sheet.rs
 msgid "Or drop a picture on the chart"
@@ -12311,11 +11873,6 @@ msgstr "На графике"
 #: src/ui/chart/card/header.rs src/ui/watchlist/sidebar/detail.rs
 msgid "Overnight"
 msgstr "Ночные торги"
-
-#: src/ui/chart/card/paint.rs
-msgctxt "overnight price tag"
-msgid "Overnight"
-msgstr "Ночь"
 
 #: src/ui/watchlist/rows.rs
 msgid "Overnight {price} ({percent})"
@@ -12481,11 +12038,6 @@ msgstr "Частично: превышено время работы скрип�
 #: src/pine_studio/profiler/marks.rs
 msgid "Partial: the script ran out of time during bar {bars}."
 msgstr "Частично: превышено время работы скрипта на баре {bars}."
-
-#: src/trading/paper/backend.rs
-msgctxt "order status"
-msgid "Partly filled"
-msgstr "Частично исполнен"
 
 #: src/ui/settings/network/mod.rs
 msgid "Password"
@@ -12656,11 +12208,6 @@ msgstr "R Пирсона: {value}"
 #: src/model/broker/ticket.rs
 msgid "Pending"
 msgstr "Ожидает"
-
-#: src/trading/paper/backend.rs
-msgctxt "order status"
-msgid "Pending"
-msgstr "В ожидании"
 
 #: src/ui/paper/account_sheet.rs
 msgid "Per contract"
@@ -13037,16 +12584,6 @@ msgstr "Позиции {positions} · Ордера {orders}"
 msgid "Post"
 msgstr "Публикация"
 
-#: src/model/annotation/link_card.rs
-msgctxt "a post on X"
-msgid "Post"
-msgstr "Публикация"
-
-#: src/ui/chart/card/paint.rs
-msgctxt "post-market price tag"
-msgid "Post"
-msgstr "Пост"
-
 #: src/trading/confirm.rs src/ui/trade/order_sheet/form.rs
 msgid "Post only"
 msgstr "Post only"
@@ -13074,11 +12611,6 @@ msgstr[2] "Отправляет на {count} Webhook"
 msgid "Pound"
 msgstr "Фунт"
 
-#: src/model/labels.rs
-msgctxt "Oanda environment"
-msgid "Practice"
-msgstr "Демо"
-
 #: src/trading/broker/backend.rs
 msgid "Practice orders on {broker}'s test environment. No real money."
 msgstr "Тестовые ордера в тестовой среде {broker}. Без реальных денег."
@@ -13090,11 +12622,6 @@ msgstr "Тренируйтесь на виртуальных средствах.
 #: src/ui/paper/account_sheet.rs
 msgid "Practice with simulated money."
 msgstr "Тренировка с виртуальными средствами."
-
-#: src/ui/chart/card/paint.rs
-msgctxt "pre-market price tag"
-msgid "Pre"
-msgstr "Пре"
 
 #: src/ui/chart/card/header.rs src/ui/watchlist/sidebar/detail.rs
 msgid "Pre-market"
@@ -13148,11 +12675,6 @@ msgstr "Прибыль до налогов"
 #: src/ui/drawing/layer/menu.rs src/ui/drawing/properties/content.rs
 msgid "Preview"
 msgstr "Предпросмотр"
-
-#: src/ui/tradingview/mod.rs
-msgctxt "import step"
-msgid "Preview"
-msgstr "Просмотр"
 
 #: src/pine_studio/menu_bar/view.rs
 msgid "Preview Chart"
@@ -13535,11 +13057,6 @@ msgstr "RSI"
 msgid "RSI oscillator with Stochastic, ATR Stop-Loss, and Pro Clouds & Divergences."
 msgstr "Осциллятор RSI со Stochastic, ATR Stop-Loss и Pro-облаками и дивергенциями."
 
-#: src/model/chart/session_choice.rs
-msgctxt "session button: regular trading hours"
-msgid "RTH"
-msgstr "RTH"
-
 #: src/model/drawings/style.rs
 msgid "Radiation"
 msgstr "Радиация"
@@ -13799,21 +13316,11 @@ msgstr "Линейная регрессия"
 msgid "Regular"
 msgstr "Обычная"
 
-#: src/model/chart/session_choice.rs
-msgctxt "trading session"
-msgid "Regular"
-msgstr "Основная"
-
 #: src/ui/fundamentals/financials/dividends.rs
 msgid "Regular dividends per share by year"
 msgstr "Регулярные дивиденды на акцию по годам"
 
 #: src/model/broker/ticket.rs src/model/paper/format.rs src/ui/broker/panel.rs
-msgid "Rejected"
-msgstr "Отклонён"
-
-#: src/trading/paper/backend.rs
-msgctxt "order status"
 msgid "Rejected"
 msgstr "Отклонён"
 
@@ -13824,11 +13331,6 @@ msgstr "Индекс относительной силы (RSI), 14 период�
 #: src/model/editor_theme/typography.rs
 msgid "Relaxed"
 msgstr "Свободная"
-
-#: src/service/update/check.rs
-msgctxt "update channel"
-msgid "Release Candidate"
-msgstr "Кандидат в релизы"
 
 #: src/ui/settings/about.rs
 msgid "Release Notes"
@@ -14841,36 +14343,6 @@ msgstr "СОХРАНЕНО"
 msgid "SELL"
 msgstr "ПРОДАЖА"
 
-#: src/model/paper/format.rs
-msgctxt "badge"
-msgid "SELL"
-msgstr "ПРОДАЖА"
-
-#: src/model/paper/note.rs
-msgctxt "order side in a sentence"
-msgid "SELL"
-msgstr "ПРОДАЖА"
-
-#: src/model/paper/format.rs
-msgctxt "badge"
-msgid "SHORT"
-msgstr "ШОРТ"
-
-#: src/model/paper/format.rs
-msgctxt "badge"
-msgid "SL"
-msgstr "SL"
-
-#: src/model/paper/format.rs
-msgctxt "badge"
-msgid "STP"
-msgstr "СТОП"
-
-#: src/model/paper/format.rs
-msgctxt "badge"
-msgid "STP LMT"
-msgstr "СТОП-ЛМТ"
-
 #: src/ui/chart/object_tree/mod.rs
 msgid "SYMBOL"
 msgstr "СИМВОЛ"
@@ -15093,11 +14565,6 @@ msgid "Scale text"
 msgstr "Шрифт шкал"
 
 #: src/ui/chart/settings/canvas.rs
-msgid "Scales"
-msgstr "Шкалы"
-
-#: src/model/drawings/style.rs
-msgctxt "icon"
 msgid "Scales"
 msgstr "Шкалы"
 
@@ -15455,14 +14922,6 @@ msgstr "Самоподписанный для этого адреса. Клие�
 msgid "Sell"
 msgstr "Продажа"
 
-#: src/model/broker/ticket.rs src/model/paper/format.rs src/trading/draft.rs
-#: src/trading/edit/mod.rs src/ui/broker/panel.rs
-#: src/ui/market_flow/book/tape.rs src/ui/portfolio/transaction_editor.rs
-#: src/ui/portfolio/transactions.rs src/ui/trade/order_sheet/open_orders.rs
-msgctxt "side"
-msgid "Sell"
-msgstr "Продать"
-
 #: src/ui/trade/order_sheet/form.rs
 msgid "Sell {asset}"
 msgstr "Продать {asset}"
@@ -15548,11 +15007,6 @@ msgstr "На задний план"
 #: src/ui/webhook/picker.rs
 msgid "Send to webhooks"
 msgstr "Отправка на вебхук"
-
-#: src/trading/broker/backend.rs
-msgctxt "order status"
-msgid "Sending…"
-msgstr "Отправка…"
 
 #: src/ui/settings/provider_card.rs
 msgid "Sends a one-pixel test image to check the settings."
@@ -15661,12 +15115,6 @@ msgstr "Укажите время «{name}» для «{script}»"
 #: src/ui/settings/brokers.rs src/ui/settings/provider_card.rs
 msgid "Set up"
 msgstr "Настроить"
-
-#: src/ui/setup/finish_page.rs src/ui/setup/step_page.rs
-#: src/ui/setup/welcome_page.rs
-msgctxt "setup status"
-msgid "Set up"
-msgstr "Настроено"
 
 #: src/ui/chart/symbol_picker/notice.rs
 msgid "Set up Alpaca to open a stock"
@@ -16080,11 +15528,6 @@ msgstr "Указатель"
 msgid "Simulated"
 msgstr "Симуляция"
 
-#: src/trading/model.rs
-msgctxt "venue kind"
-msgid "Simulated"
-msgstr "Симуляция"
-
 #: src/host/mcp/confirmation.rs
 msgid "Simulated money."
 msgstr "Виртуальные средства."
@@ -16112,12 +15555,6 @@ msgstr "Шесть скользящих средних возрастающей 
 #: src/trading/confirm.rs src/trading/edit/mod.rs src/ui/broker/panel.rs
 #: src/ui/market_flow/book/tape.rs src/ui/market_flow/mod.rs
 #: src/ui/paper/tables.rs
-msgid "Size"
-msgstr "Размер"
-
-#: src/ui/drawing/properties/content.rs src/ui/drawing/properties/text.rs
-#: src/ui/snapshot_studio/window/toolbar.rs
-msgctxt "text or image size"
 msgid "Size"
 msgstr "Размер"
 
@@ -16204,11 +15641,6 @@ msgstr "Снеговик"
 #: src/model/chart/kind.rs
 msgid "Solid"
 msgstr "Сплошная"
-
-#: src/model/chart/canvas/mod.rs
-msgctxt "background"
-msgid "Solid"
-msgstr "Сплошной"
 
 #: src/ui/mcp/activity.rs
 msgid "Some activity was not recorded"
@@ -16309,11 +15741,6 @@ msgstr "Спред {spread}"
 msgid "Square"
 msgstr "Квадрат"
 
-#: src/service/update/check.rs
-msgctxt "update channel"
-msgid "Stable"
-msgstr "Стабильный"
-
 #: src/ui/market_flow/book/ladder.rs
 msgid "Stack"
 msgstr "Стек"
@@ -16359,11 +15786,6 @@ msgid "Star a market in the watchlist and it will show up here."
 msgstr "Отметьте рынок звёздочкой в списке наблюдения, и он появится здесь."
 
 #: src/ui/drawing/properties/coordinates.rs src/ui/drawing/properties/style.rs
-msgid "Start"
-msgstr "Старт"
-
-#: src/ui/replay/bar.rs
-msgctxt "replay button"
 msgid "Start"
 msgstr "Старт"
 
@@ -16565,21 +15987,6 @@ msgstr "Не удалось выполнить поиск акций"
 msgid "Stop"
 msgstr "Стоп"
 
-#: src/trading/model.rs src/trading/paper/backend.rs
-msgctxt "order type"
-msgid "Stop"
-msgstr "Стоп"
-
-#: src/model/paper/note.rs
-msgctxt "order type in a sentence"
-msgid "Stop"
-msgstr "стоп"
-
-#: src/pine_studio/ai/panel.rs
-msgctxt "stop button"
-msgid "Stop"
-msgstr "Стоп"
-
 #: src/ui/alert/center.rs
 msgid "Stop Watching on This Mac"
 msgstr "Остановить отслеживание на этом Mac"
@@ -16603,11 +16010,6 @@ msgstr "Остановить отладку"
 #: src/ui/replay/overlay.rs
 msgid "Stop here"
 msgstr "Остановиться здесь"
-
-#: src/trading/model.rs
-msgctxt "order type"
-msgid "Stop limit"
-msgstr "Стоп-лимит"
 
 #: src/ui/trade/order_sheet/form.rs
 msgid "Stop loss"
@@ -16637,21 +16039,6 @@ msgstr "Стоп сработал; активирован PAPER стоп-лим�
 #: src/model/broker/ticket.rs
 msgid "Stop-limit"
 msgstr "Стоп-лимит"
-
-#: src/trading/broker/backend.rs src/trading/paper/backend.rs
-msgctxt "order type"
-msgid "Stop-limit"
-msgstr "Стоп-лимитный"
-
-#: src/model/paper/note.rs
-msgctxt "order type in a sentence"
-msgid "StopLimit"
-msgstr "стоп-лимит"
-
-#: src/model/paper/note.rs
-msgctxt "order role in a sentence"
-msgid "StopLoss"
-msgstr "Стоп-лосс"
 
 #: src/pine_studio/debug/panel/mod.rs
 msgid "Stopped"
@@ -16740,12 +16127,6 @@ msgstr "Участки, на которых цена падает."
 msgid "Stretches where the price rises."
 msgstr "Участки, на которых цена растёт."
 
-#: src/ui/chart/symbol_picker/detail/mod.rs
-#: src/ui/chart/symbol_picker/options/rows.rs
-msgctxt "option chain column"
-msgid "Strike"
-msgstr "Страйк"
-
 #: src/model/editor_theme/roles.rs
 msgid "Strings"
 msgstr "Строки"
@@ -16821,19 +16202,19 @@ msgstr "Разворот Supertrend"
 msgid "Support DegenView"
 msgstr "Поддержать DegenView"
 
+#: src/ui/window/tab_bar/mod.rs
 msgid "Support this project"
 msgstr "Поддержать проект"
 
+#: src/ui/surfer/mod.rs
 msgid "Surfer PRO"
 msgstr "Surfer PRO"
 
-#: src/ui/surfer/mod.rs
-msgid "Surfer PRO indicators license & cloud authentication."
-msgstr "Лицензия индикатора Surfer PRO и подключение к сервису."
-
+#: src/ui/window/tab_bar/mod.rs
 msgid "Surfer PRO licence"
 msgstr "Лицензия Surfer PRO"
 
+#: src/native_bridge.rs
 msgid "Surfer…"
 msgstr "Surfer…"
 
@@ -16968,11 +16349,6 @@ msgstr "ТЕСТ"
 msgid "TEST · {name}"
 msgstr "ТЕСТ · {name}"
 
-#: src/model/paper/format.rs
-msgctxt "badge"
-msgid "TP"
-msgstr "TP"
-
 #: src/ui/fundamentals/labels.rs
 msgid "TTM"
 msgstr "За 12 месяцев"
@@ -17012,11 +16388,6 @@ msgstr "Тейк-профит"
 #: src/ui/trade/order_sheet/form.rs
 msgid "Take profit / stop loss"
 msgstr "Тейк-профит / стоп-лосс"
-
-#: src/model/paper/note.rs
-msgctxt "order role in a sentence"
-msgid "TakeProfit"
-msgstr "Тейк-профит"
 
 #: src/ui/settings/provider_card.rs
 msgid "Taken from {variable}. Type one to use it instead."
@@ -17082,16 +16453,6 @@ msgid "Templates"
 msgstr "Шаблоны"
 
 #: src/ui/settings/provider_card.rs src/ui/webhook/settings.rs
-msgid "Test"
-msgstr "Тест"
-
-#: src/ui/settings/brokers.rs src/ui/trade/connect_list.rs
-msgctxt "test environment badge"
-msgid "Test"
-msgstr "Тест"
-
-#: src/trading/model.rs
-msgctxt "venue kind"
 msgid "Test"
 msgstr "Тест"
 
@@ -18785,11 +18146,6 @@ msgstr "Малые"
 msgid "To"
 msgstr "До"
 
-#: src/ui/chart/card/crosshair.rs
-msgctxt "readout label"
-msgid "To"
-msgstr "До"
-
 #: src/workspace/chart/snapshot/mod.rs
 msgid "To share this chart, DegenView uploads its image to {destination}."
 msgstr "Чтобы поделиться этим графиком, DegenView загрузит его изображение на {destination}."
@@ -19241,11 +18597,6 @@ msgstr "Недоступно"
 #: src/pine_studio/debug/panel/mod.rs
 msgid "Unconfirmed"
 msgstr "Не подтверждено"
-
-#: src/trading/broker/backend.rs
-msgctxt "order status"
-msgid "Unconfirmed"
-msgstr "Не подтверждён"
 
 #: src/pine_studio/menu_bar/edit.rs
 msgid "Undo"
@@ -19735,11 +19086,6 @@ msgstr "Шкалы цен отдельно"
 msgid "View"
 msgstr "Вид"
 
-#: src/native_bridge.rs
-msgctxt "menu bar"
-msgid "View"
-msgstr "Вид"
-
 #: src/ui/portfolio/overview/top_holdings.rs
 msgid "View All"
 msgstr "Смотреть все"
@@ -19811,16 +19157,6 @@ msgstr "Порядок наложения"
 msgid "Vol"
 msgstr "Объём"
 
-#: src/model/indicators/mod.rs
-msgctxt "indicator chip"
-msgid "Vol"
-msgstr "Объём"
-
-#: src/ui/chart/card/crosshair.rs
-msgctxt "readout label"
-msgid "Vol"
-msgstr "Объём"
-
 #: src/model/indicators/catalog.rs
 msgid "Volatility"
 msgstr "Волатильность"
@@ -19829,11 +19165,6 @@ msgstr "Волатильность"
 #: src/model/watchlist/mod.rs src/ui/chart/symbol_picker/detail/mod.rs
 #: src/ui/drawing/properties/forecast_pages.rs
 #: src/ui/watchlist/sidebar/detail.rs
-msgid "Volume"
-msgstr "Объём"
-
-#: src/ui/chart/symbol_picker/options/rows.rs
-msgctxt "option chain column"
 msgid "Volume"
 msgstr "Объём"
 
@@ -20271,11 +19602,6 @@ msgstr "Винрейт"
 msgid "Win rate"
 msgstr "Винрейт"
 
-#: src/native_bridge.rs
-msgctxt "menu bar"
-msgid "Window"
-msgstr "Окно"
-
 #: src/ui/tradingview/choose/symbols.rs
 msgid "Without an Alpaca key, US stocks are matched on Yahoo Finance, which needs none. Add an Alpaca key in Settings to chart them on Alpaca’s own feed instead."
 msgstr "Без ключа Alpaca акции США сопоставляются с Yahoo Finance, которому ключ не нужен. Добавьте ключ Alpaca в настройках, чтобы строить их графики по собственному потоку Alpaca."
@@ -20628,16 +19954,6 @@ msgstr "медвежий"
 msgid "biquote markets are written like EURUSD, US500 or AAPL"
 msgstr "Рынки biquote записываются как EURUSD, US500 или AAPL"
 
-#: src/pine_studio/editor/completion.rs
-msgctxt "completion kind"
-msgid "built-in function"
-msgstr "встроенная функция"
-
-#: src/pine_studio/editor/completion.rs
-msgctxt "completion kind"
-msgid "built-in variable"
-msgstr "встроенная переменная"
-
 #: src/ui/chart/settings/appearance.rs
 msgid "bullish"
 msgstr "бычий"
@@ -20693,19 +20009,9 @@ msgstr "свёрнуто"
 msgid "color.red, math.pi and the other fixed values."
 msgstr "color.red, math.pi и другие фиксированные значения."
 
-#: src/pine_studio/editor/completion.rs
-msgctxt "completion kind"
-msgid "constant"
-msgstr "константа"
-
 #: src/service/update/archive.rs
 msgid "could not measure it ({error})"
 msgstr "не удалось измерить ({error})"
-
-#: src/ui/window/tab_link_menu/mod.rs
-msgctxt "what a link syncs, in a list"
-msgid "date range"
-msgstr "диапазон дат"
 
 #: src/ui/portfolio/sheets.rs
 msgid "e.g. Long-term holds"
@@ -20734,11 +20040,6 @@ msgstr "каждые {n}"
 #: src/ui/settings/provider_card.rs
 msgid "expanded"
 msgstr "развёрнуто"
-
-#: src/pine_studio/editor/completion.rs
-msgctxt "completion kind"
-msgid "field"
-msgstr "поле"
 
 #: src/model/editor_theme/roles.rs
 msgid "float, series, array and the types the script declares."
@@ -20843,11 +20144,6 @@ msgstr "в {context}"
 msgid "in {frame}"
 msgstr "в {frame}"
 
-#: src/ui/window/tab_link_menu/mod.rs
-msgctxt "what a link syncs, in a list"
-msgid "interval"
-msgstr "интервал"
-
 #: src/pine_studio/ai/mod.rs
 msgid "it did not finish."
 msgstr "не завершилось."
@@ -20866,11 +20162,6 @@ msgstr "распакованный объём превышает допусти�
 #: src/ui/settings/about.rs
 msgid "just now"
 msgstr "только что"
-
-#: src/pine_studio/editor/completion.rs
-msgctxt "completion kind"
-msgid "keyword"
-msgstr "ключевое слово"
 
 #: src/pine_studio/debug/panel/mod.rs
 msgid "last stop"
@@ -20896,11 +20187,6 @@ msgstr "строка {line}: {calls} вызовов, {time}"
 msgid "loading older bars…"
 msgstr "загрузка более ранних баров…"
 
-#: src/pine_studio/debug/panel/lists.rs
-msgctxt "logpoint tag"
-msgid "log"
-msgstr "лог"
-
 #: src/ui/settings/window.rs
 msgid "macOS Notifications"
 msgstr "Системные уведомления"
@@ -20913,11 +20199,6 @@ msgstr "рынок"
 msgid "max"
 msgstr "макс."
 
-#: src/pine_studio/editor/completion.rs
-msgctxt "completion kind"
-msgid "method"
-msgstr "метод"
-
 #: src/ui/chart/session_stats_view/mod.rs
 msgid "min"
 msgstr "мин."
@@ -20925,16 +20206,6 @@ msgstr "мин."
 #: src/ui/kit/timeframe_picker/mod.rs
 msgid "move"
 msgstr "сдвинуть"
-
-#: src/pine_studio/debug/panel/lists.rs
-msgctxt "hit count field"
-msgid "n"
-msgstr "n"
-
-#: src/pine_studio/editor/completion.rs
-msgctxt "completion kind"
-msgid "namespace"
-msgstr "пространство имён"
 
 #: src/pine_studio/ai/panel.rs
 msgid "needs a key"
@@ -21052,11 +20323,6 @@ msgstr "стоп-лимит {stop} / {limit}"
 msgid "stopped early: too much to import"
 msgstr "остановлено досрочно: слишком много данных для импорта"
 
-#: src/ui/window/tab_link_menu/mod.rs
-msgctxt "what a link syncs, in a list"
-msgid "symbol"
-msgstr "символ"
-
 #: src/ui/tradingview/choose/symbols.rs
 msgid "symbol matched"
 msgid_plural "symbols matched"
@@ -21091,16 +20357,6 @@ msgstr[0] "тикер совпал"
 msgstr[1] "тикера совпало"
 msgstr[2] "тикеров совпало"
 
-#: src/ui/window/tab_link_menu/mod.rs
-msgctxt "what a link syncs, in a list"
-msgid "time"
-msgstr "время"
-
-#: src/ui/chart/card/crosshair.rs
-msgctxt "readout label"
-msgid "to"
-msgstr "до"
-
 #: src/ui/replay/bar.rs
 msgid "to cancel"
 msgstr "для отмены"
@@ -21112,11 +20368,6 @@ msgstr "сегодня"
 #: src/model/editor_theme/roles.rs
 msgid "true, false and na"
 msgstr "true, false и na"
-
-#: src/pine_studio/editor/completion.rs
-msgctxt "completion kind"
-msgid "type"
-msgstr "тип"
 
 #: src/service/update/archive.rs
 msgid "unexpected executable {relative}"
@@ -21169,11 +20420,6 @@ msgstr "вы подтвердили"
 #: src/ui/mcp/activity.rs
 msgid "you declined it"
 msgstr "вы отклонили"
-
-#: src/pine_studio/editor/completion.rs
-msgctxt "completion kind"
-msgid "your symbol"
-msgstr "ваш символ"
 
 #: src/mcp/confirm.rs
 msgid "{action}: {target}"
@@ -23433,3 +22679,760 @@ msgstr "✓ Принято"
 #: src/pine_studio/ai/review_view.rs
 msgid "✕ Rejected"
 msgstr "✕ Отклонено"
+
+#: src/model/mcp/activity.rs
+msgctxt "MCP call"
+msgid "Cancelled"
+msgstr "Отменено"
+
+#: src/model/mcp/activity.rs
+msgctxt "MCP call"
+msgid "Done"
+msgstr "Готово"
+
+#: src/model/labels.rs
+msgctxt "Oanda environment"
+msgid "Live"
+msgstr "Реальная"
+
+#: src/model/labels.rs
+msgctxt "Oanda environment"
+msgid "Practice"
+msgstr "Демо"
+
+#: src/model/tradingview/plan/drawings.rs src/ui/chart/object_tree/mod.rs
+msgctxt "a group of drawings in the Object tree"
+msgid "Group"
+msgstr "Группа"
+
+#: src/model/annotation/link_card.rs
+msgctxt "a post on X"
+msgid "Post"
+msgstr "Публикация"
+
+#: src/ui/mcp/activity.rs
+msgctxt "audit log row"
+msgid "Gap"
+msgstr "Разрыв"
+
+#: src/model/chart/canvas/mod.rs
+msgctxt "background"
+msgid "Solid"
+msgstr "Сплошной"
+
+#: src/model/paper/format.rs
+msgctxt "badge"
+msgid "BUY"
+msgstr "ПОКУПКА"
+
+#: src/model/paper/format.rs
+msgctxt "badge"
+msgid "ENTRY"
+msgstr "ВХОД"
+
+#: src/model/paper/format.rs
+msgctxt "badge"
+msgid "LMT"
+msgstr "ЛИМИТ"
+
+#: src/model/paper/format.rs
+msgctxt "badge"
+msgid "LONG"
+msgstr "ЛОНГ"
+
+#: src/model/paper/format.rs
+msgctxt "badge"
+msgid "MKT"
+msgstr "МАРКЕТ"
+
+#: src/model/paper/format.rs
+msgctxt "badge"
+msgid "SELL"
+msgstr "ПРОДАЖА"
+
+#: src/model/paper/format.rs
+msgctxt "badge"
+msgid "SHORT"
+msgstr "ШОРТ"
+
+#: src/model/paper/format.rs
+msgctxt "badge"
+msgid "SL"
+msgstr "SL"
+
+#: src/model/paper/format.rs
+msgctxt "badge"
+msgid "STP"
+msgstr "СТОП"
+
+#: src/model/paper/format.rs
+msgctxt "badge"
+msgid "STP LMT"
+msgstr "СТОП-ЛМТ"
+
+#: src/model/paper/format.rs
+msgctxt "badge"
+msgid "TP"
+msgstr "TP"
+
+#: src/model/labels.rs
+msgctxt "badge beside a delayed price"
+msgid "D"
+msgstr "D"
+
+#: src/pine_studio/debug/panel/bar_break.rs
+msgctxt "bar index"
+msgid "Index"
+msgstr "Индекс"
+
+#: src/ui/drawing/layer/menu.rs
+msgctxt "bold button"
+msgid "B"
+msgstr "Ж"
+
+#: src/pine_studio/menu_bar/edit.rs
+msgctxt "changed lines of the script"
+msgid "Change"
+msgstr "Изменение"
+
+#: src/model/chart/kind.rs
+msgctxt "chart type"
+msgid "Line"
+msgstr "Линия"
+
+#: src/pine_studio/editor/completion.rs
+msgctxt "completion kind"
+msgid "built-in function"
+msgstr "встроенная функция"
+
+#: src/pine_studio/editor/completion.rs
+msgctxt "completion kind"
+msgid "built-in variable"
+msgstr "встроенная переменная"
+
+#: src/pine_studio/editor/completion.rs
+msgctxt "completion kind"
+msgid "constant"
+msgstr "константа"
+
+#: src/pine_studio/editor/completion.rs
+msgctxt "completion kind"
+msgid "field"
+msgstr "поле"
+
+#: src/pine_studio/editor/completion.rs
+msgctxt "completion kind"
+msgid "keyword"
+msgstr "ключевое слово"
+
+#: src/pine_studio/editor/completion.rs
+msgctxt "completion kind"
+msgid "method"
+msgstr "метод"
+
+#: src/pine_studio/editor/completion.rs
+msgctxt "completion kind"
+msgid "namespace"
+msgstr "пространство имён"
+
+#: src/pine_studio/editor/completion.rs
+msgctxt "completion kind"
+msgid "type"
+msgstr "тип"
+
+#: src/pine_studio/editor/completion.rs
+msgctxt "completion kind"
+msgid "your symbol"
+msgstr "ваш символ"
+
+#: src/ui/portfolio/transaction_editor.rs
+msgctxt "fill with the market price"
+msgid "Market"
+msgstr "Рынок"
+
+#: src/pine_studio/debug/panel/lists.rs
+msgctxt "hit count field"
+msgid "n"
+msgstr "n"
+
+#: src/model/drawings/style.rs
+msgctxt "icon"
+msgid "Scales"
+msgstr "Шкалы"
+
+#: src/ui/tradingview/mod.rs
+msgctxt "import step"
+msgid "Choose"
+msgstr "Выбор"
+
+#: src/ui/tradingview/mod.rs
+msgctxt "import step"
+msgid "Done"
+msgstr "Готово"
+
+#: src/ui/tradingview/mod.rs
+msgctxt "import step"
+msgid "Preview"
+msgstr "Просмотр"
+
+#: src/model/indicators/mod.rs
+msgctxt "indicator chip"
+msgid "Vol"
+msgstr "Объём"
+
+#: src/pine_studio/inputs.rs
+msgctxt "input timeframe"
+msgid "Chart"
+msgstr "График"
+
+#: src/ui/drawing/layer/menu.rs
+msgctxt "italic button"
+msgid "I"
+msgstr "К"
+
+#: src/ui/paper/tables.rs
+msgctxt "journal entry"
+msgid "Entry"
+msgstr "Запись"
+
+#: src/pine_studio/debug/panel/lists.rs
+msgctxt "logpoint tag"
+msgid "log"
+msgstr "лог"
+
+#: src/ui/chart/symbol_picker/search.rs
+msgctxt "market kind"
+msgid "Option"
+msgstr "Опцион"
+
+#: src/native_bridge.rs src/pine_studio/menu_bar/mod.rs
+msgctxt "menu bar"
+msgid "Edit"
+msgstr "Правка"
+
+#: src/native_bridge.rs
+msgctxt "menu bar"
+msgid "File"
+msgstr "Файл"
+
+#: src/native_bridge.rs
+msgctxt "menu bar"
+msgid "Help"
+msgstr "Справка"
+
+#: src/native_bridge.rs
+msgctxt "menu bar"
+msgid "Minimize"
+msgstr "Свернуть"
+
+#: src/native_bridge.rs
+msgctxt "menu bar"
+msgid "View"
+msgstr "Вид"
+
+#: src/native_bridge.rs
+msgctxt "menu bar"
+msgid "Window"
+msgstr "Окно"
+
+#: src/ui/market_flow/flow.rs
+msgctxt "net over the last 5 minutes, column head"
+msgid "5m"
+msgstr "5м"
+
+#: src/ui/market_flow/flow.rs
+msgctxt "net over the last hour, column head"
+msgid "1h"
+msgstr "1ч"
+
+#: src/ui/market_flow/flow.rs
+msgctxt "net over the last minute, column head"
+msgid "1m"
+msgstr "1м"
+
+#: src/pine_studio/profiler/ui.rs src/ui/drawing/properties/forecast_pages.rs
+#: src/ui/drawing/properties/style.rs src/ui/replay/bar.rs
+msgctxt "number of bars"
+msgid "Bars"
+msgstr "Бары"
+
+#: src/ui/chart/symbol_picker/options/rows.rs
+msgctxt "option chain column"
+msgid "Ask"
+msgstr "Аск"
+
+#: src/ui/chart/symbol_picker/options/rows.rs
+msgctxt "option chain column"
+msgid "Bid"
+msgstr "Bid"
+
+#: src/ui/chart/symbol_picker/options/rows.rs
+msgctxt "option chain column"
+msgid "IV"
+msgstr "IV"
+
+#: src/ui/chart/symbol_picker/options/rows.rs
+msgctxt "option chain column"
+msgid "Last"
+msgstr "Посл."
+
+#: src/ui/chart/symbol_picker/options/rows.rs
+msgctxt "option chain column"
+msgid "Open int."
+msgstr "Откр. инт."
+
+#: src/ui/chart/symbol_picker/detail/mod.rs
+#: src/ui/chart/symbol_picker/options/rows.rs
+msgctxt "option chain column"
+msgid "Strike"
+msgstr "Страйк"
+
+#: src/ui/chart/symbol_picker/options/rows.rs
+msgctxt "option chain column"
+msgid "Volume"
+msgstr "Объём"
+
+#: src/ui/market_flow/book/ladder.rs
+msgctxt "order book"
+msgid "Ask"
+msgstr "Аск"
+
+#: src/trading/model.rs
+msgctxt "order duration"
+msgid "Day"
+msgstr "День"
+
+#: src/trading/model.rs
+msgctxt "order duration"
+msgid "Fill or kill"
+msgstr "Исполнить сразу или отклонить (FOK)"
+
+#: src/trading/model.rs
+msgctxt "order duration"
+msgid "Good til cancelled"
+msgstr "Действителен до отмены (GTC)"
+
+#: src/trading/model.rs
+msgctxt "order duration"
+msgid "Immediate or cancel"
+msgstr "Исполнить немедленно или отменить (IOC)"
+
+#: src/model/paper/note.rs
+msgctxt "order role in a sentence"
+msgid "Entry"
+msgstr "Вход"
+
+#: src/model/paper/note.rs
+msgctxt "order role in a sentence"
+msgid "StopLoss"
+msgstr "Стоп-лосс"
+
+#: src/model/paper/note.rs
+msgctxt "order role in a sentence"
+msgid "TakeProfit"
+msgstr "Тейк-профит"
+
+#: src/model/paper/note.rs
+msgctxt "order side in a sentence"
+msgid "BUY"
+msgstr "ПОКУПКА"
+
+#: src/model/paper/note.rs
+msgctxt "order side in a sentence"
+msgid "SELL"
+msgstr "ПРОДАЖА"
+
+#: src/ui/trade/order_sheet/form.rs
+msgctxt "order size"
+msgid "Amount"
+msgstr "Количество"
+
+#: src/trading/paper/backend.rs
+msgctxt "order status"
+msgid "Cancelled"
+msgstr "Отменён"
+
+#: src/trading/paper/backend.rs
+msgctxt "order status"
+msgid "Cancelling"
+msgstr "Отменяется"
+
+#: src/trading/paper/backend.rs
+msgctxt "order status"
+msgid "Expired"
+msgstr "Истёк"
+
+#: src/trading/paper/backend.rs
+msgctxt "order status"
+msgid "Filled"
+msgstr "Исполнен"
+
+#: src/model/broker/ticket.rs src/trading/paper/backend.rs
+msgctxt "order status"
+msgid "Open"
+msgstr "Открыт"
+
+#: src/trading/paper/backend.rs
+msgctxt "order status"
+msgid "Partly filled"
+msgstr "Частично исполнен"
+
+#: src/trading/paper/backend.rs
+msgctxt "order status"
+msgid "Pending"
+msgstr "В ожидании"
+
+#: src/trading/paper/backend.rs
+msgctxt "order status"
+msgid "Rejected"
+msgstr "Отклонён"
+
+#: src/trading/broker/backend.rs
+msgctxt "order status"
+msgid "Sending…"
+msgstr "Отправка…"
+
+#: src/trading/broker/backend.rs
+msgctxt "order status"
+msgid "Unconfirmed"
+msgstr "Не подтверждён"
+
+#: src/trading/broker/backend.rs src/trading/model.rs
+#: src/trading/paper/backend.rs
+msgctxt "order type"
+msgid "Limit"
+msgstr "Лимитный"
+
+#: src/model/broker/ticket.rs src/trading/broker/backend.rs
+#: src/trading/model.rs src/trading/paper/backend.rs src/ui/trade/tables.rs
+msgctxt "order type"
+msgid "Market"
+msgstr "Рынок"
+
+#: src/trading/model.rs src/trading/paper/backend.rs
+msgctxt "order type"
+msgid "Stop"
+msgstr "Стоп"
+
+#: src/trading/model.rs
+msgctxt "order type"
+msgid "Stop limit"
+msgstr "Стоп-лимит"
+
+#: src/trading/broker/backend.rs src/trading/paper/backend.rs
+msgctxt "order type"
+msgid "Stop-limit"
+msgstr "Стоп-лимитный"
+
+#: src/model/paper/note.rs
+msgctxt "order type in a sentence"
+msgid "Limit"
+msgstr "лимитный"
+
+#: src/model/paper/note.rs
+msgctxt "order type in a sentence"
+msgid "Market"
+msgstr "рыночный"
+
+#: src/model/paper/note.rs
+msgctxt "order type in a sentence"
+msgid "Stop"
+msgstr "стоп"
+
+#: src/model/paper/note.rs
+msgctxt "order type in a sentence"
+msgid "StopLimit"
+msgstr "стоп-лимит"
+
+#: src/ui/chart/card/paint.rs
+msgctxt "overnight price tag"
+msgid "Overnight"
+msgstr "Ночь"
+
+#: src/ui/chart/card/paint.rs
+msgctxt "post-market price tag"
+msgid "Post"
+msgstr "Пост"
+
+#: src/ui/chart/card/paint.rs
+msgctxt "pre-market price tag"
+msgid "Pre"
+msgstr "Пре"
+
+#: src/model/chart/kind.rs src/model/chart/table.rs
+msgctxt "price"
+msgid "Close"
+msgstr "Закрытие"
+
+#: src/model/chart/kind.rs src/model/chart/table.rs
+msgctxt "price"
+msgid "Open"
+msgstr "Открытие"
+
+#: src/model/paper/note.rs
+msgctxt "price a fill used"
+msgid "BarFallback"
+msgstr "Цена бара (резерв)"
+
+#: src/model/paper/note.rs
+msgctxt "price a fill used"
+msgid "BidAsk"
+msgstr "Бид/Аск"
+
+#: src/model/paper/note.rs
+msgctxt "price a fill used"
+msgid "LastPriceFallback"
+msgstr "Последняя цена (резерв)"
+
+#: src/model/watchlist/mod.rs
+msgctxt "price change, column header"
+msgid "Change"
+msgstr "Изм."
+
+#: src/model/watchlist/mod.rs
+msgctxt "price change, spoken in full"
+msgid "Change"
+msgstr "Изменение"
+
+#: src/ui/chart/card/crosshair.rs
+msgctxt "readout label"
+msgid "Brick"
+msgstr "Кирпич"
+
+#: src/ui/chart/card/values_tooltip.rs
+msgctxt "readout label"
+msgid "Chg"
+msgstr "Изм."
+
+#: src/ui/chart/card/crosshair.rs
+msgctxt "readout label"
+msgid "From"
+msgstr "От"
+
+#: src/ui/chart/card/crosshair.rs
+msgctxt "readout label"
+msgid "Line"
+msgstr "Линия"
+
+#: src/ui/chart/card/crosshair.rs
+msgctxt "readout label"
+msgid "Mkt"
+msgstr "Рын."
+
+#: src/ui/chart/card/crosshair.rs
+msgctxt "readout label"
+msgid "To"
+msgstr "До"
+
+#: src/ui/chart/card/crosshair.rs
+msgctxt "readout label"
+msgid "Vol"
+msgstr "Объём"
+
+#: src/ui/chart/card/crosshair.rs
+msgctxt "readout label"
+msgid "to"
+msgstr "до"
+
+#: src/ui/chart/card/crosshair.rs
+msgctxt "readout label: close"
+msgid "C"
+msgstr "З"
+
+#: src/ui/chart/card/crosshair.rs
+msgctxt "readout label: high"
+msgid "H"
+msgstr "В"
+
+#: src/ui/chart/card/crosshair.rs
+msgctxt "readout label: low"
+msgid "L"
+msgstr "Н"
+
+#: src/ui/chart/card/crosshair.rs
+msgctxt "readout label: open"
+msgid "O"
+msgstr "О"
+
+#: src/ui/window/update_sheet/mod.rs
+msgctxt "release notes heading"
+msgid "Fixed"
+msgstr "Исправлено"
+
+#: src/ui/window/update_sheet/mod.rs
+msgctxt "release notes heading"
+msgid "New"
+msgstr "Новое"
+
+#: src/ui/replay/bar.rs
+msgctxt "replay button"
+msgid "Start"
+msgstr "Старт"
+
+#: src/pine_studio/ai/review_view.rs
+msgctxt "select changes"
+msgid "All"
+msgstr "Все"
+
+#: src/pine_studio/ai/review_view.rs
+msgctxt "select changes"
+msgid "None"
+msgstr "Ничего"
+
+#: src/model/chart/session_choice.rs
+msgctxt "session button"
+msgid "23h"
+msgstr "23 ч"
+
+#: src/model/chart/session_choice.rs
+msgctxt "session button"
+msgid "24h"
+msgstr "24 ч"
+
+#: src/model/chart/session_choice.rs
+msgctxt "session button: extended trading hours"
+msgid "ETH"
+msgstr "ETH"
+
+#: src/model/chart/session_choice.rs
+msgctxt "session button: regular trading hours"
+msgid "RTH"
+msgstr "RTH"
+
+#: src/ui/setup/finish_page.rs src/ui/setup/step_page.rs
+#: src/ui/setup/welcome_page.rs
+msgctxt "setup status"
+msgid "Set up"
+msgstr "Настроено"
+
+#: src/model/broker/ticket.rs src/model/paper/format.rs src/trading/draft.rs
+#: src/trading/edit/mod.rs src/ui/broker/panel.rs
+#: src/ui/market_flow/book/tape.rs src/ui/portfolio/transaction_editor.rs
+#: src/ui/portfolio/transactions.rs src/ui/trade/order_sheet/open_orders.rs
+msgctxt "side"
+msgid "Buy"
+msgstr "Купить"
+
+#: src/model/broker/ticket.rs src/model/paper/format.rs src/trading/draft.rs
+#: src/trading/edit/mod.rs src/ui/broker/panel.rs
+#: src/ui/market_flow/book/tape.rs src/ui/portfolio/transaction_editor.rs
+#: src/ui/portfolio/transactions.rs src/ui/trade/order_sheet/open_orders.rs
+msgctxt "side"
+msgid "Sell"
+msgstr "Продать"
+
+#: src/ui/watchlist/rows.rs
+msgctxt "sparkline column"
+msgid "1M"
+msgstr "1М"
+
+#: src/pine_studio/ai/panel.rs
+msgctxt "stop button"
+msgid "Stop"
+msgstr "Стоп"
+
+#: src/ui/chart/symbol_picker/search.rs
+msgctxt "symbol picker tab"
+msgid "Options"
+msgstr "Опционы"
+
+#: src/ui/settings/brokers.rs src/ui/trade/connect_list.rs
+msgctxt "test environment badge"
+msgid "Test"
+msgstr "Тест"
+
+#: src/ui/drawing/properties/content.rs src/ui/drawing/properties/text.rs
+#: src/ui/snapshot_studio/window/toolbar.rs
+msgctxt "text or image size"
+msgid "Size"
+msgstr "Размер"
+
+#: src/model/chart/session_choice.rs
+msgctxt "trading session"
+msgid "23 hours"
+msgstr "23 часа"
+
+#: src/model/chart/session_choice.rs
+msgctxt "trading session"
+msgid "24 hours"
+msgstr "24 часа"
+
+#: src/model/chart/session_choice.rs
+msgctxt "trading session"
+msgid "Extended"
+msgstr "Расширенная"
+
+#: src/model/chart/session_choice.rs
+msgctxt "trading session"
+msgid "Regular"
+msgstr "Основная"
+
+#: src/service/update/check.rs
+msgctxt "update channel"
+msgid "Release Candidate"
+msgstr "Кандидат в релизы"
+
+#: src/service/update/check.rs
+msgctxt "update channel"
+msgid "Stable"
+msgstr "Стабильный"
+
+#: src/trading/model.rs
+msgctxt "venue kind"
+msgid "Live"
+msgstr "В реальном времени"
+
+#: src/trading/model.rs
+msgctxt "venue kind"
+msgid "Simulated"
+msgstr "Симуляция"
+
+#: src/trading/model.rs
+msgctxt "venue kind"
+msgid "Test"
+msgstr "Тест"
+
+#: src/trading/confirm.rs
+msgctxt "warning row"
+msgid "Note"
+msgstr "Примечание"
+
+#: src/ui/watchlist/sidebar/header.rs src/ui/watchlist/sidebar/menus.rs
+msgctxt "watchlist columns"
+msgid "Columns"
+msgstr "Столбцы"
+
+#: src/model/watchlist/quote.rs
+msgctxt "watchlist status"
+msgid "Delayed"
+msgstr "Задержка"
+
+#: src/ui/window/tab_link_menu/mod.rs
+msgctxt "what a link syncs, in a list"
+msgid "date range"
+msgstr "диапазон дат"
+
+#: src/ui/window/tab_link_menu/mod.rs
+msgctxt "what a link syncs, in a list"
+msgid "interval"
+msgstr "интервал"
+
+#: src/ui/window/tab_link_menu/mod.rs
+msgctxt "what a link syncs, in a list"
+msgid "symbol"
+msgstr "символ"
+
+#: src/ui/window/tab_link_menu/mod.rs
+msgctxt "what a link syncs, in a list"
+msgid "time"
+msgstr "время"
+
+#: src/ui/snapshot_studio/window/toolbar.rs
+msgctxt "what the image shows"
+msgid "Area"
+msgstr "Область"
+
+#: src/ui/window/chrome.rs
+msgctxt "window button"
+msgid "Minimize"
+msgstr "Свернуть"

@@ -3477,8 +3477,8 @@ msgstr "क्लॉक रिज़ॉल्यूशन"
 #: src/pine_studio/editor/diff_view.rs src/pine_studio/editor/find.rs
 #: src/ui/chart/symbol_picker/footer.rs src/ui/indicator_picker/footer.rs
 #: src/ui/kit/dialog/mod.rs src/ui/paper/tables.rs src/ui/setup/mod.rs
-#: src/ui/snapshot_studio/window/mod.rs src/ui/surfer/mod.rs
-#: src/ui/tradingview/done.rs src/ui/window/chrome.rs
+#: src/ui/snapshot_studio/window/mod.rs src/ui/tradingview/done.rs
+#: src/ui/window/chrome.rs
 msgid "Close"
 msgstr "बंद करें"
 
@@ -8883,6 +8883,10 @@ msgstr "लाइसेंस कुंजी"
 #: src/ui/surfer/mod.rs
 msgid "License active until {end_date} (User: {nickname})"
 msgstr "लाइसेंस {end_date} तक सक्रिय (उपयोगकर्ता: {nickname})"
+
+#: src/ui/surfer/mod.rs
+msgid "License of the Surfer PRO indicator"
+msgstr "Surfer PRO इंडिकेटर का लाइसेंस"
 
 #: src/ui/surfer/mod.rs
 msgid "License removed. Basic RSI mode is active."
@@ -16148,10 +16152,6 @@ msgstr "इस प्रोजेक्ट का समर्थन करे�
 #: src/ui/surfer/mod.rs
 msgid "Surfer PRO"
 msgstr "Surfer PRO"
-
-#: src/ui/surfer/mod.rs
-msgid "Surfer PRO indicators license & cloud authentication."
-msgstr "Surfer PRO इंडिकेटर लाइसेंस और क्लाउड प्रमाणीकरण।"
 
 #: src/ui/window/tab_bar/mod.rs
 msgid "Surfer PRO licence"
