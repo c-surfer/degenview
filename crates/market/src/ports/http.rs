@@ -168,6 +168,12 @@ pub trait Http: Send + Sync {
     /// The body of a successful answer.
     fn get(&self, request: &Request<'_>) -> Result<String, Error>;
 
+    /// Like [`Http::get`], for an endpoint known to answer a large body slowly. The default is
+    /// `get`: only the transport that carries the request decides what waiting longer means.
+    fn get_slow(&self, request: &Request<'_>) -> Result<String, Error> {
+        self.get(request)
+    }
+
     /// The answer, whatever its status, for a host whose refusal carries what the caller needs
     /// (Yahoo hands out its cookie on a 404). Only a request that got no answer is an `Err`;
     /// reading the status is the caller's, and `request.retry` and `request.statuses` do not apply.
@@ -189,6 +195,16 @@ impl dyn Http + '_ {
         request: &Request<'_>,
     ) -> Result<String, ProviderError> {
         self.get(request)
+            .map_err(|error| ProviderError::http_with(venue, request.statuses, error))
+    }
+
+    /// [`Http::get_slow`] with a failure told as `venue`'s, its statuses read the same way.
+    pub fn fetch_slow(
+        &self,
+        venue: impl Into<Listing>,
+        request: &Request<'_>,
+    ) -> Result<String, ProviderError> {
+        self.get_slow(request)
             .map_err(|error| ProviderError::http_with(venue, request.statuses, error))
     }
 }

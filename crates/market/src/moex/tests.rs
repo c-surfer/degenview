@@ -221,6 +221,16 @@ fn marketdata_asks(rig: &Rig, board: &str) -> usize {
         .count()
 }
 
+/// How often a board's whole market data was asked for on the transport's slow path.
+fn slow_marketdata_asks(rig: &Rig, board: &str) -> usize {
+    let board = format!("/boards/{board}/securities.json");
+    rig.http
+        .slow_urls()
+        .iter()
+        .filter(|url| url.contains(&board) && url.contains("marketdata"))
+        .count()
+}
+
 fn parsed(body: &str, base: Timeframe) -> Vec<degenview_market_core::Kline> {
     super::klines::parse_candles(body, base, 500, None).expect("candles")
 }
@@ -1825,6 +1835,61 @@ fn a_round_asks_each_board_once_for_a_kind() {
     assert_eq!(marketdata_asks(&rig, "TQBR"), 1);
     assert_eq!(marketdata_asks(&rig, "SNDX"), 1);
     assert_eq!(marketdata_asks(&rig, "RTSI"), 0);
+}
+
+#[test]
+fn a_quote_board_is_asked_on_the_slow_path_and_nothing_else_is() {
+    let rig = Rig::new();
+    // The board's route is registered before the lists': its address is the longer one.
+    rig.http.on(TQBR_MARKETDATA, QUOTES_SHARES);
+    rig.http.on(
+        "candles.json",
+        &candles(&[Candle::new("2026-11-16 14:59:00", 1.0, 2.0)]),
+    );
+    lists(&rig);
+    let moex = venue(&rig);
+
+    let fetched = moex
+        .fetch_quotes(
+            Market::Spot,
+            &[QuoteRequest::plain(DataSource::Moex, "SBER")],
+        )
+        .expect("a round");
+    assert_eq!(
+        fetched.outcome.quotes.get("SBER").map(|quote| quote.price),
+        Some(282.82)
+    );
+    // A board is hundreds of kilobytes and has answered past the ordinary deadline: its request
+    // alone is given the slow transport, while its round still makes one attempt.
+    assert_eq!(marketdata_asks(&rig, "TQBR"), 1);
+    assert_eq!(slow_marketdata_asks(&rig, "TQBR"), 1);
+    assert_eq!(
+        rig.http.sent().last().map(|sent| sent.retry),
+        Some(http::Retry::Never)
+    );
+
+    // The candles and the catalog's lists are not slow: they are small and answered sooner.
+    moex.fetch_candles(&CandleRequest::latest(
+        &symbol("SBER"),
+        Timeframe::MINUTE_1,
+        1,
+    ))
+    .expect("candles");
+    assert!(!moex.search_tickers("sber").expect("hits").hits.is_empty());
+    assert_eq!(
+        rig.http.slow_urls().len(),
+        1,
+        "the board is the only slow request: {:?}",
+        rig.http.slow_urls()
+    );
+    assert!(
+        rig.http
+            .slow_urls()
+            .iter()
+            .all(|url| url.contains("marketdata")),
+        "{:?}",
+        rig.http.slow_urls()
+    );
 }
 
 #[test]

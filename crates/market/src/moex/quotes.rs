@@ -14,8 +14,9 @@
 //! ISS splits its indices' market data over two boards: SNDX holds most of them and the RTSI board
 //! `RTSI`, `MOEXBC` and the rest of its own. A round therefore asks SNDX, and the indices it does
 //! not answer it asks of RTSI once. So a round makes at most three requests, one after another,
-//! each bounded by the transport's own timeout; the engine polls the source a minute apart and
-//! keeps the last prices through a round that fails.
+//! each on the transport's slow path (a board is hundreds of kilobytes and has answered past the
+//! ordinary deadline); the engine polls the source a minute apart and keeps the last prices
+//! through a round that fails.
 
 use super::Moex;
 use super::catalog::{Board, Kind};
@@ -170,17 +171,17 @@ impl Moex {
             "{ISS}/{}/securities.json?iss.meta=off&iss.only=securities,marketdata",
             board.path()
         );
-        // One attempt, not a retry: the transport's timeout (12 s, shared by every venue) bounds
-        // a board, and the engine already answers a failed round by keeping the last price and
-        // asking again at the source's next round a minute later. A retry here would double the
-        // time the whole quote loop waits on a stalled ISS — for every other source's ticks too —
-        // which is worse than one quiet round with the last price kept.
+        // One attempt, not a retry: the slow path's own deadline (20 s, `service::net::http`)
+        // bounds a board, and the engine already answers a failed round by keeping the last price
+        // and asking again at the source's next round a minute later. A retry here would double
+        // the time the whole quote loop waits on a stalled ISS — for every other source's ticks
+        // too — which is worse than one quiet round with the last price kept.
         //
-        // Risk, measured: TQBR's time to first byte has been seen past 12 s, and the port has no
-        // per-request timeout to raise for a board alone (`ports::http::Request` carries none). Such
-        // a board is cut off by the transport, its round is skipped with the last prices kept
-        // `Stale`, and the next round asks again 60 s later.
-        let body = self.http.fetch(
+        // The slow path is for these requests and no other. TQBR's market data is about 355 KB and
+        // its time to first byte has been measured past the shared 12 s timeout, which cut every
+        // round off before it could price a share. Candles and the boards' lists, which are smaller
+        // and answered sooner, stay on the ordinary path.
+        let body = self.http.fetch_slow(
             DataSource::Moex,
             &Request::get(&url)
                 .statuses(LIST_STATUSES)

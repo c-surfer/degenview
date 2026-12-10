@@ -43,6 +43,8 @@ struct Route {
 pub struct FakeHttp {
     routes: Mutex<Vec<Route>>,
     sent: Mutex<Vec<Sent>>,
+    /// The addresses answered through [`Http::get_slow`], in the order asked.
+    slow: Mutex<Vec<String>>,
 }
 
 impl FakeHttp {
@@ -92,10 +94,24 @@ impl FakeHttp {
     pub fn urls(&self) -> Vec<String> {
         self.sent().into_iter().map(|sent| sent.url).collect()
     }
+
+    /// The addresses asked through [`Http::get_slow`], in order. A request made with
+    /// [`Http::get`] is not among them.
+    pub fn slow_urls(&self) -> Vec<String> {
+        lock(&self.slow).clone()
+    }
 }
 
 impl FakeHttp {
-    fn answer(&self, request: &Request<'_>, body: Option<&str>) -> Result<Answer, Error> {
+    fn answer(
+        &self,
+        request: &Request<'_>,
+        body: Option<&str>,
+        slow: bool,
+    ) -> Result<Answer, Error> {
+        if slow {
+            lock(&self.slow).push(request.url.to_owned());
+        }
         lock(&self.sent).push(Sent {
             url: request.url.to_owned(),
             headers: request
@@ -123,7 +139,15 @@ impl FakeHttp {
 
 impl Http for FakeHttp {
     fn get(&self, request: &Request<'_>) -> Result<String, Error> {
-        let answer = self.answer(request, None)?;
+        let answer = self.answer(request, None, false)?;
+        match answer.status {
+            400.. => Err(Error::Status(answer.status)),
+            _ => Ok(answer.body),
+        }
+    }
+
+    fn get_slow(&self, request: &Request<'_>) -> Result<String, Error> {
+        let answer = self.answer(request, None, true)?;
         match answer.status {
             400.. => Err(Error::Status(answer.status)),
             _ => Ok(answer.body),
@@ -131,11 +155,11 @@ impl Http for FakeHttp {
     }
 
     fn get_raw(&self, request: &Request<'_>) -> Result<Answer, Error> {
-        self.answer(request, None)
+        self.answer(request, None, false)
     }
 
     fn post_json(&self, request: &Request<'_>, body: &str) -> Result<Answer, Error> {
-        self.answer(request, Some(body))
+        self.answer(request, Some(body), false)
     }
 }
 

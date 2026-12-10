@@ -8,6 +8,10 @@ use std::time::Duration;
 use ureq::http::Response;
 
 const TIMEOUT: Duration = Duration::from_secs(12);
+/// How long an endpoint known to answer a large body slowly may take. MOEX's TQBR board quotes
+/// (~355 KB) have been seen past 12 seconds to first byte; only the requests that ask for it
+/// through [`get_text_slow`] wait this long, every other venue keeps [`TIMEOUT`].
+const SLOW_TIMEOUT: Duration = Duration::from_secs(20);
 /// The most a body may hold unless the caller asks for more.
 pub(in crate::service) const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -15,6 +19,15 @@ static AGENT: LazyLock<FollowingAgent> = LazyLock::new(|| {
     FollowingAgent::new(|config| {
         config
             .timeout_global(Some(TIMEOUT))
+            .http_status_as_error(false)
+    })
+});
+
+/// [`AGENT`] under [`SLOW_TIMEOUT`], for the endpoints that ask for the slow path.
+static SLOW_AGENT: LazyLock<FollowingAgent> = LazyLock::new(|| {
+    FollowingAgent::new(|config| {
+        config
+            .timeout_global(Some(SLOW_TIMEOUT))
             .http_status_as_error(false)
     })
 });
@@ -89,6 +102,24 @@ impl Error {
 
 pub fn get_text(url: &str, headers: &[(&str, &str)], retry: Retry) -> Result<String, Error> {
     get_text_with_limit(url, headers, retry, MAX_BODY_BYTES)
+}
+
+/// [`get_text`] under [`SLOW_TIMEOUT`], for an endpoint known to answer a large body slowly (a
+/// venue's whole board of quotes). The retry loop, the body limit and the failures are the same.
+pub fn get_text_slow(
+    url: &str,
+    headers: &[(&str, &str)],
+    retry: Retry,
+    max_body_bytes: u64,
+) -> Result<String, Error> {
+    get_with(
+        &*SLOW_AGENT,
+        url,
+        headers,
+        retry,
+        max_body_bytes,
+        std::thread::sleep,
+    )
 }
 
 pub fn head_status(url: &str) -> Result<u16, Error> {

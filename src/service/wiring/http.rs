@@ -12,6 +12,10 @@ impl Http for NetHttp {
         send(request, wait, http::get_text_with_limit)
     }
 
+    fn get_slow(&self, request: &Request<'_>) -> Result<String, Error> {
+        send(request, wait, http::get_text_slow)
+    }
+
     fn get_raw(&self, request: &Request<'_>) -> Result<Answer, Error> {
         if let Some(pace) = request.pace {
             wait(pace);
