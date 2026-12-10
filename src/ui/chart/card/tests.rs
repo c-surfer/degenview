@@ -1344,3 +1344,27 @@ fn the_headers_handle_name_and_buttons_stand_on_one_line() {
         }
     }
 }
+
+#[test]
+fn a_restored_candle_count_stays_a_window_a_chart_can_show() {
+    let mut card = ChartCard::default();
+    card.set_visible_candles(120);
+    card.set_visible_candles(5);
+    assert_eq!(
+        card.visible_candles(),
+        MIN_VISIBLE,
+        "a window narrower than the fewest bars is no view"
+    );
+    card.set_visible_candles(0);
+    assert_eq!(
+        card.visible_candles(),
+        MIN_VISIBLE,
+        "0 is nothing saved and leaves the count alone"
+    );
+    card.set_visible_candles(usize::MAX);
+    assert_eq!(
+        card.visible_candles(),
+        MAX_RESTORED_VISIBLE,
+        "a number this app never wrote is refused"
+    );
+}

@@ -71,8 +71,13 @@ impl Regions {
 pub(super) enum Kind {
     /// Dragging the chart; `vertical` is false in a pane, which has no price scale to move.
     Pan { drag: PanGesture, vertical: bool },
-    /// Dragging the price axis.
-    PriceAxis { origin: VerticalViewport },
+    /// Dragging the price axis; `shown` is the range on screen when the gesture began, which the
+    /// first stretch turns into the manual range (Auto off), and `origin` the vertical view it
+    /// measures from.
+    PriceAxis {
+        origin: VerticalViewport,
+        shown: PriceRange,
+    },
     /// Dragging the time axis.
     TimeAxis { origin_visible: usize },
 }
@@ -305,12 +310,15 @@ impl ChartCard {
         };
     }
 
-    /// Shows `factor` times the price range about its centre, as dragging the price axis does.
+    /// Shows `factor` times the price range about its centre, as dragging the price axis does. The
+    /// first step of a wheel over the axis turns Auto off: the range drawn last frame is what
+    /// stretches.
     fn stretch_prices(&mut self, factor: f64, nav: &Navigation<'_>) {
         let from = self.viewport.vertical;
+        let shown = nav.shown.unwrap_or_else(|| PriceRange::new(0.0, 1.0));
         self.viewport
             .vertical
-            .stretch(&from, factor, nav.logarithmic);
+            .stretch(&from, shown, factor, nav.logarithmic);
     }
 
     fn begin_gesture(&mut self, nav: &Navigation<'_>, region: Region) {
@@ -323,8 +331,12 @@ impl ChartCard {
                     vertical: region == Region::Plot && nav.shown.is_some(),
                 }
             }
-            Region::PriceAxis if nav.shown.is_some() => Kind::PriceAxis {
-                origin: self.viewport.vertical,
+            Region::PriceAxis => match nav.shown {
+                Some(shown) => Kind::PriceAxis {
+                    origin: self.viewport.vertical,
+                    shown,
+                },
+                None => return,
             },
             Region::TimeAxis => Kind::TimeAxis {
                 origin_visible: self.viewport.horizontal.visible,
@@ -360,12 +372,12 @@ impl ChartCard {
                     nav.logarithmic,
                 );
             }
-            Kind::PriceAxis { origin } => {
+            Kind::PriceAxis { origin, shown } => {
                 // Dragging up stretches the candles taller: a smaller span is shown.
                 let factor = 2_f64.powf(f64::from(dy) / f64::from(AXIS_POINTS_PER_DOUBLING));
                 self.viewport
                     .vertical
-                    .stretch(origin, factor, nav.logarithmic);
+                    .stretch(origin, *shown, factor, nav.logarithmic);
             }
             Kind::TimeAxis { origin_visible } => {
                 // Dragging right spreads the bars apart, so fewer fit.

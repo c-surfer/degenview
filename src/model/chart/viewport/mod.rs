@@ -24,9 +24,12 @@ pub const MIN_VISIBLE: usize = 20;
 /// the newest one, as in TradingView's Lightweight Charts. Far enough to reach whatever a script
 /// or a drawing put ahead within the candles shown.
 pub const MIN_BARS_AHEAD: usize = 2;
-/// The most bars `set_visible` restores from a saved layout.
-pub const MAX_RESTORED_VISIBLE: usize = 2000;
-/// How far the price axis may stretch the automatic range.
+/// The most bars a saved layout or a timeframe change may restore: a guard against a corrupt
+/// count, not a display limit. Deep histories hold far more than two thousand bars, so the ceiling
+/// is high enough that a real view is never cut.
+pub const MAX_RESTORED_VISIBLE: usize = 10_000;
+/// How far a stretch of the automatic range — a saved chart's `y_zoom`, or the one the Pine
+/// preview keeps — may reach.
 pub const ZOOM_LIMITS: (f64, f64) = (0.25, 20.0);
 /// A manual range may not shrink below this share of its centre, so the scale never degenerates.
 const MIN_RELATIVE_SPAN: f64 = 1e-9;
@@ -99,7 +102,9 @@ impl PriceRange {
 /// How the price axis picks its range.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VerticalViewport {
-    /// The axis drag's stretch of the automatic range about its centre; `1.0` is none.
+    /// A stretch of the automatic range about its centre; `1.0` is none. No gesture sets it: it
+    /// comes with a saved chart's `y_zoom` or from the Pine preview. A range the user placed
+    /// (`manual`) wins over it.
     pub zoom: f64,
     /// The range the user placed by turning Auto off. While set, the visible bars no longer decide
     /// the range (autoscale is off) until it is cleared; a drag of the body moves it.
@@ -163,10 +168,17 @@ impl VerticalViewport {
         }
     }
 
-    /// Drags the price axis from `origin`: `factor` is how much more of the range is shown. In
-    /// autoscale it stretches the automatic range; on a manual range it stretches that range about
-    /// its centre.
-    pub fn stretch(&mut self, origin: &VerticalViewport, factor: f64, logarithmic: bool) {
+    /// Drags the price axis from `origin`: `factor` is how much more of the range is shown, and
+    /// `shown` is the range that was on screen when the gesture began. On a manual range it
+    /// stretches that range about its centre. In autoscale the axis drag turns Auto off, as in
+    /// TradingView: the range seen becomes the manual one, stretched.
+    pub fn stretch(
+        &mut self,
+        origin: &VerticalViewport,
+        shown: PriceRange,
+        factor: f64,
+        logarithmic: bool,
+    ) {
         match origin.manual {
             Some(manual) => {
                 if let Some(range) = manual.scaled(factor, logarithmic) {
@@ -174,8 +186,11 @@ impl VerticalViewport {
                 }
             }
             None => {
-                self.zoom = (origin.zoom / factor).clamp(ZOOM_LIMITS.0, ZOOM_LIMITS.1);
-                self.manual = None;
+                // The axis drag turns Auto off: the range that was on screen becomes the manual one.
+                if let Some(range) = shown.scaled(factor, logarithmic) {
+                    self.manual = Some(range);
+                    self.zoom = 1.0;
+                }
             }
         }
     }

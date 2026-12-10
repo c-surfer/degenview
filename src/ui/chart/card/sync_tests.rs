@@ -513,7 +513,7 @@ fn a_diagonal_drag_carries_only_its_horizontal_part() {
 fn the_price_axis_never_links() {
     let mut linked = Linked::pair(BOTH);
     linked.drag(linked.on_price_axis(1), Vec2::new(0.0, -80.0));
-    assert!(linked.members[1].card.viewport.vertical.zoom > 1.0);
+    assert!(!linked.members[1].card.viewport.vertical.is_auto());
     assert!(linked.vertical_is_default(0));
     assert_eq!(linked.view(0), HorizontalViewport::default());
     assert_eq!(linked.view(1), HorizontalViewport::default());

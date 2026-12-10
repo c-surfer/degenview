@@ -45,6 +45,35 @@ fn a_linked_pick_moves_every_chart() {
 }
 
 #[test]
+fn a_timeframe_change_keeps_the_candles_in_view() {
+    let ctx = egui::Context::default();
+    let (mut workspace, first, _) = rig(&ctx);
+    let chart = workspace
+        .charts
+        .iter_mut()
+        .find(|chart| chart.id == first)
+        .expect("chart");
+    chart.chart.set_visible_candles(37);
+
+    workspace.pick_timeframe(Timeframe::DAY_1, &ctx);
+
+    let expected = |id: u64| {
+        if id == first {
+            37
+        } else {
+            crate::model::chart::viewport::DEFAULT_VISIBLE
+        }
+    };
+    for chart in &workspace.charts {
+        assert_eq!(
+            chart.chart.visible_candles(),
+            expected(chart.id),
+            "another timeframe is another view, not another bar width"
+        );
+    }
+}
+
+#[test]
 fn a_new_timeframe_is_not_told_what_the_old_one_answered() {
     let ctx = egui::Context::default();
     let (mut workspace, ..) = rig(&ctx);

@@ -700,13 +700,16 @@ impl ChartWorkspace {
     }
 
     /// Loads the candles of the market the chart was given, and forgets what refers to the old
-    /// ones (the views a zoom could go back to, the series Tab Linking compares).
+    /// ones (the views a zoom could go back to, the series Tab Linking compares). The bars across
+    /// stay: another market is another view, not a new chart.
     pub(in crate::workspace) fn reload_market(&mut self, chart_id: u64, ctx: &egui::Context) {
         self.follow_shared_drawings();
         let shared = self.shared_timeframe;
         if let Some(chart) = self.charts.iter_mut().find(|chart| chart.id == chart_id) {
             let timeframe = chart.timeframe_in(shared);
+            let visible = chart.chart.visible_candles();
             chart.chart.reset_view();
+            chart.chart.set_visible_candles(visible);
             chart.chart.abort_drawing();
             chart.fetch(timeframe, ctx);
         }
@@ -774,6 +777,40 @@ mod tests {
     use crate::workspace::PersistedWorkspace;
     use crate::workspace::test_support::empty_workspace;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn a_market_change_keeps_the_candles_in_view() {
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(12);
+        let chart = workspace
+            .add_chart_for(&InstrumentId::new(DataSource::Binance, "BTCUSDT"), &ctx)
+            .chart_id;
+        workspace
+            .charts
+            .iter_mut()
+            .find(|candidate| candidate.id == chart)
+            .expect("chart")
+            .chart
+            .set_visible_candles(45);
+        let item = crate::model::watchlist::WatchlistInstrument::new(
+            InstrumentId::new(DataSource::Binance, "ETHUSDT"),
+            "ETHUSDT",
+            "ETHUSDT",
+        );
+
+        assert!(workspace.switch_chart(chart, &item, &ctx));
+
+        let chart = workspace
+            .charts
+            .iter()
+            .find(|candidate| candidate.id == chart)
+            .expect("chart");
+        assert_eq!(
+            chart.chart.visible_candles(),
+            45,
+            "another market is another view, not another bar width"
+        );
+    }
 
     #[test]
     fn a_new_chart_starts_from_the_default_template_and_the_others_keep_their_look() {

@@ -636,11 +636,22 @@ fn a_diagonal_drag_moves_a_manual_range_both_ways() {
 #[test]
 fn the_price_axis_stretches_the_scale_and_never_pans_the_time() {
     let mut rig = Rig::new();
+    let before = rig.range();
     let from = rig.on_price_axis();
     rig.drag(from, Vec2::new(-40.0, -60.0));
     assert!(
-        rig.card.viewport.vertical.zoom > 1.0,
-        "dragging up zooms in"
+        !rig.card.viewport.vertical.is_auto(),
+        "dragging the axis turns Auto off"
+    );
+    assert_eq!(
+        rig.card.viewport.vertical.zoom, 1.0,
+        "the range itself stretches, not the automatic one"
+    );
+    rig.frames(&[]);
+    let after = rig.range();
+    assert!(
+        after.1 - after.0 < before.1 - before.0,
+        "dragging up zooms in: {before:?} {after:?}"
     );
     assert_eq!(rig.offset(), 0.0, "an axis drag does not pan sideways");
 }
@@ -872,9 +883,19 @@ fn the_wheel_over_the_price_axis_stretches_the_prices_as_dragging_it_does() {
         let at = rig.on_price_axis();
         rig.frames(&[egui::Event::PointerMoved(at)]);
         let before = rig.card.viewport;
+        let span = rig.range();
         zoom(&mut rig);
         let after = rig.card.viewport;
-        assert!(after.vertical.zoom > 1.0, "{name} makes the candles taller");
+        assert!(
+            !after.vertical.is_auto(),
+            "{name} turns Auto off, as in TradingView"
+        );
+        assert!(after.vertical.manual.is_some(), "{name} holds the range");
+        let held = rig.range();
+        assert!(
+            held.1 - held.0 < span.1 - span.0,
+            "{name} makes the candles taller: {span:?} {held:?}"
+        );
         assert_eq!(
             after.horizontal, before.horizontal,
             "{name} leaves the time alone"
@@ -884,17 +905,53 @@ fn the_wheel_over_the_price_axis_stretches_the_prices_as_dragging_it_does() {
     let mut rig = Rig::new();
     let at = rig.on_price_axis();
     rig.frames(&[egui::Event::PointerMoved(at)]);
+    let span = rig.range();
     wheel_out(&mut rig);
+    let held = rig.range();
     assert!(
-        rig.card.viewport.vertical.zoom < 1.0,
-        "wheeling out shrinks them"
+        held.1 - held.0 > span.1 - span.0,
+        "wheeling out shrinks them: {span:?} {held:?}"
     );
 
     // A drag of the same axis in the same direction does the same.
     let mut dragged = Rig::new();
     let from = dragged.on_price_axis();
     dragged.drag(from, Vec2::new(0.0, -50.0));
-    assert!(dragged.card.viewport.vertical.zoom > 1.0);
+    assert!(!dragged.card.viewport.vertical.is_auto());
+    assert!(dragged.card.viewport.vertical.manual.is_some());
+}
+
+#[test]
+fn the_wheel_over_the_price_axis_turns_auto_off_where_the_plot_leaves_it_on() {
+    let mut on_axis = Rig::new();
+    let at = on_axis.on_price_axis();
+    on_axis.frames(&[egui::Event::PointerMoved(at)]);
+    let shown = on_axis.range();
+    wheel_in(&mut on_axis);
+    assert!(
+        !on_axis.card.viewport.vertical.is_auto(),
+        "a wheel over the axis is the price scale's: Auto goes off"
+    );
+    let held = on_axis.range();
+    assert!(
+        held.1 - held.0 < shown.1 - shown.0,
+        "the candles got taller: {shown:?} {held:?}"
+    );
+    assert_eq!(
+        on_axis.card.viewport.vertical.zoom, 1.0,
+        "the range on screen became the manual one"
+    );
+
+    let mut in_plot = Rig::new();
+    let at = in_plot.in_plot();
+    in_plot.frames(&[egui::Event::PointerMoved(at)]);
+    wheel_in(&mut in_plot);
+    assert!(
+        in_plot.card.viewport.vertical.is_auto(),
+        "a wheel inside the chart zooms time only and leaves Auto on"
+    );
+    assert_eq!(in_plot.card.viewport.vertical.zoom, 1.0);
+    assert!(in_plot.card.viewport.vertical.manual.is_none());
 }
 
 #[test]
@@ -1350,7 +1407,7 @@ fn the_eraser_holds_the_drag_so_the_chart_never_pans_but_the_axes_and_wheel_stil
     let axis = rig.on_price_axis();
     rig.drag(axis, Vec2::new(-40.0, -60.0));
     assert!(
-        rig.card.viewport.vertical.zoom > 1.0,
+        !rig.card.viewport.vertical.is_auto(),
         "the price axis answers"
     );
     let before = rig.card.viewport.horizontal.visible;
@@ -1514,7 +1571,7 @@ fn demonstration_leaves_the_drawings_alone_and_the_axes_working() {
     let axis = rig.on_price_axis();
     rig.drag(axis, Vec2::new(-40.0, -60.0));
     assert!(
-        rig.card.viewport.vertical.zoom > 1.0,
+        !rig.card.viewport.vertical.is_auto(),
         "the price axis answers"
     );
     assert_eq!(rig.commands, 0);
@@ -2411,7 +2468,7 @@ mod zoom_in {
         let axis = rig.on_price_axis();
         rig.drag(axis, Vec2::new(0.0, -60.0));
         assert!(
-            rig.card.viewport.vertical.zoom != 1.0,
+            !rig.card.viewport.vertical.is_auto(),
             "the price axis still stretches"
         );
         assert!(rig.card.take_zoomed().is_none());

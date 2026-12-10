@@ -234,7 +234,7 @@ fn recents_are_newest_first_unique_and_capped() {
 #[test]
 fn the_change_counts_closes_across_the_visible_window_only() {
     let mut preview = state();
-    // 40 candles closing 100, 101, … 139; the first 25 are warm-up off the left edge.
+    // 40 candles closing 100, 101, … 139; the first 20 are warm-up off the left edge.
     preview.candles = (0..40)
         .map(|i| Kline {
             open_time: i * 60_000,
@@ -246,11 +246,11 @@ fn the_change_counts_closes_across_the_visible_window_only() {
             volume: 1.0,
         })
         .collect();
-    preview.card.set_visible_candles(15);
+    preview.card.set_visible_candles(20);
     let (price, change) = preview.price_line().unwrap();
     assert_eq!(price, "139.00");
-    // Close 125 → close 139, not the first candle's open of 50.
-    assert!((change - (139.0 - 125.0) / 125.0 * 100.0).abs() < 1e-9);
+    // Close 120 → close 139, not the first candle's open of 50.
+    assert!((change - (139.0 - 120.0) / 120.0 * 100.0).abs() < 1e-9);
 }
 
 #[test]
