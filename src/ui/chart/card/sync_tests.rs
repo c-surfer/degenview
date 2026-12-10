@@ -473,9 +473,17 @@ fn charts_of_different_timeframes_show_the_same_calendar_period() {
 #[test]
 fn vertical_dragging_stays_on_its_own_chart() {
     let mut linked = Linked::pair(BOTH);
+    // While Auto is on the bars keep the range: the drag leaves both charts alone.
     linked.drag(linked.in_plot(0), Vec2::new(0.0, 80.0));
-    assert!(!linked.vertical_is_default(0));
+    assert!(linked.vertical_is_default(0), "Auto keeps the range");
     assert!(linked.vertical_is_default(1));
+    assert_eq!(linked.view(1), HorizontalViewport::default());
+
+    // With Auto off on the dragged chart its manual range follows, and only its own.
+    linked.members[0].card.set_price_auto(false);
+    linked.drag(linked.in_plot(0), Vec2::new(0.0, 80.0));
+    assert!(!linked.vertical_is_default(0), "the manual range moved");
+    assert!(linked.vertical_is_default(1), "the other chart did not");
     assert_eq!(linked.view(1), HorizontalViewport::default());
 }
 
@@ -487,7 +495,17 @@ fn a_diagonal_drag_carries_only_its_horizontal_part() {
         linked.view(1).right_offset > 0.0,
         "the horizontal part followed"
     );
-    assert!(!linked.vertical_is_default(0));
+    assert!(linked.vertical_is_default(0), "Auto keeps the range");
+    assert!(linked.vertical_is_default(1), "the vertical part did not");
+
+    // With Auto off the diagonal's vertical part moves the dragged chart's range, and only its.
+    linked.members[0].card.set_price_auto(false);
+    let manual = linked.members[0].card.viewport.vertical.manual;
+    linked.drag(linked.in_plot(0), Vec2::new(120.0, 70.0));
+    assert!(
+        linked.members[0].card.viewport.vertical.manual != manual,
+        "the manual range moved"
+    );
     assert!(linked.vertical_is_default(1), "the vertical part did not");
 }
 
