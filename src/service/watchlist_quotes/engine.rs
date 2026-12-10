@@ -5,8 +5,9 @@
 //! screen. Needs are merged by market, so one that sits in three lists or two windows is
 //! requested once. Prices come from one batched request per source per round, plus a
 //! one shared ticker socket per streamed source. A source that fails or is rate limited backs off
-//! alone, keeping its last prices marked stale; a symbol the provider rejects is found
-//! by splitting the batch and then left out for ten minutes.
+//! alone, keeping its last prices marked stale; the first round of a failure that may pass is kept
+//! from the rows, so one blip reads as a dash rather than as a fault; a symbol the provider rejects
+//! is found by splitting the batch and then left out for ten minutes.
 
 use super::book::WatchlistQuoteBook;
 use super::provider::{QuoteProvider, Supply};
@@ -35,6 +36,12 @@ pub struct Config {
     pub failure_backoff: (f64, f64),
     /// A rate limit backs off further.
     pub rate_limit_backoff: (f64, f64),
+    /// A transport failure that may pass on its own (a timeout, a reset, a 5xx) is kept from the
+    /// rows until this many such failures in a row: one blip is not news, and a row that has no
+    /// price yet shows a dash instead of a network error that clears a round later. A refusal, an
+    /// unknown market or a missing key is the provider's own word: it is shown at once and does
+    /// not count towards this. The provider's health records every failure whatever this is.
+    pub transient_failures_before_note: u32,
     pub rejected_retry_ms: i64,
     /// What the engine remembers about a market nobody asks for is dropped after this long.
     pub idle_grace_ms: i64,
@@ -60,6 +67,7 @@ impl Default for Config {
             poll_interval_ms: 5_000,
             failure_backoff: (5.0, 30.0),
             rate_limit_backoff: (15.0, 60.0),
+            transient_failures_before_note: 2,
             rejected_retry_ms: 600_000,
             idle_grace_ms: 600_000,
             stream_fallback_delay_ms: 6_000,
@@ -108,6 +116,9 @@ struct SourceState {
     last_poll_ms: i64,
     last_successful_quote_ms: Option<i64>,
     last_error: Option<String>,
+    /// Rounds in a row this source failed in a way that may pass, so one is not shouted about. A
+    /// refusal is not counted: it is shown at once and does not use up the quiet first round.
+    transient_streak: u32,
 }
 
 impl Default for SourceState {
@@ -118,6 +129,7 @@ impl Default for SourceState {
             last_poll_ms: i64::MIN / 2,
             last_successful_quote_ms: None,
             last_error: None,
+            transient_streak: 0,
         }
     }
 }
@@ -771,6 +783,7 @@ impl Engine {
         match outcome.worst_failure() {
             Some(failure) if failure.kind == ErrorKind::MissingKey => {
                 state.next_allowed_ms = now + 60_000;
+                state.transient_streak = 0;
                 state.last_error = Some(quote_message(failure));
             }
             Some(failure) => {
@@ -781,11 +794,19 @@ impl Engine {
                 };
                 state.backoff_secs = (state.backoff_secs * 2.0).max(low).min(high);
                 state.next_allowed_ms = now + (state.backoff_secs * 1_000.0) as i64;
+                // Only a failure that may pass is counted: a refusal is the provider's own word
+                // about this request, is shown at once, and starts the quiet rounds afresh.
+                state.transient_streak = if is_passing(failure) {
+                    state.transient_streak.saturating_add(1)
+                } else {
+                    0
+                };
                 state.last_error = Some(quote_message(failure));
             }
             None => {
                 state.backoff_secs = 0.0;
                 state.next_allowed_ms = i64::MIN;
+                state.transient_streak = 0;
                 // A symbol is only called bad when its neighbours answered; if nothing did,
                 // the source is down.
                 state.last_error =
@@ -795,6 +816,14 @@ impl Engine {
         if !outcome.quotes.is_empty() {
             state.last_successful_quote_ms = Some(now);
         }
+
+        // How many rounds in a row this source has failed in a way that may pass, and how many it
+        // takes for one to be written on the row: a single blip leaves a row without a price on a
+        // dash rather than on a network error that is gone a round later.
+        let (transient_streak, quiet_before) = (
+            state.transient_streak,
+            self.config.transient_failures_before_note,
+        );
 
         for (key, request) in &planned.requests {
             // A tick may only take the state this round answers.
@@ -817,13 +846,15 @@ impl Engine {
                         .insert(key.clone(), (quote.market_closed, now));
                 }
             } else if let Some(failure) = failed.get(request.symbol.as_str()) {
+                // A failure that may pass on its own is kept from the row for its first rounds:
+                // one it clears by itself is no news, and a row with no price yet reads a dash.
+                let quiet = is_passing(failure) && transient_streak < quiet_before;
+                let note = (!quiet).then(|| quote_message(failure));
                 updates.insert(
                     key.clone(),
                     match failure.kind {
-                        ErrorKind::MissingKey => {
-                            WatchlistQuote::unsupported(Some(quote_message(failure)))
-                        }
-                        _ => self.fallback(key, Some(quote_message(failure))),
+                        ErrorKind::MissingKey => WatchlistQuote::unsupported(note),
+                        _ => self.fallback(key, note),
                     },
                 );
             } else if source_answered && outcome.rejected.contains(request.symbol.as_str()) {
@@ -838,10 +869,10 @@ impl Engine {
                     },
                 );
             } else {
-                updates.insert(
-                    key.clone(),
-                    self.fallback(key, Some(tr!("The provider returned no quote").to_owned())),
-                );
+                // The provider answered and left this market out: it has no price of its own yet
+                // (a share that has not traded and has no previous close, an empty board). That
+                // is a dash, not a fault of the source; the gap is in its health alone.
+                updates.insert(key.clone(), self.fallback(key, None));
             }
         }
         self.sources.insert(planned.listing, state);
@@ -1021,10 +1052,18 @@ impl Engine {
             let state = self.sources.entry(source.into()).or_default();
             state.last_successful_quote_ms = Some(now);
             state.last_error = None;
+            state.transient_streak = 0;
             state.next_allowed_ms = i64::MIN;
         }
         self.book.apply(self.measured(latest, now));
     }
+}
+
+/// A failure that may pass on its own: a broken connection, a timeout, a 5xx. A refusal, a
+/// malformed answer or an unknown market is the provider's own word about the request and never
+/// passes by itself.
+fn is_passing(failure: &ProviderError) -> bool {
+    matches!(&failure.kind, ErrorKind::Transport(error) if error.is_transient())
 }
 
 /// A stable order for listings: by source, a spot market before its perpetuals.
@@ -1746,6 +1785,170 @@ mod tests {
         );
     }
 
+    /// MOEX's boards answer every SECID they list, so one round of a watchlist of many shares and
+    /// an index is two requests in all: TQBR for the shares, SNDX for the index, and neither the
+    /// catalog nor the RTSI board, which only indices SNDX lacks are asked of.
+    #[test]
+    fn a_moex_round_asks_each_board_once_however_many_shares_it_shows() {
+        const TQBR: &str = "/engines/stock/markets/shares/boards/TQBR/securities.json?iss.meta=off&iss.only=securities,marketdata";
+        const SNDX: &str = "/engines/stock/markets/index/boards/SNDX/securities.json?iss.meta=off&iss.only=securities,marketdata";
+        const SHARES: &str = r#"{"securities":{"columns":["SECID","PREVPRICE"],"data":[
+            ["SBER",283.32],["GAZP",120.5],["LKOH",6000.0]]},
+            "marketdata":{"columns":["SECID","LAST","VALTODAY","SYSTIME","UPDATETIME"],"data":[
+            ["SBER",282.82,836509624,"2023-11-15 01:10:00","01:09:08"],
+            ["GAZP",null,10.0,"2023-11-15 01:10:00","01:09:30"],
+            ["LKOH",null,0.0,"2023-11-15 01:10:00",""]]}}"#;
+        const INDICES: &str = r#"{"securities":{"columns":["SECID"],"data":[["IMOEX"]]},
+            "marketdata":{"columns":["SECID","CURRENTVALUE","PREV_DAY_CLOSE","SYSTIME","UPDATETIME"],"data":[
+            ["IMOEX",2273.25,2275.51,"2023-11-15 01:10:00","01:09:13"]]}}"#;
+
+        let (engine, book, _) = setup();
+        let venue = Venue::answering(TQBR, SHARES);
+        venue.0.http.on(SNDX, INDICES);
+        let instruments: Vec<InstrumentId> = ["SBER", "GAZP", "LKOH", "IMOEX"]
+            .into_iter()
+            .map(|symbol| id(DataSource::Moex, symbol))
+            .collect();
+        lock(&engine).update(1, instruments.clone(), true, T0);
+
+        venue.round(&engine, T0);
+
+        let asked = venue.0.http.urls();
+        let board = |path: &str| {
+            asked
+                .iter()
+                .filter(|url| url.contains(path) && url.contains("marketdata"))
+                .count()
+        };
+        assert_eq!(board(TQBR), 1, "one request prices every share: {asked:?}");
+        assert_eq!(board(SNDX), 1, "one request prices the index: {asked:?}");
+        assert!(!asked.iter().any(|url| url.contains("/boards/RTSI/")));
+        assert_eq!(
+            asked.len(),
+            2,
+            "nothing else is asked for a round: {asked:?}"
+        );
+        for (instrument, price) in instruments.iter().zip([282.82, 120.5, 6000.0, 2273.25]) {
+            assert_eq!(last(&book, instrument), Some(price), "{instrument:?}");
+        }
+    }
+
+    /// ISS answers a board it cannot serve with HTTP 200 and no rows. The source has answered,
+    /// so the rows read a dash — no warning plaque — while the gap is kept in the source's health.
+    #[test]
+    fn an_empty_moex_board_is_a_dash_not_a_warning() {
+        const TQBR: &str = "/engines/stock/markets/shares/boards/TQBR/securities.json?iss.meta=off&iss.only=securities,marketdata";
+        const EMPTY: &str = r#"{"securities":{"columns":["SECID"],"data":[]},
+            "marketdata":{"columns":["SECID"],"data":[]}}"#;
+
+        let (engine, book, _) = setup();
+        let venue = Venue::answering(TQBR, EMPTY);
+        let sber = id(DataSource::Moex, "SBER");
+        lock(&engine).update(1, vec![sber.clone()], true, T0);
+
+        venue.round(&engine, T0);
+
+        let quote = book.get(&sber).unwrap();
+        assert_eq!(quote.last, None);
+        assert_eq!(quote.freshness, Freshness::Unavailable);
+        assert_eq!(
+            quote.note, None,
+            "an empty answer is a dash, not a fault of the source"
+        );
+        assert_eq!(
+            lock(&engine).provider_health()[0].last_error.as_deref(),
+            Some("The provider returned no quote"),
+            "the gap is recorded in the source's health"
+        );
+        assert_eq!(
+            lock(&engine).provider_health()[0].retry_at_ms,
+            None,
+            "an answered board backs nothing off"
+        );
+
+        // Nothing was backed off: the source's next round asks the board again.
+        venue.0.http.on(TQBR, EMPTY);
+        venue.round(&engine, T0 + 60_000);
+        assert_eq!(
+            venue
+                .0
+                .http
+                .urls()
+                .iter()
+                .filter(|url| url.contains("marketdata"))
+                .count(),
+            2,
+            "an empty answer is no failure: the next round asks again"
+        );
+    }
+
+    /// MOEX is a gateway whose shares are a quarter hour late already: its watchlist prices are
+    /// asked for a minute apart, while a five-second source beside it is not slowed down by that.
+    #[test]
+    fn moex_is_refreshed_a_minute_apart_and_slower_than_every_other_source() {
+        let (engine, book, provider) = setup();
+        provider.price("SBER", 282.82);
+        provider.price("BTCUSDT", 100.0);
+        let sber = id(DataSource::Moex, "SBER");
+        let btc = id(DataSource::Binance, "BTCUSDT");
+        lock(&engine).update(1, vec![sber.clone(), btc.clone()], true, T0);
+
+        round(&engine, &provider, T0);
+        assert_eq!(provider.calls().len(), 2);
+        round(&engine, &provider, T0 + 5_000);
+        assert_eq!(
+            provider
+                .calls()
+                .iter()
+                .filter(|(source, _)| *source == DataSource::Moex)
+                .count(),
+            1,
+            "MOEX is not asked five seconds later"
+        );
+        round(&engine, &provider, T0 + 30_000);
+        assert_eq!(
+            provider
+                .calls()
+                .iter()
+                .filter(|(source, _)| *source == DataSource::Moex)
+                .count(),
+            1,
+            "nor half a minute later"
+        );
+        round(&engine, &provider, T0 + 60_000);
+        assert_eq!(
+            provider
+                .calls()
+                .iter()
+                .filter(|(source, _)| *source == DataSource::Moex)
+                .count(),
+            2,
+            "a minute later it is"
+        );
+        assert_eq!(last(&book, &sber), Some(282.82));
+
+        // The numbers behind that: MOEX takes a minute, and no other source was slowed to match.
+        assert_eq!(refresh_interval_secs(DataSource::Moex), 60);
+        for source in DataSource::ALL {
+            let interval = refresh_interval_secs(source);
+            if source != DataSource::Moex && interval > 0 {
+                assert!(
+                    refresh_interval_secs(DataSource::Moex) >= interval,
+                    "{source:?} is refreshed slower than MOEX"
+                );
+            }
+        }
+        for (source, interval) in [
+            (DataSource::Binance, 5),
+            (DataSource::Alpaca, 5),
+            (DataSource::Oanda, 5),
+            (DataSource::CoinGecko, 30),
+            (DataSource::Kraken, 5),
+        ] {
+            assert_eq!(refresh_interval_secs(source), interval, "{source:?}");
+        }
+    }
+
     #[test]
     fn a_market_added_between_rounds_is_asked_at_once_and_alone() {
         let (engine, book, provider) = setup();
@@ -2175,6 +2378,141 @@ mod tests {
         assert_eq!(quote.note.as_deref(), Some("Rate limited by the provider"));
     }
 
+    /// A timeout, a reset or a 5xx passes by itself often enough that one round of it is no news
+    /// for the row: a market with no price yet shows a dash, not a network error that is gone a
+    /// round later. The source's health still records it, and a second round in a row says it.
+    #[test]
+    fn one_blip_is_quiet_in_the_row_and_the_provider_health_still_has_it() {
+        let (engine, book, provider) = setup();
+        provider.price("SBER", 282.82);
+        *provider.failure.lock().unwrap() = Some(ProviderError::new(
+            DataSource::Moex,
+            ErrorKind::Transport(http::Error::Network("timed out".to_owned())),
+        ));
+        let sber = id(DataSource::Moex, "SBER");
+        lock(&engine).update(1, vec![sber.clone()], true, T0);
+
+        round(&engine, &provider, T0);
+        let quote = book.get(&sber).unwrap();
+        assert_eq!(quote.last, None);
+        assert_eq!(quote.freshness, Freshness::Unavailable);
+        assert_eq!(
+            quote.note, None,
+            "the first round of a blip is a dash, not a fault"
+        );
+        assert_eq!(
+            lock(&engine).provider_health()[0].last_error.as_deref(),
+            Some("Network error: timed out"),
+            "the failure is recorded, not hidden"
+        );
+
+        // A second failed round in a row names it.
+        round(&engine, &provider, T0 + 60_000);
+        let quote = book.get(&sber).unwrap();
+        assert_eq!(quote.last, None);
+        assert_eq!(quote.note.as_deref(), Some("Network error: timed out"));
+
+        // And the first answer after it brings the price back with nothing left over.
+        *provider.failure.lock().unwrap() = None;
+        round(&engine, &provider, T0 + 120_000);
+        let quote = book.get(&sber).unwrap();
+        assert_eq!(quote.last, Some(282.82));
+        assert_eq!(quote.note, None);
+        assert!(quote.freshness.is_current());
+    }
+
+    /// A refusal is shown at once and does not count towards the quiet rounds: the transient
+    /// failure that follows it is still a first blip, not the second of a streak.
+    #[test]
+    fn a_refusal_does_not_use_up_the_quiet_first_blip() {
+        let (engine, book, provider) = setup();
+        provider.price("SBER", 282.82);
+        let sber = id(DataSource::Moex, "SBER");
+        lock(&engine).update(1, vec![sber.clone()], true, T0);
+
+        *provider.failure.lock().unwrap() =
+            Some(ProviderError::new(DataSource::Moex, ErrorKind::Blocked));
+        round(&engine, &provider, T0);
+        assert!(
+            book.get(&sber).unwrap().note.is_some(),
+            "a refusal is the provider's word and is shown at once"
+        );
+
+        *provider.failure.lock().unwrap() = Some(ProviderError::new(
+            DataSource::Moex,
+            ErrorKind::Transport(http::Error::Network("timed out".to_owned())),
+        ));
+        round(&engine, &provider, T0 + 60_000);
+        assert_eq!(
+            book.get(&sber).unwrap().note,
+            None,
+            "the first blip after a refusal is still quiet"
+        );
+        round(&engine, &provider, T0 + 120_000);
+        assert_eq!(
+            book.get(&sber).unwrap().note.as_deref(),
+            Some("Network error: timed out"),
+            "two blips in a row are named"
+        );
+    }
+
+    /// A price already on the row is never lost to a failure: it is kept, marked stale, and the
+    /// source is asked again at its next round.
+    #[test]
+    fn a_price_kept_through_a_blip_is_stale_and_the_source_asks_again() {
+        let (engine, book, provider) = setup();
+        provider.price("SBER", 282.82);
+        let sber = id(DataSource::Moex, "SBER");
+        lock(&engine).update(1, vec![sber.clone()], true, T0);
+        round(&engine, &provider, T0);
+        assert!(book.get(&sber).unwrap().freshness.is_current());
+
+        *provider.failure.lock().unwrap() = Some(ProviderError::new(
+            DataSource::Moex,
+            ErrorKind::Transport(http::Error::Network("connection reset".to_owned())),
+        ));
+        round(&engine, &provider, T0 + 60_000);
+        let quote = book.get(&sber).unwrap();
+        assert_eq!(quote.last, Some(282.82), "the last price stays on the row");
+        assert_eq!(quote.freshness, Freshness::Stale);
+        assert_eq!(quote.note, None, "the price is shown, not a fault");
+
+        // MOEX's own minute is its backoff: the round after it asks again and the row recovers.
+        let before = provider.calls().len();
+        round(&engine, &provider, T0 + 61_000);
+        assert_eq!(provider.calls().len(), before, "not asked again at once");
+        *provider.failure.lock().unwrap() = None;
+        round(&engine, &provider, T0 + 120_000);
+        assert_eq!(provider.calls().len(), before + 1);
+        let quote = book.get(&sber).unwrap();
+        assert_eq!(quote.last, Some(282.82));
+        assert!(quote.freshness.is_current());
+    }
+
+    /// What the provider itself said — a refusal, a rate limit, `System is busy` — is shown on the
+    /// first round: only a transport failure that may pass is held back.
+    #[test]
+    fn a_refusal_or_a_rate_limit_is_in_the_row_at_once() {
+        for kind in [
+            ErrorKind::Blocked,
+            ErrorKind::RateLimited,
+            ErrorKind::Refused(Some("System is busy".to_owned())),
+            ErrorKind::Unisolated,
+        ] {
+            let (engine, book, provider) = setup();
+            provider.price("SBER", 282.82);
+            *provider.failure.lock().unwrap() =
+                Some(ProviderError::new(DataSource::Moex, kind.clone()));
+            let sber = id(DataSource::Moex, "SBER");
+            lock(&engine).update(1, vec![sber.clone()], true, T0);
+            round(&engine, &provider, T0);
+            assert!(
+                book.get(&sber).unwrap().note.is_some(),
+                "{kind:?} is the provider's word about the request and is shown at once"
+            );
+        }
+    }
+
     #[test]
     fn a_rate_limit_backs_off_further_than_a_plain_failure() {
         let (engine, _book, provider) = setup();
@@ -2237,10 +2575,16 @@ mod tests {
         let only = id(DataSource::Binance, "AAAUSDT");
         lock(&engine).update(1, vec![only.clone()], true, T0);
         round(&engine, &provider, T0);
+        let quote = book.get(&only).unwrap();
+        assert_eq!(quote.last, None);
         assert_eq!(
-            book.get(&only).unwrap().note.as_deref(),
+            quote.note, None,
+            "no neighbour answered, so the symbol is not blamed and its row carries no plaque"
+        );
+        assert_eq!(
+            lock(&engine).provider_health()[0].last_error.as_deref(),
             Some("The provider returned no quote"),
-            "no neighbour answered, so the symbol is not blamed"
+            "the gap is the source's, and its health says so"
         );
         round(&engine, &provider, T0 + 5_000);
         assert_eq!(

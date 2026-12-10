@@ -139,7 +139,7 @@ impl DegenViewMcp {
                 instruments.truncate(MAX_PRICED_HOLDINGS);
                 capped = true;
             }
-            let held = self.wait_for_quotes(&instruments, wait).await?;
+            let (held, _health) = self.wait_for_quotes(&instruments, wait).await?;
             self.still_allowed(&client, Permission::PortfolioRead)?;
             for (instrument, quote) in instruments.iter().zip(held) {
                 if let Some(quote) = quote {

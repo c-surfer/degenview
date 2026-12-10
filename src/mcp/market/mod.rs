@@ -234,6 +234,42 @@ fn status(freshness: Freshness) -> &'static str {
 
 /// A quote for `instrument`; with no quote yet, a row that says so rather than an invented zero.
 pub fn quote_info(instrument: &InstrumentId, quote: Option<&WatchlistQuote>) -> QuoteInfo {
+    build_quote_info(
+        instrument,
+        quote,
+        quote.and_then(|quote| quote.note.clone()),
+    )
+}
+
+/// [`quote_info`] with what the source's own health says (`provider_health().last_error`).
+///
+/// A watchlist row that the provider answered without a price carries no note on purpose: it is a
+/// dash, not a warning the person cannot act on (see `service::watchlist_quotes`). A caller over MCP
+/// is owed a reason for a price that is not there, though, so the source's own last error — or a
+/// plain [`no_quote_reason`] when its health says nothing — fills the note in. A market no round has
+/// answered for yet (no quote at all) keeps none: it is still pending, and nothing is known to say.
+pub fn quote_info_with(
+    instrument: &InstrumentId,
+    quote: Option<&WatchlistQuote>,
+    health: Option<&str>,
+) -> QuoteInfo {
+    let note = quote.and_then(|quote| quote.note.clone()).or_else(|| {
+        quote
+            .is_some_and(|quote| quote.freshness == Freshness::Unavailable)
+            .then(|| match health {
+                Some(reason) => reason.to_owned(),
+                None => no_quote_reason().to_owned(),
+            })
+    });
+    build_quote_info(instrument, quote, note)
+}
+
+/// [`QuoteInfo`] for the fields a quote has, with `note` as the caller chose to word it.
+fn build_quote_info(
+    instrument: &InstrumentId,
+    quote: Option<&WatchlistQuote>,
+    note: Option<String>,
+) -> QuoteInfo {
     let finite = |value: Option<f64>| value.filter(|value| value.is_finite());
     let missing = WatchlistQuote::default();
     let quote = quote.unwrap_or(&missing);
@@ -255,8 +291,14 @@ pub fn quote_info(instrument: &InstrumentId, quote: Option<&WatchlistQuote>) -> 
             .source
             .data_delay(&instrument.symbol)
             .map(|delay| delay.as_secs().div_ceil(60)),
-        note: quote.note.clone(),
+        note,
     }
+}
+
+/// The reason a row carries when its source answered and gave no price and its health says nothing:
+/// the words the engine's own health uses, so MCP and the app say the same thing.
+fn no_quote_reason() -> &'static str {
+    tr!("The provider returned no quote")
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -264,7 +306,7 @@ pub struct QuotesResult {
     pub quotes: Vec<QuoteInfo>,
     /// Markets whose price may still arrive: nothing known yet when the wait ended. They are in
     /// `quotes` with status `unavailable`; ask again to wait longer for a slow provider. A market
-    /// the provider refused is not pending: its `note` says why.
+    /// the provider answered — priced, refused, or left without a price — is not pending.
     pub pending: usize,
 }
 
@@ -491,6 +533,43 @@ mod tests {
         assert_eq!(info.status, "unavailable");
         assert_eq!(info.last, None);
         assert_eq!(info.instrument, "COINBASE:BTC-USD");
+        assert_eq!(
+            info.note, None,
+            "no round answered, so there is nothing to say"
+        );
+    }
+
+    /// A row the provider answered without a price has no note of its own (the watchlist shows a
+    /// dash): over MCP the source's health, or the plain reason, is what a caller reads.
+    #[test]
+    fn a_row_without_a_price_takes_its_reason_from_the_source_health() {
+        let id = InstrumentId::new(DataSource::Moex, "SBER");
+        let quiet = WatchlistQuote::default();
+        assert_eq!(quote_info(&id, Some(&quiet)).note, None);
+        let from_health = quote_info_with(&id, Some(&quiet), Some("Network error: timed out"));
+        assert_eq!(from_health.status, "unavailable");
+        assert_eq!(
+            from_health.note.as_deref(),
+            Some("Network error: timed out")
+        );
+        assert_eq!(
+            quote_info_with(&id, Some(&quiet), None).note.as_deref(),
+            Some("The provider returned no quote"),
+            "the plain reason matches what the engine's health says of an empty board"
+        );
+        // A row that has no answer behind it at all keeps no note: it is still pending.
+        assert_eq!(quote_info_with(&id, None, None).note, None);
+        // A row with a reason of its own keeps it, whatever the health says.
+        let refused = WatchlistQuote {
+            note: Some("Unknown symbol".into()),
+            ..WatchlistQuote::default()
+        };
+        assert_eq!(
+            quote_info_with(&id, Some(&refused), Some("Network error: timed out"))
+                .note
+                .as_deref(),
+            Some("Unknown symbol")
+        );
     }
 
     #[test]

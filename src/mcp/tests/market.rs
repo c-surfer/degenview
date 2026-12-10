@@ -7,11 +7,12 @@ use crate::model::mcp::Permission;
 use crate::service::watchlist_quotes::{
     Config, QuoteProvider, Supply, WatchlistQuoteBook, WatchlistQuoteCoordinator,
 };
-use degenview_market::error::ProviderError;
+use degenview_market::error::{ErrorKind, ProviderError};
+use degenview_market::ports::http;
 use degenview_market::venue::quotes::{Outcome, QuoteRequest};
 use degenview_market::venue::search::SearchResult;
 use degenview_market_core::market::quote::SourceQuote;
-use degenview_market_core::{DataSource, Listing};
+use degenview_market_core::{DataSource, InstrumentId, Listing};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -91,20 +92,50 @@ impl QuoteProvider for SlowProvider {
     }
 }
 
-/// Binance markets only in the tests that read quotes: a Coinbase market would open the feed's
-/// real websocket and be priced from the network.
-pub(super) fn feed() -> QuoteAccess {
+/// Fails every round with `error`, like a source that is down or one whose first round blipped.
+struct Failing(ProviderError);
+
+impl QuoteProvider for Failing {
+    fn supply(&self, _: degenview_market_core::Listing) -> Supply {
+        Supply::Polled
+    }
+
+    fn quotes(
+        &self,
+        _listing: Listing,
+        _requests: &[QuoteRequest],
+    ) -> Result<Outcome, ProviderError> {
+        Err(self.0.clone())
+    }
+
+    fn batch_size(&self, _listing: Listing) -> usize {
+        usize::MAX
+    }
+
+    fn resolve_chain(&self, _source: DataSource, _address: &str) -> Option<String> {
+        None
+    }
+}
+
+/// The quote feed over `provider`.
+fn feed_with(provider: Arc<dyn QuoteProvider>) -> QuoteAccess {
     let book = WatchlistQuoteBook::default();
     let coordinator = WatchlistQuoteCoordinator::with_provider(
         book.clone(),
         Arc::new(|| {}),
-        Arc::new(OneMarket),
+        provider,
         Config {
             poll_interval_ms: 50,
             ..Config::default()
         },
     );
     QuoteAccess { book, coordinator }
+}
+
+/// Binance markets only in the tests that read quotes: a Coinbase market would open the feed's
+/// real websocket and be priced from the network.
+pub(super) fn feed() -> QuoteAccess {
+    feed_with(Arc::new(OneMarket))
 }
 
 fn hit(source: DataSource, display: &str, full: &str) -> SearchResult {
@@ -367,17 +398,80 @@ fn quotes_come_from_the_live_feed_and_the_demand_ends_with_the_call() {
     assert_eq!(rows[0]["change_basis"], "rolling_24h");
     assert_eq!(rows[0]["volume_unit"], "quote_currency");
     assert!((rows[0]["change"].as_f64().unwrap() - 1_250.5).abs() < 1e-6);
-    // The provider did not know this one: still reported, as unavailable, with its reason, and
-    // not left pending since waiting longer will not help.
+    // The provider did not price this one: still reported, as unavailable, and not left off the
+    // answer. The watchlist row it came from carries no note — the provider answered, it just had
+    // nothing for the market — so the row says the plain reason, and waiting changes nothing.
     assert_eq!(rows[1]["instrument"], "BINANCE:ETHUSDT");
     assert_eq!(rows[1]["last"], Value::Null);
     assert_eq!(rows[1]["status"], "unavailable");
-    assert!(rows[1]["note"].is_string(), "{}", rows[1]);
+    assert_eq!(
+        rows[1]["note"], "The provider returned no quote",
+        "{}",
+        rows[1]
+    );
     assert_eq!(quotes["pending"], 0);
     assert!(
         !access.coordinator.has_subscriptions(),
         "the call must not leave its demand on the feed"
     );
+}
+
+/// A source that refused the request outright says so over MCP, and is not left pending: waiting
+/// for a refusal to pass is waiting for nothing.
+#[test]
+fn a_refused_source_keeps_its_reason_over_mcp_and_is_not_pending() {
+    let harness = Harness::start(&[("c", "tok", SEARCH)]);
+    let access = feed_with(Arc::new(Failing(ProviderError::new(
+        DataSource::Binance,
+        ErrorKind::Blocked,
+    ))));
+    harness.shared.attach_quotes(access);
+    let result = call(
+        &harness.url(),
+        "tok",
+        "degenview_get_quotes",
+        json!({"markets": [{"source": "binance", "symbol": "BTCUSDT"}], "wait_seconds": 1}),
+    );
+
+    let quotes = structured(&result);
+    let rows = quotes["quotes"].as_array().unwrap();
+    assert_eq!(rows[0]["status"], "unavailable");
+    let note = rows[0]["note"].as_str().expect("the reason it gave");
+    assert!(note.contains("refused the request (HTTP 403)"), "{note}");
+    assert_eq!(quotes["pending"], 0, "a refusal does not change by waiting");
+}
+
+/// A first blip leaves the watchlist row on a dash — no warning a person cannot act on — while MCP
+/// still tells why from the source's own health.
+#[test]
+fn a_first_blip_is_a_dash_in_the_watchlist_and_a_reason_over_mcp() {
+    let harness = Harness::start(&[("c", "tok", SEARCH)]);
+    let access = feed_with(Arc::new(Failing(ProviderError::new(
+        DataSource::Binance,
+        ErrorKind::Transport(http::Error::Network("timed out".to_owned())),
+    ))));
+    harness.shared.attach_quotes(access.clone());
+    let result = call(
+        &harness.url(),
+        "tok",
+        "degenview_get_quotes",
+        json!({"markets": [{"source": "binance", "symbol": "BTCUSDT"}], "wait_seconds": 1}),
+    );
+
+    let held = access
+        .book
+        .get(&InstrumentId::new(DataSource::Binance, "BTCUSDT"))
+        .expect("the round answered, with no price");
+    assert_eq!(held.note, None, "the watchlist row carries no note");
+
+    let quotes = structured(&result);
+    let rows = quotes["quotes"].as_array().unwrap();
+    assert_eq!(rows[0]["status"], "unavailable");
+    assert_eq!(
+        rows[0]["note"], "Network error: timed out",
+        "MCP takes the reason from the source's health"
+    );
+    assert_eq!(quotes["pending"], 0);
 }
 
 #[test]

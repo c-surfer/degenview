@@ -2,8 +2,8 @@
 //!
 //! `.../boards/TQBR/securities.json?iss.only=securities,marketdata` answers every SECID the board
 //! lists, so a round prices all of a board's symbols at once, however many there are. The boards
-//! are asked only when the round holds symbols of their kind, and an answer is kept for a few
-//! seconds so two lookups in a row do not ask again.
+//! are asked only when the round holds symbols of their kind, and an answer is kept for half a
+//! round so a second lookup in a row does not ask again.
 //!
 //! A share's `PREVPRICE` is in the `securities` table and not in `marketdata`; an index has no
 //! `PREVPRICE` but a `PREV_DAY_CLOSE` in `marketdata`, which is the reference its change is from,
@@ -13,7 +13,9 @@
 //!
 //! ISS splits its indices' market data over two boards: SNDX holds most of them and the RTSI board
 //! `RTSI`, `MOEXBC` and the rest of its own. A round therefore asks SNDX, and the indices it does
-//! not answer it asks of RTSI once.
+//! not answer it asks of RTSI once. So a round makes at most three requests, one after another,
+//! each bounded by the transport's own timeout; the engine polls the source a minute apart and
+//! keeps the last prices through a round that fails.
 
 use super::Moex;
 use super::catalog::{Board, Kind};
@@ -30,8 +32,15 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 /// How long a board's market data is reused: one quote round's symbols share a request, and a
-/// second lookup of the same watchlist does not ask again, while the price is still current.
-const HOLD_MS: i64 = 5_000;
+/// lookup that comes on the heels of a round (a market added a moment after it, a sidebar that
+/// woke) is answered from that round's answer rather than paying for the whole board again.
+///
+/// It is half the source's own round, so a scheduled round normally reads its own answer. A
+/// lookup made *between* rounds can be held, though, and the scheduled round that follows it
+/// inside the hold then reads an answer up to `HOLD_MS` old. That is bounded and deliberate: the
+/// answer is a board's whole market data, ISS's shares are a quarter hour late whatever it says,
+/// and the alternative is a second 355 KB request for the same minute.
+const HOLD_MS: i64 = 30_000;
 
 /// A board's answer with both tables: about 355 KB for TQBR's 511 securities and 35 KB for SNDX's
 /// 69 (RTSI's 413 are about 290 KB). The limit leaves room for a much longer board.
@@ -145,9 +154,9 @@ impl QuoteSource for Moex {
 }
 
 impl Moex {
-    /// `board`'s whole market data, from the last few seconds when it is there and from ISS
-    /// otherwise. The answer is not held while it is asked for, so a watchlist's round never waits
-    /// on another round's request.
+    /// `board`'s whole market data, from the hold when it is there and from ISS otherwise. The
+    /// answer is not held while it is asked for, so a watchlist's round never waits on another
+    /// round's request.
     fn board(&self, board: Board) -> Result<Arc<HashMap<String, Row>>, ProviderError> {
         let now = self.clock.now_ms();
         let held = lock(&self.boards.0)
@@ -161,7 +170,16 @@ impl Moex {
             "{ISS}/{}/securities.json?iss.meta=off&iss.only=securities,marketdata",
             board.path()
         );
-        // The engine owns backoff, so a round that failed is not asked again here.
+        // One attempt, not a retry: the transport's timeout (12 s, shared by every venue) bounds
+        // a board, and the engine already answers a failed round by keeping the last price and
+        // asking again at the source's next round a minute later. A retry here would double the
+        // time the whole quote loop waits on a stalled ISS — for every other source's ticks too —
+        // which is worse than one quiet round with the last price kept.
+        //
+        // Risk, measured: TQBR's time to first byte has been seen past 12 s, and the port has no
+        // per-request timeout to raise for a board alone (`ports::http::Request` carries none). Such
+        // a board is cut off by the transport, its round is skipped with the last prices kept
+        // `Stale`, and the next round asks again 60 s later.
         let body = self.http.fetch(
             DataSource::Moex,
             &Request::get(&url)

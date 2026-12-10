@@ -1828,7 +1828,7 @@ fn a_round_asks_each_board_once_for_a_kind() {
 }
 
 #[test]
-fn a_board_is_asked_once_for_a_round_and_held_for_a_moment() {
+fn a_board_is_held_for_thirty_seconds_and_asked_again_after_that() {
     let rig = Rig::new();
     rig.http.on(TQBR_MARKETDATA, QUOTES_SHARES);
     lists(&rig);
@@ -1849,13 +1849,40 @@ fn a_board_is_asked_once_for_a_round_and_held_for_a_moment() {
     );
     assert_eq!(marketdata_asks(&rig, "TQBR"), 1);
     assert_eq!(list_asks(&rig, "TQBR"), 0, "a quote round reads no catalog");
+    assert_eq!(
+        rig.http.sent().last().map(|sent| sent.retry),
+        Some(http::Retry::Never),
+        "one attempt per board: a retry would double a stalled round"
+    );
 
-    // A second lookup inside the hold is served from memory.
+    // A second lookup inside the hold is served from memory, even a market the first did not
+    // ask for: a symbol added just after a round costs no request of its own.
     moex.fetch_quotes(Market::Spot, &round()).expect("a round");
     assert_eq!(marketdata_asks(&rig, "TQBR"), 1);
     assert_eq!(list_asks(&rig, "TQBR"), 0);
+    let later = [
+        QuoteRequest::plain(DataSource::Moex, "SBER"),
+        QuoteRequest::plain(DataSource::Moex, "LKOH"),
+    ];
+    let fetched = moex.fetch_quotes(Market::Spot, &later).expect("a round");
+    assert_eq!(
+        fetched.outcome.quotes.get("LKOH").map(|quote| quote.price),
+        Some(6000.0)
+    );
+    assert_eq!(marketdata_asks(&rig, "TQBR"), 1);
 
-    rig.clock.advance(Duration::from_secs(5));
+    // Ten seconds on, the answer is still held: a five-second hold would have asked again here.
+    rig.clock.advance(Duration::from_secs(10));
+    moex.fetch_quotes(Market::Spot, &round()).expect("a round");
+    assert_eq!(marketdata_asks(&rig, "TQBR"), 1);
+
+    // Just inside the half minute, still held...
+    rig.clock.advance(Duration::from_millis(19_999));
+    moex.fetch_quotes(Market::Spot, &round()).expect("a round");
+    assert_eq!(marketdata_asks(&rig, "TQBR"), 1);
+
+    // ...and a millisecond past it, asked for again.
+    rig.clock.advance(Duration::from_millis(2));
     moex.fetch_quotes(Market::Spot, &round()).expect("a round");
     assert_eq!(marketdata_asks(&rig, "TQBR"), 2);
     assert_eq!(
