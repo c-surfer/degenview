@@ -509,24 +509,57 @@ fn a_saved_range_a_log_scale_cannot_draw_falls_back_to_autoscale() {
 }
 
 #[test]
-fn the_axis_drag_stretches_the_automatic_range_about_its_centre() {
+fn the_axis_drag_on_autoscale_holds_the_range_that_was_on_screen() {
     let origin = VerticalViewport::default();
     let mut vertical = origin;
-    vertical.stretch(&origin, 0.5, false);
-    assert!(close(vertical.zoom, 2.0));
-    let shown = vertical.resolve(range(100.0, 200.0), false);
-    assert!(close(shown.minimum, 125.0) && close(shown.maximum, 175.0));
-    assert!(vertical.is_auto(), "autoscale keeps following the bars");
+    vertical.stretch(&origin, range(100.0, 200.0), 0.5, false);
+    assert!(
+        !vertical.is_auto(),
+        "the axis drag turns Auto off, as in TradingView"
+    );
+    let held = vertical
+        .manual
+        .expect("the range on screen became the manual one");
+    assert!(close(held.minimum, 125.0) && close(held.maximum, 175.0));
+    assert_eq!(vertical.zoom, 1.0, "the stretch is the range itself");
+    assert_eq!(
+        vertical.resolve(range(500.0, 600.0), false),
+        held,
+        "it no longer follows the bars"
+    );
 }
 
 #[test]
-fn the_axis_drag_is_limited() {
+fn the_axis_drag_measures_from_the_range_it_was_given_not_from_the_stretch() {
+    // A saved chart may carry a stretch of the automatic range (`y_zoom`): it gives way to the
+    // range the drag placed instead of stacking on top of it.
+    let origin = VerticalViewport {
+        zoom: 2.0,
+        manual: None,
+    };
+    let mut vertical = origin;
+    vertical.stretch(&origin, range(100.0, 200.0), 2.0, false);
+    let held = vertical.manual.expect("a manual range");
+    assert!(close(held.minimum, 50.0) && close(held.maximum, 250.0));
+    assert_eq!(vertical.zoom, 1.0, "the stretch no longer counts");
+}
+
+#[test]
+fn a_logarithmic_axis_drag_on_autoscale_holds_the_range_in_log_space() {
     let origin = VerticalViewport::default();
     let mut vertical = origin;
-    vertical.stretch(&origin, 1.0e-9, false);
-    assert_eq!(vertical.zoom, ZOOM_LIMITS.1);
-    vertical.stretch(&origin, 1.0e9, false);
-    assert_eq!(vertical.zoom, ZOOM_LIMITS.0);
+    vertical.stretch(&origin, range(10.0, 1000.0), 2.0, true);
+    let held = vertical.manual.expect("a manual range");
+    assert!(close(held.minimum, 1.0) && close(held.maximum, 10_000.0));
+}
+
+#[test]
+fn an_axis_drag_a_scale_cannot_draw_leaves_autoscale_on() {
+    let origin = VerticalViewport::default();
+    let mut vertical = origin;
+    vertical.stretch(&origin, range(100.0, 200.0), f64::NAN, false);
+    vertical.stretch(&origin, range(100.0, 200.0), 1.0e-30, false);
+    assert_eq!(vertical, VerticalViewport::default(), "nothing moved");
 }
 
 #[test]
@@ -536,9 +569,10 @@ fn the_axis_drag_scales_a_manual_range_where_it_stands() {
         manual: Some(range(100.0, 200.0)),
     };
     let mut vertical = origin;
-    vertical.stretch(&origin, 2.0, false);
+    vertical.stretch(&origin, range(100.0, 200.0), 2.0, false);
     let shown = vertical.manual.unwrap();
     assert!(close(shown.minimum, 50.0) && close(shown.maximum, 250.0));
+    assert_eq!(vertical.zoom, 1.0, "a stretch saved with it does not count");
 }
 
 #[test]

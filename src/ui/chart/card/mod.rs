@@ -19,7 +19,10 @@ use crate::model::chart::moment_format;
 use crate::model::chart::price_scale::{PriceScaleMode, ScalePick};
 use crate::model::chart::sync::BarPeriod;
 use crate::model::chart::synthetic::{BarShape, Construction, SyntheticBar, SyntheticSeries};
-use crate::model::chart::viewport::{BarAxis, BarWidths, ChartViewport, PriceRange, SavedViewport};
+use crate::model::chart::viewport::{
+    BarAxis, BarWidths, ChartViewport, MAX_RESTORED_VISIBLE, MIN_VISIBLE, PriceRange,
+    SavedViewport, ZOOM_LIMITS,
+};
 use crate::model::paper::PaperOrderSide;
 use crate::model::pine::instance::{PineInstance, VisualOrder};
 use crate::model::{
@@ -1028,7 +1031,12 @@ impl ChartCard {
     }
 
     pub fn set_y_zoom(&mut self, y_zoom: f64) {
-        self.viewport.vertical.zoom = y_zoom;
+        let (low, high) = ZOOM_LIMITS;
+        self.viewport.vertical.zoom = if y_zoom.is_finite() {
+            y_zoom.clamp(low, high)
+        } else {
+            1.0
+        };
     }
 
     pub fn y_zoom(&self) -> f64 {
@@ -1040,11 +1048,13 @@ impl ChartCard {
         self.viewport.horizontal.visible
     }
 
-    /// Restores the scroll-zoom candle count. `0` means "keep the default".
+    /// Restores the scroll-zoom candle count, as a layout or a timeframe change saved it. `0`
+    /// means nothing was saved and leaves the count as it is. Below [`MIN_VISIBLE`] the window
+    /// would not be a view and above [`MAX_RESTORED_VISIBLE`] the number is not one this app
+    /// wrote.
     pub fn set_visible_candles(&mut self, count: usize) {
         if count > 0 {
-            self.viewport.horizontal.visible =
-                count.clamp(5, crate::model::chart::viewport::MAX_RESTORED_VISIBLE);
+            self.viewport.horizontal.visible = count.clamp(MIN_VISIBLE, MAX_RESTORED_VISIBLE);
         }
     }
 

@@ -16,9 +16,12 @@ impl Chart {
         self.own_timeframe.unwrap_or(shared)
     }
 
-    /// Drops the candles of the timeframe the chart was on and asks for `timeframe`'s.
+    /// Drops the candles of the timeframe the chart was on and asks for `timeframe`'s. The bars
+    /// across stay: another timeframe is another view of the market, not a new chart.
     pub(super) fn reload(&mut self, timeframe: Timeframe, ctx: &egui::Context) {
+        let visible = self.chart.visible_candles();
         self.chart.reset_view();
+        self.chart.set_visible_candles(visible);
         self.forget_candles();
         self.fetch(timeframe, ctx);
     }
