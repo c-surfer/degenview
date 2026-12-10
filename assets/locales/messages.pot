@@ -2026,6 +2026,10 @@ msgstr ""
 msgid "Auto"
 msgstr ""
 
+#: src/model/chart/context/mod.rs
+msgid "Auto (fits data to screen)"
+msgstr ""
+
 #: src/ui/replay/bar.rs
 msgid "Auto · {interval}"
 msgstr ""
@@ -8556,6 +8560,10 @@ msgstr ""
 
 #: src/ui/settings/window.rs
 msgid "If the mouse feels sticky inside DegenView, try turning VSync off."
+msgstr ""
+
+#: src/model/chart/context/mod.rs
+msgid "Ignore indicator scale"
 msgstr ""
 
 #: src/model/drawings/tool.rs

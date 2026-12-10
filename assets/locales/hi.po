@@ -1922,6 +1922,10 @@ msgstr "अनुमति है"
 msgid "Auto"
 msgstr "ऑटो"
 
+#: src/model/chart/context/mod.rs
+msgid "Auto (fits data to screen)"
+msgstr "ऑटो (डेटा स्क्रीन में फ़िट होता है)"
+
 #: src/ui/replay/bar.rs
 msgid "Auto · {interval}"
 msgstr "ऑटो · {interval}"
@@ -8012,6 +8016,10 @@ msgstr "इमेज आपकी API कुंजी से ImgBB पर अप
 #: src/service/snapshot/providers/self_hosted.rs
 msgid "Images go to the host you enter, which you run or trust. Whoever has a link can open the image, and the host decides how long it keeps it."
 msgstr "इमेज आपके डाले हुए होस्ट पर जाती हैं, जिसे आप चलाते हैं या जिस पर भरोसा करते हैं। जिसके पास लिंक हो, वह इमेज खोल सकता है, और होस्ट तय करता है कि उसे कब तक रखे।"
+
+#: src/model/chart/context/mod.rs
+msgid "Ignore indicator scale"
+msgstr "संकेतक स्केल अनदेखा करें"
 
 #: src/service/snapshot/providers/imgbb.rs
 msgid "ImgBB"

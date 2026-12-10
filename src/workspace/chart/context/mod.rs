@@ -297,6 +297,8 @@ impl ChartWorkspace {
             stats_open: self.context.stats_chart == Some(chart.id),
             scale_mode: chart.scale_mode,
             scale_inverted: chart.scale_inverted,
+            price_autoscaled: chart.chart.prices_are_autoscaled(),
+            ignore_indicator_scale: chart.ignore_indicator_scale,
             session: chart.chart.session(),
             sessions: chart.sessions_offered(self.shared_timeframe),
             own_sessions: chart.source.sessions(&chart.symbol),
@@ -602,6 +604,8 @@ impl ChartWorkspace {
                 let inverted = self.charts[index].scale_inverted;
                 self.set_scale_inverted(chart_id, !inverted);
             }
+            Command::SetPriceAuto(on) => self.charts[index].chart.set_price_auto(on),
+            Command::SetIgnoreIndicatorScale(on) => self.set_ignore_indicator_scale(chart_id, on),
             Command::SetSession(session) => {
                 actions.extend(self.set_session(chart_id, session, ctx));
             }

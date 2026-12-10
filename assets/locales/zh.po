@@ -1905,6 +1905,10 @@ msgstr "已授权"
 msgid "Auto"
 msgstr "自动"
 
+#: src/model/chart/context/mod.rs
+msgid "Auto (fits data to screen)"
+msgstr "自动（数据适应屏幕）"
+
 #: src/ui/replay/bar.rs
 msgid "Auto · {interval}"
 msgstr "自动 · {interval}"
@@ -7970,6 +7974,10 @@ msgstr "图片会使用你的 API 密钥上传到 ImgBB。任何拿到链接的�
 #: src/service/snapshot/providers/self_hosted.rs
 msgid "Images go to the host you enter, which you run or trust. Whoever has a link can open the image, and the host decides how long it keeps it."
 msgstr "图片会发送到你填写的主机，该主机由你运行或信任。任何拿到链接的人都能打开图片，保留多久由主机决定。"
+
+#: src/model/chart/context/mod.rs
+msgid "Ignore indicator scale"
+msgstr "忽略指标刻度"
 
 #: src/service/snapshot/providers/imgbb.rs
 msgid "ImgBB"

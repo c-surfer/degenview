@@ -463,6 +463,9 @@ impl ChartWorkspace {
                             picked_range: None,
                         };
                         chart.chart.set_scale_inverted(chart.scale_inverted);
+                        chart
+                            .chart
+                            .set_ignore_indicator_scale(chart.ignore_indicator_scale);
                         let mut pointer = chart.chart.body(
                             ui,
                             &chart.symbol,

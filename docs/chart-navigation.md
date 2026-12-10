@@ -186,9 +186,26 @@ previous range stays. A manual range does not follow the data.
 Percentage and indexed scales exist as [price scale modes](price-scale.md). They are linear in the
 price, so they change nothing here (the range, pan and zoom are the same), and a mode switch keeps a
 manual range that is valid for the new map. `logarithmic` in these calls is the frame's effective flag:
-false while the view holds a price a logarithm cannot take. Not present in the app, so not
-implemented: inverted scales. "Scale price chart only" does not exist either; autoscale semantics for
-indicators are unchanged.
+false while the view holds a price a logarithm cannot take.
+
+**Auto** is the first row of the price axis's right-click menu, and it is exactly the absence of a
+manual range: it is checked while `vertical.manual` is `None`. A vertical drag of the body places a
+range and turns it off; the Auto row, "Reset price scale" and a double-click on the price axis
+(`vertical.reset()`, which returns the stretch as well) turn it back on. A drag or wheel on the price
+axis changes only `zoom` and leaves Auto on. Persisted through `SavedViewport.price_range` with the
+chart's `y_zoom`, so a chart saved with Auto off opens holding the same range.
+
+**Ignore indicator scale** is the second row, and it only changes the automatic range: the scale is
+then fitted to the chart's own price (its bars, its prediction-market lines and an extended-hours
+price), leaving out the values of Pine overlay scripts (`Framing::extent.values`) and of the compared
+markets rebased to the main scale (`overlay_frame().extent()`). Indicators in their own panes have a
+scale of their own and are untouched, and so is a script with `scale = scale.none`. Their markers
+and labels still ask for the room they need, and that room is reserved, so the bars give up a little
+height by design; what falls outside the range is the scripts' values and lines, which are clipped,
+not the marks themselves.
+
+The scale can also be **inverted** (prices grow downward, `Alt+I`): a flag beside the mode, see
+[price scale](price-scale.md#inverted-scale). It changes nothing about the range or about Auto.
 
 ## Persistence
 

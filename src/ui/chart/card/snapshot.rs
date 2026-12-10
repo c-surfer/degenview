@@ -297,6 +297,7 @@ impl ChartCard {
                 .reserved
                 .unwrap_or_else(|| self.reserved_slots_with(&extent)),
             extended: input.extended.map(|extended| extended.price),
+            ignore_indicators: self.ignore_indicator_scale,
         };
         let data = FrameData {
             symbol: input.symbol,

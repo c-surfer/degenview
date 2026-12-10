@@ -1214,6 +1214,7 @@ mod tests {
                     log_scale: false,
                     scale_mode: None,
                     scale_inverted: false,
+                    ignore_indicator_scale: false,
                     y_zoom: 1.0,
                     indicators: IndicatorConfig::default(),
                     appearance: crate::model::ChartAppearance::default(),
@@ -1238,6 +1239,7 @@ mod tests {
                     log_scale: true,
                     scale_mode: None,
                     scale_inverted: false,
+                    ignore_indicator_scale: false,
                     y_zoom: 1.5,
                     indicators: IndicatorConfig {
                         show_rsi: true,

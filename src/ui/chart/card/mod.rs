@@ -421,6 +421,9 @@ pub struct ChartCard {
     /// Whether the chart's price scale grows downward. The workspace pushes it each frame
     /// ([`Self::set_scale_inverted`]); a chart's own state, never a template's.
     scale_inverted: bool,
+    /// Whether autoscale counts the price alone, leaving out the overlays on the same scale
+    /// (TradingView's "Scale price chart only"). Pushed each frame like the inversion.
+    ignore_indicator_scale: bool,
     /// The extended-hours price of a stock, which the workspace reads from the quote book.
     /// Drawn as a second price tag; not part of a replayed chart.
     extended: Option<ExtendedQuote>,
@@ -585,6 +588,7 @@ impl Default for ChartCard {
             indicator_cache: Default::default(),
             countdown: None,
             scale_inverted: false,
+            ignore_indicator_scale: false,
             extended: None,
             listing: None,
             maximized_pane: None,
@@ -739,6 +743,18 @@ impl ChartCard {
     /// Whether prices grow downward on this chart's price scale (TradingView's "Invert scale").
     pub fn set_scale_inverted(&mut self, inverted: bool) {
         self.scale_inverted = inverted;
+    }
+
+    /// Whether autoscale counts the price alone, leaving out the overlays on the same scale
+    /// (TradingView's "Scale price chart only").
+    pub fn set_ignore_indicator_scale(&mut self, ignore: bool) {
+        self.ignore_indicator_scale = ignore;
+    }
+
+    /// Whether the card was last told to scale the price alone.
+    #[cfg(test)]
+    pub fn ignores_indicator_scale(&self) -> bool {
+        self.ignore_indicator_scale
     }
 
     pub fn set_countdown(&mut self, countdown: Option<Countdown>) {

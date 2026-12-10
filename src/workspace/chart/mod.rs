@@ -75,6 +75,9 @@ pub(super) struct Chart {
     /// Whether the price scale grows downward ("Invert scale"), set apart from the mode: the
     /// two combine.
     pub(super) scale_inverted: bool,
+    /// Whether autoscale counts the price alone, leaving the overlays on the same scale out
+    /// (TradingView's "Scale price chart only"). A view, pushed to the card each frame.
+    pub(super) ignore_indicator_scale: bool,
     /// The hours chosen for this chart, kept through markets and timeframes that have none.
     pub(super) session: SessionMode,
     /// The hours of the candles asked for: [`Self::session`] where the market and timeframe have
@@ -193,6 +196,7 @@ impl Chart {
             chart: ChartCard::default(),
             scale_mode: PriceScaleMode::default(),
             scale_inverted: false,
+            ignore_indicator_scale: false,
             session: SessionMode::Regular,
             shown_session: SessionMode::Regular,
             indicators: IndicatorConfig::default(),
@@ -384,6 +388,7 @@ impl Chart {
             log_scale: self.scale_mode.is_logarithmic(),
             scale_mode: Some(self.scale_mode),
             scale_inverted: self.scale_inverted,
+            ignore_indicator_scale: self.ignore_indicator_scale,
             session: self.session,
             y_zoom: self.chart.y_zoom(),
             indicators: self.indicators,
@@ -426,6 +431,7 @@ impl Chart {
         }
         chart.scale_mode = scale_mode;
         chart.scale_inverted = saved.scale_inverted;
+        chart.ignore_indicator_scale = saved.ignore_indicator_scale;
         chart.chart.set_y_zoom(saved.y_zoom);
         chart.chart.set_appearance(saved.appearance);
         chart.chart.set_pine_instances(instances);
@@ -1239,6 +1245,7 @@ mod tests {
             log_scale: false,
             scale_mode: None,
             scale_inverted: false,
+            ignore_indicator_scale: false,
             y_zoom: 1.0,
             indicators: IndicatorConfig::default(),
             appearance: crate::model::ChartAppearance::default(),

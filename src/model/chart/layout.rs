@@ -19,6 +19,10 @@ pub struct ChartConfig {
     /// Whether the price scale grows downward: a change is a change to the layout.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scale_inverted: bool,
+    /// Whether autoscale counts the price alone ("Scale price chart only"): a change is a
+    /// change to the layout.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_indicator_scale: bool,
     /// The hours the chart shows: a change is a change to the layout.
     #[serde(default, skip_serializing_if = "SessionMode::is_regular")]
     pub session: SessionMode,
@@ -152,6 +156,7 @@ mod tests {
                     timeframe: None,
                     scale_mode: Default::default(),
                     scale_inverted: false,
+                    ignore_indicator_scale: false,
                     appearance: crate::model::ChartAppearance::default(),
                     card: None,
                     overlays: Default::default(),
@@ -166,6 +171,7 @@ mod tests {
                     timeframe: None,
                     scale_mode: crate::model::chart::price_scale::PriceScaleMode::Logarithmic,
                     scale_inverted: false,
+                    ignore_indicator_scale: false,
                     appearance: crate::model::ChartAppearance::default(),
                     card: None,
                     overlays: Default::default(),
@@ -200,6 +206,7 @@ mod tests {
                 timeframe: None,
                 scale_mode: Default::default(),
                 scale_inverted: false,
+                ignore_indicator_scale: false,
                 appearance: crate::model::ChartAppearance::default(),
                 card: None,
                 overlays: Default::default(),
@@ -219,6 +226,36 @@ mod tests {
         assert_ne!(
             base, other,
             "the chart type is part of the layout's fingerprint"
+        );
+        let mut price_only = base.clone();
+        price_only.configs[0].ignore_indicator_scale = true;
+        assert_ne!(
+            base, price_only,
+            "counting the price alone is a change to the layout"
+        );
+        let base_row = serde_json::to_value(&base).unwrap();
+        assert!(
+            base_row["configs"][0]
+                .get("ignore_indicator_scale")
+                .is_none(),
+            "a row that leaves the overlays in is byte-for-byte what older builds write"
+        );
+        let mut old_row = serde_json::to_value(&price_only).unwrap();
+        old_row["configs"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("ignore_indicator_scale");
+        assert!(
+            !serde_json::from_value::<LayoutSnapshot>(old_row)
+                .unwrap()
+                .configs[0]
+                .ignore_indicator_scale,
+            "a row from before the switch counts every line"
+        );
+        let encoded_price_only = serde_json::to_string(&price_only).unwrap();
+        assert_eq!(
+            serde_json::from_str::<LayoutSnapshot>(&encoded_price_only).unwrap(),
+            price_only
         );
         let encoded = serde_json::to_string(&other).unwrap();
         assert_eq!(

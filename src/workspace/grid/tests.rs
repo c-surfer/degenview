@@ -333,6 +333,7 @@ fn a_duplicate_has_the_drawings_scripts_and_scale_of_its_chart() {
     *chart.drawings.shown_mut() = vec![rectangle(1, 0)];
     chart.scale_mode = PriceScaleMode::Percent;
     chart.scale_inverted = true;
+    chart.ignore_indicator_scale = true;
     chart
         .chart
         .add_pine_instance(None, "script", "//@version=6\nindicator(\"x\")");
@@ -350,6 +351,14 @@ fn a_duplicate_has_the_drawings_scripts_and_scale_of_its_chart() {
     assert_eq!(copy.pine_instances, kept.pine_instances);
     assert_eq!(copy.scale_mode, kept.scale_mode);
     assert!(copy.scale_inverted);
+    assert!(
+        copy.ignore_indicator_scale,
+        "the copy scales the price alone too"
+    );
+    assert!(rig.workspace.charts[1].ignore_indicator_scale);
+    // Each frame pushes the chart's switches onto its card, the copy included.
+    rig.settle();
+    assert!(rig.workspace.charts[1].chart.ignores_indicator_scale());
 }
 
 #[test]
