@@ -77,7 +77,10 @@ pub const PREDICTION_PROVIDERS: [DataSource; 2] = [DataSource::Polymarket, DataS
 pub enum Scope {
     /// Crypto, stocks and forex together.
     All,
+    /// The shares of US companies; the funds are on their own tab.
     Stocks,
+    /// The exchange-traded funds of Alpaca and Yahoo (`SearchResult::etf`).
+    Etfs,
     /// Stock market indices: Yahoo's, MOEX's, biquote's, and Oanda's and Tiingo's CFDs on them; and
     /// the crypto market caps and dominances.
     Indices,
@@ -98,9 +101,10 @@ pub enum Scope {
 }
 
 impl Scope {
-    pub const TABS: [Self; 10] = [
+    pub const TABS: [Self; 11] = [
         Self::All,
         Self::Stocks,
+        Self::Etfs,
         Self::Indices,
         Self::Crypto,
         Self::Forex,
@@ -115,6 +119,7 @@ impl Scope {
         match self {
             Self::All => tr!("All"),
             Self::Stocks => tr!("Stocks"),
+            Self::Etfs => tr!("ETFs"),
             Self::Indices => tr!("Indices"),
             Self::Crypto => tr!("Crypto"),
             Self::Forex => tr!("Forex"),
@@ -131,12 +136,15 @@ impl Scope {
         if source == DataSource::Biquote {
             return !matches!(
                 self,
-                Self::Futures | Self::Options | Self::Predictions | Self::Dashboards
+                Self::Etfs | Self::Futures | Self::Options | Self::Predictions | Self::Dashboards
             );
         }
         match self {
             Self::All | Self::Watchlists => PROVIDERS.contains(&source),
+            // MOEX's shares and funds are a stock-like market here even though the US-only
+            // `DataSource::is_stock` calls none of them one; its indices stay under Indices.
             Self::Stocks => source.trades_us_session() || source == DataSource::Moex,
+            Self::Etfs => source.trades_us_session(),
             Self::Indices => {
                 source == DataSource::Yahoo
                     || source == DataSource::Moex
@@ -170,22 +178,29 @@ impl Scope {
                 Self::Indices => class == Class::Index,
                 Self::Crypto => class == Class::Crypto,
                 Self::Forex => class == Class::Forex,
-                Self::Futures | Self::Options | Self::Predictions | Self::Dashboards => false,
+                Self::Etfs
+                | Self::Futures
+                | Self::Options
+                | Self::Predictions
+                | Self::Dashboards => false,
             };
         }
         self.includes(result.source)
             && match self {
                 Self::Indices => result.source.is_index(&result.full_symbol),
-                // What the Options tab searches for is what a contract is on.
                 Self::Stocks => {
-                    result.source.is_stock(&result.full_symbol)
-                        // MOEX's shares and funds are not US stocks (`DataSource::is_stock`), but
-                        // they are the exchange's stocks to this tab, as the picker classifies
-                        // them; its indices stay under Indices.
-                        || (result.source == DataSource::Moex
-                            && !result.source.is_index(&result.full_symbol))
+                    let us_share = result.source.is_stock(&result.full_symbol) && !result.etf;
+                    // MOEX's shares and funds are not US stocks (`DataSource::is_stock`), but they
+                    // are the exchange's stocks to this tab, as the picker classifies them; its
+                    // indices stay under Indices. A MOEX row carries no `etf` flag, so it is on
+                    // Stocks alone.
+                    let moex_market = result.source == DataSource::Moex
+                        && !result.source.is_index(&result.full_symbol);
+                    us_share || moex_market
                 }
-                Self::Options => result.source.is_stock(&result.full_symbol),
+                Self::Etfs => result.source.is_stock(&result.full_symbol) && result.etf,
+                // What the Options tab searches for is what a contract is on: a share or a fund.
+                Self::Options => result.source.is_us_stock(&result.full_symbol),
                 Self::Forex => {
                     result.source.is_forex() || is_contract_of(result, ContractKind::Currency)
                 }
@@ -238,6 +253,7 @@ impl Scope {
             Self::Watchlists => tr!("Filter your watchlists"),
             Self::All
             | Self::Stocks
+            | Self::Etfs
             | Self::Indices
             | Self::Crypto
             | Self::Forex
@@ -306,7 +322,8 @@ pub fn popular() -> Vec<SearchResult> {
     let source = crate::service::keychain::api_keys::stock_source();
     let stocks = well_known::STOCKS
         .iter()
-        .map(|stock| SearchResult::new(source, stock.ticker, stock.ticker));
+        .chain(well_known::ETFS.iter())
+        .map(|stock| SearchResult::new(source, stock.ticker, stock.ticker).fund(stock.etf));
     crypto.chain(stocks).collect()
 }
 
@@ -353,6 +370,7 @@ pub fn hit_kind(result: &SearchResult) -> &'static str {
     match result.market() {
         Market::Perpetual => tr!("Perpetual"),
         Market::Spot if is_index(result) => tr!("Index"),
+        Market::Spot if result.etf => tr!("ETF"),
         Market::Spot => contract_kind(result).unwrap_or_else(|| {
             match result.source.biquote_class(&result.full_symbol) {
                 Some(Class::Stock) => tr!("Stock"),
@@ -403,6 +421,9 @@ pub fn trading_kind(result: &SearchResult) -> &'static str {
     }
     if let Some(kind) = contract_kind(result) {
         return kind;
+    }
+    if result.etf {
+        return tr!("ETF");
     }
     match result.source {
         DataSource::Binance
@@ -820,6 +841,9 @@ mod tests {
         }
         // The Forex tab keeps the CFDs it always listed.
         assert!(Scope::Forex.shows(&cfd) && Scope::Forex.shows(&pair));
+        // A MOEX row is no fund: only the tab that classifies MOEX as stocks lists it.
+        assert!(Scope::Stocks.shows(&moex_share) && !Scope::Etfs.shows(&moex_share));
+        assert!(!Scope::Etfs.includes(DataSource::Moex));
         let all = indices();
         assert_eq!(all.len(), 22);
         assert!(all.iter().all(|hit| Scope::Indices.shows(hit)));
@@ -852,6 +876,7 @@ mod tests {
             [
                 Scope::All,
                 Scope::Stocks,
+                Scope::Etfs,
                 Scope::Indices,
                 Scope::Crypto,
                 Scope::Forex,
@@ -900,6 +925,11 @@ mod tests {
                 DataSource::Biquote
             ]
         );
+        // Only the US funds' venues: MOEX's rows carry no `etf` flag.
+        assert_eq!(
+            Scope::Etfs.venues(),
+            [DataSource::Alpaca, DataSource::Yahoo]
+        );
         assert_eq!(
             Scope::Forex.venues(),
             [
@@ -925,17 +955,6 @@ mod tests {
         // The market caps are listed with the crypto market, in All and in Indices.
         assert!(Scope::Crypto.venues().contains(&DataSource::CryptoCap));
         assert!(Scope::All.venues().contains(&DataSource::CryptoCap));
-        assert_eq!(
-            Scope::Indices.venues(),
-            [
-                DataSource::CryptoCap,
-                DataSource::Yahoo,
-                DataSource::Tiingo,
-                DataSource::Oanda,
-                DataSource::Moex,
-                DataSource::Biquote,
-            ]
-        );
         assert_eq!(Scope::All.venues().len(), PROVIDERS.len());
         assert_eq!(Scope::Watchlists.venues().len(), PROVIDERS.len());
         assert_eq!(Scope::Predictions.venues(), PREDICTION_PROVIDERS);

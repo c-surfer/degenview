@@ -196,6 +196,10 @@ msgstr ""
 msgid "1 year"
 msgstr ""
 
+#: src/model/chart/time_format.rs
+msgid "12-hour"
+msgstr ""
+
 #: src/service/snapshot/providers/imgbb.rs
 msgid "180 days"
 msgstr ""
@@ -206,6 +210,10 @@ msgstr ""
 
 #: src/pine_studio/preview/history.rs
 msgid "20,000 bars"
+msgstr ""
+
+#: src/model/chart/time_format.rs
+msgid "24-hour"
 msgstr ""
 
 #: src/ui/portfolio/overview/hero.rs
@@ -333,6 +341,12 @@ msgstr ""
 
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "A copy kept in the drawing: later changes to the chart do not move it."
+msgstr ""
+
+#: src/ui/chart/session_stats_view/result.rs
+msgid ""
+"A day is a UTC date: this exchange trades from 09:00 to 17:30 in Central "
+"European time."
 msgstr ""
 
 #: src/ui/chart/session_stats_view/result.rs
@@ -3891,6 +3905,7 @@ msgstr ""
 msgid "Color"
 msgstr ""
 
+#: src/ui/chart/settings/indicators.rs
 #: src/ui/chart/settings/style.rs
 msgid "Color based on previous close"
 msgstr ""
@@ -3907,6 +3922,12 @@ msgstr ""
 #: src/ui/drawing/properties/forecast_pages.rs
 #: src/ui/drawing/properties/levels.rs
 msgid "Colors"
+msgstr ""
+
+#: src/ui/chart/settings/indicators.rs
+msgid ""
+"Colors a bar's volume by its close against the previous close, not against its"
+" own open."
 msgstr ""
 
 #: src/model/editor_theme/roles.rs
@@ -5148,6 +5169,10 @@ msgstr ""
 msgid "Daily candles"
 msgstr ""
 
+#: src/ui/settings/appearance.rs
+msgid "Daily change"
+msgstr ""
+
 #: src/ui/theme/mod.rs
 msgid "Dark"
 msgstr ""
@@ -5165,6 +5190,7 @@ msgstr ""
 msgid "Data is delayed"
 msgstr ""
 
+#: src/ui/chart/settings/appearance.rs
 #: src/ui/portfolio/asset_detail.rs
 #: src/ui/portfolio/import_preview.rs
 #: src/ui/portfolio/transactions.rs
@@ -5195,6 +5221,10 @@ msgstr ""
 msgid "Date and time, {label}"
 msgstr ""
 
+#: src/ui/chart/settings/appearance.rs
+msgid "Date format"
+msgstr ""
+
 #: src/model/drawings/tool.rs
 #: src/ui/window/tab_link_menu/mod.rs
 msgid "Date range"
@@ -5202,6 +5232,10 @@ msgstr ""
 
 #: src/model/session_stats/mod.rs
 msgid "Day closes up"
+msgstr ""
+
+#: src/ui/chart/settings/appearance.rs
+msgid "Day of week on labels"
 msgstr ""
 
 #: src/ui/kit/timeframe_picker/grid.rs
@@ -6148,6 +6182,14 @@ msgstr ""
 msgid "EMA period"
 msgstr ""
 
+#: src/ui/chart/symbol_picker/search.rs
+msgid "ETF"
+msgstr ""
+
+#: src/ui/chart/symbol_picker/search.rs
+msgid "ETFs"
+msgstr ""
+
 #: src/ui/fundamentals/labels.rs
 msgid "EV to EBITDA"
 msgstr ""
@@ -6807,6 +6849,10 @@ msgstr ""
 msgid "Exchange"
 msgstr ""
 
+#: src/model/session_stats/mod.rs
+msgid "Exchange days"
+msgstr ""
+
 #: src/service/portfolio/quotes.rs
 msgid "Exchange rate from {from} to {to} is unavailable."
 msgstr ""
@@ -6984,6 +7030,10 @@ msgstr ""
 
 #: src/ui/chart/settings/style.rs
 msgid "Falling columns."
+msgstr ""
+
+#: src/ui/chart/settings/indicators.rs
+msgid "Falling volume"
 msgstr ""
 
 #: src/model/alert/draft/mod.rs
@@ -8336,6 +8386,20 @@ msgstr ""
 msgid "Hours"
 msgstr ""
 
+#: src/ui/chart/settings/appearance.rs
+msgid "Hours from 00 to 23."
+msgstr ""
+
+#: src/ui/chart/settings/appearance.rs
+msgid "Hours from 1 to 12, with AM or PM."
+msgstr ""
+
+#: src/ui/chart/settings/appearance.rs
+msgid ""
+"How every chart writes dates and times, on the crosshair, the time tags and "
+"the time axis."
+msgstr ""
+
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "How far from the VWAP, either side."
 msgstr ""
@@ -8895,6 +8959,12 @@ msgstr ""
 msgid "Inventory"
 msgstr ""
 
+#: src/model/chart/context/mod.rs
+#: src/ui/chart/scale_menu.rs
+#: src/ui/chart/settings/appearance.rs
+msgid "Invert scale"
+msgstr ""
+
 #: src/pine_studio/drawer/intro.rs
 msgid "It appears here as a control, grouped as you set."
 msgstr ""
@@ -9242,6 +9312,7 @@ msgid "Last 12 months, per share"
 msgstr ""
 
 #: src/model/mcp/activity.rs
+#: src/model/watchlist/daily_change.rs
 msgid "Last 24 hours"
 msgstr ""
 
@@ -13263,6 +13334,10 @@ msgstr ""
 msgid "Point of control"
 msgstr ""
 
+#: src/ui/drawing/properties/forecast_pages.rs
+msgid "Point of control line style"
+msgstr ""
+
 #: src/ui/drawing/properties/coordinates.rs
 msgid "Point on the 1x1 angle"
 msgstr ""
@@ -13664,6 +13739,10 @@ msgid_plural ""
 "leaves them out before then. DegenView tries again later."
 msgstr[0] ""
 msgstr[1] ""
+
+#: src/ui/chart/settings/appearance.rs
+msgid "Prices grow downward instead of upward."
+msgstr ""
 
 #: src/ui/portfolio/empty.rs
 msgid "Prices stream in for every asset you hold."
@@ -15124,6 +15203,10 @@ msgstr ""
 msgid "Rising columns."
 msgstr ""
 
+#: src/ui/chart/settings/indicators.rs
+msgid "Rising volume"
+msgstr ""
+
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "Risk"
 msgstr ""
@@ -15650,6 +15733,10 @@ msgstr ""
 msgid "Search markets (e.g. Bitcoin, Fed, election)"
 msgstr ""
 
+#: src/model/mcp/mod.rs
+msgid "Search markets, read quotes and company data"
+msgstr ""
+
 #: src/model/editor_theme/roles.rs
 msgid "Search matches"
 msgstr ""
@@ -15672,6 +15759,13 @@ msgstr ""
 
 #: src/ui/chart/symbol_picker/search.rs
 msgid "Search symbol…"
+msgstr ""
+
+#: src/model/mcp/mod.rs
+msgid ""
+"Search the data providers for symbols, read the last price, 24-hour change and"
+" volume of a market, and read a US stock's company data: financial statements,"
+" earnings, dividends and SEC filings."
 msgstr ""
 
 #: src/ui/chart/symbol_picker/mod.rs
@@ -16514,6 +16608,10 @@ msgstr ""
 
 #: src/pine_studio/drawer/simulation.rs
 msgid "Simulation"
+msgstr ""
+
+#: src/model/watchlist/daily_change.rs
+msgid "Since the previous close"
 msgstr ""
 
 #: src/ui/setup/words.rs
@@ -18319,6 +18417,10 @@ msgstr ""
 msgid "The number of the line the caret is on."
 msgstr ""
 
+#: src/ui/chart/settings/appearance.rs
+msgid "The order and the separators of a date."
+msgstr ""
+
 #: src/ui/market_flow/book/mod.rs
 msgid ""
 "The order book follows the focused chart when it is on Binance, Bybit or "
@@ -18492,6 +18594,10 @@ msgstr ""
 
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "The row with the most volume."
+msgstr ""
+
+#: src/ui/chart/settings/appearance.rs
+msgid "The same date and time, written the way the charts will show them."
 msgstr ""
 
 #: src/ui/chart/settings/appearance.rs
@@ -19271,6 +19377,7 @@ msgstr ""
 #: src/pine_studio/debug/panel/bar_break.rs
 #: src/pine_studio/profiler/marks.rs
 #: src/ui/broker/panel.rs
+#: src/ui/chart/settings/appearance.rs
 #: src/ui/drawing/properties/coordinates.rs
 #: src/ui/drawing/properties/forecast_pages.rs
 #: src/ui/fundamentals/event_popover.rs
@@ -19288,8 +19395,16 @@ msgstr ""
 msgid "Time (UTC)"
 msgstr ""
 
+#: src/ui/chart/settings/appearance.rs
+msgid "Time axis"
+msgstr ""
+
 #: src/model/drawings/tool.rs
 msgid "Time cycles"
+msgstr ""
+
+#: src/ui/chart/settings/appearance.rs
+msgid "Time format"
 msgstr ""
 
 #: src/ui/trade/order_sheet/form.rs
@@ -20246,6 +20361,10 @@ msgid "Value area high and low"
 msgstr ""
 
 #: src/ui/drawing/properties/forecast_pages.rs
+msgid "Value area line style"
+msgstr ""
+
+#: src/ui/drawing/properties/forecast_pages.rs
 msgid "Value area lines"
 msgstr ""
 
@@ -20554,6 +20673,7 @@ msgstr ""
 msgid "Watching the market."
 msgstr ""
 
+#: src/ui/settings/appearance.rs
 #: src/workspace/watchlist.rs
 msgid "Watchlist"
 msgstr ""
@@ -20714,6 +20834,13 @@ msgstr ""
 msgid ""
 "What a chart tab shows. The layout name and the price follow the tab's focused"
 " chart."
+msgstr ""
+
+#: src/ui/settings/appearance.rs
+msgid ""
+"What a crypto or forex market's change is measured from. TradingView measures "
+"it since the previous daily close: 00:00 UTC for crypto, 17:00 New York for "
+"forex."
 msgstr ""
 
 #: src/platform.rs
@@ -20973,6 +21100,10 @@ msgstr ""
 
 #: src/ui/chart/settings/scripts/mod.rs
 msgid "Write, edit and organise scripts"
+msgstr ""
+
+#: src/ui/chart/settings/appearance.rs
+msgid "Writes the day of the week before the date."
 msgstr ""
 
 #: src/pine_studio/ai/panel.rs
@@ -21837,6 +21968,14 @@ msgstr ""
 
 #: src/host/mcp/confirmation.rs
 msgid "{chart} in “{workspace}”"
+msgstr ""
+
+#: src/model/chart/time_format.rs
+msgid "{clock} AM"
+msgstr ""
+
+#: src/model/chart/time_format.rs
+msgid "{clock} PM"
 msgstr ""
 
 #: src/pine_studio/debug/panel/mod.rs
@@ -24535,11 +24674,6 @@ msgstr ""
 #: src/ui/chart/card/crosshair.rs
 msgctxt "readout label"
 msgid "Vol"
-msgstr ""
-
-#: src/ui/chart/card/crosshair.rs
-msgctxt "readout label"
-msgid "to"
 msgstr ""
 
 #: src/ui/chart/card/crosshair.rs

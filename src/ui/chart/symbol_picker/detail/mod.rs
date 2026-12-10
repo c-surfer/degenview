@@ -552,7 +552,7 @@ fn status(result: &SearchResult, quote: Option<&WatchlistQuote>) -> Option<(&'st
         return None;
     }
     let hours = MarketHours::for_market(result.source, &result.full_symbol);
-    if hours == MarketHours::UsStock
+    if matches!(hours, MarketHours::UsStock | MarketHours::ExchangeDays)
         // biquote publishes no hours and shuts some of its tokens too: only its quote says.
         || result.source == DataSource::Biquote
         // An option trades in sessions the quote's age tells too.
@@ -814,6 +814,7 @@ mod tests {
         };
         let words = |symbol: &str| {
             let hit = SearchResult {
+                etf: false,
                 symbol: format!("{symbol} — An index"),
                 full_symbol: symbol.to_owned(),
                 source: DataSource::Yahoo,
@@ -852,6 +853,8 @@ mod tests {
             base: None,
             quote: None,
             names: Box::default(),
+            // A MOEX share is not a fund: the fork's MOEX rows carry no `etf` flag.
+            etf: false,
         };
         // Its sessions are not modelled, so a green "Open 24/7" is not said.
         assert_eq!(status(&hit(DataSource::Moex), None), None);

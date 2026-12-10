@@ -421,6 +421,9 @@ impl DataSource {
     /// the forex grid, its futures the grid of their session, and `^VIX` hours of its own; MOEX's
     /// indices are cut as its shares are in this build.
     pub fn market_grid(self, symbol: &str) -> Grid {
+        if self == Self::Yahoo && crate::market::yahoo_listing::currency(symbol).is_some() {
+            return Grid::WeekdayUtc;
+        }
         if let Some(contract) = self.contract(symbol) {
             return contract.grid;
         }

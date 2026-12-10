@@ -171,6 +171,8 @@ pub enum SettingsAction {
     SetLanguage(crate::i18n::Preference),
     /// A chart time zone on the Appearance page was picked.
     SetChartTimezone(crate::model::timezone::ChartTimezone),
+    /// What a market's change is measured from, picked on the Appearance page.
+    SetDailyChange(crate::model::watchlist::daily_change::DailyChange),
     /// A toolbar icon style on the Appearance page was picked.
     SetToolRailStyle(crate::model::tool_rail::ToolRailStyle),
     /// The language prompt's Restart Now: quit and open the app again.
@@ -493,6 +495,12 @@ pub fn show(
                         crate::model::timezone::active_timezone(),
                     ) {
                         actions.push(SettingsAction::SetChartTimezone(timezone));
+                    }
+                    if let Some(choice) = crate::ui::settings::appearance::daily_change(
+                        ui,
+                        crate::model::watchlist::daily_change::active(),
+                    ) {
+                        actions.push(SettingsAction::SetDailyChange(choice));
                     }
                     if let Some(style) = crate::ui::settings::appearance::tool_rail_style(
                         ui,

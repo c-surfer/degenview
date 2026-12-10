@@ -342,8 +342,9 @@ impl FilterMenu {
 pub(super) const FILTER_COMPACT: f32 = 48.0;
 /// The gap between the tabs and the pull-down.
 pub(super) const FILTER_GAP: f32 = 8.0;
-/// Space a tab adds around its label, from roomy to tight.
-pub(super) const TAB_PADDINGS: [f32; 4] = [28.0, 20.0, 12.0, 8.0];
+/// Space a tab adds around its label, from roomy to tight. The last step is as tight as the row
+/// goes: eleven tabs (ETF among them) with long translations need it in the narrowest picker.
+pub(super) const TAB_PADDINGS: [f32; 5] = [28.0, 20.0, 12.0, 8.0, 4.0];
 
 /// How wide the pull-down is with `label` written out: the icon, the label and the chevron, with
 /// as much room after the chevron as before the icon.
@@ -383,6 +384,7 @@ pub(super) fn fit_tabs(labels: &[f32], filter: Option<f32>, room: f32) -> TabFit
         (TAB_PADDINGS[1], true),
         (TAB_PADDINGS[2], true),
         (TAB_PADDINGS[3], true),
+        (TAB_PADDINGS[4], true),
     ];
     for (padding, compact) in attempts {
         let tabs: f32 = labels.iter().map(|label| label + padding).sum();
@@ -394,7 +396,7 @@ pub(super) fn fit_tabs(labels: &[f32], filter: Option<f32>, room: f32) -> TabFit
         }
     }
     TabFit {
-        padding: TAB_PADDINGS[3],
+        padding: TAB_PADDINGS[4],
         compact: true,
     }
 }

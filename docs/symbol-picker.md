@@ -45,9 +45,10 @@ menu offers them: not for a market already on the chart, nor for an add that Ret
   several markets can be added in a row, ⇧Return still adds a chart and closes, and the check mark means
   "already on the chart or compared" (`Env::overlaid`); picking one of those does nothing. The footer reads
   "Compare with ETHUSDT". A chart that takes no overlay (`Env::can_overlay` false) is never offered it.
-  Only crypto and stock markets can be drawn over a chart: Compare offers only the All, Stocks, Crypto
-  and Watchlists tabs (`Scope::tabs`), and ⌥Return on a prediction market or an index adds it as in
-  Chart mode.
+  Only crypto, stock, index, forex, futures and option markets can be drawn over a chart: Compare
+  offers nine tabs, the All, Stocks, ETFs, Indices, Crypto, Forex, Futures, Options and Watchlists
+  ones (`Scope::tabs`); Predictions and Dashboards have none, and ⌥Return on a prediction market or
+  an index adds it as in Chart mode.
 - **Watchlist mode** (`open_for_watchlist(name)`): a pick follows the market in that list
   (`Output::Watchlist`, `WatchlistCard`) and the picker **stays open** so several can be added in a
   row; the footer says what was added. It records no recents, offers no Replace or Compare, has no
@@ -62,17 +63,22 @@ menu offers them: not for a market already on the chart, nor for an add that Ret
   - **The footer names the market** Return adds, resolved from the highlighted row: "Add Binance ·
     BTCUSDT to Favorites" (the venue as `lookup::short_name` says it, so "Alpaca (IEX)" is "Alpaca",
     then the row's name; an event's title for a prediction market).
-- **Tabs** All, Stocks, Indices, Crypto, Forex, Futures, Options, Predictions, Dashboards, Watchlists (Tab cycles the tabs of the mode)
+- **Tabs** All, Stocks, ETFs, Indices, Crypto, Forex, Futures, Options, Predictions, Dashboards, Watchlists (Tab cycles the tabs of the mode)
   and a filter pull-down at their right: the exchange ("All venues"), the prediction provider, or on
   Dashboards the portfolio ("All Portfolios"), or in an option chain the expiry date. With venues of several categories the venue list is headed
   "Crypto exchanges", "DEX & aggregators" and "Stocks & forex" (`search::venue_group`). All is every
   spot and index market together; prediction markets and CoinMarketCap's gauges never appear in All
-  or Watchlists. There is no ETF tab; Yahoo's few futures have their own, and its currency pairs are
-  under Forex.
-  - **Stocks** lists the US shares and funds of Alpaca and Yahoo Finance, and Moscow Exchange's
-    shares and funds (`DataSource::Moex`, which `trades_us_session` keeps out of the US
-    market rules). A MOEX SECID is one ticker, not a pair, so its rows name `SBER`. Its indices
-    are under Indices.
+  or Watchlists. Yahoo's few futures have their own tab, and its currency pairs are under Forex.
+  - **ETFs** lists the funds of Alpaca and Yahoo (`SearchResult::etf`; [Market data](agent-guides/market-data.md)
+    says where the flag comes from) and Stocks the rest: `Scope::shows` splits them, All keeps
+    both (Options lists only US listings, `is_us_stock`), the venue pull-down offers Alpaca and Yahoo (biquote has no ETFs), and the Venue column says
+    "ETF". With the box empty the tab lists the recent funds, else the well-known ones
+    (`well_known::STOCKS` marked `etf` and `ETFS`).
+  - **Stocks** lists the US shares of Alpaca and Yahoo Finance (their funds are on ETFs) and Moscow
+    Exchange's shares and funds: `DataSource::Moex` is kept out of the US market rules by
+    `trades_us_session` and is no US stock to `is_us_stock`, so `Scope::shows` keeps the exchange's
+    markets by source and leaves its indices under Indices. A MOEX SECID is one ticker, not a pair,
+    so its rows name `SBER`; no MOEX row carries the `etf` flag, so none is on ETFs.
   - **Indices** lists stock market indices (`DataSource::is_index`): Yahoo's (`^GSPC`, found as
     `SPX` too; see [Market data](agent-guides/market-data.md)), MOEX's (`IMOEX`, `RTSI`, its
     sector indices and `RGBI`), and Oanda's and Tiingo's CFDs on them. They say "Index" and are in
@@ -183,10 +189,10 @@ menu offers them: not for a market already on the chart, nor for an add that Ret
   the marks: a check when the market is already on a chart of the tab, a plus on the highlighted row.
   Room for the compare button is kept whenever the chart takes overlays, so nothing shifts under the
   pointer. Hairlines separate rows, except against the highlighted box and captions. Captions
-  ("Symbol", "Description", "Venue") stay above the scrolling list on All, Stocks, Crypto, Forex and
-  Watchlists. A list too narrow for 110 pt of description drops that column and says the description
-  under the symbol instead. Prediction, index and portfolio rows run their titles across Symbol and
-  Description and share the Venue column.
+  ("Symbol", "Description", "Venue") stay above the scrolling list on All, Stocks, ETFs, Indices,
+  Crypto, Forex, Futures, Options and Watchlists. A list too narrow for 110 pt of description drops
+  that column and says the description under the symbol instead. Prediction, index and portfolio
+  rows run their titles across Symbol and Description and share the Venue column.
 - **Detail panel** (300 to 344 pt; hidden when the *sheet* is narrower than 760 pt): small artwork,
   ticker and what it trades, price and change from the quote feed (the percent at two decimals, with
   the amount beside it, trimmed of trailing zeros, only while both fit), one line with the exchange
@@ -211,9 +217,10 @@ menu offers them: not for a market already on the chart, nor for an add that Ret
 - **Empty box**: recent picks (shared with the new-tab page and the portfolio asset picker), else
   popular markets (`degenview_market_core::market::well_known`, the one list the new tab's starter tiles use too).
 - **Tab bar width** (`fit_tabs`): the tabs, drawn as pills in one well, and the pull-down do not fit
-  at the narrowest width with roomy padding, so the row gives up room in order: tab padding 28 → 20, the pull-down to
-  its icon, tab padding 12, then 8. The tab titles are measured, not guessed. The narrowest picker a
-  chart window gives (912 wide) must hold all ten, Russian included.
+  at the narrowest width with roomy padding, so the row gives up room in order: tab padding 28 → 20,
+  the pull-down to its icon, tab padding 12, then 8, then 4. The tab titles are measured, not
+  guessed. The narrowest picker a chart window gives (912 wide) must hold all eleven, Russian
+  included.
 
 ## Names
 
