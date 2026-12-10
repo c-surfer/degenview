@@ -317,6 +317,18 @@ impl ChartWorkspace {
         }
     }
 
+    /// Sets whether autoscale counts the price alone, leaving the overlays on the same scale out
+    /// (TradingView's "Scale price chart only"). Like the mode a view: nothing is refetched.
+    pub(crate) fn set_ignore_indicator_scale(&mut self, chart_id: u64, ignore: bool) {
+        if let Some(chart) = self
+            .charts
+            .iter_mut()
+            .find(|chart| chart.id == chart_id && chart.is_market())
+        {
+            chart.ignore_indicator_scale = ignore;
+        }
+    }
+
     pub(in crate::workspace) fn resolved_focused_id(&self) -> Option<u64> {
         if let Some(id) = self.focused
             && self.is_visible(id)

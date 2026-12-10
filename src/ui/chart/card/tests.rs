@@ -135,6 +135,199 @@ fn slots_an_overlay_script_reserves_past_the_last_bar_narrow_every_slot_and_exte
 }
 
 #[test]
+fn auto_holds_the_range_drawn_and_gives_the_data_back() {
+    let mut card = ChartCard::default();
+    card.set_visible_candles(50);
+    let plot = Rect::from_min_size(Pos2::ZERO, Vec2::new(500.0, 300.0));
+    let candles: Vec<Kline> = (0..50).map(|i| point(i, 1.0 + i as f64 * 0.02)).collect();
+    let view = |card: &ChartCard, candles: &[Kline]| {
+        card.view(
+            card.framing(),
+            candles,
+            (plot, 0.0),
+            PriceScaleMode::Regular,
+            ChartType::Candles,
+        )
+        .expect("view")
+    };
+    let drawn = view(&card, &candles);
+    let held = (drawn.scale.minimum, drawn.scale.maximum);
+    card.pretend_drawn(plot, candles.len(), held);
+    card.set_y_zoom(2.0);
+    assert!(
+        card.prices_are_autoscaled(),
+        "a fresh chart follows its data"
+    );
+
+    // Off: the range on screen is held, as a drag of the body would hold it.
+    card.set_price_auto(false);
+    assert!(!card.prices_are_autoscaled());
+    let moved: Vec<Kline> = (0..50).map(|i| point(i, 2.0 + i as f64 * 0.04)).collect();
+    let holding = view(&card, &moved);
+    assert_eq!((holding.scale.minimum, holding.scale.maximum), held);
+
+    // On: the data decides again, and the axis stretch is kept.
+    card.set_price_auto(true);
+    assert!(card.prices_are_autoscaled());
+    assert_eq!(card.y_zoom(), 2.0, "Auto leaves the stretch alone");
+    let following = view(&card, &moved);
+    assert!(
+        following.scale.maximum > held.1,
+        "the prices that moved away are in view again"
+    );
+}
+
+#[test]
+fn turning_auto_off_before_a_frame_is_drawn_changes_nothing() {
+    let mut card = ChartCard::default();
+    card.set_price_auto(false);
+    assert!(
+        card.prices_are_autoscaled(),
+        "there is no drawn range to hold yet, so Auto stays on"
+    );
+    assert!(card.viewport.vertical.manual.is_none());
+}
+
+#[test]
+fn ignoring_the_indicator_scale_keeps_the_room_its_marks_ask_for() {
+    use crate::ui::pine::geometry::{OverlayExtent, ShownLabel, ShownMarker};
+
+    let mut card = ChartCard::default();
+    card.set_visible_candles(50);
+    card.appearance_mut().canvas.margins.right = 0;
+    let candles: Vec<Kline> = (0..50).map(|i| point(i, 1.0 + i as f64 * 0.01)).collect();
+    let plot = Rect::from_min_size(Pos2::ZERO, Vec2::new(500.0, 300.0));
+    let view = |card: &ChartCard| {
+        card.view(
+            card.framing(),
+            &candles,
+            (plot, 0.0),
+            PriceScaleMode::Regular,
+            ChartType::Candles,
+        )
+        .expect("view")
+    };
+    let bare = view(&card);
+    // A mark far above the candles asks for its room whether or not its value is counted.
+    let marker = ShownMarker {
+        location: crate::pine::outputs::MarkerLocation::AboveBar,
+        shape: crate::pine::outputs::MarkerShape::Square,
+        size: crate::pine::outputs::Size::Huge,
+        character: false,
+        lines: 0,
+    };
+    card.script_extent = OverlayExtent {
+        values: vec![9.0],
+        markers: vec![marker],
+        ..OverlayExtent::default()
+    };
+    let counting = view(&card);
+    assert!(counting.scale.maximum > 9.0);
+    card.set_ignore_indicator_scale(true);
+    let ignoring = view(&card);
+    assert!(
+        ignoring.scale.maximum < 9.0,
+        "the far value is left out of the range"
+    );
+    assert!(
+        ignoring.scale.maximum > bare.scale.maximum,
+        "the marker still asks for its room over the highest price"
+    );
+    // A `label.new` bubble asks too, and on its own is enough.
+    card.script_extent = OverlayExtent {
+        labels: vec![ShownLabel {
+            style: crate::pine::outputs::LabelStyle::LabelDown,
+            size: crate::pine::outputs::Size::Huge,
+            yloc: crate::pine::outputs::YLocation::Price,
+        }],
+        ..OverlayExtent::default()
+    };
+    let labelled = view(&card);
+    assert!(
+        labelled.scale.maximum > bare.scale.maximum,
+        "a label keeps the room it asks for with the scale ignored"
+    );
+}
+
+#[test]
+fn ignoring_the_indicator_scale_fits_the_price_alone() {
+    use crate::pine::compiler::program::VisualOutput;
+    use crate::pine::outputs::{DISPLAY_PANE, PlotOutput, PlotStyle};
+    use crate::ui::pine::geometry::{VisibleBars, overlay_extent};
+
+    let mut card = ChartCard::default();
+    card.set_visible_candles(50);
+    let candles: Vec<Kline> = (0..50).map(|i| point(i, 1.0 + i as f64 * 0.01)).collect();
+    let plot = Rect::from_min_size(Pos2::ZERO, Vec2::new(500.0, 300.0));
+    let view = |card: &ChartCard| {
+        card.view(
+            card.framing(),
+            &candles,
+            (plot, 0.0),
+            PriceScaleMode::Regular,
+            ChartType::Candles,
+        )
+        .expect("view")
+    };
+    let bare = view(&card);
+    // An overlay script's plot sits far above the candles; a script in its own pane has a value
+    // axis of its own and never asks for a range on this one.
+    let plot_value = |value: f64| PlotOutput {
+        id: 0,
+        title: None,
+        values: vec![Some(value); 50],
+        color: 0,
+        line_width: 1,
+        style: PlotStyle::Line,
+        colors: Vec::new(),
+        display: DISPLAY_PANE,
+        hist_base: 0.0,
+        offset: 0,
+        force_overlay: false,
+    };
+    let overlay = VisualOutput {
+        overlay: true,
+        bar_count: 50,
+        plots: vec![plot_value(9.0)],
+        ..VisualOutput::default()
+    };
+    let pane = VisualOutput {
+        overlay: false,
+        bar_count: 50,
+        plots: vec![plot_value(500.0)],
+        ..VisualOutput::default()
+    };
+    let extent = overlay_extent(
+        [&overlay, &pane],
+        VisibleBars {
+            count: 50,
+            tail: 0,
+            future: 0,
+        },
+        0,
+    );
+    assert!(extent.values.contains(&9.0), "the overlay is on this scale");
+    assert!(
+        !extent.values.contains(&500.0),
+        "the pane script keeps its own"
+    );
+
+    card.script_extent = extent;
+    let with_script = view(&card);
+    assert!(
+        with_script.scale.maximum > 9.0,
+        "an overlay far from the price fits the scale"
+    );
+    card.set_ignore_indicator_scale(true);
+    let ignoring = view(&card);
+    assert_eq!(
+        (ignoring.scale.minimum, ignoring.scale.maximum),
+        (bare.scale.minimum, bare.scale.maximum),
+        "with the overlays ignored the price alone fits the scale"
+    );
+}
+
+#[test]
 fn room_for_markers_is_added_over_the_highest_price_by_its_share_of_the_plot() {
     let mut card = ChartCard::default();
     let candles: Vec<Kline> = (0..50).map(|i| point(i, 1.0 + i as f64 * 0.01)).collect();

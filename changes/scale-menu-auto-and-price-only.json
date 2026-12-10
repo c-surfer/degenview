@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "new",
+    "rank": 5,
+    "text": {
+      "en": "Right-click the price scale for two new switches: Auto follows the bars on screen again instead of holding a hand-placed range, and Ignore indicator scale keeps indicator levels from squeezing the candles by fitting the price alone.",
+      "de": "Im Kontextmenü der Preisskala gibt es zwei neue Schalter: „Auto (passt Daten an den Bildschirm an)“ folgt wieder den Balken auf dem Bildschirm, statt einen manuell gesetzten Bereich zu halten, und „Indikatorskala ignorieren“ verhindert, dass Indikatorlinien die Kerzen stauchen, indem nur der Preis skaliert wird.",
+      "es": "El menú contextual de la escala de precios tiene dos interruptores nuevos: «Auto (ajusta los datos a la pantalla)» vuelve a seguir las barras en pantalla en lugar de mantener un rango puesto a mano, e «Ignorar la escala de los indicadores» evita que los niveles de los indicadores compriman las velas al ajustar solo el precio.",
+      "ru": "В контекстном меню ценовой шкалы два новых переключателя: «Авто (диапазон подстраивается под данные)» снова подстраивает диапазон под бары на экране вместо удержания ручного, а «Игнорировать шкалу индикаторов» не даёт уровням индикаторов сжимать свечи, подгоняя диапазон только по цене.",
+      "zh": "价格轴右键菜单新增两个开关：“自动（数据适应屏幕）”让价格区间重新跟随屏幕上的数据，而不是保持手动设定的区间；“忽略指标刻度”只按价格计算区间，避免指标水平压扁蜡烛。",
+      "hi": "मूल्य स्केल के कॉन्टेक्स्ट मेन्यू में दो नए स्विच हैं: “ऑटो (डेटा स्क्रीन में फ़िट होता है)” मैन्युअल रेंज रखने के बजाय फिर से स्क्रीन के बार के अनुसार रेंज बनाता है, और “संकेतक स्केल अनदेखा करें” सिर्फ़ कीमत के अनुसार स्केल करके संकेतक स्तरों को कैंडल दबाने से रोकता है।"
+    }
+  }
+]

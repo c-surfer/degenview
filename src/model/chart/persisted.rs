@@ -34,6 +34,10 @@ pub struct PersistedChart {
     /// never inverted its scale saves the row it always did.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scale_inverted: bool,
+    /// Whether autoscale counts the price alone, leaving the overlays on the same scale out.
+    /// Written only when set, so a chart that never turned it on saves the row it always did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_indicator_scale: bool,
     pub y_zoom: f64,
     pub indicators: IndicatorConfig,
     #[serde(default)]
@@ -139,6 +143,7 @@ mod tests {
             log_scale: false,
             scale_mode: None,
             scale_inverted: false,
+            ignore_indicator_scale: false,
             y_zoom: 1.0,
             indicators: IndicatorConfig::default(),
             appearance: ChartAppearance::default(),
@@ -186,6 +191,25 @@ mod tests {
         assert!(decoded.scale_inverted);
         let restored: PersistedChart = serde_json::from_value(upright).unwrap();
         assert!(!restored.scale_inverted);
+    }
+
+    #[test]
+    fn a_price_only_scale_is_saved_only_when_set_and_an_old_row_counts_every_line() {
+        let plain = serde_json::to_value(chart()).unwrap();
+        assert!(
+            plain.get("ignore_indicator_scale").is_none(),
+            "a chart that leaves the overlays in saves the row it always did"
+        );
+        let mut saved = chart();
+        saved.ignore_indicator_scale = true;
+        let row = serde_json::to_value(&saved).unwrap();
+        assert_eq!(row["ignore_indicator_scale"], true);
+        assert_eq!(
+            serde_json::from_value::<PersistedChart>(row).unwrap(),
+            saved
+        );
+        let restored: PersistedChart = serde_json::from_value(plain).unwrap();
+        assert!(!restored.ignore_indicator_scale);
     }
 
     fn row_with(log_scale: Option<bool>, scale_mode: Option<&str>) -> PersistedChart {

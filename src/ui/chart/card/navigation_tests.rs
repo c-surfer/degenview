@@ -613,6 +613,10 @@ fn double_clicking_the_price_axis_restores_autoscale() {
         rig.frame(vec![rig.button(at, false)]);
     }
     assert!(rig.card.viewport.vertical.is_default());
+    assert!(
+        rig.card.prices_are_autoscaled(),
+        "the price-axis menu's Auto reads on after the reset"
+    );
     assert_eq!(rig.offset(), 9.0, "the time position stays");
 }
 

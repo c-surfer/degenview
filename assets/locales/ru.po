@@ -1939,6 +1939,10 @@ msgstr "Авторизован"
 msgid "Auto"
 msgstr "Авто"
 
+#: src/model/chart/context/mod.rs
+msgid "Auto (fits data to screen)"
+msgstr "Авто (диапазон подстраивается под данные)"
+
 #: src/ui/replay/bar.rs
 msgid "Auto · {interval}"
 msgstr "Авто · {interval}"
@@ -8038,6 +8042,10 @@ msgstr "Изображения загружаются на ImgBB с вашим A
 #: src/service/snapshot/providers/self_hosted.rs
 msgid "Images go to the host you enter, which you run or trust. Whoever has a link can open the image, and the host decides how long it keeps it."
 msgstr "Изображения отправляются на указанный вами хост, которым вы управляете или которому доверяете. Любой со ссылкой может открыть изображение, а срок хранения определяет хост."
+
+#: src/model/chart/context/mod.rs
+msgid "Ignore indicator scale"
+msgstr "Игнорировать шкалу индикаторов"
 
 #: src/service/snapshot/providers/imgbb.rs
 msgid "ImgBB"

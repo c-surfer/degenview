@@ -1922,6 +1922,10 @@ msgstr "Erlaubt"
 msgid "Auto"
 msgstr "Auto"
 
+#: src/model/chart/context/mod.rs
+msgid "Auto (fits data to screen)"
+msgstr "Auto (passt Daten an den Bildschirm an)"
+
 #: src/ui/replay/bar.rs
 msgid "Auto · {interval}"
 msgstr "Auto · {interval}"
@@ -8004,6 +8008,10 @@ msgstr "Bilder werden mit deinem API-Schlüssel zu ImgBB hochgeladen. Wer den Li
 #: src/service/snapshot/providers/self_hosted.rs
 msgid "Images go to the host you enter, which you run or trust. Whoever has a link can open the image, and the host decides how long it keeps it."
 msgstr "Bilder gehen an den Host, den du einträgst und den du selbst betreibst oder dem du vertraust. Wer einen Link hat, kann das Bild öffnen, und der Host entscheidet, wie lange er es behält."
+
+#: src/model/chart/context/mod.rs
+msgid "Ignore indicator scale"
+msgstr "Indikatorskala ignorieren"
 
 #: src/service/snapshot/providers/imgbb.rs
 msgid "ImgBB"

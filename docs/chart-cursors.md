@@ -212,5 +212,8 @@ cursor between sessions (ours does).
   press" was not found in any source read.
 - DegenView has no drawing groups, so there is nothing to erase together. Ctrl/Cmd+click on one
   Fibonacci level is not implemented.
-- The inverted price scale does not exist in DegenView, so no cursor handles one.
+- The price scale can be inverted (`Alt+I`, see [price scale](price-scale.md#inverted-scale)).
+  No cursor has a branch of its own for it: the crosshair, its price pill and every click go
+  through `PriceScale::y`/`price`, and a body drag negates its vertical delta
+  (`navigation::Navigation::inverted`), so an inverted chart is handled by the same paths.
 - Not driven by touch, and not seen on Windows or Linux.

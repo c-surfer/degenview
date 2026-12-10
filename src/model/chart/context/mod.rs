@@ -187,6 +187,11 @@ pub struct Facts {
     /// The chart's price-scale mode, which the price-axis menu marks.
     pub scale_mode: PriceScaleMode,
     pub scale_inverted: bool,
+    /// Whether the price axis follows the bars on screen (autoscale): TradingView's "Auto".
+    pub price_autoscaled: bool,
+    /// Whether autoscale counts the price alone, leaving out the overlays on the same scale
+    /// (TradingView's "Scale price chart only").
+    pub ignore_indicator_scale: bool,
     /// The hours the chart shows.
     pub session: SessionMode,
     /// The hours its market offers at its timeframe, empty where there is no choice.
@@ -232,6 +237,8 @@ impl Default for Facts {
             stats_open: false,
             scale_mode: PriceScaleMode::Regular,
             scale_inverted: false,
+            price_autoscaled: true,
+            ignore_indicator_scale: false,
             session: SessionMode::Regular,
             sessions: &[],
             own_sessions: &[],
@@ -285,6 +292,10 @@ pub enum Command {
     SetScaleMode(PriceScaleMode),
     /// Turn the price scale over (prices grow downward), or back.
     ToggleInvertedScale,
+    /// Follow the bars on screen with the price axis ("Auto"), or hold the range shown.
+    SetPriceAuto(bool),
+    /// Count autoscale by the price alone, leaving the overlays on the same scale out.
+    SetIgnoreIndicatorScale(bool),
     SetSession(SessionMode),
     ToggleBarCountdown,
     /// Show the stock's financials window.
@@ -1031,6 +1042,18 @@ fn template_submenu(facts: &Facts) -> Item {
 
 fn price_axis(facts: &Facts) -> Vec<Entry> {
     grouped(vec![
+        vec![
+            Item::new(
+                Command::SetPriceAuto(!facts.price_autoscaled),
+                tr!("Auto (fits data to screen)"),
+            )
+            .checked(facts.price_autoscaled),
+            Item::new(
+                Command::SetIgnoreIndicatorScale(!facts.ignore_indicator_scale),
+                tr!("Ignore indicator scale"),
+            )
+            .checked(facts.ignore_indicator_scale),
+        ],
         vec![Item::new(
             Command::ResetPriceScale,
             tr!("Reset price scale"),

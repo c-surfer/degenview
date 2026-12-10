@@ -49,6 +49,10 @@ pub(super) struct Framing<'a> {
     /// An extended-hours price, which has to fit while the newest bar is on screen: an
     /// earnings move is the one most worth seeing, and the furthest from the candles.
     pub(super) extended: Option<f64>,
+    /// Autoscale counts the price alone: the values the overlays on this scale reach are left
+    /// out of the range (their markers still ask for room, as they are still drawn).
+    /// TradingView's "Scale price chart only".
+    pub(super) ignore_indicators: bool,
 }
 
 /// Where a view's bars and prices lie on its plot, in points: what a rectangle drawn over the
@@ -273,6 +277,7 @@ impl ChartCard {
             extent: &self.script_extent,
             reserved: self.reserved_slots(),
             extended: self.shown_extended_quote().map(|extended| extended.price),
+            ignore_indicators: self.ignore_indicator_scale,
         }
     }
 
@@ -333,19 +338,26 @@ impl ChartCard {
             low = low.min(price);
             high = high.max(price);
         }
-        // So does every comparison line drawn on the chart's own scale, rebased as it will be drawn.
+        // So do the comparison lines drawn on the chart's own scale, rebased as they will be drawn.
+        // With "Scale price chart only" on, only the price counts: the overlays on this scale,
+        // compared markets and Pine scripts alike, are left out of the range and clipped instead.
+        // Their markers still ask for the room a marker needs, as they are still drawn; a script
+        // with `scale = scale.none` already has a hidden scale of its own and is never here.
         let reference = chart::price_scale::reference_from(shown[0].close);
-        if let Some((from, to)) = self
-            .overlay_frame(candles, start, end, chart_type, reference)
-            .extent()
+        if !framing.ignore_indicators
+            && let Some((from, to)) = self
+                .overlay_frame(candles, start, end, chart_type, reference)
+                .extent()
         {
             low = low.min(from);
             high = high.max(to);
         }
         // Whatever an overlay script draws has to fit too.
-        for value in &framing.extent.values {
-            low = low.min(*value);
-            high = high.max(*value);
+        if !framing.ignore_indicators {
+            for value in &framing.extent.values {
+                low = low.min(*value);
+                high = high.max(*value);
+            }
         }
         // A logarithm takes no price at or below zero. Such a view is drawn linear, the mode
         // staying chosen so the log scale comes back with the data.
@@ -507,9 +519,31 @@ impl ChartCard {
     }
 
     /// Whether the price axis follows the bars on screen (no range placed by dragging).
-    #[cfg(test)]
-    pub(crate) fn prices_are_autoscaled(&self) -> bool {
+    pub fn prices_are_autoscaled(&self) -> bool {
         self.viewport.vertical.manual.is_none()
+    }
+
+    /// Turns autoscale ("Auto") on or off from the price-axis menu. On keeps the axis stretch
+    /// (`zoom`) and follows the data again, unlike [`Self::reset_price_scale`], which returns the
+    /// stretch as well. Off holds the range drawn at the last frame in place, as a drag would:
+    /// the scale stops following the bars until Auto is turned back on.
+    pub fn set_price_auto(&mut self, on: bool) {
+        if on {
+            self.viewport.vertical.manual = None;
+            return;
+        }
+        if self.viewport.vertical.manual.is_some() {
+            return;
+        }
+        // The last frame's range is what the user sees, margins and axis stretch included: it is
+        // what a drag of the chart would have left. Before a frame is drawn there is nothing to
+        // hold, and Auto stays on.
+        if let Some(view) = &self.drawn {
+            let range = PriceRange::new(view.minimum, view.maximum);
+            if range.is_valid(view.logarithmic) {
+                self.viewport.vertical.manual = Some(range);
+            }
+        }
     }
 
     /// Places the price range as a drag of the chart would.

@@ -412,6 +412,8 @@ fn axes_get_their_own_menus_not_the_background_one() {
     assert_eq!(
         labels(&menu_price),
         [
+            "Auto (fits data to screen)",
+            "Ignore indicator scale",
             "Reset price scale",
             "Regular",
             "Percent",
@@ -420,6 +422,17 @@ fn axes_get_their_own_menus_not_the_background_one() {
             "Invert scale",
             "Countdown to bar close"
         ]
+    );
+    // Auto is on until the axis is dragged, and the chart's price counts alone only when asked.
+    assert!(
+        find(&menu_price, &Command::SetPriceAuto(false))
+            .unwrap()
+            .checked
+    );
+    assert!(
+        !find(&menu_price, &Command::SetIgnoreIndicatorScale(true))
+            .unwrap()
+            .checked
     );
     // One mode is marked, the active one, and each row sets exactly its own.
     let marked: Vec<_> = PriceScaleMode::ALL
@@ -435,6 +448,29 @@ fn axes_get_their_own_menus_not_the_background_one() {
     let mut time = context(None);
     time.target = Target::TimeAxis;
     assert_eq!(labels(&super::menu(&time, &facts)), ["Reset chart view"]);
+}
+
+#[test]
+fn the_price_axis_menu_marks_autoscale_and_the_price_only_scale() {
+    let mut price = context(None);
+    price.target = Target::PriceAxis;
+    let entry = |facts: &Facts, command: Command| {
+        find(&super::menu(&price, facts), &command)
+            .unwrap_or_else(|| panic!("{command:?} is offered"))
+            .clone()
+    };
+    let mut facts = facts();
+    // A fresh chart follows its data, and counts every line the scale carries.
+    assert!(entry(&facts, Command::SetPriceAuto(false)).checked);
+    assert!(!entry(&facts, Command::SetIgnoreIndicatorScale(true)).checked);
+    // A dragged axis holds its range: Auto is unchecked and the row asks to turn it back on.
+    facts.price_autoscaled = false;
+    assert!(entry(&facts, Command::SetPriceAuto(true)).is_enabled());
+    assert!(!entry(&facts, Command::SetPriceAuto(true)).checked);
+    facts.ignore_indicator_scale = true;
+    let ignoring = entry(&facts, Command::SetIgnoreIndicatorScale(false));
+    assert!(ignoring.checked);
+    assert!(ignoring.is_enabled());
 }
 
 #[test]
