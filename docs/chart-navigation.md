@@ -11,7 +11,7 @@ Nothing else keeps an offset, a bar count or a price range.
 | `horizontal.visible` | Bars across the plot (zoom), 20 to the larger of the bars held and the default 120, so a short series (young pool, coarse timeframe) keeps a deep market's bar width and leaves blank space on the left rather than jumping to fit. Saved as `candle_count`. |
 | `horizontal.right_offset` | Bars scrolled back from the newest, as an `f64`. Negative is empty space past the newest bar. `0` is *follow latest*. |
 | `vertical.zoom` | The price-axis drag's stretch of the *automatic* range about its centre. Saved as `y_zoom`. |
-| `vertical.manual` | A price range the user placed by dragging the chart. While set, autoscale is off. |
+| `vertical.manual` | A price range the user placed by turning Auto off. While set, autoscale is off and a drag of the body moves the range. |
 
 `canvas::visible_window(len, visible, right_offset, reserved)` turns it into the bars to draw. The
 offset is continuous, so the first and last bar may be cut by the plot's edge; `Window::lead` is
@@ -48,7 +48,7 @@ measurement](drawing-tools.md) leaves the axes and panes to be dragged.
 | --- | --- |
 | Drag the plot | Pan. Follows the pointer exactly (`PanGesture`: measured from the press, no rounding, no dead zone, no jump on release). |
 | Shift + drag, cursor in hand | On empty plot or an unselected drawing [measures](drawing-tools.md#measuring-with-shift) instead of panning; on a selected drawing [drags it held](drawing-tools.md#shift-on-lines-and-channels). |
-| … vertical part | Once the drag strays 4 pt vertically the price range goes with it and autoscale turns off; the distance already travelled counts, so the chart never lags. A drag that stays horizontal leaves autoscale on. |
+| … vertical part | While Auto is on, the price range stays the bars' and the drag changes nothing of it, as in TradingView. Once Auto is off (the price-axis menu), a drag that strays 4 pt vertically moves the manual range: the distance already travelled counts, so the chart never lags. A drag that stays horizontal leaves Auto on either way. |
 | Drag a script pane | Pans through time only: panes share the time window. |
 | Drag the price axis | Stretches the range. Autoscale stays on and `zoom` changes; on a manual range it scales that range about its centre. Never pans sideways. |
 | Drag the time axis | Stretches the bars (`visible`); the newest bar stays put. Dragging right spreads them. |
@@ -122,7 +122,7 @@ The maths is `model::chart::viewport::zoom`, over the geometry the card already 
   the view never leaves the bars.
 - **Price.** The prices at the rectangle's top and bottom come from `PriceScale::price`, the exact
   inverse of the scale in use, so a logarithmic scale gives a ratio-correct range. The range becomes
-  `vertical.manual` (autoscale off, as a vertical pan does) when it can be drawn (finite, ordered,
+  `vertical.manual` (autoscale off, as turning Auto off does) when it can be drawn (finite, ordered,
   positive on a log scale, wider than a billionth of the price); otherwise only the time axis zooms.
   Percent and Indexed scales are linear in the price and store real prices.
 
@@ -189,11 +189,13 @@ manual range that is valid for the new map. `logarithmic` in these calls is the 
 false while the view holds a price a logarithm cannot take.
 
 **Auto** is the first row of the price axis's right-click menu, and it is exactly the absence of a
-manual range: it is checked while `vertical.manual` is `None`. A vertical drag of the body places a
-range and turns it off; the Auto row, "Reset price scale" and a double-click on the price axis
-(`vertical.reset()`, which returns the stretch as well) turn it back on. A drag or wheel on the price
-axis changes only `zoom` and leaves Auto on. Persisted through `SavedViewport.price_range` with the
-chart's `y_zoom`, so a chart saved with Auto off opens holding the same range.
+manual range: it is checked while `vertical.manual` is `None`. A drag of the body does not turn it
+off: while Auto is on the range keeps following the bars, however far the pointer is dragged
+vertically. The Auto row turns it off by holding the range drawn at the last frame in place, and a
+drag of the body then moves that range. The Auto row, "Reset price scale" and a double-click on the
+price axis (`vertical.reset()`, which returns the stretch as well) turn it back on. A drag or wheel on
+the price axis changes only `zoom` and leaves Auto on. Persisted through `SavedViewport.price_range`
+with the chart's `y_zoom`, so a chart saved with Auto off opens holding the same range.
 
 **Ignore indicator scale** is the second row, and it only changes the automatic range: the scale is
 then fitted to the chart's own price (its bars, its prediction-market lines and an extended-hours
@@ -312,9 +314,10 @@ compared.
 
 **Not verified against TradingView.** TradingView's public docs do not state axis-drag direction,
 double-click behavior, right-side whitespace limits, or when autoscale turns off. These are
-inferred: dragging the body vertically turns autoscale off; dragging the price axis keeps it on
-(the app's existing behavior); the time axis stretches with the newest bar fixed; the 4 pt
-vertical lock-in. Check them against the product before calling any of them final.
+inferred: a vertical drag of the body does not turn autoscale off, which only the Auto row does, and
+then moves the range; dragging the price axis keeps it on (the app's existing behavior); the time
+axis stretches with the newest bar fixed; the 4 pt vertical lock-in. Check them against the product
+before calling any of them final.
 
 ## Not done
 

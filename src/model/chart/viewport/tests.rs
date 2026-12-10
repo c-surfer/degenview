@@ -392,26 +392,45 @@ fn range(minimum: f64, maximum: f64) -> PriceRange {
     PriceRange::new(minimum, maximum)
 }
 
+/// A view whose price range the user placed, as turning Auto off leaves it.
+fn held(minimum: f64, maximum: f64) -> VerticalViewport {
+    VerticalViewport {
+        zoom: 1.0,
+        manual: Some(range(minimum, maximum)),
+    }
+}
+
 #[test]
-fn dragging_down_shows_higher_prices() {
-    let mut vertical = VerticalViewport::default();
+fn dragging_down_shows_higher_prices_on_a_manual_range() {
+    let mut vertical = held(100.0, 200.0);
     vertical.pan(range(100.0, 200.0), 50.0, 500.0, false);
-    let shown = vertical.manual.expect("a drag switches autoscale off");
+    let shown = vertical.manual.expect("the manual range stays");
     assert!(close(shown.minimum, 110.0) && close(shown.maximum, 210.0));
     assert!(!vertical.is_auto());
 }
 
 #[test]
-fn dragging_up_shows_lower_prices() {
-    let mut vertical = VerticalViewport::default();
+fn dragging_up_shows_lower_prices_on_a_manual_range() {
+    let mut vertical = held(100.0, 200.0);
     vertical.pan(range(100.0, 200.0), -250.0, 500.0, false);
     let shown = vertical.manual.unwrap();
     assert!(close(shown.minimum, 50.0) && close(shown.maximum, 150.0));
 }
 
 #[test]
-fn a_pan_keeps_the_height_of_the_range() {
+fn a_pan_without_a_manual_range_leaves_autoscale_on() {
     let mut vertical = VerticalViewport::default();
+    vertical.pan(range(100.0, 200.0), 50.0, 500.0, false);
+    assert!(
+        vertical.is_auto(),
+        "a drag of the body does not turn Auto off"
+    );
+    assert_eq!(vertical, VerticalViewport::default(), "and moves nothing");
+}
+
+#[test]
+fn a_pan_keeps_the_height_of_the_range() {
+    let mut vertical = held(100.0, 200.0);
     vertical.pan(range(100.0, 200.0), 123.0, 400.0, false);
     let shown = vertical.manual.unwrap();
     assert!(close(shown.maximum - shown.minimum, 100.0));
@@ -419,7 +438,7 @@ fn a_pan_keeps_the_height_of_the_range() {
 
 #[test]
 fn a_logarithmic_pan_moves_by_ratio_and_never_leaves_the_positive_prices() {
-    let mut vertical = VerticalViewport::default();
+    let mut vertical = held(10.0, 1000.0);
     let origin = range(10.0, 1000.0);
     vertical.pan(origin, -500.0, 500.0, true);
     let low = vertical.manual.unwrap();
@@ -438,24 +457,31 @@ fn a_logarithmic_pan_moves_by_ratio_and_never_leaves_the_positive_prices() {
 
 #[test]
 fn an_undrawable_pan_leaves_the_range_alone() {
-    let mut vertical = VerticalViewport::default();
+    let mut vertical = held(1.0, 2.0);
     vertical.pan(range(1.0, 2.0), f32::NAN, 500.0, false);
-    assert!(vertical.is_auto());
+    assert_eq!(vertical.manual, Some(range(1.0, 2.0)));
     vertical.pan(range(1.0, 2.0), 10.0, 0.0, false);
-    assert!(vertical.is_auto());
+    assert_eq!(vertical.manual, Some(range(1.0, 2.0)), "no plot, no move");
     vertical.pan(range(f64::NAN, 2.0), 10.0, 100.0, false);
-    assert!(vertical.is_auto());
-    vertical.pan(range(-5.0, 2.0), 10.0, 100.0, true);
-    assert!(vertical.is_auto(), "a log scale has no negative prices");
+    assert_eq!(vertical.manual, Some(range(1.0, 2.0)));
+    let mut negative = held(-5.0, 2.0);
+    negative.pan(range(-5.0, 2.0), 10.0, 100.0, true);
+    assert_eq!(
+        negative.manual,
+        Some(range(-5.0, 2.0)),
+        "a log scale has no negative prices"
+    );
 }
 
 #[test]
 fn autoscale_returns_the_range_the_data_asks_for() {
-    let mut vertical = VerticalViewport::default();
-    let auto = range(100.0, 200.0);
-    assert_eq!(vertical.resolve(auto, false), auto);
-    vertical.pan(auto, 100.0, 500.0, false);
-    assert_ne!(vertical.resolve(auto, false), auto);
+    let mut vertical = held(100.0, 200.0);
+    let auto = range(500.0, 600.0);
+    assert_ne!(
+        vertical.resolve(auto, false),
+        auto,
+        "a manual range wins over the bars"
+    );
     vertical.reset();
     assert_eq!(vertical.resolve(auto, false), auto);
     assert!(vertical.is_default());
@@ -463,8 +489,7 @@ fn autoscale_returns_the_range_the_data_asks_for() {
 
 #[test]
 fn a_manual_range_does_not_follow_the_data() {
-    let mut vertical = VerticalViewport::default();
-    vertical.pan(range(100.0, 200.0), 50.0, 500.0, false);
+    let vertical = held(100.0, 200.0);
     let first = vertical.resolve(range(100.0, 200.0), false);
     let later = vertical.resolve(range(5000.0, 6000.0), false);
     assert_eq!(
@@ -591,13 +616,30 @@ fn a_horizontal_drag_leaves_autoscale_on_despite_a_shaky_hand() {
 }
 
 #[test]
-fn a_vertical_drag_takes_the_price_range_with_the_whole_distance() {
+fn a_vertical_drag_leaves_the_automatic_range_alone() {
     let mut view = ChartViewport::default();
     let mut drag = gesture(&view);
     drag.update(&mut view, (0.0, 3.0), 10.0, 400.0, 1000, false);
-    assert!(view.vertical.is_auto(), "not yet");
+    assert!(view.vertical.is_auto(), "under the engage distance");
     drag.update(&mut view, (0.0, 40.0), 10.0, 400.0, 1000, false);
-    let shown = view.vertical.manual.expect("autoscale is off");
+    assert!(
+        view.vertical.is_auto(),
+        "Auto stays on while it is on: only the menu turns it off"
+    );
+    assert_eq!(view.vertical, VerticalViewport::default(), "nothing moved");
+}
+
+#[test]
+fn a_vertical_drag_moves_a_manual_range_by_the_whole_distance() {
+    let mut view = ChartViewport {
+        vertical: held(100.0, 200.0),
+        ..ChartViewport::default()
+    };
+    let mut drag = gesture(&view);
+    drag.update(&mut view, (0.0, 3.0), 10.0, 400.0, 1000, false);
+    assert_eq!(view.vertical, held(100.0, 200.0), "not yet");
+    drag.update(&mut view, (0.0, 40.0), 10.0, 400.0, 1000, false);
+    let shown = view.vertical.manual.expect("the manual range stays");
     assert!(
         close(shown.minimum, 110.0) && close(shown.maximum, 210.0),
         "the distance before the lock-in counts: {shown:?}"
@@ -605,8 +647,20 @@ fn a_vertical_drag_takes_the_price_range_with_the_whole_distance() {
 }
 
 #[test]
-fn a_diagonal_drag_moves_both_ways_at_once() {
+fn a_diagonal_drag_moves_time_and_leaves_autoscale_on() {
     let mut view = ChartViewport::default();
+    let mut drag = gesture(&view);
+    drag.update(&mut view, (-50.0, -100.0), 10.0, 400.0, 1000, false);
+    assert!(close(view.horizontal.right_offset, -5.0));
+    assert!(view.vertical.is_auto());
+}
+
+#[test]
+fn a_diagonal_drag_moves_a_manual_range_both_ways() {
+    let mut view = ChartViewport {
+        vertical: held(100.0, 200.0),
+        ..ChartViewport::default()
+    };
     let mut drag = gesture(&view);
     drag.update(&mut view, (-50.0, -100.0), 10.0, 400.0, 1000, false);
     assert!(close(view.horizontal.right_offset, -5.0));
@@ -616,7 +670,10 @@ fn a_diagonal_drag_moves_both_ways_at_once() {
 
 #[test]
 fn dragging_back_to_the_start_returns_the_chart_where_it_was() {
-    let mut view = ChartViewport::default();
+    let mut view = ChartViewport {
+        vertical: held(100.0, 200.0),
+        ..ChartViewport::default()
+    };
     let mut drag = gesture(&view);
     drag.update(&mut view, (90.0, 60.0), 10.0, 400.0, 1000, false);
     drag.update(&mut view, (0.0, 0.0), 10.0, 400.0, 1000, false);
@@ -627,10 +684,14 @@ fn dragging_back_to_the_start_returns_the_chart_where_it_was() {
 
 #[test]
 fn a_new_drag_starts_from_the_manual_range_the_last_one_left() {
-    let mut view = ChartViewport::default();
+    let mut view = ChartViewport {
+        vertical: held(100.0, 200.0),
+        ..ChartViewport::default()
+    };
     let mut first = gesture(&view);
     first.update(&mut view, (0.0, 40.0), 10.0, 400.0, 1000, false);
     let shown = view.vertical.manual.unwrap();
+    assert!(close(shown.minimum, 110.0) && close(shown.maximum, 210.0));
     let mut second = PanGesture::begin(&view, shown);
     second.update(&mut view, (0.0, 40.0), 10.0, 400.0, 1000, false);
     let shown = view.vertical.manual.unwrap();

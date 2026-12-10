@@ -2,7 +2,9 @@
 //! chart answers its own gesture, and that moving the view never edits a drawing or the data.
 
 use super::*;
-use crate::model::chart::viewport::{DEFAULT_VISIBLE, MIN_BARS_AHEAD, MIN_VISIBLE};
+use crate::model::chart::viewport::{
+    DEFAULT_VISIBLE, MIN_BARS_AHEAD, MIN_VISIBLE, VERTICAL_ENGAGE,
+};
 use crate::model::{Anchor, Drawing, IndicatorConfig, Tool};
 use crate::service::work_queue::wait_until;
 use crate::ui::replay::overlay::{PickKind, ReplayChartFrame};
@@ -519,12 +521,42 @@ fn a_drag_has_no_dead_zone_and_no_jump_on_release() {
 }
 
 #[test]
-fn a_vertical_drag_moves_the_prices_and_turns_autoscale_off() {
+fn a_vertical_drag_leaves_the_prices_alone_while_autoscale_is_on() {
     let mut rig = Rig::new();
     let before = rig.range();
     let from = rig.in_plot();
     rig.drag(from, Vec2::new(0.0, 60.0));
-    assert!(!rig.card.viewport.vertical.is_auto());
+    assert!(
+        rig.card.viewport.vertical.is_auto(),
+        "a drag of the body does not turn Auto off, as in TradingView"
+    );
+    rig.frames(&[]);
+    let after = rig.range();
+    assert!(
+        close(after.0, before.0) && close(after.1, before.1),
+        "the automatic range follows the bars, not the pointer: {before:?} {after:?}"
+    );
+    assert!(
+        close(rig.offset(), 0.0),
+        "a straight vertical drag moves no time"
+    );
+}
+
+#[test]
+fn a_vertical_drag_moves_the_prices_once_autoscale_is_off() {
+    let mut rig = Rig::new();
+    rig.card.set_price_auto(false);
+    assert!(
+        !rig.card.prices_are_autoscaled(),
+        "the range on screen is held"
+    );
+    let before = rig.range();
+    let from = rig.in_plot();
+    rig.drag(from, Vec2::new(0.0, 60.0));
+    assert!(
+        !rig.card.viewport.vertical.is_auto(),
+        "the manual range stays"
+    );
     rig.frames(&[]);
     let after = rig.range();
     assert!(after.0 > before.0 && after.1 > before.1);
@@ -534,12 +566,14 @@ fn a_vertical_drag_moves_the_prices_and_turns_autoscale_off() {
     );
     // The range stays where it was put as more frames pass and the data does not move.
     rig.frames(&[]);
-    assert_eq!(rig.range().0, after.0);
+    assert!(close(rig.range().0, after.0));
 }
 
 #[test]
 fn on_an_inverted_scale_a_drag_still_carries_the_chart_with_the_pointer() {
     let mut rig = Rig::new();
+    // The chart carries a manual range, as Auto off leaves it.
+    rig.card.set_price_auto(false);
     rig.card.set_scale_inverted(true);
     rig.frames(&[]);
     let before = rig.range();
@@ -561,21 +595,42 @@ fn on_an_inverted_scale_a_drag_still_carries_the_chart_with_the_pointer() {
 #[test]
 fn a_horizontal_drag_leaves_autoscale_on() {
     let mut rig = Rig::new();
+    // The vertical jitter a hand puts into a horizontal drag, under VERTICAL_ENGAGE.
+    let jitter = VERTICAL_ENGAGE - 1.0;
     let from = rig.in_plot();
     rig.press(from);
-    rig.drag_to(from, from + Vec2::new(120.0, 2.0));
-    rig.release(from + Vec2::new(120.0, 2.0));
+    rig.drag_to(from, from + Vec2::new(120.0, jitter));
+    rig.release(from + Vec2::new(120.0, jitter));
     assert!(rig.card.viewport.vertical.is_auto());
     assert!(rig.offset() > 0.0);
 }
 
 #[test]
-fn a_diagonal_drag_moves_both_ways() {
+fn a_diagonal_drag_moves_time_and_leaves_autoscale_on() {
     let mut rig = Rig::new();
     let from = rig.in_plot();
     rig.drag(from, Vec2::new(-60.0, -50.0));
     assert!(rig.offset() < 0.0);
+    assert!(
+        rig.card.viewport.vertical.is_auto(),
+        "only the time moves while Auto is on"
+    );
+}
+
+#[test]
+fn a_diagonal_drag_moves_a_manual_range_both_ways() {
+    let mut rig = Rig::new();
+    rig.card.set_price_auto(false);
+    let before = rig.range();
+    let from = rig.in_plot();
+    rig.drag(from, Vec2::new(-60.0, -50.0));
+    assert!(rig.offset() < 0.0);
     assert!(!rig.card.viewport.vertical.is_auto());
+    let after = rig.range();
+    assert!(
+        after.0 < before.0 && after.1 < before.1,
+        "a drag up shows lower prices: {before:?} {after:?}"
+    );
 }
 
 #[test]

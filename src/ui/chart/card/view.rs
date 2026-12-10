@@ -525,8 +525,8 @@ impl ChartCard {
 
     /// Turns autoscale ("Auto") on or off from the price-axis menu. On keeps the axis stretch
     /// (`zoom`) and follows the data again, unlike [`Self::reset_price_scale`], which returns the
-    /// stretch as well. Off holds the range drawn at the last frame in place, as a drag would:
-    /// the scale stops following the bars until Auto is turned back on.
+    /// stretch as well. Off holds the range drawn at the last frame in place: the scale stops
+    /// following the bars until Auto is turned back on, and a drag of the body moves that range.
     pub fn set_price_auto(&mut self, on: bool) {
         if on {
             self.viewport.vertical.manual = None;
@@ -546,7 +546,7 @@ impl ChartCard {
         }
     }
 
-    /// Places the price range as a drag of the chart would.
+    /// Places the price range as turning Auto off does.
     #[cfg(test)]
     pub(crate) fn place_prices_for_test(&mut self, minimum: f64, maximum: f64) {
         self.viewport.vertical.manual = Some(crate::model::chart::viewport::PriceRange::new(

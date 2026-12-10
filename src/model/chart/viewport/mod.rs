@@ -101,8 +101,8 @@ impl PriceRange {
 pub struct VerticalViewport {
     /// The axis drag's stretch of the automatic range about its centre; `1.0` is none.
     pub zoom: f64,
-    /// The range the user placed by dragging the chart. While set, the visible bars no longer
-    /// decide the range (autoscale is off) until it is cleared.
+    /// The range the user placed by turning Auto off. While set, the visible bars no longer decide
+    /// the range (autoscale is off) until it is cleared; a drag of the body moves it.
     pub manual: Option<PriceRange>,
 }
 
@@ -146,8 +146,13 @@ impl VerticalViewport {
 
     /// Takes the chart by the body and moves it `dy` points down the plot of `height`: prices and
     /// overlays follow the pointer. `origin` is the range shown when the drag began, so a drag is
-    /// always measured from its start and never accumulates. Autoscale goes off.
+    /// always measured from its start and never accumulates. Autoscale stays on; a manual range is
+    /// moved by the whole distance, and nothing happens while there is none: Auto is turned off
+    /// only from the price-axis menu (`ChartCard::set_price_auto`), never by a drag of the body.
     pub fn pan(&mut self, origin: PriceRange, dy: f32, height: f32, logarithmic: bool) {
+        if self.manual.is_none() {
+            return;
+        }
         if height <= 0.0 {
             return;
         }
@@ -311,9 +316,9 @@ impl HorizontalViewport {
     }
 }
 
-/// How far a drag must stray vertically before it takes the price range with it, so a drag meant
-/// to scroll through time does not switch autoscale off by hand jitter. The distance already
-/// travelled counts once it does: the chart never lags the pointer.
+/// How far a drag must stray vertically before it moves a manual price range with it, so a drag
+/// meant to scroll through time does not move prices by hand jitter. The distance already travelled
+/// counts once it does: the chart never lags the pointer.
 pub const VERTICAL_ENGAGE: f32 = 4.0;
 
 /// One drag of the chart body, from the press to the release. Everything is measured from where
