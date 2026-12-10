@@ -1289,6 +1289,28 @@ mod tests {
         assert_eq!(decoded.image_url, None);
     }
 
+    #[test]
+    fn a_chart_keeps_the_candle_count_a_layout_saved() {
+        let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+        chart.chart.set_visible_candles(37);
+        let saved = chart.persisted();
+        assert_eq!(
+            saved.candle_count, 37,
+            "the count is written as it is shown"
+        );
+        // A hidden chart is restored without a fetch, which the count does not need.
+        let restored = Chart::restored(
+            PersistedChart {
+                hidden: true,
+                ..saved
+            },
+            Timeframe::HOUR_1,
+            &egui::Context::default(),
+        );
+        assert_eq!(restored.chart.visible_candles(), 37);
+        assert_eq!(restored.persisted().candle_count, 37, "and written again");
+    }
+
     /// The history a chart first loads covers days on a short timeframe and years on a long one:
     /// a replay that starts before it has the chart fetch back, or say why it cannot.
     #[test]

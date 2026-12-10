@@ -1349,17 +1349,17 @@ fn the_headers_handle_name_and_buttons_stand_on_one_line() {
 fn a_restored_candle_count_stays_a_window_a_chart_can_show() {
     let mut card = ChartCard::default();
     card.set_visible_candles(120);
+    card.set_visible_candles(0);
+    assert_eq!(
+        card.visible_candles(),
+        120,
+        "0 is nothing saved and leaves the count alone"
+    );
     card.set_visible_candles(5);
     assert_eq!(
         card.visible_candles(),
         MIN_VISIBLE,
         "a window narrower than the fewest bars is no view"
-    );
-    card.set_visible_candles(0);
-    assert_eq!(
-        card.visible_candles(),
-        MIN_VISIBLE,
-        "0 is nothing saved and leaves the count alone"
     );
     card.set_visible_candles(usize::MAX);
     assert_eq!(
@@ -1367,4 +1367,30 @@ fn a_restored_candle_count_stays_a_window_a_chart_can_show() {
         MAX_RESTORED_VISIBLE,
         "a number this app never wrote is refused"
     );
+}
+
+#[test]
+fn a_saved_y_zoom_is_clamped_to_the_stretch_a_scale_takes() {
+    let mut card = ChartCard::default();
+    let (low, high) = ZOOM_LIMITS;
+    assert_eq!(
+        (low, high),
+        (0.25, 20.0),
+        "the limits a scale is stretched by"
+    );
+    for asked in [0.0, -1.0] {
+        card.set_y_zoom(asked);
+        assert_eq!(card.y_zoom(), low, "{asked} is under the smallest");
+    }
+    card.set_y_zoom(1e9);
+    assert_eq!(
+        card.y_zoom(),
+        high,
+        "a stretch past the largest is the largest"
+    );
+    // A number that is no stretch at all is read as none.
+    for asked in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        card.set_y_zoom(asked);
+        assert_eq!(card.y_zoom(), 1.0, "{asked} is no zoom");
+    }
 }
