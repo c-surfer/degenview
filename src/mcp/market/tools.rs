@@ -10,13 +10,14 @@ use crate::mcp::chart::control::parse_timeframe;
 use crate::mcp::market::{
     MAX_EDIT_MARKETS, MAX_ENTRY_PAGE, MAX_QUOTE_MARKETS, QuoteInfo, QuotesResult,
     SearchSourceError, SymbolSearchResult, WatchlistChangeResult, WatchlistCommand,
-    WatchlistDetail, WatchlistsResult, quote_info, source_id, symbol_hit,
+    WatchlistDetail, WatchlistsResult, quote_info_with, source_id, symbol_hit,
 };
 use crate::mcp::state::ClientIdentity;
 use crate::mcp::tools::{
     Caller, DegenViewMcp, McpSource, alpaca_configured, failure, invalid, oanda_configured,
     parse_id, unexpected,
 };
+use crate::model::alert::AlertProviderHealth;
 use crate::model::mcp::Permission;
 use crate::model::watchlist::WatchlistInstrument;
 use crate::model::watchlist::quote::{Freshness, WatchlistQuote};
@@ -411,12 +412,18 @@ fn resolve_markets(refs: &[MarketRef]) -> Result<Vec<WatchlistInstrument>, CallT
     Ok(items)
 }
 
-/// A quote that will not change by waiting longer: priced, or refused with a reason.
+/// A quote that will not change by waiting longer: one with a price to report (live, stale, or a
+/// shut market's close), one the provider has no quotes for, and one its round answered without a
+/// price — an empty board, or a round that failed, whose reason is the row's own `note` or the
+/// source's health. Only a market with no row at all, which no round has answered for yet, is still
+/// worth waiting for.
 fn is_settled(quote: Option<&WatchlistQuote>) -> bool {
     quote.is_some_and(|quote| {
-        quote.freshness.is_current()
-            || quote.freshness == Freshness::Unsupported
-            || quote.note.is_some()
+        quote.last.is_some()
+            || matches!(
+                quote.freshness,
+                Freshness::Unavailable | Freshness::Unsupported
+            )
     })
 }
 
@@ -595,7 +602,7 @@ impl DegenViewMcp {
 
     #[tool(
         name = "degenview_get_quotes",
-        description = "Read the last price, 24-hour change (previous-close change for stocks) and volume of up to 50 markets, from the same live feed the app's watchlists use. A price that is not known yet is waited for up to `wait_seconds` (default 5); markets still unpriced are returned with status `unavailable` and counted in `pending`, so ask again. `status` is `live`, `stale`, `market_closed` (a stock outside US hours: the last price is the close), `unavailable` or `unsupported`; a `note` says why a provider gave nothing. Works for any market, not only ones on a chart or watchlist.",
+        description = "Read the last price, 24-hour change (previous-close change for stocks) and volume of up to 50 markets, from the same live feed the app's watchlists use. A price that is not known yet is waited for up to `wait_seconds` (default 5); markets no answer has come for yet are returned with status `unavailable` and counted in `pending`, so ask again. `status` is `live`, `stale`, `market_closed` (a stock outside US hours: the last price is the close), `unavailable` or `unsupported`; a `note` says why a provider gave nothing. Works for any market, not only ones on a chart or watchlist.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -923,12 +930,14 @@ impl DegenViewMcp {
     }
 
     /// Holds a demand on the quote feed for `markets` and waits up to `wait` for them to settle.
-    /// The demand ends when this returns or is cancelled. One entry per market, in order.
+    /// The demand ends when this returns or is cancelled. One entry per market, in order, with the
+    /// health of every source asked: read before the demand lapses, since health is reported for
+    /// markets asked for only.
     pub(in crate::mcp) async fn wait_for_quotes(
         &self,
         markets: &[InstrumentId],
         wait: Duration,
-    ) -> Result<Vec<Option<WatchlistQuote>>, CallToolResult> {
+    ) -> Result<(Vec<Option<WatchlistQuote>>, Vec<AlertProviderHealth>), CallToolResult> {
         let Some(access) = self.shared.quotes() else {
             return Err(failure(&McpError::AppUnavailable(
                 "Quotes are unavailable right now".into(),
@@ -939,6 +948,7 @@ impl DegenViewMcp {
                 "Too many quote requests are waiting; try again shortly".into(),
             )));
         };
+        let coordinator = access.coordinator.clone();
         let lease = self.shared.lease_quotes(access, markets.to_vec());
         let deadline = Instant::now() + wait;
         loop {
@@ -951,7 +961,9 @@ impl DegenViewMcp {
                 .filter(|quote| !is_settled(quote.as_ref()))
                 .count();
             if pending == 0 || Instant::now() >= deadline {
-                return Ok(held);
+                // Read while the demand still stands: health names the markets asked for.
+                let health = coordinator.provider_health();
+                return Ok((held, health));
             }
             tokio::time::sleep(QUOTE_POLL).await;
         }
@@ -965,7 +977,7 @@ impl DegenViewMcp {
         markets: Vec<InstrumentId>,
         wait: Duration,
     ) -> Result<(Vec<QuoteInfo>, usize), CallToolResult> {
-        let held = self.wait_for_quotes(&markets, wait).await?;
+        let (held, health) = self.wait_for_quotes(&markets, wait).await?;
         if !self.shared.allows(&client.id, Permission::MarketsRead) {
             return Err(failure(&McpError::PermissionDenied(
                 "This credential no longer has the required permission".into(),
@@ -975,10 +987,20 @@ impl DegenViewMcp {
             .iter()
             .filter(|quote| !is_settled(quote.as_ref()))
             .count();
+        // A row its source answered without a price carries no note on purpose: the watchlist
+        // shows a dash, not a warning a person cannot act on. Over MCP the source's own health
+        // supplies the reason, so a caller still learns why a price is not there.
+        let reason = |instrument: &InstrumentId| {
+            let listing = instrument.listing();
+            health
+                .iter()
+                .find(|health| health.source == listing.source && health.market == listing.market)
+                .and_then(|health| health.last_error.as_deref())
+        };
         let quotes = markets
             .iter()
             .zip(&held)
-            .map(|(market, quote)| quote_info(market, quote.as_ref()))
+            .map(|(market, quote)| quote_info_with(market, quote.as_ref(), reason(market)))
             .collect();
         Ok((quotes, pending))
     }
@@ -1021,9 +1043,9 @@ mod tests {
     }
 
     #[test]
-    fn only_a_price_or_a_reason_ends_the_wait() {
+    fn only_a_market_nothing_was_heard_of_stays_pending() {
+        // No row at all: no round has answered for it yet, so waiting may still bring a price.
         assert!(!is_settled(None));
-        assert!(!is_settled(Some(&WatchlistQuote::default())));
         let source = SourceQuote {
             price: 1.0,
             ..SourceQuote::default()
@@ -1034,8 +1056,11 @@ mod tests {
         assert!(is_settled(Some(
             &live.with_freshness(Freshness::MarketClosed)
         )));
-        assert!(!is_settled(Some(&live.with_freshness(Freshness::Stale))));
+        // A price that has aged is still a price to report.
+        assert!(is_settled(Some(&live.with_freshness(Freshness::Stale))));
         assert!(is_settled(Some(&WatchlistQuote::unsupported(None))));
+        // The provider answered and gave nothing: no price, no note, nothing to wait for.
+        assert!(is_settled(Some(&WatchlistQuote::default())));
         let refused = WatchlistQuote {
             note: Some("Unknown symbol".into()),
             ..WatchlistQuote::default()

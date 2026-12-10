@@ -259,8 +259,12 @@ Delete and saved-source writes require their own grants.
   `WatchlistQuoteBook` every 100 ms for up to `wait_seconds` (default 5, max 15), and releases the
   demand when the lease drops, including when the call is cancelled. The app hands the feed over
   once at startup (`McpShared::attach_quotes`); without it quotes answer `APP_UNAVAILABLE`. A quote
-  is settled when it is priced or carries a reason (`note`, `unsupported`); `pending` counts the
-  rest. Quote status and change basis are the watchlist's (`Freshness`, `ChangeBasis`): a stock
+  is settled when it carries a price (`live`, `stale`, `market_closed`) or its status is
+  `unavailable` or `unsupported`; `pending` counts only markets no round has answered for yet (no
+  row in the book). A row the provider answered without a price has no `note` of its own — a
+  watchlist shows a dash, not a warning — so `get_quotes` fills it from the source's
+  `provider_health().last_error`, or with "The provider returned no quote" when that is empty.
+  Quote status and change basis are the watchlist's (`Freshness`, `ChangeBasis`): a stock
   outside US hours reads `market_closed`, and Alpaca's change is since the previous close.
 - `get_market_candles` reads candles for any market with no chart: it calls `service::fetch_klines`
   (the same provider calls and caches a chart uses, via `McpShared::candle_fetch` so tests never

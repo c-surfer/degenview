@@ -18570,6 +18570,7 @@ msgstr ""
 msgid "The provider doesn't know this market"
 msgstr ""
 
+#: src/mcp/market/mod.rs
 #: src/service/watchlist_quotes/engine.rs
 msgid "The provider returned no quote"
 msgstr ""
