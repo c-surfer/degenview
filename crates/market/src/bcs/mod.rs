@@ -84,10 +84,10 @@ impl Bcs {
 
 static INFO: VenueInfo = VenueInfo {
     id: DataSource::Bcs,
-    // BCS answers real time, one request at a time, at ten requests a second for the account.
-    // A chart polls REST every five seconds and its forming candle comes from the socket, so a
-    // series is held ten seconds: a redraw or a second chart of the market costs no request, and
-    // the HTTP load is halved without drawing anything stale.
+    // BCS allows ten requests a second for the account; the app's budget is eight. A chart polls
+    // REST every five seconds and its forming candle comes from the socket, so a series is held
+    // ten seconds: a redraw or a second chart of the market costs no request, and the HTTP load is
+    // halved without drawing anything stale.
     caching: Caching::Always(Duration::from_secs(10)),
     pace: Some(Pace::Bcs),
 };

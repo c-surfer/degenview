@@ -37,8 +37,13 @@ const CLOSE_TOLERANCE_MS: i64 = SECOND_MS;
 /// countdown either (see [`DataSource::counts_down_bars_of`]). A source that publishes no hours
 /// counts down only while it answers that the market is trading
 /// ([`DataSource::counts_down_only_while_said_open`]).
-pub fn eligible(chart_type: ChartType, source: DataSource, symbol: &str) -> bool {
-    chart_type.is_time_based() && source.counts_down_bars_of(symbol)
+pub fn eligible(
+    chart_type: ChartType,
+    source: DataSource,
+    symbol: &str,
+    timeframe: Timeframe,
+) -> bool {
+    chart_type.is_time_based() && source.counts_down_bars_at(symbol, timeframe)
 }
 
 /// What is known of one chart at one instant.
@@ -76,7 +81,13 @@ impl Countdown {
     /// clock-cut bars, a replay, nothing loaded, data that stopped arriving, a provider whose
     /// candles are not on the grid, a market that may be shut.
     pub fn resolve(input: &CountdownInput) -> Option<Self> {
-        if !eligible(input.chart_type, input.source, input.symbol) || input.replay {
+        if !eligible(
+            input.chart_type,
+            input.source,
+            input.symbol,
+            input.timeframe,
+        ) || input.replay
+        {
             return None;
         }
         if input.source.counts_down_only_while_said_open() && !input.said_open {

@@ -223,8 +223,15 @@ fn bcs_has_its_nine_bars_and_folds_the_rest() {
         }
         assert!(DataSource::Bcs.serves(tf(text)), "{text}");
     }
-    // MOEX's sessions are not modelled, so a BCS chart counts no bars down and knows no clock.
-    assert!(!DataSource::Bcs.counts_down_bars());
+    // BCS's intraday bars close on the UTC clock; its daily and longer ones open at Moscow
+    // midnight, which the app files at 00:00 UTC, so they are kept off the countdown. Its
+    // sessions are not modelled, so it knows no clock past the data held.
+    assert!(DataSource::Bcs.counts_down_bars());
+    assert!(DataSource::Bcs.counts_down_bars_at("SBER", tf("1m")));
+    assert!(DataSource::Bcs.counts_down_bars_at("SRZ6", tf("1h")));
+    assert!(!DataSource::Bcs.counts_down_bars_at("SBER", tf("1D")));
+    assert!(!DataSource::Bcs.counts_down_bars_at("SBER", tf("1W")));
+    assert!(DataSource::Bcs.counts_down_only_while_said_open());
     assert_eq!(DataSource::Bcs.bar_clock("SBER"), None);
 }
 

@@ -223,13 +223,13 @@ mod tests {
             [DataSource::Bcs, DataSource::Binance],
             "the feed in use is the row kept"
         );
-        // Two contracts that differ only in case are two markets on BCS.
+        // A BCS contract typed in another case is the same market: `SiZ6` is how the venue lists it.
         let mut contracts = vec![
             recent(DataSource::Bcs, "SIZ6"),
             recent(DataSource::Bcs, "SiZ6"),
         ];
         drop_duplicates(&mut contracts, DataSource::Bcs);
-        assert_eq!(contracts.len(), 2);
+        assert_eq!(contracts.len(), 1);
         // Recording one drops the same market under the other feed's name.
         let mut recents = vec![
             recent(DataSource::Moex, "SBER"),

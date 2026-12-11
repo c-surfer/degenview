@@ -78,6 +78,10 @@ pub(super) fn notice_for(
     };
     blocked
         .map(|page| page.credentials_notice(true))
+        .or_else(|| {
+            (scope == Scope::Futures && !service::keychain::api_keys::bcs_configured_looked_up())
+                .then(|| SettingsPage::Bcs.forts_notice())
+        })
         .or_else(|| missing(true))
         .or_else(|| missing(false))
         .or_else(|| {
@@ -130,8 +134,8 @@ impl SettingsPage {
             Self::Alpaca => api_keys::alpaca_credentials().is_some(),
             Self::Oanda => api_keys::oanda_credentials().is_some(),
             Self::Tiingo => api_keys::tiingo_api_key().is_some(),
-            // The item's attributes only: asking never prompts, and the store keeps the answer.
-            Self::Bcs => api_keys::bcs_configured(),
+            // What the app already knows, without a Keychain read in a frame.
+            Self::Bcs => api_keys::bcs_configured_looked_up(),
         }
     }
 
@@ -144,6 +148,16 @@ impl SettingsPage {
             Self::Alpaca => Some(tr!("Stocks could not be searched")),
             Self::Oanda | Self::Tiingo | Self::Bcs => None,
         }
+    }
+
+    /// The card under the Futures tab while no BCS token is saved: MOEX ISS lists no FORTS
+    /// contracts, so there is nothing to fall back to and the empty tab must say why.
+    pub(super) fn forts_notice(self) -> Notice {
+        Notice::missing_key(
+            tr!("Set up BCS to chart FORTS futures"),
+            tr!("Add your BCS Trade API token to chart Moscow Exchange futures.").to_owned(),
+            self,
+        )
     }
 
     pub(super) fn credentials_notice(self, for_pick: bool) -> Notice {

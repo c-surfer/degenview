@@ -9,15 +9,22 @@ use super::SymbolGrammar;
 pub struct Grammar;
 
 impl SymbolGrammar for Grammar {
-    /// A FORTS code keeps its case (`SiZ6`, `EuZ6`); anything else is a MOEX ticker and is written
-    /// in capitals (`sber`, `Sber` → `SBER`). A code is recognized by its shape: a capital, a
-    /// lowercase, then nothing lowercase — `SiZ6` fits, `Sber` does not.
+    /// A FORTS code is filed as the venue writes it (`SiZ6`, `EuZ6`, `SuZ6`) whatever case was
+    /// typed; anything else is a MOEX ticker and is written in capitals (`sber` → `SBER`).
     fn id(&self, symbol: &str) -> String {
-        if keeps_its_case(symbol) {
-            symbol.to_owned()
-        } else {
-            symbol.to_uppercase()
+        let upper = symbol.to_uppercase();
+        // The exchange spells three FORTS roots with a lowercase second letter; the live catalog
+        // lists exactly `Eu`, `Si` and `Su`, and their contracts end in a month letter and a year
+        // digit. `siz6`, `SIZ6` and `SiZ6` are one contract.
+        for root in ["Eu", "Si", "Su"] {
+            let capitals = root.to_uppercase();
+            if let Some(rest) = upper.strip_prefix(&capitals)
+                && is_contract_end(rest)
+            {
+                return format!("{root}{rest}");
+            }
         }
+        upper
     }
 
     /// `SiZ6` and `SIZ6` are two contracts on BCS, so nothing is filed together by case.
@@ -42,15 +49,14 @@ impl SymbolGrammar for Grammar {
     }
 }
 
-/// Whether `symbol` is a FORTS code the venue spells in mixed case: a capital, a lowercase and no
-/// other lowercase letter (`SiZ6`, `EuZ6`). Every other ticker is a MOEX one, filed in capitals.
-fn keeps_its_case(symbol: &str) -> bool {
+/// Whether `rest` is a FORTS contract's month letter and year digit (`Z6`), the part after the
+/// ticker's root (`Si` + `Z6`).
+fn is_contract_end(rest: &str) -> bool {
+    let mut bytes = rest.bytes();
     matches!(
-        symbol.as_bytes(),
-        [first, second, rest @ ..]
-            if first.is_ascii_uppercase()
-                && second.is_ascii_lowercase()
-                && rest.iter().all(|byte| !byte.is_ascii_lowercase())
+        (bytes.next(), bytes.next(), bytes.next()),
+        (Some(month), Some(year), None)
+            if b"FGHJKMNQUVXZ".contains(&month) && year.is_ascii_digit()
     )
 }
 
@@ -68,7 +74,11 @@ mod tests {
         // A live contract is spelled `SiZ6`: the lowercase stays.
         assert_eq!(Grammar.id("SiZ6"), "SiZ6");
         assert_eq!(Grammar.id("EuZ6"), "EuZ6");
-        assert_ne!(Grammar.id("SiZ6"), Grammar.id("SIZ6"));
+        // Any case typed is filed as the venue's own spelling, never as `SIZ6`.
+        assert_eq!(Grammar.id("SIZ6"), "SiZ6");
+        assert_eq!(Grammar.id("siz6"), "SiZ6");
+        assert_eq!(Grammar.id("SuZ6"), "SuZ6");
+        assert_eq!(Grammar.id("suz6"), "SuZ6");
         // `BRZ6` is already written as the venue writes it.
         assert_eq!(Grammar.id("BRZ6"), "BRZ6");
         // A digit-led contract has no case to keep and is left as it is.

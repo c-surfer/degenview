@@ -25762,15 +25762,6 @@ msgstr "Тикеры БКС пишутся как SBER или SiZ6."
 msgid "Chart MOEX markets in real time with your BCS token."
 msgstr "Рынки Мосбиржи в реальном времени по токену БКС."
 
-#: src/ui/settings/window.rs
-msgid ""
-"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
-"Without a token the Russian market comes from MOEX ISS, fifteen minutes "
-"late."
-msgstr ""
-"Акции Мосбиржи и фьючерсы FORTS в реальном времени через BCS Trade API. "
-"Без токена рынок РФ идёт из MOEX ISS с задержкой 15 минут."
-
 #: src/ui/setup/words.rs
 msgid "Connect BCS Trade API"
 msgstr "Подключить BCS Trade API"
@@ -25786,16 +25777,6 @@ msgid ""
 msgstr ""
 "В личном кабинете откройте Профиль → Счета и тарифы → счёт → Токены API и "
 "выпустите токен с правом trade-api-read."
-
-#: src/ui/setup/words.rs
-msgid ""
-"MOEX shares and FORTS futures come from BCS in real time once its token is "
-"saved. Without one the same markets come from MOEX ISS, fifteen minutes "
-"late."
-msgstr ""
-"Акции Мосбиржи и фьючерсы FORTS идут из БКС в реальном времени после "
-"сохранения токена. Без него те же рынки идут из MOEX ISS с задержкой 15 "
-"минут."
 
 #: src/ui/setup/words.rs
 msgid "MOEX shares and FORTS futures in real time"
@@ -25831,18 +25812,6 @@ msgstr "Настройте БКС, чтобы получать рынки Мос
 msgid "The public MOEX ISS feed stays the fallback without a token"
 msgstr "Без токена остаётся публичная лента MOEX ISS"
 
-#: src/ui/settings/api_keys.rs
-msgid ""
-"With a token, quotes and candles of MOEX shares and FORTS futures come "
-"from BCS in real time, and MOEX ISS is not asked for them. Without a token "
-"the same markets come from MOEX ISS, fifteen minutes late. Indices stay on "
-"MOEX ISS. DegenView does not trade or count commissions."
-msgstr ""
-"С токеном котировки и свечи акций Мосбиржи и фьючерсов FORTS идут из БКС в "
-"реальном времени, а MOEX ISS для них не опрашивается. Без токена те же "
-"рынки идут из MOEX ISS с задержкой 15 минут. Индексы остаются на MOEX ISS. "
-"DegenView не торгует и не считает комиссии."
-
 #~ msgid "Chart grid"
 #~ msgstr "Сетка графиков"
 
@@ -25858,3 +25827,44 @@ msgstr ""
 #~ msgstr[0] "Удалить {count} график?"
 #~ msgstr[1] "Удалить {count} графика?"
 #~ msgstr[2] "Удалить {count} графиков?"
+
+#: src/ui/settings/window.rs
+msgid ""
+"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
+"Without a token shares come from MOEX ISS, fifteen minutes late; futures "
+"need a BCS token."
+msgstr ""
+"Акции Мосбиржи и фьючерсы FORTS в реальном времени через BCS Trade API. "
+"Без токена акции идут из MOEX ISS с задержкой 15 минут, а для фьючерсов "
+"нужен токен БКС."
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"With a token, quotes and candles of MOEX shares and FORTS futures come "
+"from BCS in real time, and MOEX ISS is not asked for them. Without a token "
+"shares come from MOEX ISS, fifteen minutes late, and futures are not "
+"available. Indices stay on MOEX ISS. DegenView does not trade or count "
+"commissions."
+msgstr ""
+"С токеном котировки и свечи акций Мосбиржи и фьючерсов FORTS идут из БКС в "
+"реальном времени, а MOEX ISS для них не опрашивается. Без токена акции "
+"идут из MOEX ISS с задержкой 15 минут, а фьючерсы недоступны. Индексы "
+"остаются на MOEX ISS. DegenView не торгует и не считает комиссии."
+
+#: src/ui/setup/words.rs
+msgid ""
+"MOEX shares come from BCS in real time once its token is saved. Without "
+"one they come from MOEX ISS, fifteen minutes late; FORTS futures need the "
+"token."
+msgstr ""
+"Акции Мосбиржи идут из БКС в реальном времени после сохранения токена. Без "
+"него они идут из MOEX ISS с задержкой 15 минут; для фьючерсов FORTS нужен "
+"токен."
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart FORTS futures"
+msgstr "Настройте БКС для графиков фьючерсов FORTS"
+
+#: src/service/provider_message.rs
+msgid "Add your BCS Trade API token to chart Moscow Exchange futures."
+msgstr "Добавьте токен BCS Trade API, чтобы строить графики фьючерсов Мосбиржи."

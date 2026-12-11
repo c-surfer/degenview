@@ -290,7 +290,12 @@ fn price_based_types_have_no_countdown_and_heikin_ashi_has() {
             "{chart_type:?}"
         );
         assert_eq!(
-            eligible(chart_type, DataSource::Binance, "BTCUSDT"),
+            eligible(
+                chart_type,
+                DataSource::Binance,
+                "BTCUSDT",
+                Timeframe::MINUTE_1
+            ),
             chart_type.is_time_based()
         );
     }
@@ -318,6 +323,7 @@ fn only_sources_with_utc_candles_count_down() {
             DataSource::Bitstamp,
             DataSource::Hyperliquid,
             DataSource::DexScreener,
+            DataSource::Bcs,
             DataSource::Oanda,
             DataSource::Biquote,
         ]
@@ -393,11 +399,36 @@ fn yahoo_remaining(symbol: &str, timeframe: Timeframe, market_ms: i64) -> Option
 #[test]
 fn a_yahoo_future_and_pair_count_down_but_a_stock_does_not() {
     let candles = ChartType::Candles;
-    assert!(eligible(candles, DataSource::Yahoo, "GC=F"));
-    assert!(eligible(candles, DataSource::Yahoo, "EURUSD=X"));
-    assert!(!eligible(candles, DataSource::Yahoo, "AAPL"));
-    assert!(!eligible(candles, DataSource::Yahoo, "^GSPC"));
-    assert!(!eligible(ChartType::Renko, DataSource::Yahoo, "GC=F"));
+    assert!(eligible(
+        candles,
+        DataSource::Yahoo,
+        "GC=F",
+        Timeframe::HOUR_1
+    ));
+    assert!(eligible(
+        candles,
+        DataSource::Yahoo,
+        "EURUSD=X",
+        Timeframe::HOUR_1
+    ));
+    assert!(!eligible(
+        candles,
+        DataSource::Yahoo,
+        "AAPL",
+        Timeframe::HOUR_1
+    ));
+    assert!(!eligible(
+        candles,
+        DataSource::Yahoo,
+        "^GSPC",
+        Timeframe::HOUR_1
+    ));
+    assert!(!eligible(
+        ChartType::Renko,
+        DataSource::Yahoo,
+        "GC=F",
+        Timeframe::HOUR_1
+    ));
 }
 
 #[test]
@@ -524,4 +555,28 @@ fn a_bar_that_trades_on_after_a_pause_counts_down_to_its_own_end() {
         yahoo_remaining("ZC=F", three_hours, early),
         Some(utc(2026, 1, 14, 16, 0, 0) - early)
     );
+}
+
+#[test]
+fn a_bcs_chart_counts_down_intraday_but_not_on_daily_bars() {
+    let now = utc(2026, 12, 11, 8, 0, 30);
+    let minute = Timeframe::MINUTE_5;
+    let newest = candle(minute, now);
+    let mut data = input(minute, Some(&newest), now);
+    data.source = DataSource::Bcs;
+    data.symbol = "SBER";
+    data.said_open = true;
+    assert!(Countdown::resolve(&data).is_some());
+    // Its sessions are not modelled: the provider's own answer is what opens the countdown.
+    data.said_open = false;
+    assert_eq!(Countdown::resolve(&data), None);
+
+    // A daily bar opens at Moscow midnight, which the app files at 00:00 UTC: no countdown.
+    let day = Timeframe::DAY_1;
+    let newest = candle(day, now);
+    let mut data = input(day, Some(&newest), now);
+    data.source = DataSource::Bcs;
+    data.symbol = "SBER";
+    data.said_open = true;
+    assert_eq!(Countdown::resolve(&data), None);
 }

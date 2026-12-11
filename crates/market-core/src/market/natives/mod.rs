@@ -730,10 +730,25 @@ impl DataSource {
         // MOEX trades morning and evening sessions and weekend ones, and ISS answers bars on the
         // days its holidays would otherwise shut: no session grid and no holiday calendar is
         // modelled here, so a countdown would run through a closed market. As a stock's does.
-        // BCS carries the same markets and the same unknowable sessions.
-        !matches!(self, Self::Moex | Self::Bcs)
-            && !self.natives().is_empty()
-            && self.grid() == Grid::Utc
+        // BCS's intraday bars are on the UTC grid; its daily and longer ones are stamped at
+        // Moscow midnight, which [`Self::counts_down_bars_at`] keeps off the countdown.
+        !matches!(self, Self::Moex) && !self.natives().is_empty() && self.grid() == Grid::Utc
+    }
+
+    /// [`Self::counts_down_bars`] for a chart of `timeframe`: BCS's daily, weekly and monthly
+    /// bars open at Moscow midnight and are filed at 00:00 UTC, so a countdown would name an hour
+    /// three hours late; its seconds, minutes and hours close on the UTC clock like any other.
+    pub fn counts_down_bars_at(self, symbol: &str, timeframe: Timeframe) -> bool {
+        if !self.counts_down_bars_of(symbol) {
+            return false;
+        }
+        if self == Self::Bcs {
+            return !matches!(
+                timeframe.unit(),
+                TimeUnit::Day | TimeUnit::Week | TimeUnit::Month
+            );
+        }
+        true
     }
 
     /// Whether the bars of the market `symbol` names close on a clock a countdown can follow: the
@@ -769,9 +784,11 @@ impl DataSource {
 
     /// Whether a countdown needs the provider to answer that the market is trading: biquote
     /// publishes no hours, and shuts its currencies, indices, shares and some of its tokens at
-    /// times neither the clock nor its candles tell (a bar's bucket outlasts the shut).
+    /// times neither the clock nor its candles tell (a bar's bucket outlasts the shut). BCS
+    /// quotes carry the exchange's trading status, and its sessions are not modelled, so its
+    /// countdown waits for that answer too.
     pub fn counts_down_only_while_said_open(self) -> bool {
-        self == Self::Biquote
+        matches!(self, Self::Biquote | Self::Bcs)
     }
 
     /// How `timeframe` is made from the source's own candles; `None` for a source that has none

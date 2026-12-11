@@ -24551,13 +24551,6 @@ msgstr "BCS 代码的写法如 SBER 或 SiZ6。"
 msgid "Chart MOEX markets in real time with your BCS token."
 msgstr "用 BCS 令牌实时查看 MOEX 市场"
 
-#: src/ui/settings/window.rs
-msgid ""
-"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
-"Without a token the Russian market comes from MOEX ISS, fifteen minutes "
-"late."
-msgstr "通过 BCS Trade API 实时查看 MOEX 股票和 FORTS 期货。没有令牌时，俄罗斯市场数据来自 MOEX ISS，延迟 15 分钟。"
-
 #: src/ui/setup/words.rs
 msgid "Connect BCS Trade API"
 msgstr "连接 BCS Trade API"
@@ -24571,13 +24564,6 @@ msgid ""
 "In your account, open Profile → Accounts and tariffs → the account → API "
 "tokens and issue a token with the trade-api-read scope."
 msgstr "在账户中依次打开 个人资料 → 账户与资费 → 账户 → API 令牌，签发一个具有 trade-api-read 权限的令牌。"
-
-#: src/ui/setup/words.rs
-msgid ""
-"MOEX shares and FORTS futures come from BCS in real time once its token is "
-"saved. Without one the same markets come from MOEX ISS, fifteen minutes "
-"late."
-msgstr "保存令牌后，MOEX 股票和 FORTS 期货将实时来自 BCS。没有令牌时，同样的市场数据来自 MOEX ISS，延迟 15 分钟。"
 
 #: src/ui/setup/words.rs
 msgid "MOEX shares and FORTS futures in real time"
@@ -24611,17 +24597,6 @@ msgstr "配置 BCS 以查看 MOEX 市场图表"
 msgid "The public MOEX ISS feed stays the fallback without a token"
 msgstr "没有令牌时仍使用 MOEX ISS 公开数据源"
 
-#: src/ui/settings/api_keys.rs
-msgid ""
-"With a token, quotes and candles of MOEX shares and FORTS futures come "
-"from BCS in real time, and MOEX ISS is not asked for them. Without a token "
-"the same markets come from MOEX ISS, fifteen minutes late. Indices stay on "
-"MOEX ISS. DegenView does not trade or count commissions."
-msgstr ""
-"使用令牌后，MOEX 股票和 FORTS 期货的报价与 K 线实时来自 BCS，不再向 MOEX ISS "
-"请求这些数据。没有令牌时，同样的市场数据来自 MOEX ISS，延迟 15 分钟。指数仍来自 MOEX ISS。DegenView "
-"不进行交易，也不计算佣金。"
-
 #~ msgid "Chart grid"
 #~ msgstr "图表网格"
 
@@ -24633,3 +24608,38 @@ msgstr ""
 #~ msgid "Remove {count} chart?"
 #~ msgid_plural "Remove {count} charts?"
 #~ msgstr[0] "移除 {count} 个图表？"
+
+#: src/ui/settings/window.rs
+msgid ""
+"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
+"Without a token shares come from MOEX ISS, fifteen minutes late; futures "
+"need a BCS token."
+msgstr ""
+"通过 BCS Trade API 实时查看 MOEX 股票和 FORTS 期货。没有令牌时，股票数据来自 MOEX ISS，延迟 15 "
+"分钟；期货需要 BCS 令牌。"
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"With a token, quotes and candles of MOEX shares and FORTS futures come "
+"from BCS in real time, and MOEX ISS is not asked for them. Without a token "
+"shares come from MOEX ISS, fifteen minutes late, and futures are not "
+"available. Indices stay on MOEX ISS. DegenView does not trade or count "
+"commissions."
+msgstr ""
+"使用令牌后，MOEX 股票和 FORTS 期货的报价与 K 线实时来自 BCS，不再向 MOEX ISS 请求这些数据。没有令牌时，股票数据来自 "
+"MOEX ISS，延迟 15 分钟，期货不可用。指数仍来自 MOEX ISS。DegenView 不进行交易，也不计算佣金。"
+
+#: src/ui/setup/words.rs
+msgid ""
+"MOEX shares come from BCS in real time once its token is saved. Without "
+"one they come from MOEX ISS, fifteen minutes late; FORTS futures need the "
+"token."
+msgstr "保存令牌后，MOEX 股票数据将实时来自 BCS。没有令牌时，数据来自 MOEX ISS，延迟 15 分钟；FORTS 期货需要令牌。"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart FORTS futures"
+msgstr "配置 BCS 以查看 FORTS 期货图表"
+
+#: src/service/provider_message.rs
+msgid "Add your BCS Trade API token to chart Moscow Exchange futures."
+msgstr "添加 BCS Trade API 令牌，即可查看莫斯科交易所期货图表。"

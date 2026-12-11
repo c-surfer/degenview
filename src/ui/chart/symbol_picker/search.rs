@@ -142,6 +142,11 @@ impl Scope {
     }
 
     pub fn includes(self, source: DataSource) -> bool {
+        self.includes_with(source, api_keys::ru_source_looked_up())
+    }
+
+    /// [`Self::includes`] for a caller that already knows which Russian feed is in use.
+    pub fn includes_with(self, source: DataSource, russian: DataSource) -> bool {
         // biquote lists every kind of market but futures; [`Self::shows`] sorts them.
         if source == DataSource::Biquote {
             return !matches!(
@@ -150,9 +155,7 @@ impl Scope {
             );
         }
         // The Russian exchange is MOEX ISS or BCS, never both: the saved BCS token is what turns
-        // real time on, and there is no separate switch (see `api_keys::ru_source`). A frame asks
-        // what the app already knows, so a filter never reads the Keychain.
-        let russian = api_keys::ru_source_looked_up();
+        // real time on, and there is no separate switch (see `api_keys::ru_source`).
         match self {
             // BCS is listed under All only while its token is saved; MOEX's rows are hidden there
             // by [`Self::shows`] once it is.
@@ -228,11 +231,9 @@ impl Scope {
             // One Russian exchange, one list: BCS's rows are the same MOEX tickers, published
             // in real time, so the fifteen-minute MOEX row gives way once its token is saved.
             // A MOEX index has no BCS twin and stays.
-            Self::All => {
-                !(result.source == DataSource::Moex
-                    && api_keys::ru_source_looked_up() == DataSource::Bcs
-                    && !result.source.is_index(&result.full_symbol))
-            }
+            // One list: which of the two Russian feeds is asked is decided by `listing`, so a
+            // MOEX row that arrives (an index, or a market named MOEX: whole) is listed here.
+            Self::All => true,
             Self::Stocks => {
                 let us_share = result.source.is_stock(&result.full_symbol) && !result.etf;
                 // MOEX's shares and funds are not US stocks (`DataSource::is_stock`), but they
@@ -560,6 +561,36 @@ impl Backend {
     };
 }
 
+/// The providers `scope` searches: the one feed for Russian markets (see
+/// [`api_keys::ru_source_looked_up`]), and MOEX still when the query names one of its indices or
+/// `MOEX:` was typed whole — BCS lists no indices, and the ISS feed is the only one for them.
+pub(super) fn sources_for(
+    scope: Scope,
+    venue: Option<DataSource>,
+    query: &str,
+    russian: DataSource,
+) -> Vec<DataSource> {
+    let names_index = DataSource::Moex.index(&query.to_uppercase()).is_some();
+    let keep_moex = venue == Some(DataSource::Moex) || names_index;
+    PROVIDERS
+        .into_iter()
+        .chain(PREDICTION_PROVIDERS)
+        .filter(|source| {
+            scope.includes_with(*source, russian) && venue.is_none_or(|only| only == *source)
+        })
+        .filter(|source| {
+            if scope != Scope::All || russian != DataSource::Bcs {
+                return true;
+            }
+            match *source {
+                DataSource::Moex => keep_moex,
+                DataSource::Bcs => !names_index || venue == Some(DataSource::Bcs),
+                _ => true,
+            }
+        })
+        .collect()
+}
+
 /// The provider searches under way and finished.
 pub struct SymbolSearch {
     answers: HashMap<(String, DataSource), Answer>,
@@ -619,11 +650,7 @@ impl SymbolSearch {
         });
         let key_of = |source| lookup.query_for(source).trim().to_lowercase();
         let venue = lookup.venue;
-        let sources: Vec<DataSource> = PROVIDERS
-            .into_iter()
-            .chain(PREDICTION_PROVIDERS)
-            .filter(|source| scope.includes(*source) && venue.is_none_or(|only| only == *source))
-            .collect();
+        let sources = sources_for(scope, venue, &lookup.query, api_keys::ru_source_looked_up());
         if lookup.is_empty() || lookup.formula.is_some() {
             // A formula is read from the box, so no provider is asked about it.
             return Listing {

@@ -240,6 +240,16 @@ impl Engine {
         self.supplies[&listing]
     }
 
+    /// Looks again at how every listing's prices are had. A key saved while the app runs (BCS's)
+    /// turns a polled source into a streamed one, and its removal turns it back; the supplies are
+    /// read once when the engine is made, so a round asks again instead of keeping the first answer
+    /// for as long as the app lives.
+    pub fn refresh_supplies(&mut self, provider: &dyn QuoteProvider) {
+        for (listing, supply) in &mut self.supplies {
+            *supply = provider.supply(*listing);
+        }
+    }
+
     pub fn poll_interval_ms(&self) -> i64 {
         self.config.poll_interval_ms
     }
@@ -1384,6 +1394,7 @@ mod tests {
     /// Answers from a table and records every call. What a source can do, and how many markets
     /// its calls carry, are those of the real venues built on fake ports.
     struct FakeProvider {
+        rig: Rig,
         venues: Venues,
         prices: Mutex<HashMap<String, f64>>,
         reject: Mutex<HashSet<String>>,
@@ -1412,8 +1423,11 @@ mod tests {
 
     impl FakeProvider {
         fn new() -> Self {
+            let rig = Rig::new();
+            let venues = Venues::new(&rig.context());
             Self {
-                venues: Venues::new(&Rig::new().context()),
+                rig,
+                venues,
                 prices: Mutex::default(),
                 reject: Mutex::default(),
                 failure: Mutex::default(),
@@ -1599,6 +1613,22 @@ mod tests {
     }
 
     const T0: i64 = 1_700_000_000_000;
+
+    #[test]
+    fn a_key_saved_while_running_turns_polling_into_streaming() {
+        let (engine, _book, provider) = setup();
+        let listing = Listing::spot(DataSource::Bcs);
+        assert_eq!(provider.supply(listing), Supply::Polled);
+        assert_eq!(lock(&engine).supply(listing), Supply::Polled);
+
+        provider.rig.credentials.save_bcs("access");
+        lock(&engine).refresh_supplies(provider.as_ref());
+        assert_eq!(lock(&engine).supply(listing), Supply::Streamed);
+
+        provider.rig.credentials.forget_bcs();
+        lock(&engine).refresh_supplies(provider.as_ref());
+        assert_eq!(lock(&engine).supply(listing), Supply::Polled);
+    }
 
     #[test]
     fn formulas_are_asked_outside_the_round_and_fail_alone() {

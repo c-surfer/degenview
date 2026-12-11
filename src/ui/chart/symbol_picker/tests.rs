@@ -2454,3 +2454,22 @@ fn a_picker_open_in_another_window_does_not_hold_this_ones_scroll() {
         "the list stopped short of {last}"
     );
 }
+
+#[test]
+fn one_russian_feed_is_asked_and_moex_stays_for_indices_or_an_explicit_prefix() {
+    use super::search::sources_for;
+    let asks = |scope, venue, query, russian| sources_for(scope, venue, query, russian);
+    // With BCS on, a plain ticker asks BCS alone: no ISS request is made for a market it hides.
+    let all = asks(Scope::All, None, "SBER", DataSource::Bcs);
+    assert!(all.contains(&DataSource::Bcs));
+    assert!(!all.contains(&DataSource::Moex));
+    // A MOEX index has no BCS twin, so the query still reaches the ISS.
+    let index = asks(Scope::All, None, "IMOEX", DataSource::Bcs);
+    assert!(index.contains(&DataSource::Moex) && !index.contains(&DataSource::Bcs));
+    // Typing MOEX: whole is an explicit choice of the fifteen-minute feed.
+    let moex = asks(Scope::All, Some(DataSource::Moex), "SBER", DataSource::Bcs);
+    assert!(moex.contains(&DataSource::Moex) && !moex.contains(&DataSource::Bcs));
+    // Without a token, MOEX is the feed and BCS is not asked at all.
+    let offline = asks(Scope::All, None, "SBER", DataSource::Moex);
+    assert!(offline.contains(&DataSource::Moex) && !offline.contains(&DataSource::Bcs));
+}

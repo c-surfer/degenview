@@ -101,7 +101,7 @@ pub fn why(step: StepKey) -> &'static str {
             "Tiingo's free plan covers forex pairs, metals and index CFDs. DegenView keeps the history it downloads on this computer, so it stays within the plan's limits."
         ),
         StepKey::Bcs => tr!(
-            "MOEX shares and FORTS futures come from BCS in real time once its token is saved. Without one the same markets come from MOEX ISS, fifteen minutes late."
+            "MOEX shares come from BCS in real time once its token is saved. Without one they come from MOEX ISS, fifteen minutes late; FORTS futures need the token."
         ),
         StepKey::CoinMarketCap => tr!(
             "Sentiment charts such as Fear and Greed and Altcoin Season come from CoinMarketCap. They work without a key; a free one raises the request limits."

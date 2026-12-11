@@ -127,17 +127,20 @@ fn run(
 ) {
     let (sender, receiver): (_, Receiver<StreamTick>) = mpsc::channel();
     let mut sockets: HashMap<DataSource, QuoteSocket> = HashMap::new();
-    let streamed: Vec<(DataSource, &dyn QuoteStream)> = venues()
-        .filter_map(|venue| Some((venue.info().id, venue.quote_stream()?)))
-        .collect();
     let mut last_round = i64::MIN / 2;
     let mut seen_revision = book.revision();
 
     while !shutdown.load(Ordering::Acquire) {
         std::thread::sleep(TICK);
         let now = now_ms();
+        // A token saved while the app runs turns BCS from polled to streamed; a removed one turns
+        // it back. The venues are cheap to ask (a saved-key flag), so each tick looks again.
+        let streamed: Vec<(DataSource, &dyn QuoteStream)> = venues()
+            .filter_map(|venue| Some((venue.info().id, venue.quote_stream()?)))
+            .collect();
         let (streams, interval, active, renew) = {
             let mut guard = lock(engine);
+            guard.refresh_supplies(provider.as_ref());
             guard.expire_leases(now);
             guard.set_daily_change(crate::model::watchlist::daily_change::active(), now);
             (
@@ -154,6 +157,10 @@ fn run(
             // A sidebar that is on screen answers by drawing; one that is not lapses.
             repaint();
         }
+
+        // A source that no longer streams (its key was removed) loses its socket.
+        let streaming: Vec<DataSource> = streams.iter().map(|(source, _, _)| *source).collect();
+        sockets.retain(|source, _| streaming.contains(source));
 
         // One socket per streamed source, for every product any visible sidebar shows of it.
         for (source, stream, products) in streams {

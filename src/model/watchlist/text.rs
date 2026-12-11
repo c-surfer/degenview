@@ -939,8 +939,8 @@ mod tests {
                 ("BCS", "SBER"),
                 ("BCS", "SiZ6"),
                 ("BCS", "IMOEX"),
-                // A FORTS code keeps its case: this is another contract, not `SiZ6`.
-                ("BCS", "SIZ6"),
+                // Every case typed is filed as the venue's spelling: one contract, not `SIZ6`.
+                ("BCS", "SiZ6"),
                 ("BCS", "GAZP_1"),
             ]
             .map(|(source, symbol)| (source.to_owned(), symbol.to_owned()))

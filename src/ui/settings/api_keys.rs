@@ -695,7 +695,7 @@ fn realtime_notice(ui: &mut egui::Ui) {
         theme::text_secondary(),
         tr!("Real time instead of the fifteen-minute delay"),
         Some(tr!(
-            "With a token, quotes and candles of MOEX shares and FORTS futures come from BCS in real time, and MOEX ISS is not asked for them. Without a token the same markets come from MOEX ISS, fifteen minutes late. Indices stay on MOEX ISS. DegenView does not trade or count commissions."
+            "With a token, quotes and candles of MOEX shares and FORTS futures come from BCS in real time, and MOEX ISS is not asked for them. Without a token shares come from MOEX ISS, fifteen minutes late, and futures are not available. Indices stay on MOEX ISS. DegenView does not trade or count commissions."
         )),
         None,
     );

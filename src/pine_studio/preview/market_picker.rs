@@ -3,7 +3,7 @@
 
 use super::{PreviewMarket, PreviewState};
 use crate::i18n::tr;
-use crate::service::keychain::api_keys::alpaca_configured;
+use crate::service::keychain::api_keys::{alpaca_configured, ru_source_looked_up};
 use crate::service::work_queue::{self, PendingAll};
 use crate::service::{self};
 use crate::ui::icons::{self, Icon};
@@ -51,7 +51,7 @@ pub(super) enum AssetType {
 /// US session; MOEX's shares and indices are no US stocks but are a stock-like market the tab
 /// holds beside them (its hours are Moscow's).
 fn is_stock_market(source: DataSource) -> bool {
-    source.trades_us_session() || source == DataSource::Moex
+    source.trades_us_session() || matches!(source, DataSource::Moex | DataSource::Bcs)
 }
 
 /// The sources the Stock tab searches, in provider order: the stock sources (Alpaca only with its
@@ -62,7 +62,7 @@ pub(super) fn stock_sources() -> Vec<DataSource> {
         sources.push(DataSource::Alpaca);
     }
     sources.push(DataSource::Yahoo);
-    sources.push(DataSource::Moex);
+    sources.push(ru_source_looked_up());
     sources
 }
 

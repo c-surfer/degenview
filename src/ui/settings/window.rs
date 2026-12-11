@@ -578,7 +578,7 @@ pub fn show(
                 &mut page,
                 section,
                 tr!(
-                    "Chart MOEX shares and FORTS futures in real time through BCS Trade API. Without a token the Russian market comes from MOEX ISS, fifteen minutes late."
+                    "Chart MOEX shares and FORTS futures in real time through BCS Trade API. Without a token shares come from MOEX ISS, fifteen minutes late; futures need a BCS token."
                 ),
                 |ui| api_keys::bcs_body(ui, &mut forms.api_keys),
             );

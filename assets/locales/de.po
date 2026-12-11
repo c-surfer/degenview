@@ -25835,15 +25835,6 @@ msgstr "BCS-Ticker werden wie SBER oder SiZ6 geschrieben."
 msgid "Chart MOEX markets in real time with your BCS token."
 msgstr "MOEX-Märkte in Echtzeit mit deinem BCS-Token"
 
-#: src/ui/settings/window.rs
-msgid ""
-"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
-"Without a token the Russian market comes from MOEX ISS, fifteen minutes "
-"late."
-msgstr ""
-"MOEX-Aktien und FORTS-Futures in Echtzeit über BCS Trade API. Ohne Token "
-"kommt der russische Markt mit 15 Minuten Verzögerung von MOEX ISS."
-
 #: src/ui/setup/words.rs
 msgid "Connect BCS Trade API"
 msgstr "BCS Trade API verbinden"
@@ -25859,16 +25850,6 @@ msgid ""
 msgstr ""
 "Öffne in deinem Konto Profil → Konten und Tarife → das Konto → API-Token "
 "und stelle einen Token mit der Berechtigung trade-api-read aus."
-
-#: src/ui/setup/words.rs
-msgid ""
-"MOEX shares and FORTS futures come from BCS in real time once its token is "
-"saved. Without one the same markets come from MOEX ISS, fifteen minutes "
-"late."
-msgstr ""
-"Sobald der Token gespeichert ist, kommen MOEX-Aktien und FORTS-Futures in "
-"Echtzeit von BCS. Ohne ihn kommen dieselben Märkte mit 15 Minuten "
-"Verzögerung von MOEX ISS."
 
 #: src/ui/setup/words.rs
 msgid "MOEX shares and FORTS futures in real time"
@@ -25904,19 +25885,6 @@ msgstr "BCS einrichten, um MOEX-Märkte im Chart anzuzeigen"
 msgid "The public MOEX ISS feed stays the fallback without a token"
 msgstr "Ohne Token bleibt der öffentliche MOEX-ISS-Feed die Ausweichquelle"
 
-#: src/ui/settings/api_keys.rs
-msgid ""
-"With a token, quotes and candles of MOEX shares and FORTS futures come "
-"from BCS in real time, and MOEX ISS is not asked for them. Without a token "
-"the same markets come from MOEX ISS, fifteen minutes late. Indices stay on "
-"MOEX ISS. DegenView does not trade or count commissions."
-msgstr ""
-"Mit einem Token kommen Kurse und Kerzen von MOEX-Aktien und FORTS-Futures "
-"in Echtzeit von BCS, und MOEX ISS wird dafür nicht abgefragt. Ohne Token "
-"kommen dieselben Märkte mit 15 Minuten Verzögerung von MOEX ISS. Indizes "
-"bleiben auf MOEX ISS. DegenView handelt nicht und berechnet keine "
-"Provisionen."
-
 #~ msgid "Chart grid"
 #~ msgstr "Chart-Raster"
 
@@ -25931,3 +25899,47 @@ msgstr ""
 #~ msgid_plural "Remove {count} charts?"
 #~ msgstr[0] "{count} Chart entfernen?"
 #~ msgstr[1] "{count} Charts entfernen?"
+
+#: src/ui/settings/window.rs
+msgid ""
+"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
+"Without a token shares come from MOEX ISS, fifteen minutes late; futures "
+"need a BCS token."
+msgstr ""
+"MOEX-Aktien und FORTS-Futures in Echtzeit über BCS Trade API. Ohne Token "
+"kommen Aktien mit 15 Minuten Verzögerung von MOEX ISS; für Futures ist ein "
+"BCS-Token nötig."
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"With a token, quotes and candles of MOEX shares and FORTS futures come "
+"from BCS in real time, and MOEX ISS is not asked for them. Without a token "
+"shares come from MOEX ISS, fifteen minutes late, and futures are not "
+"available. Indices stay on MOEX ISS. DegenView does not trade or count "
+"commissions."
+msgstr ""
+"Mit einem Token kommen Kurse und Kerzen von MOEX-Aktien und FORTS-Futures "
+"in Echtzeit von BCS, und MOEX ISS wird dafür nicht abgefragt. Ohne Token "
+"kommen Aktien mit 15 Minuten Verzögerung von MOEX ISS, und Futures sind "
+"nicht verfügbar. Indizes bleiben auf MOEX ISS. DegenView handelt nicht und "
+"berechnet keine Provisionen."
+
+#: src/ui/setup/words.rs
+msgid ""
+"MOEX shares come from BCS in real time once its token is saved. Without "
+"one they come from MOEX ISS, fifteen minutes late; FORTS futures need the "
+"token."
+msgstr ""
+"Sobald der Token gespeichert ist, kommen MOEX-Aktien in Echtzeit von BCS. "
+"Ohne ihn kommen sie mit 15 Minuten Verzögerung von MOEX ISS; FORTS-Futures "
+"brauchen den Token."
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart FORTS futures"
+msgstr "BCS für Charts von FORTS-Futures einrichten"
+
+#: src/service/provider_message.rs
+msgid "Add your BCS Trade API token to chart Moscow Exchange futures."
+msgstr ""
+"Hinterlege deinen BCS Trade API-Token, um Futures der Moskauer Börse als "
+"Chart anzuzeigen."

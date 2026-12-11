@@ -543,6 +543,7 @@ impl DegenViewMcp {
             )));
         }
         let mut sources: Vec<McpSource> = Vec::new();
+        let explicit = params.sources.is_some();
         let asked = params.sources.unwrap_or_else(|| ALL_SOURCES.to_vec());
         if asked.is_empty() {
             return Err(invalid(
@@ -562,6 +563,11 @@ impl DegenViewMcp {
         let alpaca_ready = !sources.contains(&McpSource::Alpaca) || alpaca_configured().await;
         let oanda_ready = !sources.contains(&McpSource::Oanda) || oanda_configured().await;
         let bcs_ready = !sources.contains(&McpSource::Bcs) || bcs_configured().await;
+        // One feed for Russian markets: a caller that named no provider gets BCS's real-time
+        // rows instead of MOEX's fifteen-minute ones. Naming MOEX asks for it, as it should.
+        if bcs_ready && !explicit {
+            sources.retain(|source| *source != McpSource::Moex);
+        }
         let search = self.shared.market_search();
         let worker = {
             let (query, sources) = (query.clone(), sources.clone());

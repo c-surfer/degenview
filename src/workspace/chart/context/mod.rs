@@ -275,6 +275,7 @@ impl ChartWorkspace {
             .filter(|indicator| indicator.applied(&chart.indicators))
             .count();
         let appearance = chart.chart.appearance();
+        let timeframe = chart.timeframe_in(self.shared_timeframe);
         let has_financials = self.fundamentals.is_some()
             && crate::host::fundamentals::security(&InstrumentId::new(chart.source, &chart.symbol))
                 .is_some();
@@ -309,6 +310,7 @@ impl ChartWorkspace {
                 chart.chart.effective_chart_type(chart.source),
                 chart.source,
                 &chart.symbol,
+                timeframe,
             ),
             can_remove: self.charts.len() > 1,
             can_duplicate: chart.can_copy(),

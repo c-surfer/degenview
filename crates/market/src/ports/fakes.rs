@@ -218,6 +218,11 @@ impl FakeCredentials {
         *lock(&self.bcs) = Some(token.to_owned());
     }
 
+    pub fn forget_bcs(&self) {
+        *lock(&self.bcs) = None;
+        *lock(&self.bcs_error) = None;
+    }
+
     /// The exchange of the saved BCS token failed with `kind`: what the venue is handed instead of
     /// an access token (`Unauthorized`, `RateLimited`, a `Transport` failure).
     pub fn save_bcs_error(&self, kind: ErrorKind) {

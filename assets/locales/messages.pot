@@ -1092,6 +1092,10 @@ msgid ""
 "Add your BCS Trade API token in Settings to see MOEX quotes in real time."
 msgstr ""
 
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Add your BCS Trade API token to chart Moscow Exchange futures."
+msgstr ""
+
 #: src/service/snapshot/providers/imgbb.rs
 msgid "Add your ImgBB API key in Settings ▸ Snapshots to share."
 msgstr ""
@@ -3329,7 +3333,8 @@ msgstr ""
 #: src/ui/settings/window.rs
 msgid ""
 "Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
-"Without a token the Russian market comes from MOEX ISS, fifteen minutes late."
+"Without a token shares come from MOEX ISS, fifteen minutes late; futures need "
+"a BCS token."
 msgstr ""
 
 #: src/ui/chart/settings/canvas.rs
@@ -10343,13 +10348,13 @@ msgid ""
 msgstr ""
 
 #: src/ui/setup/words.rs
-msgid ""
-"MOEX shares and FORTS futures come from BCS in real time once its token is "
-"saved. Without one the same markets come from MOEX ISS, fifteen minutes late."
+msgid "MOEX shares and FORTS futures in real time"
 msgstr ""
 
 #: src/ui/setup/words.rs
-msgid "MOEX shares and FORTS futures in real time"
+msgid ""
+"MOEX shares come from BCS in real time once its token is saved. Without one "
+"they come from MOEX ISS, fifteen minutes late; FORTS futures need the token."
 msgstr ""
 
 #: src/model/watchlist/text.rs
@@ -16365,6 +16370,10 @@ msgid "Set up BCS in Settings to chart MOEX markets in real time."
 msgstr ""
 
 #: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart FORTS futures"
+msgstr ""
+
+#: src/ui/chart/symbol_picker/notice.rs
 msgid "Set up BCS to chart MOEX markets"
 msgstr ""
 
@@ -21299,9 +21308,9 @@ msgstr ""
 #: src/ui/settings/api_keys.rs
 msgid ""
 "With a token, quotes and candles of MOEX shares and FORTS futures come from "
-"BCS in real time, and MOEX ISS is not asked for them. Without a token the same"
-" markets come from MOEX ISS, fifteen minutes late. Indices stay on MOEX ISS. "
-"DegenView does not trade or count commissions."
+"BCS in real time, and MOEX ISS is not asked for them. Without a token shares "
+"come from MOEX ISS, fifteen minutes late, and futures are not available. "
+"Indices stay on MOEX ISS. DegenView does not trade or count commissions."
 msgstr ""
 
 #: src/ui/settings/network/dns.rs
