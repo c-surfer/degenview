@@ -22,6 +22,7 @@ fn session(market: Market, asset: &str) -> Session {
         ),
         host: HOST.to_owned(),
         port: 443,
+        headers: Vec::new(),
         subscribe: vec![
             json!({"op": "subscribe", "args": [format!("publicTrade.{pair}")]}).to_string(),
         ],

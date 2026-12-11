@@ -16,4 +16,9 @@ pub trait Credentials: Send + Sync {
 
     /// Tiingo's API token.
     fn tiingo(&self) -> Option<String>;
+
+    /// BCS Trade API's access token. The user saves the refresh token; the app exchanges it for an
+    /// access token (24 hours), keeps the rotated refresh token and hands the current access token
+    /// here.
+    fn bcs(&self) -> Option<String>;
 }

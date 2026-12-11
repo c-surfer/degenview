@@ -26,6 +26,7 @@ fn session_for(symbols: &[String]) -> Session {
         url: format!("wss://{HOST}/v5/public/linear"),
         host: HOST.to_owned(),
         port: 443,
+        headers: Vec::new(),
         subscribe: symbols
             .iter()
             .map(|symbol| {

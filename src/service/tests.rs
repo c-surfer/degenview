@@ -6,7 +6,7 @@ use crate::service::{
     supports_trending, trending, venues,
 };
 use DataSource::{
-    Alpaca, Binance, Bitget, Bitstamp, Bitvavo, Bybit, CoinGecko, CoinMarketCap, Coinbase,
+    Alpaca, Bcs, Binance, Bitget, Bitstamp, Bitvavo, Bybit, CoinGecko, CoinMarketCap, Coinbase,
     DexScreener, Formula, Gate, Hyperliquid, Kalshi, Kraken, KuCoin, Mexc, Moex, Oanda, Okx,
     Polymarket, Tiingo, Yahoo,
 };
@@ -70,7 +70,7 @@ fn older_candles_can_be_had_where_they_could_when_the_sources_were_listed_by_han
     // folded from 4h; no seconds, and 12h and longer are first-fetch cap); no line chart.
     // MOEX's ISS serves ranges and its history outlasts any page, so it pages back wherever it
     // serves a length at all; its lack of second bars is `serves`'s to say, and no chart is drawn
-    // at those.
+    // at those. BCS serves the same exchange and pages back the same way.
     let exchanges = [
         Binance,
         Coinbase,
@@ -87,6 +87,7 @@ fn older_candles_can_be_had_where_they_could_when_the_sources_were_listed_by_han
         Alpaca,
         Yahoo,
         Moex,
+        Bcs,
         Oanda,
         Tiingo,
         // As far back as its legs go.

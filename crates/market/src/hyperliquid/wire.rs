@@ -58,6 +58,7 @@ pub(super) fn session(subscriptions: impl IntoIterator<Item = Value>) -> Session
         url: format!("wss://{HOST}/ws"),
         host: HOST.to_owned(),
         port: 443,
+        headers: Vec::new(),
         subscribe: subscriptions
             .into_iter()
             .map(|subscription| message("subscribe", &subscription))

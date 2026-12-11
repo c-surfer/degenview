@@ -28,6 +28,7 @@ fn session(symbols: &[VenueSymbol], base: Timeframe) -> Option<Session> {
         url: SOCKET_URL.to_owned(),
         host: HOST.to_owned(),
         port: 443,
+        headers: Vec::new(),
         subscribe,
         // A thin market's candle is quiet for minutes: the answers to the pings say the socket is
         // alive.

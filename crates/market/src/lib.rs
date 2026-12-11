@@ -8,6 +8,7 @@
 //! person. docs/agent-guides/market-data.md.
 
 mod alpaca;
+mod bcs;
 mod binance;
 mod biquote;
 mod bitget;

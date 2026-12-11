@@ -505,6 +505,7 @@ mod tests {
             (DataSource::Alpaca, Some(0)),
             (DataSource::Yahoo, Some(0)),
             (DataSource::Moex, Some(300)),
+            (DataSource::Bcs, Some(10)),
             (DataSource::Oanda, None),
             (DataSource::Tiingo, Some(1)),
             (DataSource::Biquote, None),

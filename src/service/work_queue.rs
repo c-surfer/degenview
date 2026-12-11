@@ -354,6 +354,9 @@ struct Lanes {
     /// Alpaca's requests go at once while its budget has room, so as many as the general workers.
     /// The only workers that wait for it: elsewhere its requests are counted and go.
     alpaca: WorkQueue,
+    /// BCS's ten requests a second are a budget like Alpaca's: requests go at once while there is
+    /// room, and only these workers wait for it.
+    bcs: WorkQueue,
     /// A formula's candles wait on whatever its markets' venues keep to, so they take none of the
     /// workers above and may wait for a budget.
     formula: WorkQueue,
@@ -373,6 +376,7 @@ impl Lanes {
             tiingo: WorkQueue::new(1),
             crypto_cap: WorkQueue::new(1),
             alpaca: WorkQueue::set_aside(4),
+            bcs: WorkQueue::set_aside(4),
             formula: WorkQueue::set_aside(4),
             paced_formula: WorkQueue::set_aside(2),
         }
@@ -391,6 +395,7 @@ impl Lanes {
             Some(Pace::Tiingo) => &self.tiingo,
             Some(Pace::CryptoCap) => &self.crypto_cap,
             Some(Pace::Alpaca { .. }) => &self.alpaca,
+            Some(Pace::Bcs) => &self.bcs,
             None => &self.general,
         }
     }
@@ -678,6 +683,13 @@ mod tests {
             &lanes.searches
         ));
         assert!(!crate::service::is_paced(DataSource::Alpaca));
+        // The same for BCS's ten requests a second.
+        assert!(std::ptr::eq(lanes.of(DataSource::Bcs), &lanes.bcs));
+        assert!(std::ptr::eq(
+            lanes.of_search(DataSource::Bcs),
+            &lanes.searches
+        ));
+        assert!(!crate::service::is_paced(DataSource::Bcs));
         // A formula may wait for any of them, on workers of its own, and so may its legs' threads.
         assert!(std::ptr::eq(lanes.of(DataSource::Formula), &lanes.formula));
         let mut pending = lanes.formula.start(None, || {
@@ -690,10 +702,12 @@ mod tests {
         });
         assert!(matches!(poll_until(&mut pending), Some(Ok(true))));
         // An unlimited provider keeps the general workers, and its searches the search ones.
-        for source in DataSource::ALL
-            .into_iter()
-            .filter(|source| !matches!(source, DataSource::Alpaca | DataSource::Formula))
-        {
+        for source in DataSource::ALL.into_iter().filter(|source| {
+            !matches!(
+                source,
+                DataSource::Alpaca | DataSource::Bcs | DataSource::Formula
+            )
+        }) {
             let limited = [
                 DataSource::CoinGecko,
                 DataSource::DexScreener,

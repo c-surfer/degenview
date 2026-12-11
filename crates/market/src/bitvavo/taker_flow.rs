@@ -18,6 +18,7 @@ fn session(asset: &str) -> Session {
         url: SOCKET_URL.to_owned(),
         host: HOST.to_owned(),
         port: 443,
+        headers: Vec::new(),
         subscribe: vec![
             json!({"action": "subscribe", "channels": [{"name": "trades", "markets": [market]}]})
                 .to_string(),

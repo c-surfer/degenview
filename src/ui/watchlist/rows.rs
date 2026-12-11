@@ -89,10 +89,13 @@ pub fn icon_base_symbol(item: &WatchlistInstrument) -> String {
             .display_name
             .clone()
             .unwrap_or_else(|| item.name.clone()),
-        // A MOEX market is one SECID (`SBER`, `IMOEX`), never a pair.
-        DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex | DataSource::CryptoCap => {
-            symbol.to_uppercase()
-        }
+        // A MOEX market is one SECID (`SBER`, `IMOEX`), never a pair. BCS lists the same tickers,
+        // with FORTS codes kept as typed.
+        DataSource::Alpaca
+        | DataSource::Yahoo
+        | DataSource::Moex
+        | DataSource::Bcs
+        | DataSource::CryptoCap => symbol.to_uppercase(),
         DataSource::CoinMarketCap => "CMC".to_owned(),
         source @ DataSource::Formula => source.display_symbol(symbol),
     }

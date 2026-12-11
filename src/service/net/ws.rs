@@ -29,20 +29,37 @@ const ROUTE_CHECK: Duration = Duration::from_secs(1);
 pub struct Route(u64);
 
 /// Bound TCP connect and TLS/WebSocket handshakes before entering the read loop. The connection
-/// goes through the proxy in force, unless it skips `host` (see `net::proxy`).
+/// goes through the proxy in force, unless it skips `host` (see `net::proxy`). `headers` go into
+/// the handshake request, before anything is subscribed: BCS signs the connection in there, and a
+/// value must never be logged.
 pub fn connect(
     url: &str,
     host: &str,
     port: u16,
+    headers: &[(String, String)],
 ) -> Result<(WebSocket<MaybeTlsStream<TcpStream>>, Route), String> {
     // Refreshed and read first: a change while dialling then counts as a change after.
     current::refresh_if_stale();
     let route = Route(current::generation());
     let stream = proxy::dial(host, port, CONNECT_TIMEOUT).map_err(|error| error.to_string())?;
-    let (mut socket, _) =
-        tungstenite::client_tls(url, stream).map_err(|error| error.to_string())?;
+    let request = handshake(url, headers)?;
+    let (mut socket, _) = tungstenite::client_tls_with_config(request, stream, None, None)
+        .map_err(|error| error.to_string())?;
     configure(&mut socket).map_err(|error| error.to_string())?;
     Ok((socket, route))
+}
+
+/// The handshake request of `url` with `headers` added. A plain function, so that what a session
+/// signs a connection with is checked without a socket.
+fn handshake(
+    url: &str,
+    headers: &[(String, String)],
+) -> Result<tungstenite::ClientRequestBuilder, String> {
+    let uri: tungstenite::http::Uri = url.parse().map_err(|error| format!("{error}"))?;
+    Ok(headers.iter().fold(
+        tungstenite::ClientRequestBuilder::new(uri),
+        |request, (name, value)| request.with_header(name.as_str(), value.as_str()),
+    ))
 }
 
 pub fn configure(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>) -> io::Result<()> {
@@ -305,7 +322,9 @@ fn run_session(
 ) {
     let mut backoff = Backoff::new();
     while !shutdown.load(Ordering::Acquire) {
-        if let Ok((mut socket, route)) = connect(&session.url, &session.host, session.port) {
+        if let Ok((mut socket, route)) =
+            connect(&session.url, &session.host, session.port, &session.headers)
+        {
             let subscribed = match changes {
                 Some(changes) => {
                     // A quiet socket must still send a change soon.
@@ -365,6 +384,27 @@ mod tests {
         assert_eq!(jittered(Duration::from_secs(4), 50), Duration::from_secs(5));
     }
 
+    /// BCS authenticates its market data socket in the handshake, so a session's header has to
+    /// reach the request tungstenite sends; a session without headers sends none.
+    #[test]
+    fn a_session_header_is_written_into_the_handshake() {
+        use tungstenite::client::IntoClientRequest;
+        let request = handshake(
+            "wss://ws.broker.ru/trade-api-market-data-connector/api/v1/market-data/ws",
+            &[("Authorization".to_owned(), "Bearer t0k3n".to_owned())],
+        )
+        .unwrap()
+        .into_client_request()
+        .unwrap();
+        assert_eq!(request.uri().host(), Some("ws.broker.ru"));
+        assert_eq!(request.headers()["authorization"], "Bearer t0k3n");
+        let plain = handshake("wss://ws.broker.ru/md", &[])
+            .unwrap()
+            .into_client_request()
+            .unwrap();
+        assert!(plain.headers().get("authorization").is_none());
+    }
+
     /// A server that reads `messages` messages, answers `replies`, then lingers so the client stays
     /// up. It returns what it read.
     fn serve_many(
@@ -401,6 +441,7 @@ mod tests {
             url: format!("ws://127.0.0.1:{port}"),
             host: "127.0.0.1".to_owned(),
             port,
+            headers: Vec::new(),
             subscribe: vec!["one".to_owned(), "two".to_owned(), "three".to_owned()],
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Frame,
@@ -434,6 +475,7 @@ mod tests {
             url: format!("ws://127.0.0.1:{port}"),
             host: "127.0.0.1".to_owned(),
             port,
+            headers: Vec::new(),
             subscribe: vec!["first".to_owned()],
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Frame,
@@ -468,6 +510,7 @@ mod tests {
             url: format!("ws://127.0.0.1:{port}"),
             host: "127.0.0.1".to_owned(),
             port,
+            headers: Vec::new(),
             subscribe: Vec::new(),
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Frame,
@@ -488,6 +531,7 @@ mod tests {
             url: format!("ws://127.0.0.1:{port}"),
             host: "127.0.0.1".to_owned(),
             port,
+            headers: Vec::new(),
             subscribe: vec!["subscribe".to_owned()],
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Frame,
@@ -522,6 +566,7 @@ mod tests {
             url: format!("ws://127.0.0.1:{port}"),
             host: "127.0.0.1".to_owned(),
             port,
+            headers: Vec::new(),
             subscribe: vec!["subscribe".to_owned()],
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Frame,
@@ -543,6 +588,7 @@ mod tests {
             url: format!("ws://127.0.0.1:{port}"),
             host: "127.0.0.1".to_owned(),
             port,
+            headers: Vec::new(),
             subscribe: vec!["subscribe".to_owned()],
             max_data_silence: Duration::from_millis(400),
             keepalive: Keepalive::Frame,
@@ -570,6 +616,7 @@ mod tests {
             url: format!("ws://127.0.0.1:{port}"),
             host: "127.0.0.1".to_owned(),
             port,
+            headers: Vec::new(),
             subscribe: vec!["subscribe".to_owned()],
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Text {
@@ -597,6 +644,7 @@ mod tests {
             url: format!("ws://127.0.0.1:{port}"),
             host: "127.0.0.1".to_owned(),
             port,
+            headers: Vec::new(),
             subscribe: vec!["subscribe".to_owned()],
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Text {
@@ -658,7 +706,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
         });
         let (mut socket, route) =
-            connect(&format!("ws://127.0.0.1:{port}"), "127.0.0.1", port).unwrap();
+            connect(&format!("ws://127.0.0.1:{port}"), "127.0.0.1", port, &[]).unwrap();
         if let MaybeTlsStream::Plain(stream) = socket.get_mut() {
             stream
                 .set_read_timeout(Some(Duration::from_millis(20)))

@@ -10,6 +10,11 @@ pub struct Session {
     pub url: String,
     pub host: String,
     pub port: u16,
+    /// Headers of the WebSocket handshake, sent once per (re)connect before anything is
+    /// subscribed: BCS signs its connection in here (`Authorization: Bearer <access>`), which no
+    /// subscription message can do. The values are secrets: they go into the handshake and are
+    /// never logged or printed.
+    pub headers: Vec<(String, String)>,
     /// Sent in order, one message each, after every (re)connect; empty for a feed that subscribes
     /// through its URL.
     pub subscribe: Vec<String>,

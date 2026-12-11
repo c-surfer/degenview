@@ -31,6 +31,7 @@ fn session(symbols: &[VenueSymbol], interval: &str) -> Session {
         url: format!("wss://{HOST}"),
         host: HOST.to_owned(),
         port: 443,
+        headers: Vec::new(),
         subscribe: symbols
             .iter()
             .enumerate()

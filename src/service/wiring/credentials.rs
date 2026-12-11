@@ -62,4 +62,9 @@ impl Credentials for KeychainCredentials<'_> {
     fn tiingo(&self) -> Option<String> {
         api_keys::tiingo_api_key_with(self.tiingo, &self.env)
     }
+
+    fn bcs(&self) -> Option<String> {
+        // TODO(W4): the access token exchanged from the refresh token saved in Settings.
+        None
+    }
 }

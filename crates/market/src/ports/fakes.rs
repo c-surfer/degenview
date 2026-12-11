@@ -192,6 +192,7 @@ pub struct FakeCredentials {
     oanda: Mutex<Option<OandaCredentials>>,
     cmc: Mutex<Option<String>>,
     tiingo: Mutex<Option<String>>,
+    bcs: Mutex<Option<String>>,
     alpaca_lookups: AtomicUsize,
     oanda_lookups: AtomicUsize,
     cmc_lookups: AtomicUsize,
@@ -208,6 +209,10 @@ impl FakeCredentials {
 
     pub fn save_tiingo(&self, token: &str) {
         *lock(&self.tiingo) = Some(token.to_owned());
+    }
+
+    pub fn save_bcs(&self, token: &str) {
+        *lock(&self.bcs) = Some(token.to_owned());
     }
 
     pub fn save_cmc(&self, key: &str) {
@@ -245,6 +250,10 @@ impl Credentials for FakeCredentials {
 
     fn tiingo(&self) -> Option<String> {
         lock(&self.tiingo).clone()
+    }
+
+    fn bcs(&self) -> Option<String> {
+        lock(&self.bcs).clone()
     }
 }
 

@@ -1,6 +1,7 @@
 //! Every venue, built with the ports it is given: the one place that names them all.
 
 use super::alpaca::Alpaca;
+use super::bcs::Bcs;
 use super::binance::Binance;
 use super::biquote::Biquote;
 use super::bitget::Bitget;
@@ -33,6 +34,7 @@ use degenview_market_core::exchange::Exchange;
 
 pub struct Venues {
     pub alpaca: Alpaca,
+    pub bcs: Bcs,
     pub binance: Binance,
     pub biquote: Biquote,
     pub bitget: Bitget,
@@ -65,6 +67,7 @@ impl Venues {
     pub fn new(context: &MarketContext) -> Self {
         Self {
             alpaca: Alpaca::new(context),
+            bcs: Bcs::new(context),
             binance: Binance::new(context),
             biquote: Biquote::new(context),
             bitget: Bitget::new(context),
@@ -110,6 +113,7 @@ impl Venues {
     pub fn venue(&self, id: DataSource) -> &dyn Venue {
         match id {
             DataSource::Alpaca => &self.alpaca,
+            DataSource::Bcs => &self.bcs,
             DataSource::Binance => &self.binance,
             DataSource::Biquote => &self.biquote,
             DataSource::Bitget => &self.bitget,

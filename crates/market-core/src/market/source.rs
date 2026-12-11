@@ -41,6 +41,8 @@ pub enum DataSource {
     Alpaca,
     Yahoo,
     Moex,
+    /// BCS Broker's Trade API: MOEX's shares (TQBR) and FORTS futures (SPBFUT), real time.
+    Bcs,
     Oanda,
     Tiingo,
     Biquote,
@@ -74,6 +76,7 @@ impl DataSource {
             Self::Alpaca => "Alpaca (IEX)",
             Self::Yahoo => "Yahoo Finance",
             Self::Moex => "MOEX",
+            Self::Bcs => "BCS",
             Self::Oanda => "Oanda",
             Self::Tiingo => "Tiingo",
             Self::Biquote => "biquote",
@@ -105,6 +108,7 @@ impl DataSource {
             Self::Alpaca => "ALPACA",
             Self::Yahoo => "YAHOO",
             Self::Moex => "MOEX",
+            Self::Bcs => "BCS",
             Self::Oanda => "OANDA",
             Self::Tiingo => "TIINGO",
             Self::Biquote => "BIQUOTE",
@@ -119,7 +123,7 @@ impl DataSource {
     /// Every source, in a fixed order used wherever the app needs to enumerate all of them: the
     /// order the pickers list them. The symbol picker keeps its own order in
     /// `src/ui/chart/symbol_picker/search.rs::PROVIDERS`.
-    pub const ALL: [DataSource; 25] = [
+    pub const ALL: [DataSource; 26] = [
         DataSource::Binance,
         DataSource::Coinbase,
         DataSource::Okx,
@@ -137,6 +141,7 @@ impl DataSource {
         DataSource::Alpaca,
         DataSource::Yahoo,
         DataSource::Moex,
+        DataSource::Bcs,
         DataSource::Oanda,
         DataSource::Tiingo,
         DataSource::Biquote,
@@ -183,6 +188,7 @@ impl DataSource {
             Self::Alpaca
             | Self::Yahoo
             | Self::Moex
+            | Self::Bcs
             | Self::Oanda
             | Self::Tiingo
             | Self::Biquote
@@ -215,6 +221,11 @@ impl DataSource {
     /// for silver and copper, one for index CFDs. `None` for every other market, whose price
     /// is written by its size.
     pub fn quoted_decimals(self, symbol: &str) -> Option<u8> {
+        // BCS quotes MOEX's shares in roubles and kopecks; its FORTS futures are quoted to two
+        // places too (their price step is finer, but the ticks are written to two).
+        if self == Self::Bcs {
+            return Some(2);
+        }
         if self.index(symbol).is_some() {
             return Some(index::DECIMALS);
         }
@@ -393,6 +404,7 @@ impl DataSource {
                 | Self::Alpaca
                 | Self::Yahoo
                 | Self::Moex
+                | Self::Bcs
                 | Self::Oanda
                 | Self::Biquote
                 | Self::Formula
@@ -451,6 +463,13 @@ impl DataSource {
             "option"
         } else if class == Some(biquote::Class::Forex) {
             "forex"
+        } else if self == Self::Bcs {
+            // BCS lists MOEX's shares beside its FORTS futures; only the ticker's shape says which.
+            if looks_like_forts_contract(symbol) {
+                "futures"
+            } else {
+                "stock"
+            }
         } else if self.trades_us_session()
             || self == Self::Moex
             || class == Some(biquote::Class::Stock)
@@ -536,6 +555,10 @@ impl DataSource {
     /// and a conversion; the RTS Index is the one quoted in dollars (ISS's `CURRENCYID` is `USD`
     /// for it, `RUB` for every other index), though its level is written without a currency sign.
     pub fn price_currency(self, symbol: &str) -> String {
+        // BCS's shares and futures are MOEX's, priced in roubles; it lists no dollar index.
+        if self == Self::Bcs {
+            return "RUB".to_owned();
+        }
         if self == Self::Moex {
             let dollars = self
                 .index(symbol)
@@ -566,6 +589,26 @@ impl DataSource {
             && !percent)
             .then(|| self.price_currency(symbol))
     }
+}
+
+/// Whether `ticker` is written like a FORTS futures contract: two to four letters, a month code
+/// (`F G H J K M N Q U V X Z`) and the year's last digit — `SRZ5`, `RIZ5`, `SiZ6`, `BRH6`. Only
+/// the shape says so: BCS's catalog knows the classes, and this is the fallback a chart or a quote
+/// round reads before the catalog is downloaded. A share of another market (`SBERP`, `GAZP`) has
+/// no digit at the end, so it stays a share.
+fn looks_like_forts_contract(ticker: &str) -> bool {
+    const MONTH_CODES: [u8; 12] = *b"FGHJKMNQUVXZ";
+    let ticker = ticker.trim().as_bytes();
+    let Some((year, head)) = ticker.split_last() else {
+        return false;
+    };
+    let Some((month, letters)) = head.split_last() else {
+        return false;
+    };
+    year.is_ascii_digit()
+        && MONTH_CODES.contains(&month.to_ascii_uppercase())
+        && (2..=4).contains(&letters.len())
+        && letters.iter().all(u8::is_ascii_alphabetic)
 }
 
 #[cfg(test)]
@@ -736,13 +779,51 @@ mod tests {
         // `ALL` is the app's enumeration of every source, not the symbol picker's list: the picker
         // searches `src/ui/chart/symbol_picker/search.rs::PROVIDERS`, which has its own order.
         // Here only MOEX's neighbours in `ALL` are pinned.
-        assert_eq!(DataSource::ALL.len(), 25);
+        assert_eq!(DataSource::ALL.len(), 26);
         let at = DataSource::ALL
             .iter()
             .position(|source| *source == moex)
             .expect("MOEX is one of the sources");
         assert_eq!(DataSource::ALL[at - 1], DataSource::Yahoo);
-        assert_eq!(DataSource::ALL[at + 1], DataSource::Oanda);
+        assert_eq!(DataSource::ALL[at + 1], DataSource::Bcs);
+    }
+
+    #[test]
+    fn bcs_lists_moex_realtime_in_roubles_without_a_delay() {
+        let bcs = DataSource::Bcs;
+        assert_eq!(bcs.display_name(), "BCS");
+        assert_eq!(bcs.watchlist_slug(), "BCS");
+        assert_eq!(DataSource::from_watchlist_slug("bcs"), Some(bcs));
+        assert_eq!(bcs.price_currency("SBER"), "RUB");
+        assert_eq!(bcs.price_currency("SRZ5"), "RUB");
+        assert_eq!(bcs.written_currency("SBER").as_deref(), Some("RUB"));
+        // Real time, unlike MOEX ISS: no delay to mark and no market time behind the clock.
+        assert_eq!(bcs.data_delay("SBER"), None);
+        assert_eq!(
+            bcs.market_time_ms("SBER", SessionMode::Regular, 1_000_000),
+            1_000_000
+        );
+        assert_eq!(bcs.quoted_decimals("SBER"), Some(2));
+        assert!(bcs.reports_volume() && bcs.provides_volume("SBER", Timeframe::MINUTE_1));
+        assert!(bcs.has_tradable_price());
+        assert!(!bcs.is_forex() && !bcs.is_stock("SBER") && !bcs.trades_us_session());
+        assert!(bcs.index("IMOEX").is_none() && bcs.contract("SRZ5").is_none());
+        // A stock-like market to Pine, and a future for a FORTS contract.
+        assert_eq!(bcs.syminfo_kind("SBER"), "stock");
+        assert_eq!(bcs.syminfo_kind("SRZ5"), "futures");
+        assert_eq!(bcs.syminfo_kind("SiZ6"), "futures");
+        assert_eq!(bcs.market_grid("SBER"), Grid::Utc);
+    }
+
+    #[test]
+    fn a_forts_contract_is_told_by_its_shape() {
+        for future in ["SRZ5", "RIZ5", "SiZ6", "BRH6", "GDV6", "srz5"] {
+            assert!(looks_like_forts_contract(future), "{future}");
+        }
+        // A share, a fund, an index level and a ticker too long for FORTS are no contract.
+        for share in ["SBER", "SBERP", "GAZP", "IMOEX", "TATN", "LUKOIL", "", "S1"] {
+            assert!(!looks_like_forts_contract(share), "{share}");
+        }
     }
 
     #[test]

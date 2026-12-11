@@ -19,6 +19,7 @@ fn session() -> Session {
         url: format!("wss://{HOST}/market/ws/!forceOrder@arr"),
         host: HOST.to_owned(),
         port: 443,
+        headers: Vec::new(),
         subscribe: Vec::new(),
         // A calm hour can pass without a liquidation of any market: the ping says it is alive.
         max_data_silence: Duration::from_secs(600),

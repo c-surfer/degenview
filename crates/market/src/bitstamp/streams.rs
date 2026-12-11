@@ -33,6 +33,7 @@ fn session(symbols: &[VenueSymbol]) -> Session {
         url: SOCKET_URL.to_owned(),
         host: HOST.to_owned(),
         port: 443,
+        headers: Vec::new(),
         subscribe: symbols
             .iter()
             .map(|symbol| {

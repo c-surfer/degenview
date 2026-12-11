@@ -11,7 +11,7 @@ const TABLE: [&str; 24] = [
     "3D", "5D", "1W", "2W", "1M", "2M", "3M", "6M", "1Y",
 ];
 
-const CANDLE_SOURCES: [DataSource; 12] = [
+const CANDLE_SOURCES: [DataSource; 13] = [
     DataSource::Binance,
     DataSource::Coinbase,
     DataSource::Okx,
@@ -21,6 +21,7 @@ const CANDLE_SOURCES: [DataSource; 12] = [
     DataSource::Mexc,
     DataSource::Alpaca,
     DataSource::Moex,
+    DataSource::Bcs,
     DataSource::DexScreener,
     DataSource::Oanda,
     DataSource::Tiingo,
@@ -181,6 +182,50 @@ fn moex_has_its_six_iss_intervals_and_folds_the_rest() {
     assert_eq!(DataSource::Moex.bar_clock("SBER"), None);
     assert!(DataSource::Binance.counts_down_bars());
     assert_eq!(DataSource::Binance.bar_clock("BTCUSDT"), Some(Grid::Utc));
+}
+
+#[test]
+fn bcs_has_its_nine_bars_and_folds_the_rest() {
+    let labels: Vec<String> = DataSource::Bcs
+        .natives()
+        .iter()
+        .map(|t| t.label())
+        .collect();
+    assert_eq!(
+        labels,
+        ["1m", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M"]
+    );
+    let base = |text: &str| {
+        DataSource::Bcs
+            .plan(tf(text))
+            .map(|plan| plan.base().label())
+    };
+    for text in ["1m", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M"] {
+        assert_eq!(base(text).as_deref(), Some(text), "{text}");
+    }
+    // Multi-day lengths fold from days, and the quarter and the year from months.
+    for text in ["2D", "3D"] {
+        assert_eq!(base(text).as_deref(), Some("1D"), "{text}");
+    }
+    for text in ["3M", "1Y", "6M"] {
+        assert_eq!(base(text).as_deref(), Some("1M"), "{text}");
+    }
+    // It has no 3-minute, 10-minute or 2-hour bar.
+    assert_eq!(base("3m").as_deref(), Some("1m"));
+    assert_eq!(base("10m").as_deref(), Some("5m"));
+    assert_eq!(base("2h").as_deref(), Some("1h"));
+    // No seconds, and every length of the table folds from its minutes.
+    assert!(!DataSource::Bcs.serves(tf("1s")));
+    assert!(!DataSource::Bcs.serves(tf("30s")));
+    for text in TABLE {
+        if tf(text).is_subminute() {
+            continue;
+        }
+        assert!(DataSource::Bcs.serves(tf(text)), "{text}");
+    }
+    // MOEX's sessions are not modelled, so a BCS chart counts no bars down and knows no clock.
+    assert!(!DataSource::Bcs.counts_down_bars());
+    assert_eq!(DataSource::Bcs.bar_clock("SBER"), None);
 }
 
 #[test]

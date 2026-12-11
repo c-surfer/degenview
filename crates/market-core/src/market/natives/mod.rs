@@ -313,6 +313,21 @@ const MOEX: [Timeframe; 6] = [
     Timeframe::MONTH_1,
 ];
 
+/// BCS Trade API's `timeFrame`s: `M1`, `M5`, `M15`, `M30`, `H1`, `H4`, `D`, `W` and `MN`. The
+/// seconds `M2`/`M3`/`M10`/`M45` and the hours `H2`/`H3`/`H6`/`H8`/`H12` do not exist there, so
+/// those fold; multi-day, quarter and year lengths fold from days and months as everywhere else.
+const BCS: [Timeframe; 9] = [
+    minutes(1),
+    minutes(5),
+    minutes(15),
+    minutes(30),
+    hours(1),
+    hours(4),
+    Timeframe::DAY_1,
+    Timeframe::WEEK_1,
+    Timeframe::MONTH_1,
+];
+
 /// What Yahoo has of an option contract: it answers its 5 to 60 minute candles with no row at all,
 /// so everything intraday folds from the minute (measured 2026-12-08).
 const YAHOO_OPTION: [Timeframe; 2] = [minutes(1), Timeframe::DAY_1];
@@ -399,6 +414,7 @@ impl DataSource {
             Self::Alpaca => &ALPACA,
             Self::Yahoo => &YAHOO,
             Self::Moex => &MOEX,
+            Self::Bcs => &BCS,
             Self::Oanda => &OANDA,
             Self::Tiingo => &TIINGO,
             Self::Biquote => &BIQUOTE,
@@ -581,6 +597,7 @@ impl DataSource {
             | Self::DexScreener
             | Self::Alpaca
             | Self::Yahoo
+            | Self::Bcs
             | Self::Oanda
             | Self::Tiingo
             | Self::Biquote
@@ -698,9 +715,10 @@ impl DataSource {
             return held.bar_clock(&name);
         }
         // MOEX's morning, main and evening sessions and its holidays are not modelled here, so
-        // neither its bars' openings nor their count past the data held can be counted on.
-        let shuts =
-            matches!(self, Self::Oanda | Self::Moex) || self.is_shutting_biquote_market(symbol);
+        // neither its bars' openings nor their count past the data held can be counted on. BCS
+        // carries the same exchange's markets, so its bars are no more countable.
+        let shuts = matches!(self, Self::Oanda | Self::Moex | Self::Bcs)
+            || self.is_shutting_biquote_market(symbol);
         (!self.is_line_chart() && !shuts).then(|| self.market_grid(symbol))
     }
 
@@ -712,7 +730,10 @@ impl DataSource {
         // MOEX trades morning and evening sessions and weekend ones, and ISS answers bars on the
         // days its holidays would otherwise shut: no session grid and no holiday calendar is
         // modelled here, so a countdown would run through a closed market. As a stock's does.
-        self != Self::Moex && !self.natives().is_empty() && self.grid() == Grid::Utc
+        // BCS carries the same markets and the same unknowable sessions.
+        !matches!(self, Self::Moex | Self::Bcs)
+            && !self.natives().is_empty()
+            && self.grid() == Grid::Utc
     }
 
     /// Whether the bars of the market `symbol` names close on a clock a countdown can follow: the
@@ -778,6 +799,7 @@ impl DataSource {
             | Self::Alpaca
             | Self::Yahoo
             | Self::Moex
+            | Self::Bcs
             | Self::Oanda
             | Self::Tiingo
             | Self::Biquote

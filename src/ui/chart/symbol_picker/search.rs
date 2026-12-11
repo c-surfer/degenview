@@ -424,6 +424,7 @@ pub fn venue_group(source: DataSource) -> &'static str {
         DataSource::Alpaca
         | DataSource::Yahoo
         | DataSource::Moex
+        | DataSource::Bcs
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::Biquote => tr!("Stocks & forex"),

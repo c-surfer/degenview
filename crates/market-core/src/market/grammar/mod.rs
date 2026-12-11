@@ -10,6 +10,7 @@
 //! asks it, and so does the service layer, which never re-derives a name of its own.
 
 mod alpaca;
+mod bcs;
 pub mod biquote;
 mod bitstamp;
 mod bitvavo;
@@ -149,6 +150,7 @@ pub trait SymbolGrammar: Sync {
 pub fn of(source: DataSource) -> &'static dyn SymbolGrammar {
     match source {
         DataSource::Alpaca => &alpaca::Grammar,
+        DataSource::Bcs => &bcs::Grammar,
         DataSource::Biquote => &biquote::Grammar,
         DataSource::Binance | DataSource::Bybit => &perpetual::Grammar { requoted: true },
         DataSource::Bitget => &perpetual::Grammar { requoted: false },

@@ -413,6 +413,18 @@ fn instrument_from(token: &str, us_stocks: DataSource) -> Result<WatchlistInstru
             }
             Ok(item(source, &symbol, &symbol, &symbol))
         }
+        // BCS lists MOEX's own tickers (`SBER`, `IMOEX`, `SiZ6`); its FORTS codes are
+        // case-sensitive, so the text is kept as typed.
+        DataSource::Bcs => {
+            let symbol = rest.trim().to_owned();
+            if !(1..=20).contains(&symbol.len())
+                || !symbol.chars().all(is_bcs_char)
+                || !symbol.chars().any(|c| c.is_ascii_alphanumeric())
+            {
+                return Err(tr!("MOEX tickers are written like SBER or IMOEX").to_owned());
+            }
+            Ok(item(source, &symbol, &symbol, &symbol))
+        }
         DataSource::CoinGecko => {
             let id = rest.to_lowercase();
             let name = id
@@ -491,6 +503,12 @@ fn is_upper_alphanumeric(c: char) -> bool {
 /// is left allowed beside it for symmetry with the other spot markets.
 fn is_moex_char(c: char) -> bool {
     is_upper_alphanumeric(c) || c == '-' || c == '_'
+}
+
+/// A character a BCS ticker is written with: MOEX's shares are upper case and a FORTS code is
+/// mixed (`SiZ6`), so any letter is allowed as typed; a dash and an underscore as for a SECID.
+fn is_bcs_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '-' || c == '_'
 }
 
 fn capitalized(word: &str) -> String {

@@ -55,13 +55,16 @@ pub enum Pace {
     Alpaca {
         waits: bool,
     },
+    /// BCS Trade API: ten requests a second for the account, counted as a budget so a round of
+    /// quotes and a chart go at once while there is room.
+    Bcs,
 }
 
 impl Pace {
     /// Whether the host takes one request at a time with a gap between, so that it is asked less
     /// often and from one worker. A budget a minute is neither.
     pub fn spaces_requests(self) -> bool {
-        !matches!(self, Self::Alpaca { .. })
+        !matches!(self, Self::Alpaca { .. } | Self::Bcs)
     }
 }
 

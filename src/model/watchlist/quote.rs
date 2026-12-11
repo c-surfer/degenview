@@ -43,10 +43,11 @@ impl ChangeBasis {
             | DataSource::Tiingo
             | DataSource::CryptoCap => Self::Rolling24h,
             // Its price is the newest day's close against the one before it. MOEX publishes
-            // `PREVPRICE`, the previous session's close.
+            // `PREVPRICE`, the previous session's close, and BCS's quote carries `close` too.
             DataSource::Alpaca
             | DataSource::Yahoo
             | DataSource::Moex
+            | DataSource::Bcs
             | DataSource::Biquote
             | DataSource::Formula => Self::PreviousClose,
             DataSource::Polymarket | DataSource::Kalshi | DataSource::CoinMarketCap => Self::Window,
@@ -270,6 +271,7 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         | DataSource::Mexc
         | DataSource::Alpaca
         | DataSource::Yahoo
+        | DataSource::Bcs
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::Biquote => 5,
@@ -328,6 +330,7 @@ pub fn maximum_age_secs(source: DataSource) -> i64 {
         | DataSource::Bitstamp
         | DataSource::Alpaca
         | DataSource::Yahoo
+        | DataSource::Bcs
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::Biquote => 45,

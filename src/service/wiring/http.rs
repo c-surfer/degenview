@@ -66,6 +66,8 @@ fn wait(pace: Pace) {
 pub(super) fn is_held(pace: Pace, may_wait: bool) -> bool {
     match pace {
         Pace::Alpaca { waits } => waits && may_wait,
+        // BCS's ten requests a second are a budget too: only a lane that may wait waits for room.
+        Pace::Bcs => may_wait,
         _ => true,
     }
 }
@@ -79,6 +81,7 @@ pub(super) fn limiter(pace: Pace) -> &'static RateLimiter {
         Pace::Tiingo => rate_limit::tiingo(),
         Pace::CryptoCap => rate_limit::crypto_cap(),
         Pace::Alpaca { .. } => rate_limit::alpaca(),
+        Pace::Bcs => rate_limit::bcs(),
     }
 }
 

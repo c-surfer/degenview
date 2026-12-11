@@ -18,6 +18,7 @@ fn session(products: &[VenueSymbol]) -> Session {
         url: format!("wss://{HOST}/ws/v4/"),
         host: HOST.to_owned(),
         port: 443,
+        headers: Vec::new(),
         subscribe: products
             .iter()
             .map(|product| {

@@ -300,6 +300,7 @@ impl Chart {
             | DataSource::Alpaca
             | DataSource::Yahoo
             | DataSource::Moex
+            | DataSource::Bcs
             | DataSource::Oanda
             | DataSource::Tiingo
             | DataSource::Biquote

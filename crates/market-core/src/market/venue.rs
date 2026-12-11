@@ -218,6 +218,7 @@ mod tests {
             ("DEXSCREENER", DataSource::DexScreener),
             ("ALPACA", DataSource::Alpaca),
             ("MOEX", DataSource::Moex),
+            ("BCS", DataSource::Bcs),
             ("OANDA", DataSource::Oanda),
             ("TIINGO", DataSource::Tiingo),
             ("POLYMARKET", DataSource::Polymarket),
