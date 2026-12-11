@@ -1135,6 +1135,8 @@ mod tests {
             None,
             "names are exact, as in the export"
         );
+        // BCS's market names are MOEX's tickers, and the export writes the provider's own name.
+        assert_eq!(parse_source("BCS"), Some(DataSource::Bcs));
         assert_eq!(parse_currency("CHF"), Some(PortfolioCurrency::Chf));
         assert_eq!(parse_currency("usd"), None);
     }

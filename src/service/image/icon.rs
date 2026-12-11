@@ -245,12 +245,12 @@ fn resolve(source: DataSource, ticker: &str, base: &str) -> (Option<String>, boo
         };
     }
     // The other prediction markets have no coin behind them, a CoinMarketCap card is an index, a
-    // MOEX share or index is no coin: `GOLD` there is a security, not a token, and a coin's
-    // artwork would be a false match, and a formula is no one asset.
+    // MOEX or BCS share, fund or index is no coin: `GOLD` there is a security, not a token, and a
+    // coin's artwork would be a false match, and a formula is no one asset.
     if source.is_prediction_market()
         || matches!(
             source,
-            DataSource::CoinMarketCap | DataSource::Formula | DataSource::Moex
+            DataSource::CoinMarketCap | DataSource::Formula | DataSource::Moex | DataSource::Bcs
         )
     {
         return (None, false);
@@ -738,11 +738,14 @@ mod tests {
     }
 
     #[test]
-    fn a_moex_ticker_is_never_a_coins_artwork() {
+    fn a_moex_or_bcs_ticker_is_never_a_coins_artwork() {
         // `GOLD` is a MOEX share and a crypto ticker: the exchange's market takes no coin art and
         // spends no lookup on one.
         assert_eq!(resolve(DataSource::Moex, "GOLD", "gold"), (None, false));
         assert_eq!(resolve(DataSource::Moex, "IMOEX", "imoex"), (None, false));
+        // BCS lists the same exchange's markets: a share is no coin either.
+        assert_eq!(resolve(DataSource::Bcs, "GOLD", "gold"), (None, false));
+        assert_eq!(resolve(DataSource::Bcs, "SBER", "sber"), (None, false));
     }
 
     #[test]

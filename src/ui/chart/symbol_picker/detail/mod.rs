@@ -550,8 +550,9 @@ fn price_line(
 /// Whether the market trades now: crypto around the clock, a share, a future or a biquote market
 /// when its quote says so. `None` while it has not said.
 fn status(result: &SearchResult, quote: Option<&WatchlistQuote>) -> Option<(&'static str, bool)> {
-    // MOEX's sessions are not modelled yet, so neither "open" nor "closed" can be said of it.
-    if result.source == DataSource::Moex {
+    // MOEX's and BCS's Moscow sessions are not modelled yet, so neither "open" nor "closed" can
+    // be said of them.
+    if matches!(result.source, DataSource::Moex | DataSource::Bcs) {
         return None;
     }
     let (source, symbol) = result.source.hours_market(&result.full_symbol);
@@ -875,8 +876,10 @@ mod tests {
             // A MOEX share is not a fund: the fork's MOEX rows carry no `etf` flag.
             etf: false,
         };
-        // Its sessions are not modelled, so a green "Open 24/7" is not said.
+        // Their Moscow sessions are not modelled, so a green "Open 24/7" is not said of MOEX or
+        // of BCS, which lists the same exchange's markets.
         assert_eq!(status(&hit(DataSource::Moex), None), None);
+        assert_eq!(status(&hit(DataSource::Bcs), None), None);
         // A coin still trades round the clock.
         assert_eq!(
             status(&hit(DataSource::Binance), None),

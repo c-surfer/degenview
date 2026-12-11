@@ -295,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn a_moex_market_keeps_its_own_name_and_borrows_no_coin() {
+    fn a_moex_or_bcs_market_keeps_its_own_name_and_borrows_no_coin() {
         // The catalog's `SHORTNAME` is the market's name.
         let named =
             SearchResult::new(DataSource::Moex, "SBER", "SBER").named(Some("Сбербанк"), None);
@@ -303,6 +303,14 @@ mod tests {
         // Without a name nothing is made up, even for a ticker a coin also uses.
         assert_eq!(
             names(SearchResult::new(DataSource::Moex, "BTC", "BTC")),
+            (None, None)
+        );
+        // BCS lists the same markets and names them itself, a FORTS code included.
+        let futures =
+            SearchResult::new(DataSource::Bcs, "SiZ6", "SiZ6").named(Some("Si-12.26"), None);
+        assert_eq!(names(futures), (some("Si-12.26"), None));
+        assert_eq!(
+            names(SearchResult::new(DataSource::Bcs, "GOLD", "GOLD")),
             (None, None)
         );
     }

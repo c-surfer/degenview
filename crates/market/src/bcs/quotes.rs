@@ -52,7 +52,9 @@ impl QuoteSource for Bcs {
                     .map(|request| request.symbol.as_str().to_owned())
                     .collect()
             };
-            let instruments: Vec<(String, String)> = chunk
+            // The class each market is asked for by, kept beside its id so that the record is
+            // read as that market's and not as another class's of the same ticker.
+            let asked: Vec<(String, String)> = chunk
                 .iter()
                 .map(|request| {
                     let symbol = request.symbol.as_str();
@@ -60,7 +62,7 @@ impl QuoteSource for Bcs {
                 })
                 .collect();
             let records = match api
-                .quotes(&token, &instruments)
+                .quotes(&token, &asked)
                 .and_then(|body| records_of(&body))
             {
                 Ok(records) => records,
@@ -70,9 +72,8 @@ impl QuoteSource for Bcs {
                     continue;
                 }
             };
-            for request in chunk {
-                let id = request.symbol.as_str();
-                match row_of(&records, id) {
+            for (id, class_code) in &asked {
+                match row_of(&records, id, class_code) {
                     Some(row) => {
                         if let Some(quote) = quote_of(row) {
                             outcome.quotes.insert(id.to_owned(), quote);
@@ -145,39 +146,46 @@ fn records_of(body: &str) -> Result<Vec<Row>, ProviderError> {
         .collect())
 }
 
-/// The record of `ticker`: BCS writes a ticker back as it was asked for, and a share typed in
-/// another case is the same share. A FORTS code's case is the contract's, so the exact spelling is
-/// tried first.
-fn row_of<'a>(records: &'a [Row], ticker: &str) -> Option<&'a Row> {
-    records.iter().find(|row| row.ticker == ticker).or_else(|| {
-        records
-            .iter()
-            .find(|row| row.ticker.eq_ignore_ascii_case(ticker))
-    })
+/// The record of `ticker` in `class_code`: BCS writes a ticker back as it was asked for, and a
+/// share typed in another case is the same share. A FORTS code's case is the contract's, so the
+/// exact spelling is tried first. A record of another class is another market of the same ticker
+/// (a share and its quotation-list copy), and a record that names no class is taken for this one.
+fn row_of<'a>(records: &'a [Row], ticker: &str, class_code: &str) -> Option<&'a Row> {
+    let same_class =
+        |row: &&Row| row.class_code.is_empty() || row.class_code.eq_ignore_ascii_case(class_code);
+    records
+        .iter()
+        .filter(same_class)
+        .find(|row| row.ticker == ticker)
+        .or_else(|| {
+            records
+                .iter()
+                .filter(same_class)
+                .find(|row| row.ticker.eq_ignore_ascii_case(ticker))
+        })
 }
 
 /// A quote from one record: the last trade, else the mid of the book, else the previous session's
 /// close. A record with none of them, or with a price of nothing, has no price to show and is no
 /// quote.
+///
+/// BCS writes a figure it has none of as `0.0` rather than leaving it out (a record before the
+/// first trade reads `last: 0.0, bid: 0.0, offer: 0.0`), so every figure is read as "there when it
+/// is above nothing": a zero never becomes a price, half a book or a reference.
 fn quote_of(row: &Row) -> Option<SourceQuote> {
-    let price = row
-        .last
-        .or_else(|| {
-            row.bid
-                .zip(row.offer)
-                .map(|(bid, offer)| (bid + offer) / 2.0)
-        })
-        .or(row.close)?;
-    if price <= 0.0 {
-        return None;
-    }
+    let last = positive(row.last);
+    let close = positive(row.close);
+    let mid = positive(row.bid)
+        .zip(positive(row.offer))
+        .map(|(bid, offer)| (bid + offer) / 2.0);
+    let price = last.or(mid).or(close)?;
     // `close` is the reference the day's change is from; a record without one falls back to what
-    // the change says the last price was measured against.
-    let from_change = match (row.last, row.change) {
+    // the change says the last price was measured against, when the last price was real.
+    let from_change = match (last, row.change) {
         (Some(last), Some(change)) => Some(last - change),
         _ => None,
     };
-    let previous_day_price = row.close.or(from_change).filter(|previous| *previous > 0.0);
+    let previous_day_price = close.or(from_change).filter(|previous| *previous > 0.0);
     Some(SourceQuote {
         price,
         previous_day_price,
@@ -189,6 +197,11 @@ fn quote_of(row: &Row) -> Option<SourceQuote> {
         extended: None,
         market_closed: row.status.is_some_and(is_closed),
     })
+}
+
+/// A figure BCS wrote, when it wrote one: zero is a field it has none of.
+fn positive(figure: Option<f64>) -> Option<f64> {
+    figure.filter(|figure| *figure > 0.0)
 }
 
 /// Whether `securityTradingStatus` says the market is shut: `18` closed, `100` closing, `103` the

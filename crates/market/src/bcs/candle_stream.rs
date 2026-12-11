@@ -5,24 +5,35 @@
 //!
 //! `dateTime` is documented neither as the bar's open nor as the moment the bar was updated, and
 //! BCS sends an update of the forming bar as it changes. The bar is therefore floored to its own
-//! length ([`bucket_start_ms`]): both readings land in the same bar, and the bar of a repeat is
-//! the bar of the first message, so an update never opens a second candle.
+//! length ([`bar_open`]): both readings land in the same bar, and the bar of a repeat is the bar of
+//! the first message, so an update never opens a second candle. A day, a week and a month are
+//! stamped at 00:00 Moscow, as the REST candles are ([`super::klines`]), so a live bar meets the
+//! series it extends instead of opening a second one before it.
 //!
 //! The socket takes at most 100 instruments and a message of at most 8 KB, so a chart's markets are
 //! split over several connections ([`Bcs::class_code`] names each by its `(ticker, classCode)`
 //! pair). The token rides in the handshake ([`wire::session`]), and the transport resends every
 //! `subscribe` after a reconnect.
+//!
+//! The token is taken once, when the feed opens: a rotation after the 24 hours of an access token
+//! reach the REST calls but not an open socket, which keeps the handshake it was opened with until
+//! it drops and reconnects. Reopening a feed on a token change is a later iteration.
 
 use super::Bcs;
 use super::wire;
 use crate::venue::socket::Session;
 use crate::venue::streams::{CandleSockets, CandleStream};
+use crate::venue::ticker::number;
 use degenview_market_core::calendar::parse_iso8601;
 use degenview_market_core::market::bucket::{bucket_start_ms, next_bucket_start_ms};
 use degenview_market_core::{DataSource, Kline, Listing, TimeUnit, Timeframe, VenueSymbol};
 use serde_json::{Value, json};
 
 const LISTINGS: [Listing; 1] = [Listing::spot(DataSource::Bcs)];
+
+/// Moscow is UTC+3 all year, no daylight saving since 2014: a day, a week and a month open at
+/// 00:00 MSK, which is 21:00 UTC the evening before ([`super::klines::stamp`]).
+const MSK_OFFSET_MS: i64 = 3 * 3_600_000;
 
 /// BCS's market data socket takes at most 100 instruments a connection.
 const INSTRUMENTS_PER_SOCKET: usize = 100;
@@ -50,7 +61,7 @@ impl CandleStream for Bcs {
             return None;
         }
         // Every other length folds from one of these (`DataSource::natives`).
-        let time_frame = time_frame(base)?;
+        let time_frame = wire::time_frame(base)?;
         // Without a token the socket would be refused. No socket here leaves the chart to its REST
         // candles, which say the key is missing (`MissingKey`).
         let token = self.token().ok()?;
@@ -64,23 +75,6 @@ impl CandleStream for Bcs {
         Some(CandleSockets::text(sessions, move |text| {
             parse_candle(text, base)
         }))
-    }
-}
-
-/// The `timeFrame` BCS names `base`: `M1`, `M5`, `M15`, `M30`, `H1`, `H4`, `D`, `W` and `MN`.
-/// `None` for a length BCS has no candles of (`DataSource::natives`).
-fn time_frame(base: Timeframe) -> Option<&'static str> {
-    match (base.unit(), base.count()) {
-        (TimeUnit::Minute, 1) => Some("M1"),
-        (TimeUnit::Minute, 5) => Some("M5"),
-        (TimeUnit::Minute, 15) => Some("M15"),
-        (TimeUnit::Minute, 30) => Some("M30"),
-        (TimeUnit::Hour, 1) => Some("H1"),
-        (TimeUnit::Hour, 4) => Some("H4"),
-        (TimeUnit::Day, 1) => Some("D"),
-        (TimeUnit::Week, 1) => Some("W"),
-        (TimeUnit::Month, 1) => Some("MN"),
-        _ => None,
     }
 }
 
@@ -138,27 +132,31 @@ fn parse_candle(text: &str, base: Timeframe) -> Option<(String, Kline)> {
         return None;
     }
     let at = value.get("dateTime")?.as_str().and_then(parse_iso8601)?;
+    let open_time = bar_open(base, at);
     Some((
         ticker.to_owned(),
         Kline {
-            open_time: bucket_start_ms(base, at),
-            close_time: next_bucket_start_ms(base, at) - 1,
-            open: number(&value, "open")?,
-            high: number(&value, "high")?,
-            low: number(&value, "low")?,
-            close: number(&value, "close")?,
-            volume: number(&value, "volume")?,
+            open_time,
+            close_time: next_bucket_start_ms(base, open_time) - 1,
+            open: number(value.get("open"))?,
+            high: number(value.get("high"))?,
+            low: number(value.get("low"))?,
+            close: number(value.get("close"))?,
+            // A bar BCS knows without a volume is a bar without trades, as in its REST answer.
+            volume: number(value.get("volume")).unwrap_or(0.0),
         },
     ))
 }
 
-/// A field a message may write as a JSON number or as text (`"244.20"`): the order book's volumes
-/// are strings, and a number is read either way without a second parser.
-fn number(value: &Value, key: &str) -> Option<f64> {
-    match value.get(key)? {
-        Value::Number(number) => number.as_f64(),
-        Value::String(text) => text.trim().parse().ok(),
-        _ => None,
+/// Where the bar a message names opens on this app's grid. A day, a week and a month are stamped at
+/// 00:00 Moscow and open at 00:00 UTC of that MSK calendar date ([`super::klines`]); an intraday bar
+/// is floored to its own length, so a repeat and an update are one bar.
+fn bar_open(base: Timeframe, instant: i64) -> i64 {
+    match base.unit() {
+        TimeUnit::Day | TimeUnit::Week | TimeUnit::Month => {
+            bucket_start_ms(base, instant + MSK_OFFSET_MS)
+        }
+        _ => bucket_start_ms(base, instant),
     }
 }
 
@@ -227,6 +225,52 @@ mod tests {
             (kline.open_time, kline.close_time),
             (1_731_232_800_000, 1_731_236_399_999)
         );
+    }
+
+    /// A day bar as BCS stamps it: 21:00 UTC the evening before, which is 00:00 Moscow.
+    const DAILY: &str = r#"{"responseType":"CandleStick","ticker":"SBER","classCode":"TQBR",
+        "timeFrame":"D","open":244.20,"close":244.50,"high":244.70,"low":243.90,"volume":3200,
+        "dateTime":"2026-12-10T21:00:00.000Z"}"#;
+
+    #[test]
+    fn a_day_week_and_month_bar_opens_at_midnight_moscow_as_the_rest_candles_do() {
+        // 2026-12-10T21:00Z is Friday 00:00 MSK, in the week of Monday 7 December and the month
+        // of December.
+        for (base, open, close) in [
+            (
+                Timeframe::DAY_1,
+                "2026-12-11T00:00:00Z",
+                "2026-12-11T23:59:59.999Z",
+            ),
+            (
+                Timeframe::WEEK_1,
+                "2026-12-07T00:00:00Z",
+                "2026-12-13T23:59:59.999Z",
+            ),
+            (
+                Timeframe::MONTH_1,
+                "2026-12-01T00:00:00Z",
+                "2026-12-31T23:59:59.999Z",
+            ),
+        ] {
+            let sockets = sockets(&symbols(1), base);
+            let [(_, kline)] = &(sockets.parse)(Frame::Text(DAILY))[..] else {
+                panic!("one candle of {base}");
+            };
+            let at = |text: &str| parse_iso8601(text).unwrap();
+            assert_eq!(kline.open_time, at(open), "{base}");
+            assert_eq!(kline.close_time, at(close), "{base}");
+        }
+    }
+
+    #[test]
+    fn a_bar_without_a_volume_is_a_bar_without_trades() {
+        let sockets = sockets(&symbols(1), Timeframe::MINUTE_1);
+        let text = MINUTE.replace(",\"volume\":3200", "");
+        let [(_, kline)] = &(sockets.parse)(Frame::Text(&text))[..] else {
+            panic!("one candle");
+        };
+        assert_eq!(kline.volume, 0.0);
     }
 
     #[test]

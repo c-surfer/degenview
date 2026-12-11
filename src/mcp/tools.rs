@@ -152,6 +152,7 @@ pub enum McpSource {
     Alpaca,
     Yahoo,
     Moex,
+    Bcs,
     Oanda,
     Biquote,
     Cryptocap,
@@ -178,6 +179,7 @@ impl McpSource {
             Self::Alpaca => DataSource::Alpaca,
             Self::Yahoo => DataSource::Yahoo,
             Self::Moex => DataSource::Moex,
+            Self::Bcs => DataSource::Bcs,
             Self::Oanda => DataSource::Oanda,
             Self::Biquote => DataSource::Biquote,
             Self::Cryptocap => DataSource::CryptoCap,
@@ -426,6 +428,13 @@ pub(super) async fn alpaca_configured() -> bool {
 /// [`api_keys::oanda_configured`](crate::service::keychain::api_keys::oanda_configured), likewise.
 pub(super) async fn oanda_configured() -> bool {
     tokio::task::spawn_blocking(crate::service::keychain::api_keys::oanda_configured)
+        .await
+        .unwrap_or(false)
+}
+
+/// [`api_keys::bcs_configured`](crate::service::keychain::api_keys::bcs_configured), likewise.
+pub(super) async fn bcs_configured() -> bool {
+    tokio::task::spawn_blocking(crate::service::keychain::api_keys::bcs_configured)
         .await
         .unwrap_or(false)
 }

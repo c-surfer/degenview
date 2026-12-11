@@ -116,7 +116,7 @@ impl Plan {
         self.at == 0
     }
 
-    /// "Step 3 of 7": the number of the current step, from 1, and how many steps there are. Not
+    /// "Step 3 of 8": the number of the current step, from 1, and how many steps there are. Not
     /// on the welcome and finish pages.
     pub fn position(&self) -> Option<(usize, usize)> {
         let step = self.current_step()?;

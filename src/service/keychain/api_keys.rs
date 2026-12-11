@@ -616,20 +616,22 @@ pub fn stock_source_looked_up() -> DataSource {
 /// The source a Russian market opens on: BCS Trade API once its token is set — saved in Settings,
 /// or given in the environment — else MOEX ISS, which needs no key and publishes fifteen minutes
 /// late. The same rule as [`stock_source`]: the token is what turns real time on, and there is no
-/// separate switch. Reads the item's attributes once, never the secret, so it never prompts; a
-/// token the app has not looked at yet is asked of the Keychain here, which can block, so a worker
-/// is the place to call it.
-pub fn ru_source() -> DataSource {
-    ru_source_with(bcs_configured())
-}
-
-/// [`ru_source`] for a caller that already knows whether the token is set.
+/// separate switch. `configured` is what [`bcs_configured_looked_up`] already knows; a frame or a
+/// search's filter asks [`ru_source_looked_up`], which never reads the Keychain there.
 pub fn ru_source_with(configured: bool) -> DataSource {
     if configured {
         DataSource::Bcs
     } else {
         DataSource::Moex
     }
+}
+
+/// [`ru_source_with`] for a frame: what the app already knows, without a Keychain read or a
+/// network round, exactly as [`stock_source`] does for stocks. A token the app has not looked at
+/// yet counts as absent — a worker ([`sample_key`], the setup survey, Settings ▸ BCS) is what
+/// looks — and saving one in Settings makes it known at once.
+pub fn ru_source_looked_up() -> DataSource {
+    ru_source_with(bcs_configured_looked_up())
 }
 
 /// Whether a BCS Trade API token is set, for anything that only needs to know (a chart picker, the
@@ -641,8 +643,21 @@ pub fn bcs_configured() -> bool {
     bcs_configured_with(ApiKeyStore::bcs(), &|name| std::env::var(name).ok())
 }
 
+/// [`bcs_configured`] without the Keychain: the store's standing (what a save, a removal or a
+/// worker's look left behind) and the environment. Atomics only, so a frame may ask.
+pub fn bcs_configured_looked_up() -> bool {
+    bcs_configured_looked_up_with(ApiKeyStore::bcs(), &|name| std::env::var(name).ok())
+}
+
 fn bcs_configured_with(store: &ApiKeyStore, env: &dyn Fn(&str) -> Option<String>) -> bool {
     store.is_configured() || from_environment_with(DataSource::Bcs, env)
+}
+
+fn bcs_configured_looked_up_with(
+    store: &ApiKeyStore,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> bool {
+    store.stamp().configured == Some(true) || from_environment_with(DataSource::Bcs, env)
 }
 
 /// Whether Alpaca credentials are saved, for anything that only needs to know (a chart picker,
@@ -1457,19 +1472,63 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_learns_whether_a_token_is_set_without_the_keychain() {
+        let calls = Arc::new(AtomicU64::new(0));
+        let store = ApiKeyStore::with_backend(BCS_KEY, Box::new(Counting(calls.clone())));
+        assert!(
+            !bcs_configured_looked_up_with(&store, &|_| None),
+            "a token nobody has looked at yet counts as absent"
+        );
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            0,
+            "and costs no Keychain call"
+        );
+        assert!(
+            bcs_configured_looked_up_with(&store, &|name| {
+                (name == BCS_REFRESH_TOKEN_ENV).then(|| "from-env".to_owned())
+            }),
+            "the environment is no Keychain call either"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        // Asking the way a worker does is what touches the Keychain.
+        assert!(bcs_configured_with(&store, &|_| None));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        // ... and once it has looked, a frame knows too.
+        assert!(bcs_configured_looked_up_with(&store, &|_| None));
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "still the one look");
+        assert_eq!(
+            ru_source_with(bcs_configured_looked_up_with(&store, &|_| None)),
+            DataSource::Bcs
+        );
+    }
+
+    #[test]
     fn the_shared_bcs_store_and_the_environment_both_count_for_the_picker() {
         let shared = SharedStores::take();
         // The test runner's own environment decides this half, so it is read rather than assumed.
         let in_environment = non_empty(std::env::var(BCS_REFRESH_TOKEN_ENV).ok()).is_some();
+        let from_environment = if in_environment {
+            DataSource::Bcs
+        } else {
+            DataSource::Moex
+        };
         assert_eq!(bcs_configured(), in_environment);
+        assert_eq!(
+            ru_source_looked_up(),
+            from_environment,
+            "a frame sees the same"
+        );
         shared.bcs().save(" from-settings ").unwrap();
         assert!(bcs_configured(), "saved in Settings is enough");
+        assert!(bcs_configured_looked_up() && ru_source_looked_up() == DataSource::Bcs);
         shared.bcs().remove().unwrap();
         assert_eq!(
             bcs_configured(),
             in_environment,
             "and so is the environment"
         );
+        assert_eq!(ru_source_looked_up(), from_environment);
     }
 
     #[test]

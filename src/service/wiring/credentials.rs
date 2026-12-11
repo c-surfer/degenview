@@ -1,6 +1,7 @@
 use crate::service::keychain::api_keys::{
     self, AlpacaCredentialsStore, ApiKeyStore, OandaCredentialsStore,
 };
+use degenview_market::error::ProviderError;
 use degenview_market::ports::credentials::Credentials;
 use degenview_market_core::market::oanda::OandaCredentials;
 
@@ -63,10 +64,16 @@ impl Credentials for KeychainCredentials<'_> {
         api_keys::tiingo_api_key_with(self.tiingo, &self.env)
     }
 
-    fn bcs(&self) -> Option<String> {
+    fn bcs(&self) -> Result<String, ProviderError> {
         // The refresh token saved in Settings, exchanged for the access token the venue sends.
-        // A failure here is `None`: the venue says `MissingKey`, and Settings ▸ Test Connection
-        // asks `bcs_tokens::access_token` for the exact reason.
-        crate::service::keychain::bcs_tokens::access_token().ok()
+        // Its failure is the venue's own: a token BCS refuses is `Unauthorized`, so a chart says
+        // that rather than "add a token". Settings ▸ Test Connection asks the same function.
+        crate::service::keychain::bcs_tokens::access_token()
+    }
+
+    fn has_bcs(&self) -> bool {
+        // Cheap on purpose: the socket gate asks this, and a Keychain read or a refresh there
+        // would hold the frame. A token the app does not know about yet counts as absent.
+        api_keys::bcs_configured_looked_up()
     }
 }

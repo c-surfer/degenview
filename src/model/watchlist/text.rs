@@ -421,7 +421,7 @@ fn instrument_from(token: &str, us_stocks: DataSource) -> Result<WatchlistInstru
                 || !symbol.chars().all(is_bcs_char)
                 || !symbol.chars().any(|c| c.is_ascii_alphanumeric())
             {
-                return Err(tr!("MOEX tickers are written like SBER or IMOEX").to_owned());
+                return Err(tr!("BCS tickers are written like SBER or SiZ6.").to_owned());
             }
             Ok(item(source, &symbol, &symbol, &symbol))
         }
@@ -506,9 +506,10 @@ fn is_moex_char(c: char) -> bool {
 }
 
 /// A character a BCS ticker is written with: MOEX's shares are upper case and a FORTS code is
-/// mixed (`SiZ6`), so any letter is allowed as typed; a dash and an underscore as for a SECID.
+/// mixed (`SiZ6`), so any letter is allowed as typed; a dash, an underscore and a dot as for the
+/// provider's own codes.
 fn is_bcs_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '-' || c == '_'
+    c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')
 }
 
 fn capitalized(word: &str) -> String {
@@ -924,6 +925,52 @@ mod tests {
             assert_eq!(
                 validate_market(DataSource::Moex, junk).unwrap_err(),
                 "MOEX tickers are written like SBER or IMOEX",
+                "{junk}"
+            );
+        }
+    }
+
+    #[test]
+    fn bcs_rows_are_moex_tickers_and_forts_codes_in_their_own_case() {
+        let parsed = parse("BCS:sber\nbcs:SiZ6\nBCS:IMOEX\nBCS:siz6\nBCS:GAZP_1\nBCS:!!!\nBCS:-");
+        assert_eq!(
+            instruments(&parsed),
+            [
+                ("BCS", "SBER"),
+                ("BCS", "SiZ6"),
+                ("BCS", "IMOEX"),
+                // A FORTS code keeps its case: this is another contract, not `SiZ6`.
+                ("BCS", "SIZ6"),
+                ("BCS", "GAZP_1"),
+            ]
+            .map(|(source, symbol)| (source.to_owned(), symbol.to_owned()))
+        );
+        assert_eq!(
+            parsed
+                .skipped
+                .iter()
+                .map(|skipped| skipped.reason.as_str())
+                .collect::<Vec<_>>(),
+            ["BCS tickers are written like SBER or SiZ6."; 2],
+            "{:?}",
+            parsed.skipped
+        );
+        assert_eq!(
+            validate_market(DataSource::Bcs, " sber "),
+            Ok(InstrumentId::new(DataSource::Bcs, "SBER"))
+        );
+        assert_eq!(
+            validate_market(DataSource::Bcs, "SiZ6"),
+            Ok(InstrumentId::new(DataSource::Bcs, "SiZ6"))
+        );
+        assert_eq!(
+            validate_market(DataSource::Bcs, "ThisTickerIsTooLong12").unwrap_err(),
+            "BCS tickers are written like SBER or SiZ6."
+        );
+        for junk in ["!!!", "-", "_"] {
+            assert_eq!(
+                validate_market(DataSource::Bcs, junk).unwrap_err(),
+                "BCS tickers are written like SBER or SiZ6.",
                 "{junk}"
             );
         }

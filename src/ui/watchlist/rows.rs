@@ -89,13 +89,13 @@ pub fn icon_base_symbol(item: &WatchlistInstrument) -> String {
             .display_name
             .clone()
             .unwrap_or_else(|| item.name.clone()),
-        // A MOEX market is one SECID (`SBER`, `IMOEX`), never a pair. BCS lists the same tickers,
-        // with FORTS codes kept as typed.
-        DataSource::Alpaca
-        | DataSource::Yahoo
-        | DataSource::Moex
-        | DataSource::Bcs
-        | DataSource::CryptoCap => symbol.to_uppercase(),
+        // A MOEX market is one SECID (`SBER`, `IMOEX`), never a pair.
+        DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex | DataSource::CryptoCap => {
+            symbol.to_uppercase()
+        }
+        // BCS lists the same tickers, but a FORTS code keeps its case (`SiZ6` is not `SIZ6`):
+        // the id is already the spelling the venue knows.
+        DataSource::Bcs => symbol.clone(),
         DataSource::CoinMarketCap => "CMC".to_owned(),
         source @ DataSource::Formula => source.display_symbol(symbol),
     }
@@ -889,6 +889,9 @@ mod tests {
                 item(DataSource::Moex, "imoex", "Индекс Мосбиржи", "IMOEX"),
                 "IMOEX",
             ),
+            // BCS's FORTS code is drawn by the ticker as the venue writes it.
+            (item(DataSource::Bcs, "SiZ6", "Si-12.26", "SiZ6"), "SiZ6"),
+            (item(DataSource::Bcs, "SBER", "Сбербанк", "SBER"), "SBER"),
         ];
         for (item, expected) in cases {
             assert_eq!(icon_base_symbol(&item), expected, "{:?}", item.instrument);

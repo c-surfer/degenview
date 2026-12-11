@@ -27,8 +27,7 @@ fn source(source: DataSource) -> ImageSource<'static> {
         DataSource::Alpaca => egui::include_image!("../../../assets/source_logos/alpaca.png"),
         DataSource::Yahoo => egui::include_image!("../../../assets/source_logos/yahoo.svg"),
         DataSource::Moex => egui::include_image!("../../../assets/source_logos/moex.svg"),
-        // TODO(W5): the BCS mark; until it ships, the exchange whose data BCS serves.
-        DataSource::Bcs => egui::include_image!("../../../assets/source_logos/moex.svg"),
+        DataSource::Bcs => egui::include_image!("../../../assets/source_logos/bcs.svg"),
         DataSource::Oanda => egui::include_image!("../../../assets/source_logos/oanda.svg"),
         DataSource::Tiingo => egui::include_image!("../../../assets/source_logos/tiingo.svg"),
         DataSource::Biquote => egui::include_image!("../../../assets/source_logos/biquote.svg"),
@@ -150,11 +149,12 @@ mod tests {
             DataSource::Alpaca,
             DataSource::Yahoo,
             DataSource::Oanda,
+            DataSource::Bcs,
             DataSource::Polymarket,
             DataSource::Kalshi,
             DataSource::CoinMarketCap,
         ];
-        let mut screen = Screen::new(vec2(800.0, 280.0));
+        let mut screen = Screen::new(vec2(840.0, 280.0));
         egui_extras::install_image_loaders(&screen.ctx);
         let mut last = None;
         for _ in 0..4 {

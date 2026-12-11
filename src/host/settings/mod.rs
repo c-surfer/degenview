@@ -187,6 +187,12 @@ impl SettingsHost {
         self.open = true;
     }
 
+    /// Opens Settings on the BCS page (the symbol picker's "Set up BCS" notice).
+    pub fn open_bcs(&mut self) {
+        self.state.section = crate::ui::settings::window::SettingsSection::Bcs;
+        self.open = true;
+    }
+
     /// Opens Settings on the Brokers page (the live trading panel's "Open Settings").
     pub fn open_brokers(&mut self) {
         self.state.section = crate::ui::settings::window::SettingsSection::Brokers;

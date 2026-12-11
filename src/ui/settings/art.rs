@@ -30,6 +30,7 @@ pub fn paint(ui: &Ui, rect: Rect, section: SettingsSection) {
         SettingsSection::Alpaca => art.alpaca(),
         SettingsSection::Oanda => art.oanda(),
         SettingsSection::Tiingo => art.tiingo(),
+        SettingsSection::Bcs => art.bcs(),
         SettingsSection::Brokers => art.brokers(),
         SettingsSection::CoinMarketCap => art.coinmarketcap(),
         SettingsSection::SecEdgar => art.sec_edgar(),
@@ -294,6 +295,35 @@ impl Art<'_> {
         let chip = Rect::from_min_size(card.left_top() + vec2(-7.0, -5.0), vec2(30.0, 12.0));
         self.chip(chip);
         self.glyph(Icon::Exchange, chip.center(), 9.0, Color32::WHITE);
+    }
+
+    /// A red certificate square with three white bars, the BCS mark, and a price line under it.
+    fn bcs(&self) {
+        let card = self.scene();
+        let mark = Rect::from_center_size(card.center() - vec2(0.0, 2.0), Vec2::splat(34.0));
+        self.painter.rect_filled(mark, 8.0, self.tint);
+        // Three rising bars, the mark the BCS token opens real time with.
+        for (index, height) in [10.0, 16.0, 22.0].into_iter().enumerate() {
+            let x = mark.left() + 8.0 + index as f32 * 7.0;
+            self.painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(x, mark.bottom() - 7.0 - height),
+                    pos2(x + 4.0, mark.bottom() - 7.0),
+                ),
+                1.5,
+                Color32::WHITE,
+            );
+        }
+        // The live price line along the card's foot.
+        let base = card.bottom() - 7.0;
+        self.painter.hline(
+            card.left() + 9.0..=card.right() - 9.0,
+            base,
+            Stroke::new(1.2, ghost()),
+        );
+        let chip = Rect::from_min_size(card.left_top() + vec2(-7.0, -5.0), vec2(30.0, 12.0));
+        self.chip(chip);
+        self.glyph(Icon::Clock, chip.center(), 9.0, Color32::WHITE);
     }
 
     /// Two order lines across a chart, a buy under the price and a sell above it, and a chip with

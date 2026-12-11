@@ -1,8 +1,9 @@
-//! Settings ▸ Alpaca, Settings ▸ Oanda and Settings ▸ CoinMarketCap: the API keys that unlock US
-//! stock data, Oanda's forex and CFD markets, and raise the market-index rate limits. Pages over
-//! the shared key stores; saving, removing and the connection tests happen here, since the stores
-//! are process-wide, but every rule (what may be saved, what the status says) is a plain function
-//! tested against in-memory stores.
+//! Settings ▸ Alpaca, Settings ▸ Oanda, Settings ▸ Tiingo, Settings ▸ BCS and Settings ▸
+//! CoinMarketCap: the API keys that unlock US stock data, Oanda's forex and CFD markets, Tiingo's
+//! history, real-time Russian markets through BCS Trade API, and raise the market-index rate
+//! limits. Pages over the shared key stores; saving, removing and the connection tests happen
+//! here, since the stores are process-wide, but every rule (what may be saved, what the status
+//! says) is a plain function tested against in-memory stores.
 
 use crate::i18n::tr;
 use crate::model::labels;
@@ -46,9 +47,11 @@ pub enum KeyOwner {
     CoinMarketCap,
     /// Required: Tiingo answers nothing without one.
     Tiingo,
+    /// Required: BCS Trade API answers nothing without a refresh token.
+    Bcs,
 }
 
-/// The form of a provider's one API key (CoinMarketCap, Tiingo).
+/// The form of a provider's one API key (CoinMarketCap, Tiingo, BCS).
 pub struct KeyForm {
     owner: KeyOwner,
     pub api_key: String,
@@ -66,6 +69,7 @@ pub struct ApiKeysState {
     pub oanda: OandaForm,
     pub cmc: KeyForm,
     pub tiingo: KeyForm,
+    pub bcs: KeyForm,
 }
 
 impl Default for ApiKeysState {
@@ -75,6 +79,7 @@ impl Default for ApiKeysState {
             oanda: OandaForm::default(),
             cmc: KeyForm::new(KeyOwner::CoinMarketCap),
             tiingo: KeyForm::new(KeyOwner::Tiingo),
+            bcs: KeyForm::new(KeyOwner::Bcs),
         }
     }
 }
@@ -244,12 +249,14 @@ impl KeyForm {
         match (self.configured, self.owner) {
             (true, _) => (tr!("API key configured"), Tone::Good),
             (false, KeyOwner::CoinMarketCap) => (tr!("Public API mode"), Tone::Neutral),
-            (false, KeyOwner::Tiingo) => (tr!("Not configured"), Tone::Neutral),
+            (false, KeyOwner::Tiingo | KeyOwner::Bcs) => (tr!("Not configured"), Tone::Neutral),
         }
     }
 
     pub fn field_title(&self) -> &'static str {
-        if self.configured {
+        if self.owner == KeyOwner::Bcs {
+            tr!("Refresh token")
+        } else if self.configured {
             tr!("Replace API Key")
         } else {
             tr!("API Key")
@@ -282,9 +289,13 @@ impl KeyForm {
             Ok(()) => {
                 self.api_key.clear();
                 self.configured = false;
+                if self.owner == KeyOwner::Bcs {
+                    // A token that is gone must not keep an access token alive.
+                    crate::service::keychain::bcs_tokens::forget_cached_access();
+                }
                 StatusMessage::ok(match self.owner {
                     KeyOwner::CoinMarketCap => tr!("Key removed. Public API mode is active."),
-                    KeyOwner::Tiingo => tr!("Key removed."),
+                    KeyOwner::Tiingo | KeyOwner::Bcs => tr!("Key removed."),
                 })
             }
             Err(error) => {
@@ -339,6 +350,7 @@ pub(in crate::ui) enum KeyPage {
     Oanda,
     CoinMarketCap,
     Tiingo,
+    Bcs,
 }
 
 /// What the page's badge says. It loads the form first, as `credentials` would later in the frame:
@@ -360,6 +372,10 @@ pub(in crate::ui) fn badge(keys: &mut ApiKeysState, page: KeyPage) -> (&'static 
         KeyPage::Tiingo => {
             keys.tiingo.load(ApiKeyStore::tiingo());
             keys.tiingo.badge()
+        }
+        KeyPage::Bcs => {
+            keys.bcs.load(ApiKeyStore::bcs());
+            keys.bcs.badge()
         }
     }
 }
@@ -383,6 +399,12 @@ pub(in crate::ui) fn credentials(ui: &mut egui::Ui, keys: &mut ApiKeysState, pag
             &mut keys.tiingo,
             ApiKeyStore::tiingo(),
             crate::service::tiingo_test_connection,
+        ),
+        KeyPage::Bcs => key_credentials(
+            ui,
+            &mut keys.bcs,
+            ApiKeyStore::bcs(),
+            crate::service::bcs_test_connection,
         ),
     }
 }
@@ -455,6 +477,24 @@ pub(in crate::ui) fn how_to(ui: &mut egui::Ui, page: KeyPage) {
                 Some(Opens {
                     label: tr!("Open the CoinMarketCap sign-up"),
                     url: CMC_KEY_URL,
+                }),
+            );
+        }),
+        KeyPage::Bcs => section(ui, tr!("Getting your key"), None, |ui| {
+            kit::steps(
+                ui,
+                &[
+                    Step::new(tr!(
+                        "Create a free account at broker.ru (BCS Mir Investitsiy)."
+                    )),
+                    Step::new(tr!(
+                        "In your account, open Profile → Accounts and tariffs → the account → API tokens and issue a token with the trade-api-read scope."
+                    )),
+                    Step::new(tr!("Paste the refresh token here.")),
+                ],
+                Some(Opens {
+                    label: tr!("Open BCS API tokens"),
+                    url: BCS_KEY_URL,
                 }),
             );
         }),
@@ -635,9 +675,30 @@ fn oanda_credentials(ui: &mut egui::Ui, form: &mut OandaForm, store: &OandaCrede
 
 const CMC_KEY_URL: &str = "https://pro.coinmarketcap.com/signup/";
 const TIINGO_KEY_URL: &str = "https://www.tiingo.com/account/api/token";
+const BCS_KEY_URL: &str = "https://lk.bcs.ru/";
 
 pub fn tiingo_body(ui: &mut egui::Ui, keys: &mut ApiKeysState) {
     page_body(ui, keys, KeyPage::Tiingo);
+}
+
+pub fn bcs_body(ui: &mut egui::Ui, keys: &mut ApiKeysState) {
+    page_body(ui, keys, KeyPage::Bcs);
+    realtime_notice(ui);
+}
+
+/// What a BCS token buys over the token-less MOEX ISS feed.
+fn realtime_notice(ui: &mut egui::Ui) {
+    ui.add_space(8.0);
+    kit::notice_card(
+        ui,
+        Icon::Clock,
+        theme::text_secondary(),
+        tr!("Real time instead of the fifteen-minute delay"),
+        Some(tr!(
+            "With a token, quotes and candles of MOEX shares and FORTS futures come from BCS in real time, and MOEX ISS is not asked for them. Without a token the same markets come from MOEX ISS, fifteen minutes late. Indices stay on MOEX ISS. DegenView does not trade or count commissions."
+        )),
+        None,
+    );
 }
 
 /// The key field, Test Connection and Remove Key of a provider's one API key, saved as it is typed.
@@ -663,6 +724,7 @@ fn key_credentials(
                     match form.owner {
                         KeyOwner::CoinMarketCap => "cmc-key",
                         KeyOwner::Tiingo => "tiingo-key",
+                        KeyOwner::Bcs => "bcs-key",
                     },
                     title,
                     Some(hint),
@@ -698,7 +760,7 @@ fn key_credentials(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::service::keychain::api_keys::{CMC_KEY, MemoryBackend, TIINGO_KEY};
+    use crate::service::keychain::api_keys::{BCS_KEY, CMC_KEY, MemoryBackend, TIINGO_KEY};
     use crate::service::work_queue::wait_until;
 
     fn alpaca_store() -> AlpacaCredentialsStore {
@@ -728,6 +790,30 @@ mod tests {
             form.status.as_ref().map(StatusMessage::text).as_deref(),
             Some("Key removed.")
         );
+    }
+
+    #[test]
+    fn a_bcs_refresh_token_is_required_and_its_field_says_so() {
+        let store = ApiKeyStore::with_backend(BCS_KEY, Box::new(MemoryBackend::default()));
+        let mut form = KeyForm::new(KeyOwner::Bcs);
+        form.load(&store);
+        assert_eq!(form.badge(), ("Not configured", Tone::Neutral));
+        assert_eq!(form.field_title(), "Refresh token");
+        form.api_key = " rt ".into();
+        form.save(&store);
+        assert_eq!(form.badge(), ("API key configured", Tone::Good));
+        assert_eq!(
+            form.field_title(),
+            "Refresh token",
+            "the field is always a token, not a generic key"
+        );
+        assert_eq!(store.api_key().as_deref(), Some("rt"));
+        form.remove(&store);
+        assert_eq!(
+            form.status.as_ref().map(StatusMessage::text).as_deref(),
+            Some("Key removed.")
+        );
+        assert!(store.api_key().is_none());
     }
 
     #[test]
@@ -951,6 +1037,7 @@ mod tests {
                 KeyPage::Oanda,
                 KeyPage::Tiingo,
                 KeyPage::CoinMarketCap,
+                KeyPage::Bcs,
             ] {
                 let mut screen = Screen::new(egui::vec2(width, 1_100.0));
                 let mut last = None;
@@ -984,6 +1071,7 @@ mod tests {
                 ("alpaca", SettingsSection::Alpaca, KeyPage::Alpaca),
                 ("oanda", SettingsSection::Oanda, KeyPage::Oanda),
                 ("tiingo", SettingsSection::Tiingo, KeyPage::Tiingo),
+                ("bcs", SettingsSection::Bcs, KeyPage::Bcs),
                 (
                     "coinmarketcap",
                     SettingsSection::CoinMarketCap,
@@ -997,6 +1085,7 @@ mod tests {
                 let cmc = cmc_store();
                 let tiingo =
                     ApiKeyStore::with_backend(TIINGO_KEY, Box::new(MemoryBackend::default()));
+                let bcs = ApiKeyStore::with_backend(BCS_KEY, Box::new(MemoryBackend::default()));
                 let mut keys = ApiKeysState::default();
                 let mut last = None;
                 for _ in 0..3 {
@@ -1021,8 +1110,17 @@ mod tests {
                                     &tiingo,
                                     crate::service::tiingo_test_connection,
                                 ),
+                                KeyPage::Bcs => key_credentials(
+                                    ui,
+                                    &mut keys.bcs,
+                                    &bcs,
+                                    crate::service::bcs_test_connection,
+                                ),
                             }
                             how_to(ui, page);
+                            if page == KeyPage::Bcs {
+                                realtime_notice(ui);
+                            }
                         });
                     }));
                 }

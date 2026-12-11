@@ -193,6 +193,9 @@ pub struct FakeCredentials {
     cmc: Mutex<Option<String>>,
     tiingo: Mutex<Option<String>>,
     bcs: Mutex<Option<String>>,
+    /// What the exchange of the BCS token failed with, when a test wants a dead token: `bcs`
+    /// answers it instead of the saved one.
+    bcs_error: Mutex<Option<ProviderError>>,
     alpaca_lookups: AtomicUsize,
     oanda_lookups: AtomicUsize,
     cmc_lookups: AtomicUsize,
@@ -213,6 +216,12 @@ impl FakeCredentials {
 
     pub fn save_bcs(&self, token: &str) {
         *lock(&self.bcs) = Some(token.to_owned());
+    }
+
+    /// The exchange of the saved BCS token failed with `kind`: what the venue is handed instead of
+    /// an access token (`Unauthorized`, `RateLimited`, a `Transport` failure).
+    pub fn save_bcs_error(&self, kind: ErrorKind) {
+        *lock(&self.bcs_error) = Some(ProviderError::new(DataSource::Bcs, kind));
     }
 
     pub fn save_cmc(&self, key: &str) {
@@ -252,8 +261,21 @@ impl Credentials for FakeCredentials {
         lock(&self.tiingo).clone()
     }
 
-    fn bcs(&self) -> Option<String> {
-        lock(&self.bcs).clone()
+    fn bcs(&self) -> Result<String, ProviderError> {
+        if let Some(error) = lock(&self.bcs_error).clone() {
+            return Err(error);
+        }
+        let token = lock(&self.bcs).clone().unwrap_or_default();
+        if token.trim().is_empty() {
+            return Err(ProviderError::new(DataSource::Bcs, ErrorKind::MissingKey));
+        }
+        Ok(token)
+    }
+
+    fn has_bcs(&self) -> bool {
+        lock(&self.bcs)
+            .as_deref()
+            .is_some_and(|token| !token.trim().is_empty())
     }
 }
 

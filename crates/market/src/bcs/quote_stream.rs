@@ -8,12 +8,17 @@
 //! Subscriptions are not changed on an open connection ([`QuoteStream::change`] answers `None`):
 //! BCS allows ten messages a second, and a reconnect that resends the one subscription leaves room
 //! for a second source's.
+//!
+//! The token is taken once, when the socket opens: a rotation after the 24 hours of an access token
+//! reaches the REST rounds but not an open socket, which keeps the handshake it was opened with
+//! until it drops and reconnects. Reopening a feed on a token change is a later iteration.
 
 use super::Bcs;
 use super::catalog::FUTURES_CLASS;
 use super::wire;
 use crate::venue::socket::Session;
 use crate::venue::streams::{QuoteStream, StreamTick, TickParser};
+use crate::venue::ticker::number;
 use degenview_market_core::calendar::parse_iso8601;
 use degenview_market_core::exchange::Market;
 use degenview_market_core::market::quote::{SourceQuote, VolumeKind};
@@ -26,10 +31,6 @@ const INSTRUMENTS_PER_SOCKET: usize = 100;
 /// …and a message of at most 8 KB, a limit an unusually long ticker can reach before 100 of them
 /// do.
 const MAX_SUBSCRIPTION_BYTES: usize = 8 * 1024;
-
-/// The trading statuses that mean the market is shut: `18` closed, `100` closing, `103` the
-/// closing auction (`17` open, `101` opening, `102` and `104` auctions are live prices).
-const SHUT_STATUSES: [i64; 3] = [18, 100, 103];
 
 impl QuoteStream for Bcs {
     fn carries(&self, market: Market) -> bool {
@@ -103,42 +104,52 @@ fn parse_quote(text: &str) -> Option<StreamTick> {
     if product_id.is_empty() {
         return None;
     }
-    let trade = |key: &str| number(row, key).filter(|price| *price > 0.0);
-    let last = trade("last");
-    let bid_offer = trade("bid").zip(trade("offer"));
-    // The last trade, else the previous close, else the middle of the book.
-    let price = last
-        .or_else(|| trade("close"))
-        .or_else(|| bid_offer.map(|(bid, offer)| (bid + offer) / 2.0))?;
+    let price_of = |key: &str| number(row.get(key)).filter(|price| *price > 0.0);
+    let last = price_of("last");
+    // The last trade, else the middle of the book, else the previous session's close: the order
+    // the REST quotes are read in.
+    let mid = price_of("bid")
+        .zip(price_of("offer"))
+        .map(|(bid, offer)| (bid + offer) / 2.0);
+    let close = price_of("close");
+    let price = last.or(mid).or(close)?;
+    let timestamp_ms = row
+        .get("dateTime")
+        .and_then(Value::as_str)
+        .and_then(parse_iso8601);
+    // `close` is the reference the day's change is measured from; where BCS does not say one, the
+    // change says what the last price was measured against.
+    let from_change = last
+        .zip(number(row.get("change")))
+        .map(|(last, change)| last - change);
     Some(StreamTick {
         source: DataSource::Bcs,
         product_id: product_id.to_owned(),
         quote: SourceQuote {
             price,
-            // The change is measured from the previous close: the price it moved from is the last
-            // trade less the change. A quote that sends no change says none.
-            previous_day_price: last
-                .zip(number(row, "change"))
-                .map(|(last, change)| last - change)
-                .filter(|previous| *previous > 0.0),
+            previous_day_price: close.or(from_change).filter(|previous| *previous > 0.0),
             // BCS's quotes carry no volume: the watchlist shows what its REST round read.
             volume_24h: None,
             volume_kind: Some(volume_kind(
                 product_id,
                 row.get("classCode").and_then(Value::as_str),
             )),
-            timestamp_ms: row
-                .get("dateTime")
-                .and_then(Value::as_str)
-                .and_then(parse_iso8601),
+            timestamp_ms,
             extended: None,
-            market_closed: row
-                .get("securityTradingStatus")
-                .and_then(integer)
-                .is_some_and(|status| SHUT_STATUSES.contains(&status)),
-            trade_time_unknown: false,
+            market_closed: number(row.get("securityTradingStatus"))
+                .map(|status| status.round() as i64)
+                .is_some_and(is_closed),
+            // The quote is dated by its own answer; only an undated one has no trade time.
+            trade_time_unknown: timestamp_ms.is_none(),
         },
     })
+}
+
+/// Whether `securityTradingStatus` says the market is shut: `18` closed, `100` closing, `103` the
+/// closing auction and `2` suspended. `17` trading, `101` opening, `102` the opening auction and
+/// `104` the discrete auction are a market one can watch.
+fn is_closed(status: i64) -> bool {
+    matches!(status, 2 | 18 | 100 | 103)
 }
 
 /// What a quote's volume counts: FORTS contracts on `SPBFUT`, shares of everything else. A message
@@ -157,33 +168,16 @@ fn volume_kind(ticker: &str, class_code: Option<&str>) -> VolumeKind {
     }
 }
 
-/// A field a message may write as a JSON number or as text (`"244.20"`).
-fn number(value: &Value, key: &str) -> Option<f64> {
-    match value.get(key)? {
-        Value::Number(number) => number.as_f64(),
-        Value::String(text) => text.trim().parse().ok(),
-        _ => None,
-    }
-}
-
-/// A whole number a message may write as a JSON number or as text (`"18"`).
-fn integer(value: &Value) -> Option<i64> {
-    match value {
-        Value::Number(number) => number.as_i64(),
-        Value::String(text) => text.trim().parse().ok(),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ports::fakes::Rig;
 
-    /// SBER on TQBR, trading: the last trade, the previous close and the change from it.
+    /// SBER on TQBR, trading: the last trade, the previous close and a change that is not simply
+    /// `last - close` — so the close is what the reference must be read from.
     const SHARE: &str = r#"{"responseType":"Quotes","ticker":"SBER","classCode":"TQBR",
         "bid":244.30,"offer":244.35,"last":244.40,"close":243.90,"open":243.95,"high":244.60,
-        "low":243.80,"change":0.50,"changeRate":0.21,"securityTradingStatus":17,
+        "low":243.80,"change":0.10,"changeRate":0.21,"securityTradingStatus":17,
         "dateTime":"2025-11-14T10:00:00.123Z","type":"refresh"}"#;
 
     /// SRZ5 on SPBFUT, shut, with no trade: the middle of its book is its price.
@@ -211,11 +205,12 @@ mod tests {
     }
 
     #[test]
-    fn a_share_quote_is_its_last_trade_with_the_change_from_the_previous_close() {
+    fn a_share_quote_is_its_last_trade_with_the_previous_close_as_its_reference() {
         let quote = parse_one(SHARE);
         assert_eq!(quote.source, DataSource::Bcs);
         assert_eq!(quote.product_id, "SBER");
         assert_eq!(quote.quote.price, 244.40);
+        // The close, not `last - change` (244.30), is the reference.
         assert_eq!(quote.quote.previous_day_price, Some(243.90));
         assert_eq!(quote.quote.volume_24h, None);
         assert_eq!(quote.quote.volume_kind, Some(VolumeKind::Shares));
@@ -233,7 +228,8 @@ mod tests {
         assert_eq!(quote.quote.volume_kind, Some(VolumeKind::Contracts));
         assert!(quote.quote.market_closed);
 
-        for status in [100, 103] {
+        // `2` suspended, `18` closed, `100` closing and `103` the closing auction.
+        for status in [2, 18, 100, 103] {
             let text = FUTURE.replace(
                 "\"securityTradingStatus\":18",
                 &format!("\"securityTradingStatus\":{status}"),
@@ -265,13 +261,32 @@ mod tests {
     }
 
     #[test]
-    fn the_previous_close_prices_a_quote_without_a_trade_and_a_quote_without_a_price_is_none() {
+    fn a_quote_without_a_trade_prices_its_book_and_its_close_is_the_reference() {
+        // Neither a trade nor a book: the previous close is the price and its own reference.
         let close_only =
             r#"{"responseType":"Quotes","ticker":"SBER","classCode":"TQBR","close":243.90}"#;
         let quote = parse_one(close_only);
         assert_eq!(quote.quote.price, 243.90);
-        assert_eq!(quote.quote.previous_day_price, None);
+        assert_eq!(quote.quote.previous_day_price, Some(243.90));
         assert_eq!(quote.quote.timestamp_ms, None);
+        assert!(
+            quote.quote.trade_time_unknown,
+            "an undated quote has no trade time"
+        );
+
+        // A book is the price between a last trade and a close; the close stays the reference.
+        let book = r#"{"responseType":"Quotes","ticker":"SBER","classCode":"TQBR","bid":244.30,"offer":244.40,"close":243.90}"#;
+        let quote = parse_one(book);
+        assert!(
+            (quote.quote.price - 244.35).abs() < 1e-9,
+            "{}",
+            quote.quote.price
+        );
+        assert_eq!(quote.quote.previous_day_price, Some(243.90));
+
+        // Without a close, the change says what the last price was measured against.
+        let changed = r#"{"responseType":"Quotes","ticker":"SBER","last":244.40,"change":-2.50}"#;
+        assert_eq!(parse_one(changed).quote.previous_day_price, Some(246.90));
 
         // A quote wrapped in `quote` is read where the flat one would be.
         let wrapped = format!(r#"{{"responseType":"Quotes","quote":{}}}"#, SHARE.trim());

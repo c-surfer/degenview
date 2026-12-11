@@ -49,6 +49,21 @@ pub const CLIENT_ID_WRITE: &str = "trade-api-write";
 /// with one that expires on the way.
 const RENEW_BEFORE_SECS: i64 = 5 * 60;
 
+/// The lifetime taken when the answer names none (or names a nonsense one): an hour, the shortest
+/// lifetime BCS is documented to give, so a missing `expires_in` never means "exchange on every
+/// request".
+const DEFAULT_LIFETIME_SECS: i64 = 60 * 60;
+
+/// The shortest span an access token is used for, even when the answer says it lives under
+/// [`RENEW_BEFORE_SECS`]: the answer is still worth keeping for a moment rather than exchanged
+/// again on the next request.
+const SHORTEST_USE_SECS: i64 = 60;
+
+/// How long a dead refresh token is remembered as dead: a chart's refresh and six charts' first
+/// requests then cost one exchange, not one each. A token saved in Settings changes the item's
+/// revision, which drops it at once.
+const REFUSED_FOR_MS: i64 = 30 * 1000;
+
 /// The version of the JSON item, which a later shape can change.
 const FORMAT_VERSION: u8 = 1;
 
@@ -143,12 +158,32 @@ impl std::fmt::Debug for SavedTokens {
 struct Answer {
     #[serde(default)]
     access_token: String,
-    /// Seconds the access token lives (86400 at BCS).
-    #[serde(default)]
+    /// Seconds the access token lives (86400 at BCS). Some answers write it as a string, and a
+    /// missing one is no reason to throw the rotation away.
+    #[serde(default, deserialize_with = "number_or_string")]
     expires_in: i64,
     /// The rotated refresh token: the one to keep.
     #[serde(default)]
     refresh_token: Option<String>,
+}
+
+/// `expires_in` as a number, or as a number written in quotes (`"86400"`, which Keycloak has been
+/// seen to answer). Anything else is zero, and the token then gets [`DEFAULT_LIFETIME_SECS`].
+fn number_or_string<'de, D>(deserializer: D) -> Result<i64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum NumberOrString {
+        Number(i64),
+        Text(String),
+    }
+    Ok(match Option::<NumberOrString>::deserialize(deserializer)? {
+        Some(NumberOrString::Number(seconds)) => seconds,
+        Some(NumberOrString::Text(text)) => text.trim().parse().unwrap_or(0),
+        None => 0,
+    })
 }
 
 /// A refusal's body: Keycloak names why.
@@ -189,8 +224,10 @@ pub fn access_token() -> Result<String, ProviderError> {
     shared().access_at(now_ms(), &|name| std::env::var(name).ok(), &net_exchange)
 }
 
-/// Forgets the access token held in memory, so the next request reads the item again: what
-/// Settings does after the token is replaced or removed, and so never charts with the old one.
+/// Forgets the access token held in memory (not the item), so the next request reads the item
+/// again and, if that has to be exchanged, asks BCS: what Settings does after the token is
+/// replaced or removed, and what Test Connection does so it always asks rather than repeating a
+/// refusal remembered from a moment ago. The item itself is untouched.
 pub fn forget_cached_access() {
     shared().forget();
 }
@@ -203,11 +240,25 @@ fn shared() -> &'static Tokens<'static> {
 /// One Keychain item, one access token in memory, one refresh at a time.
 struct Tokens<'a> {
     store: &'a ApiKeyStore,
-    cached: Mutex<Option<Cached>>,
+    held: Mutex<Held>,
     /// Held across the whole exchange: six charts that ask at once wait for one network round and
     /// then find the answer, instead of sending six exchanges (of which five would rotate the
     /// refresh token the others are using).
     flight: Mutex<()>,
+}
+
+#[derive(Default)]
+struct Held {
+    /// The access token last handed out.
+    access: Option<Cached>,
+    /// The rotation an exchange answered but the item could not take (a locked Keychain): it is
+    /// the only copy of a refresh token that replaced the one the item still holds, so it is kept
+    /// here and written again before the next exchange — losing it would cost the user a new
+    /// token in their account.
+    pending: Option<Pending>,
+    /// A refusal that will not change by asking again at once (a dead refresh token), so a
+    /// chart's retry and six charts' first requests cost one exchange, not one each.
+    refused: Option<Refused>,
 }
 
 struct Cached {
@@ -218,17 +269,32 @@ struct Cached {
     revision: u64,
 }
 
+/// A rotated refresh token the item did not take, with the item's revision when it was answered:
+/// a save or a removal since then means the item holds another token, and this one is stale.
+struct Pending {
+    tokens: SavedTokens,
+    revision: u64,
+}
+
+struct Refused {
+    error: ProviderError,
+    until_ms: i64,
+    revision: u64,
+}
+
 impl<'a> Tokens<'a> {
     fn over(store: &'a ApiKeyStore) -> Self {
         Self {
             store,
-            cached: Mutex::new(None),
+            held: Mutex::new(Held::default()),
             flight: Mutex::new(()),
         }
     }
 
     fn forget(&self) {
-        *lock(&self.cached) = None;
+        let mut held = lock(&self.held);
+        held.access = None;
+        held.refused = None;
     }
 
     fn access_at(
@@ -240,18 +306,50 @@ impl<'a> Tokens<'a> {
         if let Some(access) = self.cached_access(now_ms) {
             return Ok(access);
         }
+        if let Some(error) = self.refusal(now_ms) {
+            return Err(error);
+        }
         let _flight = lock(&self.flight);
-        // The one that held the lock may have just refreshed: its answer is this one's.
+        // The one that held the lock may have just refreshed or been refused: its answer is this
+        // one's.
         if let Some(access) = self.cached_access(now_ms) {
             return Ok(access);
         }
-        let (saved, secret, from_keychain) = self.secret(env)?;
+        if let Some(error) = self.refusal(now_ms) {
+            return Err(error);
+        }
+        let (saved, mut secret, from_keychain) = self.secret(env)?;
+        let mut saved = saved;
+        if from_keychain
+            && let Some(pending) = self.take_pending()
+            && self.store.api_key().as_deref() == Some(secret.as_str())
+        {
+            // The rotation the item could not take when it was answered: write it now, and
+            // exchange it rather than the token it replaced — which the exchange may already have
+            // invalidated. A token the user saved since is theirs, and none of this applies.
+            match self.store.save(&pending.encode()) {
+                Ok(()) => {
+                    secret = pending.encode();
+                    self.drop_pending();
+                }
+                Err(_) => self.keep_pending(&pending),
+            }
+            saved = pending;
+        }
         if let Some(access) = saved.access_for(now_ms) {
             let access = access.to_owned();
             self.remember(&access, saved.expires_at_ms.unwrap_or(now_ms));
             return Ok(access);
         }
-        let (refreshed, access) = refresh(&saved, now_ms, exchange)?;
+        let (refreshed, access) = match refresh(&saved, now_ms, exchange) {
+            Ok(answer) => answer,
+            Err(error) => {
+                if error.kind == ErrorKind::Unauthorized {
+                    self.refuse(&error, now_ms);
+                }
+                return Err(error);
+            }
+        };
         if from_keychain {
             // A token the user saved while this exchange ran is theirs: it is not overwritten
             // with an answer about the one they replaced. It is handed out, and not kept, so the
@@ -259,8 +357,12 @@ impl<'a> Tokens<'a> {
             if self.store.api_key().as_deref() == Some(secret.as_str()) {
                 let expires_at_ms = refreshed.expires_at_ms.unwrap_or(now_ms);
                 // A Keychain that refuses the write (locked) must not stop this chart: the access
-                // token works, and the next exchange tries to save the rotation again.
-                let _ = self.store.save(&refreshed.encode());
+                // token works, and the rotation waits in memory to be written before the next
+                // exchange.
+                match self.store.save(&refreshed.encode()) {
+                    Ok(()) => self.drop_pending(),
+                    Err(_) => self.keep_pending(&refreshed),
+                }
                 self.remember(&access, expires_at_ms);
             }
         } else {
@@ -289,13 +391,13 @@ impl<'a> Tokens<'a> {
 
     fn cached_access(&self, now_ms: i64) -> Option<String> {
         let revision = self.store.stamp().revision;
-        let mut cached = lock(&self.cached);
-        match cached.as_ref() {
+        let mut held = lock(&self.held);
+        match held.access.as_ref() {
             Some(cached) if cached.revision == revision && cached.expires_at_ms > now_ms => {
                 Some(cached.access.clone())
             }
             Some(_) => {
-                *cached = None;
+                held.access = None;
                 None
             }
             None => None,
@@ -303,11 +405,62 @@ impl<'a> Tokens<'a> {
     }
 
     fn remember(&self, access: &str, expires_at_ms: i64) {
-        *lock(&self.cached) = Some(Cached {
+        lock(&self.held).access = Some(Cached {
             access: access.to_owned(),
             expires_at_ms,
             revision: self.store.stamp().revision,
         });
+    }
+
+    /// The refusal of this item's exchange, while it is still worth repeating without asking:
+    /// another token saved since then (another revision) is one nobody has asked about.
+    fn refusal(&self, now_ms: i64) -> Option<ProviderError> {
+        let revision = self.store.stamp().revision;
+        let mut held = lock(&self.held);
+        match held.refused.as_ref() {
+            Some(refused) if refused.revision == revision && refused.until_ms > now_ms => {
+                Some(refused.error.clone())
+            }
+            Some(_) => {
+                held.refused = None;
+                None
+            }
+            None => None,
+        }
+    }
+
+    fn refuse(&self, error: &ProviderError, now_ms: i64) {
+        lock(&self.held).refused = Some(Refused {
+            error: error.clone(),
+            until_ms: now_ms.saturating_add(REFUSED_FOR_MS),
+            revision: self.store.stamp().revision,
+        });
+    }
+
+    /// The rotation kept from an exchange the item could not take, while it belongs to the item's
+    /// present token.
+    fn take_pending(&self) -> Option<SavedTokens> {
+        let revision = self.store.stamp().revision;
+        let mut held = lock(&self.held);
+        match held.pending.as_ref() {
+            Some(pending) if pending.revision == revision => Some(pending.tokens.clone()),
+            Some(_) => {
+                held.pending = None;
+                None
+            }
+            None => None,
+        }
+    }
+
+    fn keep_pending(&self, tokens: &SavedTokens) {
+        lock(&self.held).pending = Some(Pending {
+            tokens: tokens.clone(),
+            revision: self.store.stamp().revision,
+        });
+    }
+
+    fn drop_pending(&self) {
+        lock(&self.held).pending = None;
     }
 }
 
@@ -379,10 +532,9 @@ fn ask(
                 .unwrap_or(refresh_token)
                 .to_owned();
             let expires_at_ms = now_ms.saturating_add(
-                answered
-                    .expires_in
-                    .max(0)
+                lifetime_secs(answered.expires_in)
                     .saturating_sub(RENEW_BEFORE_SECS)
+                    .max(SHORTEST_USE_SECS)
                     .saturating_mul(1000),
             );
             Ok(SavedTokens {
@@ -397,10 +549,11 @@ fn ask(
             let refusal = serde_json::from_str::<Refusal>(&answer.body)
                 .map(|refusal| refusal.error)
                 .unwrap_or_default();
-            // Keycloak names the two a token of the other type gets; an answer that names none is
-            // worth the other client once too.
-            let another_client =
-                matches!(refusal.as_str(), "" | INVALID_GRANT | UNAUTHORIZED_CLIENT);
+            // Only a refusal that names the token's type being wrong is worth the other client:
+            // Keycloak names `invalid_grant` or `unauthorized_client` for that. An empty or other
+            // answer is the token itself being refused, and a second exchange would only rotate it
+            // again for nothing.
+            let another_client = matches!(refusal.as_str(), INVALID_GRANT | UNAUTHORIZED_CLIENT);
             Err(Failure::new(unauthorized(), another_client))
         }
         401 => Err(Failure::new(unauthorized(), false)),
@@ -422,6 +575,16 @@ fn net_exchange(form: &str) -> Result<Raw, http::Error> {
         form,
         BODY_LIMIT,
     )
+}
+
+/// The number of seconds an access token is taken to live: what the answer said, or
+/// [`DEFAULT_LIFETIME_SECS`] when it said nothing usable.
+fn lifetime_secs(expires_in: i64) -> i64 {
+    if expires_in > 0 {
+        expires_in
+    } else {
+        DEFAULT_LIFETIME_SECS
+    }
 }
 
 /// The `application/x-www-form-urlencoded` body of an exchange.
@@ -501,12 +664,64 @@ mod tests {
     }
 
     fn granted(access: &str, refresh: &str, expires_in: i64) -> Raw {
+        granted_json(access, refresh, &expires_in.to_string())
+    }
+
+    /// An answer whose `expires_in` is written as given, so a test can send a string or none.
+    fn granted_json(access: &str, refresh: &str, expires_in: &str) -> Raw {
         answer(
             200,
             &format!(
                 r#"{{"access_token":"{access}","expires_in":{expires_in},"refresh_expires_in":7776000,"refresh_token":"{refresh}","token_type":"bearer"}}"#
             ),
         )
+    }
+
+    /// A Keychain backend that can be told to refuse writes, as a locked one does: the item keeps
+    /// what it held.
+    struct Flaky {
+        memory: std::sync::Arc<MemoryBackend>,
+        refuse: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl crate::service::keychain::api_keys::KeyBackend for Flaky {
+        fn read(
+            &self,
+            scope: crate::service::keychain::webhook_secrets::Scope,
+            account: &str,
+        ) -> Option<String> {
+            self.memory.read(scope, account)
+        }
+
+        fn exists(
+            &self,
+            scope: crate::service::keychain::webhook_secrets::Scope,
+            account: &str,
+        ) -> bool {
+            self.memory.exists(scope, account)
+        }
+
+        fn write(
+            &self,
+            scope: crate::service::keychain::webhook_secrets::Scope,
+            account: &str,
+            value: &str,
+        ) -> Result<(), crate::service::webhook::delivery::SecretStoreError> {
+            if self.refuse.load(Ordering::SeqCst) {
+                return Err(crate::service::webhook::delivery::SecretStoreError(
+                    "locked".to_owned(),
+                ));
+            }
+            self.memory.write(scope, account, value)
+        }
+
+        fn delete(
+            &self,
+            scope: crate::service::keychain::webhook_secrets::Scope,
+            account: &str,
+        ) -> Result<(), crate::service::webhook::delivery::SecretStoreError> {
+            self.memory.delete(scope, account)
+        }
     }
 
     fn refused(what: &str) -> Raw {
@@ -921,6 +1136,240 @@ mod tests {
             seen.lock().unwrap()[0].ends_with("refresh_token=new-refresh"),
             "the new token was exchanged"
         );
+    }
+
+    #[test]
+    fn an_answer_without_a_usable_expiry_is_still_kept_for_a_while() {
+        for (expires, expected_lifetime_ms) in [("0", 3_300_000), ("null", 3_300_000)] {
+            let store = store();
+            store.save("raw").unwrap();
+            let tokens = Tokens::over(&store);
+            let calls = AtomicUsize::new(0);
+            let exchange = |_: &str| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok(granted_json("access", "refresh", expires))
+            };
+            assert_eq!(
+                tokens
+                    .access_at(T0, &nothing_in_the_environment, &exchange)
+                    .unwrap(),
+                "access"
+            );
+            // A second call a second later is the held token, not another exchange: an answer
+            // that names no lifetime must not mean "exchange on every request".
+            assert_eq!(
+                tokens
+                    .access_at(T0 + 1_000, &nothing_in_the_environment, &exchange)
+                    .unwrap(),
+                "access"
+            );
+            assert_eq!(calls.load(Ordering::SeqCst), 1, "{expires}");
+            let saved = SavedTokens::parse(&store.api_key().unwrap()).unwrap();
+            assert_eq!(
+                saved.expires_at_ms,
+                Some(T0 + expected_lifetime_ms),
+                "{expires}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_expiry_written_as_a_string_is_read() {
+        let store = store();
+        store.save("raw").unwrap();
+        let tokens = Tokens::over(&store);
+        let exchange = |_: &str| Ok(granted_json("access-s", "refresh-s", "\"86400\""));
+        assert_eq!(
+            tokens
+                .access_at(T0, &nothing_in_the_environment, &exchange)
+                .unwrap(),
+            "access-s"
+        );
+        let saved = SavedTokens::parse(&store.api_key().unwrap()).unwrap();
+        assert_eq!(saved.expires_at_ms, Some(T0 + 86_100_000));
+        assert_eq!(
+            saved.refresh, "refresh-s",
+            "the rotation is not thrown away"
+        );
+    }
+
+    #[test]
+    fn a_refusal_that_names_nothing_is_taken_as_the_token_s_own() {
+        let store = store();
+        store.save("raw").unwrap();
+        let tokens = Tokens::over(&store);
+        let calls = AtomicUsize::new(0);
+        let bare = |_: &str| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(answer(400, ""))
+        };
+        let error = tokens
+            .access_at(T0, &nothing_in_the_environment, &bare)
+            .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Unauthorized);
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "no second exchange for an answer that names no other client"
+        );
+    }
+
+    #[test]
+    fn a_dead_token_is_remembered_for_a_moment_so_a_burst_is_one_exchange() {
+        let store = store();
+        store.save("dead").unwrap();
+        let tokens = Tokens::over(&store);
+        let calls = AtomicUsize::new(0);
+        let dead = |_: &str| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(refused(INVALID_GRANT))
+        };
+        assert_eq!(
+            tokens
+                .access_at(T0, &nothing_in_the_environment, &dead)
+                .unwrap_err()
+                .kind,
+            ErrorKind::Unauthorized
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 2, "read, then write");
+        // The charts that ask next get the same answer without another exchange.
+        for offset in [1_000, 2_000, 29_000] {
+            assert_eq!(
+                tokens
+                    .access_at(T0 + offset, &nothing_in_the_environment, &dead)
+                    .unwrap_err()
+                    .kind,
+                ErrorKind::Unauthorized
+            );
+        }
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "a burst costs one exchange"
+        );
+        // Test Connection forgets it, so it asks BCS rather than repeating an answer.
+        tokens.forget();
+        assert_eq!(
+            tokens
+                .access_at(T0 + 30_000, &nothing_in_the_environment, &dead)
+                .unwrap_err()
+                .kind,
+            ErrorKind::Unauthorized
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 4, "asked again");
+        // And a minute later, the remembered refusal has run out.
+        assert_eq!(
+            tokens
+                .access_at(T0 + 61_000, &nothing_in_the_environment, &dead)
+                .unwrap_err()
+                .kind,
+            ErrorKind::Unauthorized
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 6);
+    }
+
+    #[test]
+    fn a_rotation_the_keychain_could_not_take_is_written_before_the_next_exchange() {
+        let memory = std::sync::Arc::new(MemoryBackend::default());
+        let refuse = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let store = ApiKeyStore::with_backend(
+            BCS_KEY,
+            Box::new(Flaky {
+                memory,
+                refuse: refuse.clone(),
+            }),
+        );
+        store.save("old-refresh").unwrap();
+        let tokens = Tokens::over(&store);
+        let seen = Mutex::new(Vec::new());
+        let first = |body: &str| {
+            seen.lock().unwrap().push(body.to_owned());
+            Ok(granted("access-1", "rotated-1", 86_400))
+        };
+        // The Keychain is locked when the rotation would be written.
+        refuse.store(true, Ordering::SeqCst);
+        assert_eq!(
+            tokens
+                .access_at(T0, &nothing_in_the_environment, &first)
+                .unwrap(),
+            "access-1"
+        );
+        assert_eq!(
+            store.api_key().as_deref(),
+            Some("old-refresh"),
+            "nothing was written"
+        );
+
+        // The Keychain is open again. The item still holds the token whose exchange rotated: the
+        // rotation is written first, and then exchanged — never the old one, which may be dead.
+        refuse.store(false, Ordering::SeqCst);
+        tokens.forget();
+        let second = |body: &str| {
+            seen.lock().unwrap().push(body.to_owned());
+            Ok(granted("access-2", "rotated-2", 86_400))
+        };
+        let later = T0 + 86_200_000;
+        assert_eq!(
+            tokens
+                .access_at(later, &nothing_in_the_environment, &second)
+                .unwrap(),
+            "access-2"
+        );
+        let forms = seen.lock().unwrap();
+        assert_eq!(forms.len(), 2);
+        assert!(
+            forms[1].ends_with("refresh_token=rotated-1"),
+            "the kept rotation is the one exchanged: {}",
+            forms[1]
+        );
+        assert!(!forms[1].contains("old-refresh"));
+        let saved = SavedTokens::parse(&store.api_key().unwrap()).unwrap();
+        assert_eq!(saved.refresh, "rotated-2");
+        assert_eq!(saved.access.as_deref(), Some("access-2"));
+    }
+
+    #[test]
+    fn a_kept_rotation_is_not_used_for_a_token_the_user_saved_since() {
+        let memory = std::sync::Arc::new(MemoryBackend::default());
+        let refuse = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let store = ApiKeyStore::with_backend(
+            BCS_KEY,
+            Box::new(Flaky {
+                memory,
+                refuse: refuse.clone(),
+            }),
+        );
+        store.save("old-refresh").unwrap();
+        let tokens = Tokens::over(&store);
+        refuse.store(true, Ordering::SeqCst);
+        assert_eq!(
+            tokens
+                .access_at(T0, &nothing_in_the_environment, &|_: &str| Ok(granted(
+                    "access-1",
+                    "rotated-1",
+                    86_400
+                )))
+                .unwrap(),
+            "access-1"
+        );
+        // The user pastes a new token in Settings while the old rotation waits.
+        refuse.store(false, Ordering::SeqCst);
+        store.save("user-new").unwrap();
+        tokens.forget();
+        let seen = Mutex::new(Vec::new());
+        let next = |body: &str| {
+            seen.lock().unwrap().push(body.to_owned());
+            Ok(granted("access-2", "rotated-2", 86_400))
+        };
+        assert_eq!(
+            tokens
+                .access_at(T0 + 86_200_000, &nothing_in_the_environment, &next)
+                .unwrap(),
+            "access-2"
+        );
+        let forms = seen.lock().unwrap();
+        assert!(forms[0].ends_with("refresh_token=user-new"), "{}", forms[0]);
+        assert!(!forms[0].contains("rotated-1"));
     }
 
     /// The live exchange, off unless asked for: it needs a token in `DEGENVIEW_BCS_REFRESH_TOKEN`

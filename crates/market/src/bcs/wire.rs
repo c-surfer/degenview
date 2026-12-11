@@ -71,13 +71,16 @@ pub(super) const MAX_BARS: usize = 5_000;
 const MAX_DATA_SILENCE: Duration = Duration::from_secs(180);
 
 impl Bcs {
-    /// The saved access token, once per answer: trimmed, and blank is none.
+    /// The saved access token, once per answer: trimmed, and blank is none. A token the app could
+    /// not exchange is handed back as the exchange said it (`Unauthorized`, `RateLimited`, a
+    /// transport failure), never as a missing key.
     pub(super) fn token(&self) -> Result<String, ProviderError> {
-        self.credentials
-            .bcs()
-            .map(|token| token.trim().to_owned())
-            .filter(|token| !token.is_empty())
-            .ok_or(ProviderError::new(DataSource::Bcs, ErrorKind::MissingKey))
+        let token = self.credentials.bcs()?;
+        let token = token.trim();
+        if token.is_empty() {
+            return Err(ProviderError::new(DataSource::Bcs, ErrorKind::MissingKey));
+        }
+        Ok(token.to_owned())
     }
 
     /// The `Authorization` header's value. The only place a token is written into a header.
@@ -85,12 +88,11 @@ impl Bcs {
         format!("Bearer {token}")
     }
 
-    /// Whether a token is saved. A socket opened without one hands back a 401 and the feed
-    /// reconnects for ever, so the venue offers none until the app has signed in.
+    /// Whether a token is set at all, without exchanging it: a socket opened without one hands
+    /// back a 401 and the feed reconnects for ever, so the venue offers none until the app has a
+    /// token. The question is the credentials' cheap one, never a refresh or a network round.
     pub(super) fn signed_in(&self) -> bool {
-        self.credentials
-            .bcs()
-            .is_some_and(|token| !token.trim().is_empty())
+        self.credentials.has_bcs()
     }
 }
 

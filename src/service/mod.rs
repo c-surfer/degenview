@@ -120,8 +120,10 @@ pub fn tiingo_test_connection() -> Result<(), ProviderError> {
 
 /// Settings ▸ BCS ▸ Test Connection: the saved refresh token is exchanged first, so a token BCS
 /// will not take is said in its own words, and the venue then proves the access token with a
-/// request of its own.
+/// request of its own. What was held in memory is forgotten first, so the button always asks BCS
+/// rather than repeating a refusal remembered from a moment ago.
 pub fn bcs_test_connection() -> Result<(), ProviderError> {
+    crate::service::keychain::bcs_tokens::forget_cached_access();
     crate::service::keychain::bcs_tokens::access_token()?;
     wiring::venues().bcs.test_connection()
 }

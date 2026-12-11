@@ -14,8 +14,8 @@ use crate::mcp::market::{
 };
 use crate::mcp::state::ClientIdentity;
 use crate::mcp::tools::{
-    Caller, DegenViewMcp, McpSource, alpaca_configured, failure, invalid, oanda_configured,
-    parse_id, unexpected,
+    Caller, DegenViewMcp, McpSource, alpaca_configured, bcs_configured, failure, invalid,
+    oanda_configured, parse_id, unexpected,
 };
 use crate::model::alert::AlertProviderHealth;
 use crate::model::mcp::Permission;
@@ -56,7 +56,7 @@ const QUOTE_POLL: Duration = Duration::from_millis(100);
 const DEFAULT_ENTRY_PAGE: usize = 100;
 
 /// Providers searched when the caller names none: every one a market can be charted from.
-const ALL_SOURCES: [McpSource; 19] = [
+const ALL_SOURCES: [McpSource; 20] = [
     McpSource::Binance,
     McpSource::Coinbase,
     McpSource::Okx,
@@ -73,6 +73,7 @@ const ALL_SOURCES: [McpSource; 19] = [
     McpSource::Alpaca,
     McpSource::Yahoo,
     McpSource::Moex,
+    McpSource::Bcs,
     McpSource::Oanda,
     McpSource::Biquote,
     McpSource::Cryptocap,
@@ -86,7 +87,7 @@ pub struct MarketRef {
     /// The provider's own symbol, as `degenview_search_symbols` returns it: `BTCUSDT` (binance;
     /// `BTCUSDT.P` is its USDⓈ-M perpetual, which has no 1s candles),
     /// `BTC-USD` (coinbase), `BTC-USDT` (okx), `BTC/USD` (kraken), `BTCUSDT` (bybit; `BTCUSDT.P` is its linear perpetual, `BTCUSD.P` its inverse one), `BTCUSDT` (bitget; `BTCUSDT.P` is its USDT perpetual), `BTC_USDT` (gateio), `BTCUSDT` (mexc), `BTC-EUR` (bitvavo), `BTCUSD` (bitstamp), `bitcoin` (coingecko), `chain/address` (dexscreener), `AAPL`
-    /// (alpaca), `SBER` or `IMOEX` (moex), `TOTAL` or `BTC.D` (cryptocap).
+    /// (alpaca), `SBER` or `IMOEX` (moex), `SBER` or `SiZ6` (bcs), `TOTAL` or `BTC.D` (cryptocap).
     #[schemars(length(min = 1, max = degenview_market_core::market::formula::MAX_BYTES))]
     pub symbol: String,
 }
@@ -460,6 +461,7 @@ fn search_all(
     query: &str,
     alpaca_ready: bool,
     oanda_ready: bool,
+    bcs_ready: bool,
 ) -> Vec<(
     McpSource,
     Result<Vec<degenview_market::venue::search::SearchResult>, String>,
@@ -482,6 +484,15 @@ fn search_all(
                         return (
                             source,
                             Err("Oanda needs API credentials: add them in DegenView Settings > Oanda"
+                                .to_owned()),
+                        );
+                    }
+                    // MOEX serves the same exchange's markets without one, so a tokenless BCS
+                    // search says where the token goes instead of asking.
+                    if data == DataSource::Bcs && !bcs_ready {
+                        return (
+                            source,
+                            Err("BCS needs a Trade API token: add it in DegenView Settings > BCS"
                                 .to_owned()),
                         );
                     }
@@ -509,7 +520,7 @@ fn search_all(
 impl DegenViewMcp {
     #[tool(
         name = "degenview_search_symbols",
-        description = "Search the market data providers for symbols by ticker or name. Returns, per hit, the `source` and `symbol` to pass to degenview_add_chart, degenview_get_quotes, degenview_create_price_alert and the watchlist tools, plus how the app labels it. Searches Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Hyperliquid, CoinGecko, DEXScreener, Yahoo Finance stocks, indices, futures and currency pairs, MOEX shares and indices, biquote (currencies, metals, indices, shares and coins; indicative prices), the crypto market caps (source `cryptocap`: `TOTAL`, `TOTAL2`, `TOTAL3`, `BTC.D`, `ETH.D`, `USDT.D`; CoinMarketCap's unofficial website data) and (with API keys) Alpaca stocks and Oanda forex side by side. Binance, Bybit and Bitget hits ending in `.P` (`BTCUSDT.P`) are perpetual futures, priced apart from the spot pair: linear (USDⓈ-M on Binance, USDT-margined on Bitget), except Bybit's `USD` ones (`BTCUSD.P`), which are inverse (coin-margined, volume in USD). Hyperliquid names are case-sensitive, as it lists them: perpetuals `BTC`, `kPEPE` and, on dexes others deploy, `xyz:SP500` (S&P 500); spot pairs `PURR/USDC` or numbered like `@107`; a provider that fails is reported in `source_errors` while the others still answer. Hits only prove the provider lists the market; ask degenview_get_quotes for a price.",
+        description = "Search the market data providers for symbols by ticker or name. Returns, per hit, the `source` and `symbol` to pass to degenview_add_chart, degenview_get_quotes, degenview_create_price_alert and the watchlist tools, plus how the app labels it. Searches Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Hyperliquid, CoinGecko, DEXScreener, Yahoo Finance stocks, indices, futures and currency pairs, MOEX shares and indices (and BCS shares and futures with a token), biquote (currencies, metals, indices, shares and coins; indicative prices), the crypto market caps (source `cryptocap`: `TOTAL`, `TOTAL2`, `TOTAL3`, `BTC.D`, `ETH.D`, `USDT.D`; CoinMarketCap's unofficial website data) and (with API keys) Alpaca stocks and Oanda forex side by side. Binance, Bybit and Bitget hits ending in `.P` (`BTCUSDT.P`) are perpetual futures, priced apart from the spot pair: linear (USDⓈ-M on Binance, USDT-margined on Bitget), except Bybit's `USD` ones (`BTCUSD.P`), which are inverse (coin-margined, volume in USD). Hyperliquid names are case-sensitive, as it lists them: perpetuals `BTC`, `kPEPE` and, on dexes others deploy, `xyz:SP500` (S&P 500); spot pairs `PURR/USDC` or numbered like `@107`; a provider that fails is reported in `source_errors` while the others still answer. Hits only prove the provider lists the market; ask degenview_get_quotes for a price.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -550,12 +561,20 @@ impl DegenViewMcp {
         };
         let alpaca_ready = !sources.contains(&McpSource::Alpaca) || alpaca_configured().await;
         let oanda_ready = !sources.contains(&McpSource::Oanda) || oanda_configured().await;
+        let bcs_ready = !sources.contains(&McpSource::Bcs) || bcs_configured().await;
         let search = self.shared.market_search();
         let worker = {
             let (query, sources) = (query.clone(), sources.clone());
             tokio::task::spawn_blocking(move || {
                 let _permit = permit;
-                search_all(&search, &sources, &query, alpaca_ready, oanda_ready)
+                search_all(
+                    &search,
+                    &sources,
+                    &query,
+                    alpaca_ready,
+                    oanda_ready,
+                    bcs_ready,
+                )
             })
         };
         let outcomes = match tokio::time::timeout(SEARCH_DEADLINE, worker).await {

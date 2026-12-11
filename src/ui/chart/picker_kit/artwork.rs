@@ -42,20 +42,20 @@ fn supports_ticker_icon_lookup(source: DataSource) -> bool {
         | DataSource::DexScreener
         | DataSource::Alpaca
         | DataSource::Yahoo
-        // MOEX tickers name shares, funds and indices, not coins with artwork. BCS lists the
-        // same exchange's markets.
+        // MOEX tickers name shares, funds and indices, not coins with artwork.
         | DataSource::Moex
-        | DataSource::Bcs
         // Pairs, metals and indices are drawn as emblems; their coins have artwork, and so do
         // biquote's shares.
         | DataSource::Biquote
         | DataSource::CryptoCap
         | DataSource::Oanda
         | DataSource::Tiingo => true,
-        // A prediction market brings its own artwork, and a formula trades no one asset.
+        // A prediction market brings its own artwork, and a formula trades no one asset. BCS lists
+        // MOEX's shares, funds and futures, none of them a coin: a monogram says so.
         DataSource::Polymarket
         | DataSource::Kalshi
         | DataSource::CoinMarketCap
+        | DataSource::Bcs
         | DataSource::Formula => false,
     }
 }
@@ -145,5 +145,13 @@ mod tests {
         assert!(shared("BTCUSD"));
         assert!(!shared("AAPL"));
         assert!(!shared("EURUSD"));
+    }
+
+    #[test]
+    fn a_bcs_market_is_drawn_as_a_monogram() {
+        // MOEX's shares, funds and futures are no coins, so no coin's artwork is looked up.
+        assert!(!supports_ticker_icon_lookup(DataSource::Bcs));
+        assert!(!shares_a_coins_artwork(DataSource::Bcs, "SBER"));
+        assert!(!shares_a_coins_artwork(DataSource::Bcs, "SiZ6"));
     }
 }

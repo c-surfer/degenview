@@ -271,7 +271,6 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         | DataSource::Mexc
         | DataSource::Alpaca
         | DataSource::Yahoo
-        | DataSource::Bcs
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::Biquote => 5,
@@ -288,6 +287,9 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         // MOEX's ISS is 15 minutes late and a round prices two whole boards: one request for the
         // shares and one for the indices.
         DataSource::Moex => 60,
+        // BCS's quotes are a socket, and the poll beside it is a round of the whole board: real
+        // time, so a row is refreshed faster than MOEX's.
+        DataSource::Bcs => 15,
         DataSource::CoinGecko | DataSource::Polymarket | DataSource::Kalshi => 30,
         // Its readings come every five minutes and are kept for one.
         DataSource::CryptoCap => 60,
@@ -330,11 +332,12 @@ pub fn maximum_age_secs(source: DataSource) -> i64 {
         | DataSource::Bitstamp
         | DataSource::Alpaca
         | DataSource::Yahoo
-        | DataSource::Bcs
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::Biquote => 45,
         DataSource::DexScreener | DataSource::Hyperliquid | DataSource::Formula => 60,
+        // Refreshed every fifteen seconds: four rounds hold one missed round, and no more.
+        DataSource::Bcs => 60,
         // Coinbase is refreshed from REST every 30 seconds when the socket has been quiet.
         DataSource::Coinbase => 90,
         DataSource::Moex | DataSource::CoinGecko | DataSource::Polymarket | DataSource::Kalshi => {
@@ -884,6 +887,19 @@ mod tests {
         // ISS is fifteen minutes late and one request prices a whole board.
         assert_eq!(refresh_interval_secs(DataSource::Moex), 60);
         assert_eq!(maximum_age_secs(DataSource::Moex), 120);
+    }
+
+    #[test]
+    fn a_bcs_row_moves_from_the_previous_close_and_refreshes_faster_than_moex() {
+        assert_eq!(
+            ChangeBasis::for_source(DataSource::Bcs),
+            ChangeBasis::PreviousClose
+        );
+        // Its quote socket and poll are real time; MOEX's ISS is fifteen minutes late.
+        assert_eq!(refresh_interval_secs(DataSource::Bcs), 15);
+        assert_eq!(maximum_age_secs(DataSource::Bcs), 60);
+        assert!(refresh_interval_secs(DataSource::Bcs) < refresh_interval_secs(DataSource::Moex));
+        assert!(maximum_age_secs(DataSource::Bcs) < maximum_age_secs(DataSource::Moex));
     }
 
     #[test]

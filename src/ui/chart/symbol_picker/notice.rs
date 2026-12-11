@@ -110,6 +110,7 @@ pub(super) enum SettingsPage {
     Alpaca,
     Oanda,
     Tiingo,
+    Bcs,
 }
 
 impl SettingsPage {
@@ -118,6 +119,7 @@ impl SettingsPage {
             DataSource::Alpaca => Some(Self::Alpaca),
             DataSource::Oanda => Some(Self::Oanda),
             DataSource::Tiingo => Some(Self::Tiingo),
+            DataSource::Bcs => Some(Self::Bcs),
             _ => None,
         }
     }
@@ -128,6 +130,8 @@ impl SettingsPage {
             Self::Alpaca => api_keys::alpaca_credentials().is_some(),
             Self::Oanda => api_keys::oanda_credentials().is_some(),
             Self::Tiingo => api_keys::tiingo_api_key().is_some(),
+            // The item's attributes only: asking never prompts, and the store keeps the answer.
+            Self::Bcs => api_keys::bcs_configured(),
         }
     }
 
@@ -138,7 +142,7 @@ impl SettingsPage {
     pub(super) fn search_failure_title(self) -> Option<&'static str> {
         match self {
             Self::Alpaca => Some(tr!("Stocks could not be searched")),
-            Self::Oanda | Self::Tiingo => None,
+            Self::Oanda | Self::Tiingo | Self::Bcs => None,
         }
     }
 
@@ -163,6 +167,10 @@ impl SettingsPage {
                 tr!(
                     "Add your free Tiingo API key to search and chart forex, metals and index CFDs."
                 ),
+            ),
+            Self::Bcs => (
+                tr!("Set up BCS to chart MOEX markets"),
+                tr!("Set up BCS in Settings to chart MOEX markets in real time."),
             ),
         };
         Notice::missing_key(title, detail.to_owned(), self)
@@ -312,5 +320,22 @@ mod tests {
             ..nothing
         };
         assert!(notice_for(&tiingo_answers, &lookup, Scope::Forex, None, false).is_none());
+    }
+
+    #[test]
+    fn a_bcs_venue_with_no_token_says_where_the_token_goes() {
+        let lookup = Lookup::of("BCS:SBER", Scope::Stocks, None);
+        assert_eq!(lookup.venue, Some(DataSource::Bcs));
+        let listing = Listing {
+            results: Vec::new(),
+            searching: false,
+            errors: vec![missing(DataSource::Bcs)],
+        };
+        let notice = notice_for(&listing, &lookup, Scope::Stocks, None, false).expect("a card");
+        assert_eq!(notice.settings, Some(SettingsPage::Bcs));
+        assert_eq!(
+            notice.detail,
+            "Set up BCS in Settings to chart MOEX markets in real time."
+        );
     }
 }

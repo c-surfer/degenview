@@ -17,8 +17,10 @@
 //! they are; a day, a week and a month are stamped at 00:00 Moscow (a live `D` is
 //! `2026-12-10T21:00:00Z`, its Monday `W` is `2026-12-06T21:00:00Z`, its `MN` is
 //! `2026-11-30T21:00:00Z`), and are moved to 00:00 UTC of that Moscow calendar date, because the app
-//! cuts every bucket on the UTC grid ([`stamp`]). A bar whose `time` is still off the grid (an
-//! auction or a session oddity) keeps its own length instead. Bars arrive newest first — the answer
+//! cuts every bucket on the UTC grid ([`stamp`]), and the window they are asked in moves the same
+//! three hours back on both ends, since the server cuts a bar on the stamp it writes and not on the
+//! opening the app draws. A bar whose `time` is still off the grid (an auction or a session oddity)
+//! keeps its own length instead. Bars arrive newest first — the answer
 //! to a two-hour window begins at 07:53 and ends at 05:53 — so they are sorted and de-duplicated by
 //! their opening, and the ones that open outside the window asked for are dropped.
 //!
@@ -54,6 +56,9 @@ const PAGE_WINDOWS: usize = 8;
 /// Moscow is UTC+3 all year, no daylight saving since 2014: a day, a week and a month are stamped
 /// 00:00 MSK, three hours before the 00:00 UTC the app opens the same bucket at.
 const MSK_OFFSET_MS: i64 = 3 * 3_600_000;
+/// How much wider than the three-hour shift a day's, a week's and a month's window is asked for, so
+/// that a bar exactly on the boundary is nobody's to drop.
+const GRACE_MS: i64 = 1_000;
 
 /// How many slots a fetch may read to find the bars it was asked for: three times the bars asked
 /// for (a market holds about two fifths of a week's slots), and never less than four days' worth of
@@ -141,6 +146,8 @@ impl CandleSource for Bcs {
             return Ok(hit.value.into_iter().map(Kline::from).collect());
         }
         // The base candles to ask for as the fold plan counts them, at most what a fetch reaches.
+        // [`wire::MAX_BARS`] counts *base* bars, so a length BCS has no bar of gets fewer candles
+        // of its own: a 3m chart of 5,000 asks 5,000 minute bars and draws about 1,667.
         let requested = plan.base_count(request.span.count()).min(wire::MAX_BARS);
         if requested == 0 {
             return Ok(Vec::new());
@@ -200,6 +207,12 @@ impl Bcs {
         let mut end = end_ms;
         let mut rows: Vec<Kline> = Vec::new();
         let mut windows = 0;
+        // A day, a week and a month are cut on their own grid and asked for in Moscow time; an
+        // intraday window is exact UTC.
+        let daily = matches!(
+            base.unit(),
+            TimeUnit::Day | TimeUnit::Week | TimeUnit::Month
+        );
         while rows.len() < requested && end > lowest && windows < PAGE_WINDOWS {
             // The first window is exactly what was asked for; once a night or a weekend leaves it
             // short, the next ones read a whole request, so a shut market costs a handful of
@@ -214,15 +227,36 @@ impl Bcs {
             // A month is 30 days nominally and a 31-day month runs past it, so a day, a week and
             // a month begin where their bucket does; an intraday window stays exact, so that it
             // never holds a bar more than the request limit.
-            let start = match base.unit() {
-                TimeUnit::Day | TimeUnit::Week | TimeUnit::Month => bucket_start_ms(base, start),
-                _ => start,
+            let start = if daily {
+                bucket_start_ms(base, start)
+            } else {
+                start
             }
             .max(lowest);
             if start >= end {
                 break;
             }
-            let body = api.candles(&token, &class_code, ticker, start, end, frame_name)?;
+            // A day, a week and a month are cut by the server on the bar's own Moscow stamp
+            // (`2026-12-10T21:00:00Z` for the 11th), which is three hours before the 00:00 UTC
+            // the app opens it at: the window asked for moves those three hours back on both
+            // ends, and a second wider each way, so that a bar on the boundary is never the
+            // server's to drop. What comes back is kept by its UTC opening, [`parse_candles`].
+            let (asked_start, asked_end) = if daily {
+                (
+                    start - MSK_OFFSET_MS - GRACE_MS,
+                    end - MSK_OFFSET_MS + GRACE_MS,
+                )
+            } else {
+                (start, end)
+            };
+            let body = api.candles(
+                &token,
+                &class_code,
+                ticker,
+                asked_start,
+                asked_end,
+                frame_name,
+            )?;
             let mut batch = parse_candles(&body, base)?;
             batch.retain(|candle| candle.open_time >= start && candle.open_time < end);
             windows += 1;
@@ -238,16 +272,13 @@ impl Bcs {
 }
 
 /// How far before `end_ms` a `Latest` request may look for its bars: three times the slots the bars
-/// take, and at least four days of an intraday length — a weekend and a holiday.
+/// take, and never less than four days — a weekend and a holiday. A day, a week and a month are
+/// shut then too: a one-day chart opened on a Sunday or a Monday finds Friday's bar, not `NoData`.
 fn lookback_ms(base: Timeframe, requested: usize) -> i64 {
-    let span = (requested as i64).saturating_mul(base.nominal_ms().max(1));
-    let floor = if base.is_intraday() {
-        MIN_LOOKBACK_MS
-    } else {
-        0
-    };
-    span.saturating_mul(LOOKBACK as i64)
-        .max(floor)
+    (requested as i64)
+        .saturating_mul(base.nominal_ms().max(1))
+        .saturating_mul(LOOKBACK as i64)
+        .max(MIN_LOOKBACK_MS)
         .min(PAGE_WINDOWS as i64 * REQUEST_REACH as i64 * base.nominal_ms().max(1))
 }
 

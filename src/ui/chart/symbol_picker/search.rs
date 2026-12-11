@@ -15,6 +15,7 @@ use crate::service::discovery::coin_index::CoinIndex;
 use crate::service::discovery::names::{self, Listed};
 use crate::service::discovery::rank;
 use crate::service::discovery::trend::Fetch;
+use crate::service::keychain::api_keys;
 use crate::service::work_queue::{self, Pending};
 use crate::service::{self};
 use degenview_market::error::ProviderError;
@@ -40,7 +41,7 @@ const RELATED_LIMIT: usize = 6;
 
 /// The markets the picker lists, in the order the providers are asked (and so the order exchanges
 /// that list the same market appear in).
-pub const PROVIDERS: [DataSource; 21] = [
+pub const PROVIDERS: [DataSource; 22] = [
     DataSource::Binance,
     DataSource::Coinbase,
     DataSource::Okx,
@@ -64,7 +65,10 @@ pub const PROVIDERS: [DataSource; 21] = [
     // Tiingo's free plan serves every country; Oanda only the ones it opens accounts in.
     DataSource::Tiingo,
     DataSource::Oanda,
+    // The Russian exchange, listed through MOEX or BCS: [`Scope::includes`] asks the one whose
+    // feed is in use, so the fifteen-minute rows and the real-time ones never answer together.
     DataSource::Moex,
+    DataSource::Bcs,
     // Indicative prices from third parties: listed after the venues markets trade on.
     DataSource::Biquote,
 ];
@@ -145,12 +149,28 @@ impl Scope {
                 Self::Etfs | Self::Futures | Self::Options | Self::Predictions | Self::Dashboards
             );
         }
+        // The Russian exchange is MOEX ISS or BCS, never both: the saved BCS token is what turns
+        // real time on, and there is no separate switch (see `api_keys::ru_source`). A frame asks
+        // what the app already knows, so a filter never reads the Keychain.
+        let russian = api_keys::ru_source_looked_up();
         match self {
-            Self::All | Self::Watchlists => opens_as_market(source),
+            // BCS is listed under All only while its token is saved; MOEX's rows are hidden there
+            // by [`Self::shows`] once it is.
+            Self::All => {
+                opens_as_market(source) && (source != DataSource::Bcs || russian == DataSource::Bcs)
+            }
+            // A watchlist filters what is already in it, so it offers whichever of the two a row
+            // may hold.
+            Self::Watchlists => opens_as_market(source),
             // MOEX's shares and funds are a stock-like market here even though the US-only
             // `DataSource::is_stock` calls none of them one; its indices stay under Indices.
-            Self::Stocks => source.trades_us_session() || source == DataSource::Moex,
+            Self::Stocks => {
+                source.trades_us_session()
+                    || (source == DataSource::Moex && russian == DataSource::Moex)
+                    || (source == DataSource::Bcs && russian == DataSource::Bcs)
+            }
             Self::Etfs => source.trades_us_session(),
+            // BCS lists no indices, so the Indices tab is MOEX's alone.
             Self::Indices => {
                 source == DataSource::Yahoo
                     || source == DataSource::Moex
@@ -167,6 +187,7 @@ impl Scope {
                     && !source.trades_us_session()
                     && !source.is_forex()
                     && source != DataSource::Moex
+                    && source != DataSource::Bcs
             }
             Self::Predictions => PREDICTION_PROVIDERS.contains(&source),
             Self::Dashboards => source == DataSource::CoinMarketCap,
@@ -194,15 +215,25 @@ impl Scope {
         self.includes(result.source)
             && match self {
                 Self::Indices => result.source.is_index(&result.full_symbol),
+                // One Russian exchange, one list: BCS's rows are the same MOEX tickers, published
+                // in real time, so the fifteen-minute MOEX row gives way once its token is saved.
+                // A MOEX index has no BCS twin and stays.
+                Self::All => {
+                    !(result.source == DataSource::Moex
+                        && api_keys::ru_source_looked_up() == DataSource::Bcs
+                        && !result.source.is_index(&result.full_symbol))
+                }
                 Self::Stocks => {
                     let us_share = result.source.is_stock(&result.full_symbol) && !result.etf;
                     // MOEX's shares and funds are not US stocks (`DataSource::is_stock`), but they
                     // are the exchange's stocks to this tab, as the picker classifies them; its
                     // indices stay under Indices. A MOEX row carries no `etf` flag, so it is on
-                    // Stocks alone.
-                    let moex_market = result.source == DataSource::Moex
-                        && !result.source.is_index(&result.full_symbol);
-                    us_share || moex_market
+                    // Stocks alone. BCS lists the same markets, and [`Self::includes`] picked the
+                    // one feed in use.
+                    let russian_market =
+                        matches!(result.source, DataSource::Moex | DataSource::Bcs)
+                            && !result.source.is_index(&result.full_symbol);
+                    us_share || russian_market
                 }
                 Self::Etfs => result.source.is_stock(&result.full_symbol) && result.etf,
                 // What the Options tab searches for is what a contract is on: a share or a fund.
@@ -350,7 +381,7 @@ pub fn popular() -> Vec<SearchResult> {
 /// What kind of market a provider lists, as the list's right-hand column says it.
 pub fn market_kind(source: DataSource) -> &'static str {
     match source {
-        DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex => tr!("Stock"),
+        DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex | DataSource::Bcs => tr!("Stock"),
         DataSource::Oanda | DataSource::Tiingo | DataSource::Biquote => tr!("Forex"),
         DataSource::Polymarket | DataSource::Kalshi => tr!("Prediction"),
         DataSource::CoinMarketCap | DataSource::CryptoCap => tr!("Index"),
@@ -463,7 +494,7 @@ pub fn trading_kind(result: &SearchResult) -> &'static str {
         | DataSource::Hyperliquid => tr!("Spot"),
         DataSource::DexScreener => tr!("DEX"),
         DataSource::CoinGecko => tr!("Aggregate"),
-        DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex => tr!("Stock"),
+        DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex | DataSource::Bcs => tr!("Stock"),
         DataSource::Biquote
             if result.source.biquote_class(&result.full_symbol) == Some(Class::Stock) =>
         {
@@ -687,7 +718,7 @@ impl Related {
         });
         // A share's ticker is often also a coin's (`C`, `F`, `T`), whose markets are not its own.
         let share = of.source.trades_us_session()
-            || of.source == DataSource::Moex
+            || matches!(of.source, DataSource::Moex | DataSource::Bcs)
             || of.source.biquote_class(&of.full_symbol) == Some(Class::Stock);
         if !PROVIDERS.contains(&of.source) || share || has_free_ticker(of) {
             return Some(Vec::new());
@@ -777,6 +808,15 @@ mod tests {
         assert!(Scope::All.includes(DataSource::Moex));
         assert!(Scope::Indices.includes(DataSource::Moex));
         assert!(!Scope::Forex.includes(DataSource::Moex));
+        // BCS is the same exchange, listed in MOEX's place while no token is saved (tests save
+        // none): no tab asks it, and it lists no index at all.
+        assert!(!Scope::Stocks.includes(DataSource::Bcs));
+        assert!(!Scope::All.includes(DataSource::Bcs));
+        assert!(!Scope::Crypto.includes(DataSource::Bcs));
+        assert!(!Scope::Indices.includes(DataSource::Bcs));
+        assert!(!Scope::Forex.includes(DataSource::Bcs));
+        // A watchlist may hold either of the two, so its filter offers both.
+        assert!(Scope::Watchlists.includes(DataSource::Bcs));
         assert!(Scope::Indices.includes(DataSource::Yahoo));
         assert!(Scope::Indices.includes(DataSource::Oanda));
         assert!(!Scope::Indices.includes(DataSource::Alpaca));
@@ -979,7 +1019,10 @@ mod tests {
         // The market caps are listed with the crypto market, in All and in Indices.
         assert!(Scope::Crypto.venues().contains(&DataSource::CryptoCap));
         assert!(Scope::All.venues().contains(&DataSource::CryptoCap));
-        assert_eq!(Scope::All.venues().len(), PROVIDERS.len());
+        // All offers every provider but BCS, whose token would list it in MOEX's place.
+        assert_eq!(Scope::All.venues().len(), PROVIDERS.len() - 1);
+        assert!(!Scope::All.venues().contains(&DataSource::Bcs));
+        // A watchlist's filter offers both Russian feeds, since a row may hold either.
         assert_eq!(Scope::Watchlists.venues().len(), PROVIDERS.len());
         assert_eq!(Scope::Predictions.venues(), PREDICTION_PROVIDERS);
     }
@@ -1018,6 +1061,7 @@ mod tests {
             DataSource::Oanda,
             DataSource::Tiingo,
             DataSource::Moex,
+            DataSource::Bcs,
             DataSource::Biquote,
             DataSource::CryptoCap,
         ] {

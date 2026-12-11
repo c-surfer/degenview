@@ -98,6 +98,8 @@ pub enum Icon {
     Banknote,
     /// Tiingo's mark: two leaning bars crossing into a heart-like check.
     TiingoMark,
+    /// BCS Trade API's mark: a rounded square with three rising bars, the mark of its token.
+    BcsMark,
     ArrowUpRight,
     ArrowDownRight,
     ArrowUp,
@@ -541,6 +543,18 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 p(8.0, 13.0),
             ]);
             line(&[p(8.0, 5.8), p(11.6, 9.4)]);
+        }
+        // A rounded square with three bars rising inside it: the mark of BCS Trade API.
+        Icon::BcsMark => {
+            painter.rect_stroke(
+                rect_of(p(1.6, 1.6), p(14.4, 14.4)),
+                round(3.0),
+                stroke,
+                StrokeKind::Middle,
+            );
+            for (x, top) in [(4.9, 9.4), (8.0, 6.4), (11.1, 4.5)] {
+                line(&[p(x, 11.6), p(x, top)]);
+            }
         }
         Icon::ChartLine | Icon::ChartLineFlat => {
             line(&[p(2.0, 2.0), p(2.0, 14.0), p(14.0, 14.0)]);
@@ -2660,6 +2674,7 @@ mod tests {
             CoinMarketCapMark,
             SecEdgarMark,
             TiingoMark,
+            BcsMark,
             RectLeft,
             RectTop,
             RectBottom,
@@ -2952,6 +2967,7 @@ mod tests {
             Icon::AlpacaMark,
             Icon::OandaMark,
             Icon::TiingoMark,
+            Icon::BcsMark,
             Icon::CoinMarketCapMark,
             Icon::SecEdgarMark,
             Icon::ArrowLeftRight,

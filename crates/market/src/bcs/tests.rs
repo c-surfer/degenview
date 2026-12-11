@@ -91,6 +91,46 @@ fn without_a_saved_token_bcs_says_a_key_is_missing_asks_nothing_and_opens_no_soc
 }
 
 #[test]
+fn a_token_bcs_refuses_or_cannot_reach_is_not_a_missing_one() {
+    for kind in [
+        ErrorKind::Unauthorized,
+        ErrorKind::RateLimited,
+        ErrorKind::Transport(HttpError::Status(503)),
+    ] {
+        let rig = Rig::new();
+        rig.credentials.save_bcs(TOKEN);
+        rig.credentials.save_bcs_error(kind.clone());
+        let venue = Bcs::new(&rig.context());
+        let error = venue.test_connection().unwrap_err();
+        assert_eq!(error.kind, kind, "the exchange's own reason is kept");
+        assert_eq!(
+            error.missing_key(),
+            None,
+            "the token is there; BCS refused it"
+        );
+        assert!(rig.http.urls().is_empty(), "nothing was asked");
+        // A chart says the same, rather than asking the person for a token they saved.
+        let error = venue
+            .candles()
+            .fetch(&CandleRequest::latest(
+                &symbol("SBER"),
+                Timeframe::HOUR_1,
+                10,
+            ))
+            .unwrap_err();
+        assert_eq!(error.kind, kind);
+        assert!(rig.http.urls().is_empty());
+    }
+    // A blank token is still a missing one, error or no error.
+    let rig = Rig::new();
+    rig.credentials.save_bcs("   ");
+    assert_eq!(
+        Bcs::new(&rig.context()).test_connection().unwrap_err().kind,
+        ErrorKind::MissingKey
+    );
+}
+
+#[test]
 fn a_saved_token_is_trimmed_and_the_probe_asks_one_instrument() {
     let rig = Rig::new();
     rig.credentials.save_bcs("  t0k3n ");
@@ -370,6 +410,125 @@ fn a_day_a_week_and_a_month_open_at_utc_midnight_of_their_moscow_date() {
 }
 
 #[test]
+fn a_sunday_finds_fridays_day_bar() {
+    // Sunday 2026-12-13 12:00Z: the newest day bar is Friday the 11th's, and BCS stamps it on the
+    // 10th at 21:00Z. The four-day floor reaches it and the window moves the three hours back, so
+    // the server does not cut it on its own stamp.
+    let rig = Rig::new();
+    rig.clock
+        .advance(std::time::Duration::from_secs(27 * 86_400));
+    let body = json!({
+        "bars": [{
+            "time": "2026-12-10T21:00:00.000Z",
+            "open": 300.0,
+            "close": 301.0,
+            "high": 302.0,
+            "low": 299.0,
+            "volume": 1_000,
+        }],
+    })
+    .to_string();
+    answer_times(&rig, "candles-chart", &body, 2);
+    let venue = venue(&rig);
+    let candles = venue
+        .fetch_candles(&CandleRequest::latest(&symbol("SBER"), Timeframe::DAY_1, 1))
+        .expect("Friday's bar");
+    assert_eq!(candles.len(), 1);
+    assert_eq!(
+        candles[0].open_time,
+        parse_iso8601("2026-12-11T00:00:00Z").unwrap()
+    );
+    assert_eq!(
+        candles[0].close_time,
+        parse_iso8601("2026-12-12T00:00:00Z").unwrap() - 1
+    );
+}
+
+#[test]
+fn a_day_range_is_asked_in_moscow_time_so_its_first_bar_is_not_lost() {
+    let rig = Rig::new();
+    // Monday the 16th of November, 00:00 MSK, written by BCS as the 15th at 21:00Z.
+    rig.http.on(
+        "candles-chart",
+        &json!({
+            "bars": [{
+                "time": "2026-11-15T21:00:00.000Z",
+                "open": 300.0,
+                "close": 301.0,
+                "high": 302.0,
+                "low": 299.0,
+                "volume": 1_000,
+            }],
+        })
+        .to_string(),
+    );
+    let venue = venue(&rig);
+    let candles = venue
+        .fetch_candles(&CandleRequest::between(
+            &symbol("SBER"),
+            Timeframe::DAY_1,
+            parse_iso8601("2026-11-16T00:00:00Z").unwrap(),
+            parse_iso8601("2026-11-17T00:00:00Z").unwrap(),
+            10,
+        ))
+        .expect("the day");
+    assert_eq!(candles.len(), 1);
+    assert_eq!(
+        candles[0].open_time,
+        parse_iso8601("2026-11-16T00:00:00Z").unwrap()
+    );
+    let url = &rig.http.sent()[0].url;
+    assert!(
+        url.contains("startDate=2026-11-15T20%3A59%3A59.000Z"),
+        "{url}"
+    );
+    assert!(
+        url.contains("endDate=2026-11-16T21%3A00%3A01.000Z"),
+        "{url}"
+    );
+}
+
+#[test]
+fn a_month_of_thirty_one_days_keeps_its_bar() {
+    // 2026-12-15 12:00Z: the December bar is stamped on the 30th of November at 21:00Z, and the
+    // nominal month is 30 days while December is 31.
+    let rig = Rig::new();
+    rig.clock
+        .advance(std::time::Duration::from_secs(29 * 86_400));
+    rig.http.on(
+        "candles-chart",
+        &json!({
+            "bars": [{
+                "time": "2026-11-30T21:00:00.000Z",
+                "open": 300.0,
+                "close": 301.0,
+                "high": 302.0,
+                "low": 299.0,
+                "volume": 1_000,
+            }],
+        })
+        .to_string(),
+    );
+    let venue = venue(&rig);
+    let candles = venue
+        .fetch_candles(&CandleRequest::latest(
+            &symbol("SBER"),
+            Timeframe::MONTH_1,
+            1,
+        ))
+        .expect("December's bar");
+    assert_eq!(candles.len(), 1);
+    assert_eq!(
+        candles[0].open_time,
+        parse_iso8601("2026-12-01T00:00:00Z").unwrap()
+    );
+    assert_eq!(
+        candles[0].close_time,
+        parse_iso8601("2027-01-01T00:00:00Z").unwrap() - 1
+    );
+}
+
+#[test]
 fn a_long_request_pages_a_request_at_a_time_and_glues_the_answers() {
     let rig = Rig::new();
     // A request holds 1,440 bars, as a live token enforces.
@@ -419,6 +578,25 @@ fn the_history_is_capped_at_five_thousand_bars_and_a_request_reaches_a_thousand_
     assert_eq!(candles.len(), wire::MAX_BARS);
     assert_eq!(rig.http.sent().len(), 4);
     assert_eq!(candles.last().unwrap().open_time, Rig::NOON);
+}
+
+#[test]
+fn a_folded_chart_is_capped_by_base_bars_before_it_is_folded() {
+    let rig = Rig::new();
+    let body = bars_json(Timeframe::MINUTE_1, wire::MAX_BARS, Rig::NOON);
+    answer_times(&rig, "candles-chart", &body, 4);
+    let venue = venue(&rig);
+    // Five thousand minute bars are 1,667 three-minute candles, not five thousand: the cap counts
+    // base bars, the fragment the request's start cuts goes, and the forming bucket stays.
+    let candles = venue
+        .fetch_candles(&CandleRequest::latest(
+            &symbol("SBER"),
+            Timeframe::parse("3m").unwrap(),
+            5_000,
+        ))
+        .expect("the minute bars it reaches");
+    assert_eq!(candles.len(), 1_667);
+    assert_eq!(rig.http.sent().len(), 4);
 }
 
 #[test]
@@ -613,6 +791,35 @@ fn a_round_prices_what_bcs_answers_and_rejects_the_rest() {
     assert_eq!(future.previous_day_price, None);
     assert_eq!(future.volume_kind, Some(VolumeKind::Contracts));
     assert!(future.market_closed);
+}
+
+#[test]
+fn a_zero_is_no_figure_in_a_quote() {
+    let rig = Rig::new();
+    // Before the first trade BCS writes a zero rather than leaving the field out.
+    rig.http.on(
+        "api/v1/quotes",
+        r#"{"records": [
+            {"ticker": "SBER", "classCode": "TQBR", "dateTime": "2026-11-16T11:59:00Z",
+             "securityTradingStatus": 18, "last": 0.0, "bid": 0, "offer": 0.0,
+             "close": 243.9, "change": 0.0}
+        ]}"#,
+    );
+    let venue = venue(&rig);
+    let outcome = venue
+        .fetch_quotes(
+            Market::Spot,
+            &[QuoteRequest::plain(DataSource::Bcs, "SBER")],
+        )
+        .expect("a round")
+        .outcome;
+    let sber = &outcome.quotes["SBER"];
+    assert_eq!(
+        sber.price, 243.9,
+        "a zero last is no trade and a zero book is no book"
+    );
+    assert_eq!(sber.previous_day_price, Some(243.9));
+    assert!(sber.market_closed);
 }
 
 #[test]
@@ -859,17 +1066,87 @@ fn the_catalog_keeps_moex_boards_one_card_a_ticker_and_the_search_finds_tickers_
     assert_eq!(venue.catalog.peek().unwrap().len(), 105);
 }
 
+/// The live ABRD card, in the live envelope (a bare array), plus three types that list nothing.
+fn abrd_and_empty_types(rig: &Rig) {
+    rig.http.on(
+        "type=STOCK&size=100&page=0",
+        &json!([{
+            "ticker": "ABRD",
+            "type": "STOCK",
+            "shortName": "Абрау-Дюрсо",
+            "primaryBoard": "TQBR",
+            "boards": [{"classCode": "SMAL", "exchange": "MOEX"}],
+        }])
+        .to_string(),
+    );
+    for kind in ["ETF", "MUTUAL_FUNDS", "FUTURES"] {
+        rig.http
+            .on(&format!("type={kind}&size=100&page=0"), r#"{"items":[]}"#);
+    }
+}
+
 #[test]
-fn a_type_that_answers_no_instrument_fails_the_whole_list() {
+fn a_bare_primary_board_does_not_outrank_the_board_that_names_moex() {
     let rig = Rig::new();
-    rig.http
-        .on("type=STOCK&size=100&page=0", &page(Vec::new(), 100));
-    rig.http.on("type=STOCK&size=100&page=1", r#"{"items":[]}"#);
-    rig.http.on("type=ETF&size=100&page=0", r#"{"items":[]}"#);
+    abrd_and_empty_types(&rig);
+    let venue = venue(&rig);
+    let hits = venue.search_tickers("абрау").expect("a search").hits;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].full_symbol, "ABRD");
+    // The live card carries `primaryBoard: "TQBR"` beside a `boards` entry of SMAL on MOEX, and
+    // ABRD trades on SMAL: the board that names its exchange wins.
+    assert_eq!(venue.class_code("ABRD"), "SMAL");
+    assert_eq!(venue.class_code_of("abrd").as_deref(), Some("SMAL"));
+    // A type that lists nothing is skipped, not an error: one page each, three of them empty.
+    assert_eq!(rig.http.sent().len(), 4);
+}
+
+#[test]
+fn a_record_of_another_class_does_not_price_the_market() {
+    let rig = Rig::new();
+    abrd_and_empty_types(&rig);
+    rig.http.on(
+        "api/v1/quotes",
+        r#"{"records": [
+            {"ticker": "ABRD", "classCode": "TQBR", "dateTime": "2026-11-16T11:59:00Z",
+             "securityTradingStatus": 17, "last": 1.0},
+            {"ticker": "ABRD", "classCode": "SMAL", "dateTime": "2026-11-16T11:59:00Z",
+             "securityTradingStatus": 17, "last": 2.0}
+        ]}"#,
+    );
+    let venue = venue(&rig);
+    // The list is read first, so that the quote is asked for the class the market trades in.
+    venue.search_tickers("abrd").expect("the list");
+    let outcome = venue
+        .fetch_quotes(
+            Market::Spot,
+            &[QuoteRequest::plain(DataSource::Bcs, "ABRD")],
+        )
+        .expect("a round")
+        .outcome;
+    assert_eq!(
+        outcome.quotes["ABRD"].price, 2.0,
+        "the SMAL record, not TQBR's"
+    );
+    let sent = rig.http.sent();
+    let body: Value = serde_json::from_str(sent.last().unwrap().body.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        body,
+        json!({"instruments": [{"ticker": "ABRD", "classCode": "SMAL"}]})
+    );
+}
+
+#[test]
+fn a_list_with_no_instrument_at_all_is_no_list() {
+    let rig = Rig::new();
+    for kind in ["STOCK", "ETF", "MUTUAL_FUNDS", "FUTURES"] {
+        rig.http
+            .on(&format!("type={kind}&size=100&page=0"), r#"{"items":[]}"#);
+    }
     let error = venue(&rig).search_tickers("sber").unwrap_err();
     assert!(
         matches!(error.kind, ErrorKind::Malformed(_)),
-        "half a market is not a list: {:?}",
+        "a market of no instruments is no answer: {:?}",
         error.kind
     );
     // Nothing was kept for the day.

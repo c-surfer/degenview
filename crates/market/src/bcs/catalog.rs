@@ -6,8 +6,9 @@
 //! which the picker's ETF tab lists) and its FORTS futures (`FUTURES`) — and a type is read to its
 //! end, one short page (`len < 100`) being the end. A live token lists 1,495 stocks over 15 pages
 //! and 634 futures over 7, so 30 pages a type is well past the end and a server that ignores `page`
-//! is told apart from a long list. A type that answers nothing at all fails the whole download: half
-//! a market must not be served from the cache for a day.
+//! is told apart from a long list. A type that lists nothing is skipped — a fund list may be empty
+//! — and only a list where every type is empty fails the download: half a market must not be served
+//! from the cache for a day, and a market of no instruments is no answer either.
 //!
 //! A market on BCS is a `(ticker, classCode)` pair, and the class is a board's. A ticker is listed
 //! once per board — the same share on `TQBR` and `SMAL`, a quotation-list or over-the-counter copy
@@ -193,11 +194,10 @@ impl Bcs {
                 }
                 let body = api.instruments_page(&token, kind, page, wire::INSTRUMENTS_PAGE)?;
                 let rows = instruments_of(&body)?;
-                if rows.is_empty() && page == 0 {
-                    return Err(ProviderError::malformed(
-                        DataSource::Bcs,
-                        format!("no {kind} instruments"),
-                    ));
+                // A type that lists nothing is a type this account has none of (a fund list may
+                // be empty): it is skipped, and only a list where every type is empty is no list.
+                if rows.is_empty() {
+                    break;
                 }
                 // A short page is the end of the type's list.
                 let short = rows.len() < wire::INSTRUMENTS_PAGE;
@@ -255,9 +255,15 @@ impl Bcs {
                 if moex.is_empty() {
                     return None;
                 }
-                let best = moex
-                    .iter()
-                    .min_by_key(|board| kind.class_rank(&board.class_code).unwrap_or(u8::MAX))?;
+                // A board that names its exchange is the market's; a bare class is a hint at best.
+                // A live ABRD card carries `primaryBoard: "TQBR"` beside a `boards` entry of
+                // `SMAL` on MOEX, and the share trades on `SMAL`: the hint must not win.
+                let best = moex.iter().min_by_key(|board| {
+                    (
+                        u8::from(!board.names_exchange()),
+                        kind.class_rank(&board.class_code).unwrap_or(u8::MAX),
+                    )
+                })?;
                 best.class_code.clone()
             }
         };
@@ -357,14 +363,25 @@ struct Board {
 }
 
 impl Board {
-    /// MOEX's own board. A `FOREIGN_STOCK`'s and a `SPB` or `OTC` copy name another exchange, and
-    /// are not served here; a board that does not say is taken as MOEX's, its class code being the
-    /// only word on it.
-    fn is_moex(&self) -> bool {
+    /// The exchange the board names, when it names one.
+    fn exchange_name(&self) -> Option<&str> {
         self.exchange
             .as_deref()
             .map(str::trim)
             .filter(|exchange| !exchange.is_empty())
+    }
+
+    /// Whether the board names its exchange at all: a bare class code (`"TQBR"` as a
+    /// `primaryBoard`) is a hint, and is ranked below a board that names MOEX.
+    fn names_exchange(&self) -> bool {
+        self.exchange_name().is_some()
+    }
+
+    /// MOEX's own board. A `FOREIGN_STOCK`'s and a `SPB` or `OTC` copy name another exchange, and
+    /// are not served here; a board that does not say is taken as MOEX's, its class code being the
+    /// only word on it.
+    fn is_moex(&self) -> bool {
+        self.exchange_name()
             .is_none_or(|exchange| exchange.eq_ignore_ascii_case(MOEX))
     }
 }
