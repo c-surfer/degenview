@@ -413,10 +413,10 @@ fn instrument_from(token: &str, us_stocks: DataSource) -> Result<WatchlistInstru
             }
             Ok(item(source, &symbol, &symbol, &symbol))
         }
-        // BCS lists MOEX's own tickers (`SBER`, `IMOEX`, `SiZ6`); its FORTS codes are
-        // case-sensitive, so the text is kept as typed.
+        // BCS lists MOEX's own tickers (`SBER`, `IMOEX`, `SiZ6`); its FORTS codes keep their case,
+        // which `display_symbol` leaves alone while capitals are what an ordinary ticker is filed in.
         DataSource::Bcs => {
-            let symbol = rest.trim().to_owned();
+            let symbol = source.display_symbol(&rest);
             if !(1..=20).contains(&symbol.len())
                 || !symbol.chars().all(is_bcs_char)
                 || !symbol.chars().any(|c| c.is_ascii_alphanumeric())

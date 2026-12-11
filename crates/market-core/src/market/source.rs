@@ -591,24 +591,24 @@ impl DataSource {
     }
 }
 
-/// Whether `ticker` is written like a FORTS futures contract: two to four letters, a month code
-/// (`F G H J K M N Q U V X Z`) and the year's last digit — `SRZ5`, `RIZ5`, `SiZ6`, `BRH6`. Only
-/// the shape says so: BCS's catalog knows the classes, and this is the fallback a chart or a quote
-/// round reads before the catalog is downloaded. A share of another market (`SBERP`, `GAZP`) has
-/// no digit at the end, so it stays a share.
+/// Whether `ticker` is written like a FORTS futures contract: two to four letters or digits, a
+/// month code (`F G H J K M N Q U V X Z`) and the year's last digit — `SRZ6`, `MMZ6`, `SiZ6`,
+/// `92F7`, `A2H7`. Only the shape says so: BCS's catalog knows the classes, and this is the
+/// fallback a chart or a quote round reads before the catalog is downloaded. A share of the same
+/// exchange (`SBERP`, `GAZP`) has no digit at the end and stays a share.
 fn looks_like_forts_contract(ticker: &str) -> bool {
     const MONTH_CODES: [u8; 12] = *b"FGHJKMNQUVXZ";
     let ticker = ticker.trim().as_bytes();
     let Some((year, head)) = ticker.split_last() else {
         return false;
     };
-    let Some((month, letters)) = head.split_last() else {
+    let Some((month, prefix)) = head.split_last() else {
         return false;
     };
     year.is_ascii_digit()
         && MONTH_CODES.contains(&month.to_ascii_uppercase())
-        && (2..=4).contains(&letters.len())
-        && letters.iter().all(u8::is_ascii_alphabetic)
+        && (2..=4).contains(&prefix.len())
+        && prefix.iter().all(u8::is_ascii_alphanumeric)
 }
 
 #[cfg(test)]
@@ -817,11 +817,26 @@ mod tests {
 
     #[test]
     fn a_forts_contract_is_told_by_its_shape() {
-        for future in ["SRZ5", "RIZ5", "SiZ6", "BRH6", "GDV6", "srz5"] {
+        // The live catalog spells contracts like these: two-letter, mixed case and digit-led.
+        for future in [
+            "SRZ6", "MMZ6", "SiZ6", "92F7", "A2H7", "BRH6", "GDV6", "srz5",
+        ] {
             assert!(looks_like_forts_contract(future), "{future}");
         }
-        // A share, a fund, an index level and a ticker too long for FORTS are no contract.
-        for share in ["SBER", "SBERP", "GAZP", "IMOEX", "TATN", "LUKOIL", "", "S1"] {
+        // A share, a fund, an index level, an ISIN and a ticker too long for FORTS are no contract.
+        for share in [
+            "RU000A1055H6",
+            "SBERP",
+            "GAZP",
+            "IMOEX",
+            "RTSI",
+            "AAOIF",
+            "SBER",
+            "TATN",
+            "LUKOIL",
+            "",
+            "S1",
+        ] {
             assert!(!looks_like_forts_contract(share), "{share}");
         }
     }

@@ -135,8 +135,9 @@ impl ChartWorkspace {
     pub(in crate::workspace) fn supports_paper_trading(source: DataSource) -> bool {
         // MOEX's sessions, holidays and lunch break are not modelled, so its quote reads as open at
         // night and on a weekend and an order would fill at the last session's close: paper
-        // trading for MOEX arrives with its sessions.
-        source.has_tradable_price() && !matches!(source, DataSource::Moex)
+        // trading for MOEX arrives with its sessions. BCS carries the same exchange and its paper
+        // accounts hold no rouble currency, so it waits with MOEX.
+        source.has_tradable_price() && !matches!(source, DataSource::Moex | DataSource::Bcs)
     }
 
     /// Runs what the chart overlay asked for and returns why any of it failed, for the panel to
@@ -253,8 +254,10 @@ mod tests {
             DataSource::CoinMarketCap
         ));
         // MOEX's sessions, holidays and lunch break are not modelled: a night or weekend order
-        // would fill at the last session's close, so no paper panel is offered for it in v1.
+        // would fill at the last session's close, so no paper panel is offered for it in v1. BCS
+        // serves the same exchange and its paper accounts hold no roubles.
         assert!(!ChartWorkspace::supports_paper_trading(DataSource::Moex));
+        assert!(!ChartWorkspace::supports_paper_trading(DataSource::Bcs));
         assert!(ChartWorkspace::supports_paper_trading(DataSource::Binance));
         assert!(ChartWorkspace::supports_paper_trading(DataSource::Alpaca));
         assert!(ChartWorkspace::supports_paper_trading(
