@@ -613,16 +613,17 @@ pub fn stock_source_looked_up() -> DataSource {
     }
 }
 
-/// The source a Russian market opens on: BCS Trade API once its token is saved, else MOEX ISS,
-/// which needs no key and publishes fifteen minutes late. The same rule as [`stock_source`]: the
-/// saved token is what turns real time on, and there is no separate switch. Reads the item's
-/// attributes once, never the secret, so it never prompts; a token the app has not looked at yet
-/// is asked of the Keychain here, which can block, so a worker is the place to call it.
+/// The source a Russian market opens on: BCS Trade API once its token is set — saved in Settings,
+/// or given in the environment — else MOEX ISS, which needs no key and publishes fifteen minutes
+/// late. The same rule as [`stock_source`]: the token is what turns real time on, and there is no
+/// separate switch. Reads the item's attributes once, never the secret, so it never prompts; a
+/// token the app has not looked at yet is asked of the Keychain here, which can block, so a worker
+/// is the place to call it.
 pub fn ru_source() -> DataSource {
     ru_source_with(bcs_configured())
 }
 
-/// [`ru_source`] for a caller that already knows whether the token is saved.
+/// [`ru_source`] for a caller that already knows whether the token is set.
 pub fn ru_source_with(configured: bool) -> DataSource {
     if configured {
         DataSource::Bcs
@@ -631,11 +632,17 @@ pub fn ru_source_with(configured: bool) -> DataSource {
     }
 }
 
-/// Whether a BCS Trade API token is saved, for anything that only needs to know (a chart picker,
-/// the setup assistant). The first answer reads the Keychain item's attributes, never its secret,
-/// so it never prompts; the store keeps it, so asking again costs nothing.
+/// Whether a BCS Trade API token is set, for anything that only needs to know (a chart picker, the
+/// setup assistant): the one saved in Settings — the ordinary way — or the one the environment
+/// holds, for a developer's live test. The saved item's attributes are read, never its secret, so
+/// this never prompts; the store keeps the answer, so asking again costs nothing. The environment
+/// is checked for presence only, which costs nothing.
 pub fn bcs_configured() -> bool {
-    ApiKeyStore::bcs().is_configured()
+    bcs_configured_with(ApiKeyStore::bcs(), &|name| std::env::var(name).ok())
+}
+
+fn bcs_configured_with(store: &ApiKeyStore, env: &dyn Fn(&str) -> Option<String>) -> bool {
+    store.is_configured() || from_environment_with(DataSource::Bcs, env)
 }
 
 /// Whether Alpaca credentials are saved, for anything that only needs to know (a chart picker,
@@ -1413,6 +1420,56 @@ mod tests {
     fn a_russian_market_goes_to_bcs_with_its_token_and_to_moex_without() {
         assert_eq!(ru_source_with(true), DataSource::Bcs);
         assert_eq!(ru_source_with(false), DataSource::Moex);
+    }
+
+    #[test]
+    fn a_token_in_the_environment_alone_turns_bcs_on_as_a_saved_one_does() {
+        let memory = Arc::new(MemoryBackend::default());
+        let store = ApiKeyStore::with_backend(
+            BCS_KEY,
+            Box::new(Shared(memory, Arc::new(AtomicU64::new(0)))),
+        );
+        let in_environment =
+            |name: &str| (name == BCS_REFRESH_TOKEN_ENV).then(|| "from-env".to_owned());
+        // Only the environment: a developer's live test, the one case the keychain has nothing.
+        assert!(bcs_configured_with(&store, &in_environment));
+        assert_eq!(
+            ru_source_with(bcs_configured_with(&store, &in_environment)),
+            DataSource::Bcs,
+            "the venue sees this token, so the picker opens on BCS too"
+        );
+        // Nothing anywhere.
+        assert!(!bcs_configured_with(&store, &|_| None));
+        assert!(!bcs_configured_with(&store, &|name| {
+            (name == BCS_REFRESH_TOKEN_ENV).then(String::new)
+        }));
+        assert_eq!(
+            ru_source_with(bcs_configured_with(&store, &|_| None)),
+            DataSource::Moex
+        );
+        // Saved in Settings, the ordinary way, with nothing in the environment.
+        store.save("saved").unwrap();
+        assert!(bcs_configured_with(&store, &|_| None));
+        assert_eq!(
+            ru_source_with(bcs_configured_with(&store, &|_| None)),
+            DataSource::Bcs
+        );
+    }
+
+    #[test]
+    fn the_shared_bcs_store_and_the_environment_both_count_for_the_picker() {
+        let shared = SharedStores::take();
+        // The test runner's own environment decides this half, so it is read rather than assumed.
+        let in_environment = non_empty(std::env::var(BCS_REFRESH_TOKEN_ENV).ok()).is_some();
+        assert_eq!(bcs_configured(), in_environment);
+        shared.bcs().save(" from-settings ").unwrap();
+        assert!(bcs_configured(), "saved in Settings is enough");
+        shared.bcs().remove().unwrap();
+        assert_eq!(
+            bcs_configured(),
+            in_environment,
+            "and so is the environment"
+        );
     }
 
     #[test]
