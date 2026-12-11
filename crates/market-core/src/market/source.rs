@@ -736,7 +736,7 @@ mod tests {
         // `ALL` is the app's enumeration of every source, not the symbol picker's list: the picker
         // searches `src/ui/chart/symbol_picker/search.rs::PROVIDERS`, which has its own order.
         // Here only MOEX's neighbours in `ALL` are pinned.
-        assert_eq!(DataSource::ALL.len(), 22);
+        assert_eq!(DataSource::ALL.len(), 25);
         let at = DataSource::ALL
             .iter()
             .position(|source| *source == moex)
