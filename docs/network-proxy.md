@@ -133,9 +133,8 @@ registry call (`os/registry.rs`) is `cfg(windows)`.
   from `gu-st.ru`, its SHA-256 pinned by a test) and merged with Mozilla's list, because `ureq`
   trusts a Mozilla-only bundle and the Flatpak runtime does not have the Russian root either, while
   MOEX ISS chains to it. Certificate verification stays on; only the set of trusted roots grows.
-  Every agent built in `src` gets the merged set (`net::agent::for_url`, the
-  `FollowingAgent` it hands out, and `net::config_builder_for`, which lives in
-  `service/net/current.rs`); the broker client builds its own.
+  Every agent built in `src` gets the merged set (`net::agent::for_url` and the `FollowingAgent`
+  it hands out); the broker client builds its own.
 - **Redirects are followed by hand.** A `FollowingAgent`'s agents never follow them (`ureq` would
   keep the first hop's proxy or direct choice and match later hops by spelling only, so a redirect
   to `127.0.0.1` would reach the proxy). `get_following` / `head_following` (market data, images,

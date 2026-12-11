@@ -411,6 +411,7 @@ fn venue_with(rig: &Rig, iss: Arc<Iss>) -> Moex {
         ledger: rig.ledger.clone(),
         diagnostics: rig.diagnostics.clone(),
         catalogs: rig.catalogs.clone(),
+        legs: rig.legs.clone(),
     };
     Moex::new(&context)
 }

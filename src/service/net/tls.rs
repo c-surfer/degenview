@@ -13,8 +13,8 @@
 //! only decides which roots are trusted. The Mozilla half is `webpki-root-certs`, pinned to the
 //! same snapshot `ureq` links (`webpki-roots`), so the two lists cannot drift apart.
 //!
-//! Every `ureq` agent this app builds from `src` gets this set: `FollowingAgent` (`net::agent`) and
-//! `config_builder_for` (`net::current`), the two places an agent can start from. Not
+//! Every `ureq` agent this app builds from `src` gets this set: a long-lived `FollowingAgent` and
+//! the per-call `agent::for_url`, the two places an agent can start from (`net::agent`). Not
 //! covered: the live feeds' WebSocket transport (`ws.rs`, Tungstenite on `rustls-tls-native-roots`;
 //! MOEX is read over REST only), and the broker client (`degenview-brokers`), which builds its own
 //! `ureq` — the root has to be carried there before T-Bank can be reached, so the merge here helps
@@ -41,8 +41,7 @@ static ROOTS: LazyLock<RootCerts> = LazyLock::new(|| {
     RootCerts::new_with_certs(&certs)
 });
 
-/// What every `ureq` agent this app builds from `src` is given (`net::agent`,
-/// `net::current`).
+/// What every `ureq` agent this app builds from `src` is given (`net::agent`).
 pub(super) fn roots() -> RootCerts {
     ROOTS.clone()
 }
@@ -51,7 +50,7 @@ pub(super) fn roots() -> RootCerts {
 mod tests {
     use super::*;
     use crate::service::net::agent::FollowingAgent;
-    use crate::service::net::config_builder_for;
+    use crate::service::net::agent::for_url;
     use sha2::{Digest, Sha256};
 
     /// SHA-256 of [`RUSSIAN_ROOT_PEM`]'s DER, as the Ministry's list prints it, without the colons.
@@ -92,16 +91,16 @@ mod tests {
     }
 
     /// The merged roots reach both kinds of agent the app builds: the long-lived
-    /// `FollowingAgent` (LLM, webhooks, snapshots, FX, fundamentals) and the per-call
-    /// `config_builder_for` (updates, link previews). Dropping the TLS config from `net::agent` or
-    /// `net::current` fails here. No network.
+    /// `FollowingAgent` (LLM, webhooks, snapshots, FX, fundamentals) and the per-call `for_url`
+    /// (updates, link previews, the DNS client). Dropping the TLS config from `net::agent` fails
+    /// here. No network.
     #[test]
     fn every_agent_is_given_the_merged_roots() {
         let expected = webpki_roots::TLS_SERVER_ROOTS.len() + 1;
         let agent = FollowingAgent::new(|config| config).get_for("https://example.test");
         assert_merged(agent.config().tls_config().root_certs(), expected);
-        let config = config_builder_for("https://example.test").build();
-        assert_merged(config.tls_config().root_certs(), expected);
+        let per_call = for_url("https://example.test", |config| config);
+        assert_merged(per_call.config().tls_config().root_certs(), expected);
     }
 
     fn assert_merged(certs: &RootCerts, expected: usize) {
@@ -117,11 +116,9 @@ mod tests {
     #[ignore = "asks iss.moex.com over the network"]
     fn the_moex_iss_answers_over_https() {
         const URL: &str = "https://iss.moex.com/iss/index.json?iss.meta=off";
-        let agent = ureq::Agent::new_with_config(
-            config_builder_for(URL)
-                .timeout_global(Some(std::time::Duration::from_secs(20)))
-                .build(),
-        );
+        let agent = for_url(URL, |config| {
+            config.timeout_global(Some(std::time::Duration::from_secs(20)))
+        });
         let mut response = agent.get(URL).call().expect("MOEX ISS refused the request");
         let status = response.status().as_u16();
         let body = response

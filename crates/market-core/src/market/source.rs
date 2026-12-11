@@ -119,7 +119,7 @@ impl DataSource {
     /// Every source, in a fixed order used wherever the app needs to enumerate all of them: the
     /// order the pickers list them. The symbol picker keeps its own order in
     /// `src/ui/chart/symbol_picker/search.rs::PROVIDERS`.
-    pub const ALL: [DataSource; 24] = [
+    pub const ALL: [DataSource; 25] = [
         DataSource::Binance,
         DataSource::Coinbase,
         DataSource::Okx,

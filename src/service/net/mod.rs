@@ -8,4 +8,4 @@ pub(in crate::service) mod rate_limit;
 pub(in crate::service) mod tls;
 pub(in crate::service) mod ws;
 
-pub use current::{apply_doh, config_builder_for, follow, init, proxy_status};
+pub use current::{apply_doh, follow, init, proxy_status};

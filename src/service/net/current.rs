@@ -279,17 +279,3 @@ pub(in crate::service) fn route_for_url(url: &str) -> Option<Resolved> {
         None => snapshot().proxy,
     }
 }
-
-/// A `ureq` config for a request to `url`: through the proxy in force, unless it skips the host,
-/// and trusting the merged roots (`tls.rs`). The per-call agents (updates, link previews) build
-/// from this, so none of them ignores the setting or the Russian root. Called on a worker about
-/// to connect, so it may refresh the system's proxy first.
-pub fn config_builder_for(url: &str) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    ureq::Agent::config_builder()
-        .proxy(route_for_url(url).map(|resolved| resolved.proxy))
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .root_certs(super::tls::roots())
-                .build(),
-        )
-}
