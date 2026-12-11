@@ -43,6 +43,10 @@ pub fn message(error: &ProviderError) -> String {
             DataSource::Oanda => {
                 tr!("Oanda refused your access token. Check it in Settings").to_owned()
             }
+            DataSource::Bcs => tr!(
+                "BCS refused your API token. Issue a new one in your BCS account and paste it in Settings."
+            )
+            .to_owned(),
             _ => tr!(
                 "{provider} refused your API key. Check it in Settings",
                 provider = provider
@@ -65,6 +69,10 @@ pub fn message(error: &ProviderError) -> String {
             DataSource::Tiingo => {
                 tr!("Set up your Tiingo API key in Settings before using Tiingo charts.").to_owned()
             }
+            DataSource::Bcs => tr!(
+                "Add your BCS Trade API token in Settings to chart MOEX markets in real time."
+            )
+            .to_owned(),
             _ => tr!("Set up this provider's API key in Settings first.").to_owned(),
         },
         ErrorKind::UnknownSymbol => {
@@ -134,6 +142,10 @@ pub fn quote_message(error: &ProviderError) -> String {
         (ErrorKind::MissingKey, DataSource::Tiingo) => {
             tr!("Add your Tiingo API key in Settings to see Tiingo quotes").to_owned()
         }
+        (ErrorKind::MissingKey, DataSource::Bcs) => {
+            tr!("Add your BCS Trade API token in Settings to see MOEX quotes in real time.")
+                .to_owned()
+        }
         (ErrorKind::MissingKey, _) => {
             tr!("Add this provider's API key in Settings to see its quotes").to_owned()
         }
@@ -198,6 +210,14 @@ mod tests {
             "Set up this provider's API key in Settings first."
         );
         assert_eq!(
+            said(DataSource::Bcs, ErrorKind::MissingKey),
+            "Add your BCS Trade API token in Settings to chart MOEX markets in real time."
+        );
+        assert_eq!(
+            said(DataSource::Bcs, ErrorKind::Unauthorized),
+            "BCS refused your API token. Issue a new one in your BCS account and paste it in Settings."
+        );
+        assert_eq!(
             said(DataSource::Alpaca, ErrorKind::Unauthorized),
             "Alpaca refused your API key. Check it in Settings"
         );
@@ -229,6 +249,10 @@ mod tests {
         assert_eq!(
             missing(DataSource::CoinMarketCap),
             "Add this provider's API key in Settings to see its quotes"
+        );
+        assert_eq!(
+            missing(DataSource::Bcs),
+            "Add your BCS Trade API token in Settings to see MOEX quotes in real time."
         );
         // Everything else is worded as the chart words it.
         let limited = ProviderError::new(DataSource::Bybit, ErrorKind::RateLimited);
@@ -292,6 +316,7 @@ mod tests {
         for error in [
             ProviderError::new(DataSource::Bybit, ErrorKind::RateLimited),
             ProviderError::new(DataSource::Oanda, ErrorKind::MissingKey),
+            ProviderError::new(DataSource::Bcs, ErrorKind::Unauthorized),
             ProviderError::new(DataSource::Gate, ErrorKind::Blocked),
             ProviderError::new(DataSource::Alpaca, ErrorKind::NotInPlan),
             ProviderError::malformed(DataSource::Binance, "expected a ticker list"),

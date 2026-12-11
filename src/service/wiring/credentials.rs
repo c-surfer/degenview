@@ -64,7 +64,9 @@ impl Credentials for KeychainCredentials<'_> {
     }
 
     fn bcs(&self) -> Option<String> {
-        // TODO(W4): the access token exchanged from the refresh token saved in Settings.
-        None
+        // The refresh token saved in Settings, exchanged for the access token the venue sends.
+        // A failure here is `None`: the venue says `MissingKey`, and Settings ▸ Test Connection
+        // asks `bcs_tokens::access_token` for the exact reason.
+        crate::service::keychain::bcs_tokens::access_token().ok()
     }
 }

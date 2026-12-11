@@ -1,5 +1,6 @@
 pub mod ai_keys;
 pub mod api_keys;
+pub mod bcs_tokens;
 pub mod broker_secrets;
 pub(crate) mod cached_secret;
 #[cfg(test)]

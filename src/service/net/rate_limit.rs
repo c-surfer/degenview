@@ -114,10 +114,13 @@ pub fn alpaca() -> &'static RateLimiter {
     ALPACA.get_or_init(|| RateLimiter::budget(150, Duration::from_secs(60)))
 }
 
-/// BCS Trade API allows ten requests a second for the account and answers `429` beyond. A budget
-/// of ten a second lets a quote round and a chart go at once while there is room.
+/// BCS Trade API allows ten requests a second for the account and answers `429` beyond. Eight a
+/// second leaves a margin for the requests the account's other client makes — the BCS terminal
+/// open on the same account, a token exchange — so a busy chart is refused less often. A budget,
+/// like Alpaca's: a quote round and a chart go at once while there is room, and only the lane that
+/// may wait is held back.
 pub fn bcs() -> &'static RateLimiter {
-    BCS.get_or_init(|| RateLimiter::budget(10, Duration::from_secs(1)))
+    BCS.get_or_init(|| RateLimiter::budget(8, Duration::from_secs(1)))
 }
 
 #[cfg(test)]
@@ -160,5 +163,19 @@ mod tests {
         limiter.count();
         let now = Instant::now();
         assert!(limiter.reserve(now) > now + 59 * SECOND);
+    }
+
+    #[test]
+    fn bcs_keeps_a_margin_under_its_ten_requests_a_second() {
+        let limiter = bcs();
+        let now = Instant::now();
+        for _ in 0..8 {
+            assert_eq!(limiter.reserve(now), now);
+        }
+        assert_eq!(
+            limiter.reserve(now),
+            now + SECOND,
+            "the ninth call waits for the first second to pass"
+        );
     }
 }

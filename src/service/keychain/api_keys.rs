@@ -1,6 +1,8 @@
 //! API keys for the data providers that need one: Alpaca (key id + secret), Oanda (account id +
-//! access token), and CoinMarketCap and Tiingo (one key each, [`ApiKeyStore`]). Ports of `AlpacaCredentialsStore` and
-//! `CoinMarketCapCredentialStore`, on the same Security-framework layer as the webhook secrets.
+//! access token), CoinMarketCap and Tiingo (one key each), and BCS Trade API (a refresh token that
+//! `keychain::bcs_tokens` exchanges and keeps up to date), on [`ApiKeyStore`]. Ports of
+//! `AlpacaCredentialsStore` and `CoinMarketCapCredentialStore`, on the same Security-framework
+//! layer as the webhook secrets.
 //!
 //! Reading a key can raise a Keychain prompt, so `is_configured` asks only for the item's
 //! attributes and the secret is read lazily on the first request that needs it. Under
@@ -22,6 +24,7 @@ const OANDA_SERVICE: &str = "es.nico.degenview.oanda";
 const OANDA_ACCOUNT: &str = "credentials-v1";
 const CMC_SERVICE: &str = "es.nico.degenview.coinmarketcap";
 const TIINGO_SERVICE: &str = "es.nico.degenview.tiingo";
+const BCS_SERVICE: &str = "es.nico.degenview.bcs";
 /// The account every single-key item is saved under.
 const API_KEY_ACCOUNT: &str = "api-key-v1";
 
@@ -387,6 +390,14 @@ pub const TIINGO_KEY: ApiKeyItem = ApiKeyItem(Scope {
     shared_group: false,
 });
 
+/// BCS Trade API's refresh token. The user pastes the raw token from their BCS account; after the
+/// first exchange the item also holds the access token and the rotated refresh token, as JSON
+/// (`keychain::bcs_tokens`). App-only: the background alert agent has no business with it.
+pub const BCS_KEY: ApiKeyItem = ApiKeyItem(Scope {
+    service: BCS_SERVICE,
+    shared_group: false,
+});
+
 #[derive(Default)]
 struct KeyCache {
     loaded: bool,
@@ -394,7 +405,7 @@ struct KeyCache {
     exists: Option<bool>,
 }
 
-/// A provider's one API key (CoinMarketCap, Tiingo).
+/// A provider's one API key (CoinMarketCap, Tiingo, BCS's refresh token).
 pub struct ApiKeyStore {
     item: ApiKeyItem,
     backend: Box<dyn KeyBackend>,
@@ -429,6 +440,13 @@ impl ApiKeyStore {
     pub fn tiingo() -> &'static Self {
         static STORE: OnceLock<ApiKeyStore> = OnceLock::new();
         STORE.get_or_init(|| Self::with_backend(TIINGO_KEY, default_backend()))
+    }
+
+    /// BCS Trade API's refresh token, as the app saves it. Its exchange for an access token, and
+    /// the rotated refresh token that exchange answers, are `keychain::bcs_tokens`'s business.
+    pub fn bcs() -> &'static Self {
+        static STORE: OnceLock<ApiKeyStore> = OnceLock::new();
+        STORE.get_or_init(|| Self::with_backend(BCS_KEY, default_backend()))
     }
 
     /// The saved key. The first read may prompt for Keychain access.
@@ -505,6 +523,8 @@ pub const OANDA_ACCESS_TOKEN_ENV: &str = "DEGENVIEW_OANDA_ACCESS_TOKEN";
 pub const OANDA_ENVIRONMENT_ENV: &str = "DEGENVIEW_OANDA_ENVIRONMENT";
 pub const CMC_API_KEY_ENV: &str = "DEGENVIEW_CMC_API_KEY";
 pub const TIINGO_API_KEY_ENV: &str = "DEGENVIEW_TIINGO_API_KEY";
+/// A BCS Trade API refresh token, for a developer with no Keychain item saved.
+pub const BCS_REFRESH_TOKEN_ENV: &str = "DEGENVIEW_BCS_REFRESH_TOKEN";
 
 fn non_empty(value: Option<String>) -> Option<String> {
     value
@@ -550,6 +570,7 @@ fn holder(source: DataSource) -> Option<&'static dyn KeyHolder> {
         DataSource::Oanda => Some(OandaCredentialsStore::shared()),
         DataSource::CoinMarketCap => Some(ApiKeyStore::cmc()),
         DataSource::Tiingo => Some(ApiKeyStore::tiingo()),
+        DataSource::Bcs => Some(ApiKeyStore::bcs()),
         _ => None,
     }
 }
@@ -590,6 +611,31 @@ pub fn stock_source_looked_up() -> DataSource {
     } else {
         DataSource::Yahoo
     }
+}
+
+/// The source a Russian market opens on: BCS Trade API once its token is saved, else MOEX ISS,
+/// which needs no key and publishes fifteen minutes late. The same rule as [`stock_source`]: the
+/// saved token is what turns real time on, and there is no separate switch. Reads the item's
+/// attributes once, never the secret, so it never prompts; a token the app has not looked at yet
+/// is asked of the Keychain here, which can block, so a worker is the place to call it.
+pub fn ru_source() -> DataSource {
+    ru_source_with(bcs_configured())
+}
+
+/// [`ru_source`] for a caller that already knows whether the token is saved.
+pub fn ru_source_with(configured: bool) -> DataSource {
+    if configured {
+        DataSource::Bcs
+    } else {
+        DataSource::Moex
+    }
+}
+
+/// Whether a BCS Trade API token is saved, for anything that only needs to know (a chart picker,
+/// the setup assistant). The first answer reads the Keychain item's attributes, never its secret,
+/// so it never prompts; the store keeps it, so asking again costs nothing.
+pub fn bcs_configured() -> bool {
+    ApiKeyStore::bcs().is_configured()
 }
 
 /// Whether Alpaca credentials are saved, for anything that only needs to know (a chart picker,
@@ -700,6 +746,7 @@ fn from_environment_with(source: DataSource, env: &dyn Fn(&str) -> Option<String
         DataSource::Oanda => oanda_from_env(env).is_some(),
         DataSource::CoinMarketCap => non_empty(env(CMC_API_KEY_ENV)).is_some(),
         DataSource::Tiingo => non_empty(env(TIINGO_API_KEY_ENV)).is_some(),
+        DataSource::Bcs => non_empty(env(BCS_REFRESH_TOKEN_ENV)).is_some(),
         _ => false,
     }
 }
@@ -1045,6 +1092,11 @@ mod tests {
         assert!(oanda.is_configured());
         oanda.save(&OandaCredentials::default()).unwrap();
         assert!(!oanda.is_configured());
+        let bcs = shared.bcs();
+        bcs.save("refresh-token").unwrap();
+        assert!(bcs.is_configured());
+        bcs.remove().unwrap();
+        assert!(!bcs.is_configured());
     }
 
     #[test]
@@ -1336,6 +1388,7 @@ mod tests {
             DataSource::Oanda,
             DataSource::CoinMarketCap,
             DataSource::Tiingo,
+            DataSource::Bcs,
         ] {
             assert!(key_stamp(source).is_some(), "{source:?}");
             assert!(
@@ -1350,8 +1403,37 @@ mod tests {
                     | DataSource::Oanda
                     | DataSource::CoinMarketCap
                     | DataSource::Tiingo
+                    | DataSource::Bcs
             );
             assert_eq!(key_stamp(source).is_some(), needs, "{source:?}");
         }
+    }
+
+    #[test]
+    fn a_russian_market_goes_to_bcs_with_its_token_and_to_moex_without() {
+        assert_eq!(ru_source_with(true), DataSource::Bcs);
+        assert_eq!(ru_source_with(false), DataSource::Moex);
+    }
+
+    #[test]
+    fn the_bcs_token_is_the_saved_one_else_the_environment_and_apart_from_tiingos() {
+        let memory = Arc::new(MemoryBackend::default());
+        let reads = Arc::new(AtomicU64::new(0));
+        let bcs =
+            ApiKeyStore::with_backend(BCS_KEY, Box::new(Shared(memory.clone(), reads.clone())));
+        let tiingo = ApiKeyStore::with_backend(TIINGO_KEY, Box::new(Shared(memory, reads)));
+        let env = |name: &str| (name == BCS_REFRESH_TOKEN_ENV).then(|| " from-env ".to_owned());
+        assert!(from_environment_with(DataSource::Bcs, &env));
+        assert!(!from_environment_with(DataSource::Bcs, &|_| None));
+        assert_eq!(
+            saved_or_env(&bcs, &env, BCS_REFRESH_TOKEN_ENV).as_deref(),
+            Some("from-env")
+        );
+        bcs.save(" saved ").unwrap();
+        assert_eq!(
+            saved_or_env(&bcs, &env, BCS_REFRESH_TOKEN_ENV).as_deref(),
+            Some("saved")
+        );
+        assert_eq!(tiingo.api_key(), None, "a token of its own item");
     }
 }

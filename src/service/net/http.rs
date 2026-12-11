@@ -195,6 +195,35 @@ fn post_json_with(
     raw_answer(request.send(body), max_body_bytes)
 }
 
+/// One POST of a form (`application/x-www-form-urlencoded`), its answer returned whatever its
+/// status, as [`get_raw`]. What the OAuth token endpoint of a provider takes, whose secret belongs
+/// in the body: it is never put in the URL, where a proxy or a log would keep it. A redirect is the
+/// answer: it is not followed.
+pub fn post_form_raw(
+    url: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+    max_body_bytes: u64,
+) -> Result<Raw, Error> {
+    post_form_with(&AGENT.get_for(url), url, headers, body, max_body_bytes)
+}
+
+fn post_form_with(
+    agent: &ureq::Agent,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+    max_body_bytes: u64,
+) -> Result<Raw, Error> {
+    let mut request = agent
+        .post(url)
+        .header("Content-Type", "application/x-www-form-urlencoded");
+    for &(name, value) in headers {
+        request = request.header(name, value);
+    }
+    raw_answer(request.send(body), max_body_bytes)
+}
+
 fn raw_answer(
     answer: Result<Response<ureq::Body>, ureq::Error>,
     max_body_bytes: u64,
@@ -402,6 +431,51 @@ mod tests {
         assert!(
             request.contains("content-type: application/json"),
             "{request}"
+        );
+    }
+
+    #[test]
+    fn a_posted_form_sends_its_secret_in_the_body_and_keeps_a_refusals_answer() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut received = Vec::new();
+            let mut chunk = [0_u8; 1024];
+            while !received.ends_with(b"refresh_token=r3fr3sh") {
+                let read = stream.read(&mut chunk).unwrap();
+                assert!(read > 0, "the request ended without its body");
+                received.extend_from_slice(&chunk[..read]);
+            }
+            let _ = stream.write_all(
+                b"HTTP/1.1 400 test\r\nContent-Length: 25\r\nConnection: close\r\n\r\n{\"error\":\"invalid_grant\"}",
+            );
+            String::from_utf8(received).unwrap()
+        });
+        let agent = ureq::Agent::new_with_config(
+            ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .build(),
+        );
+        let raw = post_form_with(
+            &agent,
+            &url,
+            &[("Accept", "application/json")],
+            "grant_type=refresh_token&refresh_token=r3fr3sh",
+            MAX_BODY_BYTES,
+        )
+        .unwrap();
+        let request = server.join().unwrap().to_lowercase();
+        assert_eq!(raw.status, 400);
+        assert!(raw.body.contains("invalid_grant"));
+        assert!(request.starts_with("post / "), "{request}");
+        assert!(
+            request.contains("content-type: application/x-www-form-urlencoded"),
+            "{request}"
+        );
+        assert!(
+            !request.starts_with("post /?"),
+            "the secret is in the body, never the URL: {request}"
         );
     }
 

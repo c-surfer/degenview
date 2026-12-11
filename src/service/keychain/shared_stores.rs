@@ -44,12 +44,17 @@ impl SharedStores {
         ApiKeyStore::tiingo()
     }
 
+    pub fn bcs(&self) -> &'static ApiKeyStore {
+        ApiKeyStore::bcs()
+    }
+
     /// No key saved in any of them. The memory backends of a test run cannot fail to write.
     fn reset(&self) {
         let _ = self.alpaca().save(&AlpacaCredentials::default());
         let _ = self.oanda().save(&OandaCredentials::default());
         let _ = self.coinmarketcap().remove();
         let _ = self.tiingo().remove();
+        let _ = self.bcs().remove();
     }
 }
 

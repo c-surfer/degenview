@@ -118,6 +118,14 @@ pub fn tiingo_test_connection() -> Result<(), ProviderError> {
     wiring::venues().tiingo.test_connection()
 }
 
+/// Settings ▸ BCS ▸ Test Connection: the saved refresh token is exchanged first, so a token BCS
+/// will not take is said in its own words, and the venue then proves the access token with a
+/// request of its own.
+pub fn bcs_test_connection() -> Result<(), ProviderError> {
+    crate::service::keychain::bcs_tokens::access_token()?;
+    wiring::venues().bcs.test_connection()
+}
+
 /// Where the candles kept for good are stored: `candle-archive.sqlite` in the data directory.
 pub fn candle_archive_path() -> Option<std::path::PathBuf> {
     Some(crate::paths::data_dir()?.join(wiring::archive::FILE_NAME))
