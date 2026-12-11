@@ -517,10 +517,10 @@ fn construct(symbol: &str, candles: Vec<Kline>, now_ms: i64) -> Vec<Kline> {
 
 /// The market a symbol of a script names: `SOURCE:SYMBOL` is that source's (every provider's
 /// prefix, MOEX's among them, and the US exchanges', as the watchlists and the symbol picker read
-/// them: Alpaca's with keys saved, else Yahoo Finance's), a bare `TOTAL` or `BTC.D` is a crypto
-/// market-cap index, and any other bare symbol is Binance's, the chart's default source
-/// (`market::venue::resolve`). A session the ticker names ([`session_choice`]) is carried with the
-/// market.
+/// them: Alpaca's with keys saved, else Yahoo Finance's), and a bare symbol is read by
+/// `market::venue::bare`: a crypto market-cap index (a bare `TOTAL` or `BTC.D`), a well-known US
+/// share, else Binance's, the chart's default source. A session the ticker names
+/// ([`session_choice`]) is carried with the market.
 fn resolve_symbol(symbol: &str) -> Option<VenueSymbol> {
     let (symbol, session) = session_choice::split(symbol);
     let (source, rest) = venue::resolve(symbol, api_keys::stock_source_looked_up())?;
@@ -1230,6 +1230,11 @@ mod tests {
             Some(VenueSymbol::new(DataSource::Moex, "IMOEX"))
         );
         assert_eq!(resolve_symbol("NOPE:ETHUSDT"), None);
+        // As a script copied from TradingView writes it.
+        assert_eq!(
+            resolve_symbol("COINBASE:BTCUSD"),
+            Some(VenueSymbol::new(DataSource::Coinbase, "BTC-USD"))
+        );
     }
 
     /// A script asking for a MOEX chart gets the exchange's own grid and delay, as the chart does.

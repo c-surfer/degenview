@@ -14,7 +14,7 @@
 //! same snapshot `ureq` links (`webpki-roots`), so the two lists cannot drift apart.
 //!
 //! Every `ureq` agent this app builds from `src` gets this set: `FollowingAgent` (`net::agent`) and
-//! `config_builder_for` (`net::proxy::current`), the two places an agent can start from. Not
+//! `config_builder_for` (`net::current`), the two places an agent can start from. Not
 //! covered: the live feeds' WebSocket transport (`ws.rs`, Tungstenite on `rustls-tls-native-roots`;
 //! MOEX is read over REST only), and the broker client (`degenview-brokers`), which builds its own
 //! `ureq` — the root has to be carried there before T-Bank can be reached, so the merge here helps
@@ -42,7 +42,7 @@ static ROOTS: LazyLock<RootCerts> = LazyLock::new(|| {
 });
 
 /// What every `ureq` agent this app builds from `src` is given (`net::agent`,
-/// `net::proxy::current`).
+/// `net::current`).
 pub(super) fn roots() -> RootCerts {
     ROOTS.clone()
 }
@@ -94,7 +94,7 @@ mod tests {
     /// The merged roots reach both kinds of agent the app builds: the long-lived
     /// `FollowingAgent` (LLM, webhooks, snapshots, FX, fundamentals) and the per-call
     /// `config_builder_for` (updates, link previews). Dropping the TLS config from `net::agent` or
-    /// `net::proxy::current` fails here. No network.
+    /// `net::current` fails here. No network.
     #[test]
     fn every_agent_is_given_the_merged_roots() {
         let expected = webpki_roots::TLS_SERVER_ROOTS.len() + 1;

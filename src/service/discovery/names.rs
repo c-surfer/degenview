@@ -133,9 +133,10 @@ impl Directory {
                     .map(|cap| cap.name.to_owned()),
                 quote: None,
             },
-            DataSource::Polymarket | DataSource::Kalshi | DataSource::CoinMarketCap => {
-                AssetNames::default()
-            }
+            DataSource::Polymarket
+            | DataSource::Kalshi
+            | DataSource::CoinMarketCap
+            | DataSource::Formula => AssetNames::default(),
         }
     }
 

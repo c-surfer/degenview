@@ -99,79 +99,6 @@ fn the_sheet_draws_each_page_empty_and_with_scripts() {
     draw(&mut state, &mut card, &mut indicators);
 }
 
-/// The rectangles of the settings cards a frame draws, in the order they are painted.
-fn drawn_cards(output: &egui::FullOutput) -> Vec<egui::Rect> {
-    fn visit(shape: &egui::Shape, found: &mut Vec<egui::Rect>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| visit(shape, found)),
-            egui::Shape::Rect(rect)
-                if rect.corner_radius
-                    == egui::CornerRadius::same(crate::ui::kit::CARD_RADIUS as u8)
-                    && rect.stroke.width == 1.0
-                    && rect.rect.width() > 500.0 =>
-            {
-                found.push(rect.rect);
-            }
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &output.shapes {
-        visit(&clipped.shape, &mut found);
-    }
-    found
-}
-
-/// The Status line's five switches line up on their left and right edges: a switch nested under
-/// another (inputs under titles) is shown by being greyed out, not by sitting in from the edge.
-#[test]
-fn the_status_line_switches_all_share_their_edges() {
-    use crate::ui::render_tests::Screen;
-
-    let _theme = crate::ui::theme::RestoreDefaultTheme;
-    let mut screen = Screen::new(egui::vec2(820.0, 900.0));
-    let mut state = ChartSettingsState {
-        tab: Tab::StatusLine,
-        ..ChartSettingsState::default()
-    };
-    let mut card = ChartCard::default();
-    let mut indicators = IndicatorConfig::default();
-    let store = test_store();
-    let mut last = None;
-    for _ in 0..4 {
-        last = Some(screen.run(Vec::new(), |ui| {
-            let _ = show(
-                ui.ctx(),
-                &mut state,
-                ChartSettingsContext {
-                    title: "BTC/USDT",
-                    symbol: "BTCUSDT",
-                    source: DataSource::Binance,
-                    indicators: &mut indicators,
-                    card: &mut card,
-                    scale_mode: PriceScaleMode::Regular,
-                    scale_inverted: false,
-                    store: &store,
-                    events_errors: &[],
-                },
-            );
-        }));
-    }
-    let cards = drawn_cards(&last.expect("a frame"));
-    assert_eq!(cards.len(), 5, "the five switch rows: {cards:?}");
-    let (left, right) = (cards[0].left(), cards[0].right());
-    for drawn in &cards {
-        assert!(
-            (drawn.left() - left).abs() <= 0.5,
-            "a row sits in from the left: {cards:?}"
-        );
-        assert!(
-            (drawn.right() - right).abs() <= 0.5,
-            "a row is narrower on the right: {cards:?}"
-        );
-    }
-}
-
 #[test]
 fn the_compare_page_lists_every_market_however_many_and_says_what_is_wrong_with_one() {
     use crate::model::overlay::OverlayList;
@@ -857,4 +784,83 @@ fn escape_in_a_number_field_leaves_the_field_before_the_sheet() {
     });
     frame(vec![key(egui::Key::Enter, egui::Modifiers::NONE)]);
     assert_eq!(frame(Vec::new()).1, 33, "Return keeps it");
+}
+
+/// A switch that needs another sits inside that one's card, its words under the words above, not
+/// in a narrower card of its own. `DEGENVIEW_GALLERY_DIR=<dir>` writes the picture.
+#[test]
+fn a_nested_status_line_switch_shares_its_parents_card_and_left_edge() {
+    use crate::ui::render_tests::Screen;
+
+    let mut screen = Screen::new(egui::vec2(620.0, 460.0));
+    let mut card = ChartCard::default();
+    let mut last = None;
+    for _ in 0..4 {
+        last = Some(screen.run(Vec::new(), |ui| super::status_line::page(ui, &mut card)));
+    }
+    let last = last.expect("a frame");
+    let left = |words: &str| {
+        last.shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == words => Some(text.pos.x),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{words} is not drawn"))
+    };
+    assert_eq!(left("Indicator inputs"), left("Indicator titles"));
+    assert_eq!(left("Indicator values"), left("Indicator titles"));
+    screen.save("status-line-page", last);
+}
+
+/// The switches of the Status line page work wherever they sit: the nested one toggles while
+/// the one above it is on, and is dead while it is off.
+#[test]
+fn the_nested_status_line_switch_answers_only_while_titles_are_on() {
+    use crate::model::chart::canvas::StatusItem;
+    use crate::ui::render_tests::Screen;
+
+    let mut screen = Screen::new(egui::vec2(620.0, 460.0));
+    let mut card = ChartCard::default();
+    let mut frame =
+        |card: &mut ChartCard, events| screen.run(events, |ui| super::status_line::page(ui, card));
+    frame(&mut card, Vec::new());
+    let output = frame(&mut card, Vec::new());
+    // The switches' tracks, top to bottom: each is painted as several rects in one place.
+    let mut switches: Vec<egui::Pos2> = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.rect.size() == egui::vec2(36.0, 20.0) => {
+                Some(rect.rect.center())
+            }
+            _ => None,
+        })
+        .collect();
+    switches.dedup();
+    assert_eq!(switches.len(), 5);
+    let mut click = |card: &mut ChartCard, pos| {
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(card, vec![egui::Event::PointerMoved(pos)]);
+        frame(card, vec![button(true)]);
+        frame(card, vec![button(false)]);
+    };
+    let shows = |card: &ChartCard, item| card.appearance().canvas.shows(item);
+    let (titles, inputs) = (switches[2], switches[3]);
+
+    click(&mut card, inputs);
+    assert!(!shows(&card, StatusItem::Inputs));
+    assert!(shows(&card, StatusItem::Titles));
+    click(&mut card, inputs);
+    assert!(shows(&card, StatusItem::Inputs));
+
+    click(&mut card, titles);
+    assert!(!shows(&card, StatusItem::Titles));
+    click(&mut card, inputs);
+    assert!(shows(&card, StatusItem::Inputs));
 }

@@ -42,10 +42,13 @@ impl ChangeBasis {
             | DataSource::Oanda
             | DataSource::Tiingo
             | DataSource::CryptoCap => Self::Rolling24h,
-            // MOEX publishes `PREVPRICE`, the previous session's close.
-            DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex | DataSource::Biquote => {
-                Self::PreviousClose
-            }
+            // Its price is the newest day's close against the one before it. MOEX publishes
+            // `PREVPRICE`, the previous session's close.
+            DataSource::Alpaca
+            | DataSource::Yahoo
+            | DataSource::Moex
+            | DataSource::Biquote
+            | DataSource::Formula => Self::PreviousClose,
             DataSource::Polymarket | DataSource::Kalshi | DataSource::CoinMarketCap => Self::Window,
         }
     }
@@ -207,9 +210,14 @@ impl WatchlistQuote {
                 change = Some(delta);
                 // Percentage points of probability.
                 percent = Some(delta * 100.0);
-            } else if previous > 0.0 {
-                change = Some(quote.price - previous);
-                percent = Some((quote.price / previous - 1.0) * 100.0);
+            } else {
+                // Elsewhere a reference at or below zero is a bad price, and gives no move.
+                if previous > 0.0 || source.takes_values_below_zero() {
+                    change = Some(quote.price - previous);
+                }
+                if source.move_has_share(previous, quote.price) {
+                    percent = Some((quote.price / previous - 1.0) * 100.0);
+                }
             }
         }
         // MOEX sends a security that has not traded as its `PREVPRICE` alone, and a `LAST` it
@@ -272,7 +280,9 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         | DataSource::Bitvavo
         | DataSource::Bitstamp
         | DataSource::DexScreener
-        | DataSource::Hyperliquid => 10,
+        | DataSource::Hyperliquid
+        // A request for every leg.
+        | DataSource::Formula => 10,
         // MOEX's ISS is 15 minutes late and a round prices two whole boards: one request for the
         // shares and one for the indices.
         DataSource::Moex => 60,
@@ -321,7 +331,7 @@ pub fn maximum_age_secs(source: DataSource) -> i64 {
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::Biquote => 45,
-        DataSource::DexScreener | DataSource::Hyperliquid => 60,
+        DataSource::DexScreener | DataSource::Hyperliquid | DataSource::Formula => 60,
         // Coinbase is refreshed from REST every 30 seconds when the socket has been quiet.
         DataSource::Coinbase => 90,
         DataSource::Moex | DataSource::CoinGecko | DataSource::Polymarket | DataSource::Kalshi => {
@@ -373,6 +383,8 @@ pub fn evaluate_freshness(
     }
     // Whether the market was trading at the time its prices are from: a late market still shows
     // the last close for the delay after the open, and moves for as long after the close.
+    let (source, symbol) = source.hours_market(symbol);
+    let symbol = &*symbol;
     let grid = source.market_grid(symbol);
     let market_ms = source.market_time_ms(symbol, SessionMode::Regular, now_ms);
     // A currency market rests over the weekend, and a future also in the hours its exchange keeps
@@ -403,6 +415,10 @@ pub fn direction(quote: Option<&WatchlistQuote>) -> Direction {
     let value = quote
         .map(WatchlistQuote::shown)
         .and_then(|shown| shown.change_percent.or(shown.change));
+    direction_of(value)
+}
+
+fn direction_of(value: Option<f64>) -> Direction {
     match value {
         Some(value) if value > 0.0 => Direction::Up,
         Some(value) if value < 0.0 => Direction::Down,
@@ -487,6 +503,37 @@ pub fn percent_text(quote: Option<&WatchlistQuote>, source: Option<DataSource>) 
         return signed_change(change, source, PriceFormat::AUTO);
     }
     format!("{percent:+.2}%")
+}
+
+/// The extended-hours column: the move from the regular close and which way it went. `None`,
+/// an empty cell, for a market with no extended-hours price.
+pub fn extended_percent(quote: Option<&WatchlistQuote>) -> Option<(String, Direction)> {
+    let (_, percent) = quote?.extended?.change();
+    Some((format!("{percent:+.2}%"), direction_of(Some(percent))))
+}
+
+/// An extended-hours price as a row writes it: the price and its move from the regular close.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtendedText {
+    pub price: String,
+    pub change: String,
+    pub percent: String,
+    pub direction: Direction,
+}
+
+/// `format` as for [`last_text`].
+pub fn extended_text(
+    extended: &ExtendedQuote,
+    source: Option<DataSource>,
+    format: PriceFormat,
+) -> ExtendedText {
+    let (change, percent) = extended.change();
+    ExtendedText {
+        price: format.format(extended.price),
+        change: signed_change(change, source, format),
+        percent: format!("{percent:+.2}%"),
+        direction: direction_of(Some(percent)),
+    }
 }
 
 /// The day's volume, shortened. A volume counted in the quote asset is money in the market's
@@ -869,6 +916,31 @@ mod tests {
         );
     }
 
+    /// A spread below zero moved by so much; no share of a negative number says by how much.
+    #[test]
+    fn a_formula_below_zero_has_a_move_and_no_percentage() {
+        let row = |source| {
+            let quote = source_quote(-7.0, Some(-10.0));
+            WatchlistQuote::from_source(("X", source), &quote, 0)
+        };
+        let formula = row(DataSource::Formula);
+        assert_eq!(formula.change, Some(3.0));
+        assert_eq!(formula.change_percent, None);
+        // Elsewhere a reference below zero is a bad price.
+        assert_eq!(row(DataSource::Binance).change, None);
+    }
+
+    /// From above zero to below it, or down to zero, the move is no share of where it began.
+    #[test]
+    fn a_formula_that_crossed_zero_has_a_move_and_no_percentage() {
+        for (now, before) in [(-34.0, 6.0), (0.0, 6.0), (6.0, -34.0)] {
+            let quote = source_quote(now, Some(before));
+            let row = WatchlistQuote::from_source(("X", DataSource::Formula), &quote, 0);
+            assert_eq!(row.change, Some(now - before), "{before} to {now}");
+            assert_eq!(row.change_percent, None, "{before} to {now}");
+        }
+    }
+
     #[test]
     fn a_kept_price_is_as_old_as_its_own_time_not_as_its_arrival() {
         use degenview_market_core::calendar::parse_iso8601;
@@ -1032,6 +1104,13 @@ mod tests {
             "-1.27%"
         );
         assert_eq!(direction(Some(&quote)), Direction::Down);
+        // The extended-hours column moves from that close, on its own sign.
+        assert_eq!(
+            extended_percent(Some(&quote)),
+            Some(("-0.44%".to_owned(), Direction::Down))
+        );
+        assert_eq!(extended_percent(Some(&WatchlistQuote::default())), None);
+        assert_eq!(extended_percent(None), None);
     }
 
     /// At 16:05 New York a stock has shut and `^VIX` has not; at 04:00 only `^VIX` trades.
