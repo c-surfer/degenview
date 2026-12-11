@@ -178,7 +178,12 @@ impl Scope {
                     || source == DataSource::CryptoCap
             }
             Self::Forex => source.is_forex() || source == DataSource::Yahoo,
-            Self::Futures => source == DataSource::Yahoo,
+            // BCS lists the FORTS futures beside MOEX's shares; like Yahoo's futures, they are
+            // only listed here while the feed is the one in use.
+            Self::Futures => {
+                source == DataSource::Yahoo
+                    || (source == DataSource::Bcs && russian == DataSource::Bcs)
+            }
             Self::Options => source.lists_options(),
             // The market caps are figures of the crypto market and are listed with it, as indices
             // too (an index and a market are different things to a tab, not to a provider).
@@ -212,38 +217,46 @@ impl Scope {
                 | Self::Dashboards => false,
             };
         }
-        self.includes(result.source)
-            && match self {
-                Self::Indices => result.source.is_index(&result.full_symbol),
-                // One Russian exchange, one list: BCS's rows are the same MOEX tickers, published
-                // in real time, so the fifteen-minute MOEX row gives way once its token is saved.
-                // A MOEX index has no BCS twin and stays.
-                Self::All => {
-                    !(result.source == DataSource::Moex
-                        && api_keys::ru_source_looked_up() == DataSource::Bcs
-                        && !result.source.is_index(&result.full_symbol))
-                }
-                Self::Stocks => {
-                    let us_share = result.source.is_stock(&result.full_symbol) && !result.etf;
-                    // MOEX's shares and funds are not US stocks (`DataSource::is_stock`), but they
-                    // are the exchange's stocks to this tab, as the picker classifies them; its
-                    // indices stay under Indices. A MOEX row carries no `etf` flag, so it is on
-                    // Stocks alone. BCS lists the same markets, and [`Self::includes`] picked the
-                    // one feed in use.
-                    let russian_market =
-                        matches!(result.source, DataSource::Moex | DataSource::Bcs)
-                            && !result.source.is_index(&result.full_symbol);
-                    us_share || russian_market
-                }
-                Self::Etfs => result.source.is_stock(&result.full_symbol) && result.etf,
-                // What the Options tab searches for is what a contract is on: a share or a fund.
-                Self::Options => result.source.is_us_stock(&result.full_symbol),
-                Self::Forex => {
-                    result.source.is_forex() || is_contract_of(result, ContractKind::Currency)
-                }
-                Self::Futures => is_contract_of(result, ContractKind::Future),
-                _ => true,
+        self.includes(result.source) && self.classifies(result)
+    }
+
+    /// Whether `result` is of a kind this tab lists, whatever provider it is on: the half of
+    /// [`Self::shows`] that says which tab a market belongs to.
+    fn classifies(self, result: &SearchResult) -> bool {
+        match self {
+            Self::Indices => result.source.is_index(&result.full_symbol),
+            // One Russian exchange, one list: BCS's rows are the same MOEX tickers, published
+            // in real time, so the fifteen-minute MOEX row gives way once its token is saved.
+            // A MOEX index has no BCS twin and stays.
+            Self::All => {
+                !(result.source == DataSource::Moex
+                    && api_keys::ru_source_looked_up() == DataSource::Bcs
+                    && !result.source.is_index(&result.full_symbol))
             }
+            Self::Stocks => {
+                let us_share = result.source.is_stock(&result.full_symbol) && !result.etf;
+                // MOEX's shares and funds are not US stocks (`DataSource::is_stock`), but they
+                // are the exchange's stocks to this tab, as the picker classifies them; its
+                // indices stay under Indices. A MOEX row carries no `etf` flag, so it is on
+                // Stocks alone. BCS lists the same markets beside its FORTS futures, and
+                // [`Self::includes`] picked the one feed in use.
+                let russian_market = match result.source {
+                    DataSource::Moex => !result.source.is_index(&result.full_symbol),
+                    DataSource::Bcs => !is_bcs_future(result),
+                    _ => false,
+                };
+                us_share || russian_market
+            }
+            Self::Etfs => result.source.is_stock(&result.full_symbol) && result.etf,
+            // What the Options tab searches for is what a contract is on: a share or a fund.
+            Self::Options => result.source.is_us_stock(&result.full_symbol),
+            Self::Forex => {
+                result.source.is_forex() || is_contract_of(result, ContractKind::Currency)
+            }
+            // Yahoo's own futures, and the FORTS contracts BCS lists.
+            Self::Futures => is_contract_of(result, ContractKind::Future) || is_bcs_future(result),
+            _ => true,
+        }
     }
 
     /// Whether a formula typed in the box is read as one here.
@@ -403,6 +416,12 @@ fn is_contract_of(result: &SearchResult, kind: ContractKind) -> bool {
         .is_some_and(|contract| contract.kind == kind)
 }
 
+/// Whether `result` is one of the FORTS futures BCS lists (`SRZ6`, `SiZ6`, `92F7`). MOEX's shares
+/// and funds are the same venue's stock-like markets; only the code's shape says which is which.
+fn is_bcs_future(result: &SearchResult) -> bool {
+    result.source == DataSource::Bcs && result.source.syminfo_kind(&result.full_symbol) == "futures"
+}
+
 /// What a future or currency pair of Yahoo's, or an option, says it is; `None` for any other
 /// market.
 fn contract_kind(result: &SearchResult) -> Option<&'static str> {
@@ -421,6 +440,8 @@ fn contract_kind(result: &SearchResult) -> Option<&'static str> {
 pub fn hit_kind(result: &SearchResult) -> &'static str {
     match result.market() {
         Market::Perpetual => tr!("Perpetual"),
+        // A FORTS contract is a future of BCS's, where `market_kind` names the exchange's markets.
+        Market::Spot if is_bcs_future(result) => tr!("Futures"),
         Market::Spot if is_index(result) => tr!("Index"),
         Market::Spot if result.etf => tr!("ETF"),
         Market::Spot => contract_kind(result).unwrap_or_else(|| {
@@ -928,6 +949,42 @@ mod tests {
             .find(|hit| hit.full_symbol == "IMOEX")
             .expect("the broad market index");
         assert_eq!(imoex.names.base.as_deref(), Some("Индекс МосБиржи"));
+    }
+
+    #[test]
+    fn a_bcs_future_is_listed_under_futures_and_its_shares_under_stocks() {
+        let hit = |symbol: &str| SearchResult::new(DataSource::Bcs, symbol, symbol);
+        let sber = hit("SBER");
+        // MOEX's shares and funds are BCS's stock-like markets.
+        assert!(Scope::Stocks.classifies(&sber));
+        assert!(!Scope::Futures.classifies(&sber));
+        assert!(Scope::All.classifies(&sber));
+        // Its FORTS futures are the Futures tab's, never the Stocks tab's.
+        for future in [hit("SRZ6"), hit("SiZ6"), hit("92F7")] {
+            assert!(is_bcs_future(&future), "{}", future.full_symbol);
+            assert_eq!(hit_kind(&future), tr!("Futures"), "{}", future.full_symbol);
+            assert!(Scope::Futures.classifies(&future), "{}", future.full_symbol);
+            assert!(!Scope::Stocks.classifies(&future), "{}", future.full_symbol);
+            assert!(Scope::All.classifies(&future), "{}", future.full_symbol);
+        }
+        // Yahoo's futures are unchanged, and its stocks are still no future.
+        let gold = SearchResult::new(DataSource::Yahoo, "GC=F", "GC=F");
+        let apple = SearchResult::new(DataSource::Yahoo, "AAPL", "AAPL");
+        assert!(Scope::Futures.classifies(&gold) && !Scope::Stocks.classifies(&gold));
+        assert!(Scope::Stocks.classifies(&apple) && !Scope::Futures.classifies(&apple));
+        // Without a token no tab asks BCS at all: neither its shares nor its futures are listed.
+        assert!(!Scope::Stocks.includes(DataSource::Bcs));
+        assert!(!Scope::Futures.includes(DataSource::Bcs));
+        assert!(!Scope::All.includes(DataSource::Bcs));
+        for result in [&sber, &hit("SRZ6")] {
+            for scope in [Scope::All, Scope::Stocks, Scope::Futures] {
+                assert!(
+                    !scope.shows(result),
+                    "{scope:?} listed {} with no token",
+                    result.full_symbol
+                );
+            }
+        }
     }
 
     #[test]
