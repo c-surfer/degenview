@@ -160,6 +160,17 @@ fn bcs_live_market_data() {
         .expect("BCS quotes")
         .fetch_quotes(Market::Spot, &requests)
         .expect("quote round");
-    assert_eq!(answer.outcome.quotes.len(), 2, "{:?}", answer.outcome.failed);
-    assert!(answer.outcome.quotes.values().all(|quote| quote.price > 0.0));
+    assert_eq!(
+        answer.outcome.quotes.len(),
+        2,
+        "{:?}",
+        answer.outcome.failed
+    );
+    assert!(
+        answer
+            .outcome
+            .quotes
+            .values()
+            .all(|quote| quote.price > 0.0)
+    );
 }
