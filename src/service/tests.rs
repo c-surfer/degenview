@@ -2,7 +2,7 @@
 //! out in `crates/market/src/venue/tests.rs`; these check that what the app lists and asks follows it.
 
 use crate::service::{
-    candle_stream_listings, fetch_candles, for_source, pages_back, streams_candles,
+    candle_stream_listings, fetch_candles, fetch_klines, for_source, pages_back, streams_candles,
     supports_trending, trending, venues,
 };
 use DataSource::{
@@ -13,6 +13,7 @@ use DataSource::{
 use degenview_market::error::ErrorKind;
 use degenview_market::venue::Venue;
 use degenview_market::venue::candles::CandleRequest;
+use degenview_market::venue::quotes::QuoteRequest;
 use degenview_market_core::exchange::Market;
 use degenview_market_core::{DataSource, Listing, Timeframe, VenueSymbol};
 
@@ -116,4 +117,49 @@ fn older_candles_can_be_had_where_they_could_when_the_sources_were_listed_by_han
             );
         }
     }
+}
+
+/// Live BCS Trade API: a saved refresh token (or `DEGENVIEW_BCS_REFRESH_TOKEN`) must bring real
+/// MOEX data through the app's own stack. Run with
+/// `cargo test -p degenview --lib bcs_live_market_data -- --ignored`.
+#[test]
+#[ignore = "live BCS Trade API; needs DEGENVIEW_BCS_REFRESH_TOKEN or a saved token"]
+fn bcs_live_market_data() {
+    let access = crate::service::keychain::bcs_tokens::access_token().expect("refresh exchange");
+    assert!(!access.is_empty());
+    crate::service::bcs_test_connection().expect("connection test");
+
+    for (symbol, timeframe) in [
+        ("SBER", Timeframe::MINUTE_1),
+        ("SBER", Timeframe::HOUR_1),
+        ("SRZ6", Timeframe::HOUR_1),
+    ] {
+        let candles = fetch_klines(Bcs, symbol, timeframe, 20).expect(symbol);
+        assert!(!candles.is_empty(), "{symbol} {timeframe:?}");
+        assert!(
+            candles
+                .windows(2)
+                .all(|pair| pair[0].open_time < pair[1].open_time),
+            "{symbol} {timeframe:?} is oldest first"
+        );
+        assert!(candles.last().unwrap().close > 0.0, "{symbol}");
+    }
+
+    let requests = [
+        QuoteRequest {
+            symbol: VenueSymbol::new(Bcs, "SBER"),
+            chain: None,
+        },
+        QuoteRequest {
+            symbol: VenueSymbol::new(Bcs, "SRZ6"),
+            chain: None,
+        },
+    ];
+    let answer = for_source(Bcs)
+        .quotes()
+        .expect("BCS quotes")
+        .fetch_quotes(Market::Spot, &requests)
+        .expect("quote round");
+    assert_eq!(answer.outcome.quotes.len(), 2, "{:?}", answer.outcome.failed);
+    assert!(answer.outcome.quotes.values().all(|quote| quote.price > 0.0));
 }

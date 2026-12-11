@@ -23539,3 +23539,113 @@ msgstr "अलर्ट का स्तर शून्य से ऊपर ह
 #: src/model/alert/draft/mod.rs
 msgid "A percentage alert needs a price above zero."
 msgstr "प्रतिशत अलर्ट के लिए कीमत शून्य से ऊपर होनी चाहिए।"
+
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to chart MOEX markets in real "
+"time."
+msgstr ""
+"MOEX बाज़ारों को रीयल टाइम में चार्ट पर देखने के लिए सेटिंग में अपना BCS "
+"Trade API टोकन जोड़ें।"
+
+#: src/service/provider_message.rs
+msgid "Add your BCS Trade API token in Settings to see MOEX quotes in real time."
+msgstr ""
+"MOEX के भाव रीयल टाइम में देखने के लिए सेटिंग में अपना BCS Trade API टोकन "
+"जोड़ें।"
+
+#: src/service/provider_message.rs
+msgid ""
+"BCS refused your API token. Issue a new one in your BCS account and paste "
+"it in Settings."
+msgstr ""
+"BCS ने आपका API टोकन अस्वीकार कर दिया। अपने BCS खाते में नया टोकन जारी "
+"करें और उसे सेटिंग में पेस्ट करें।"
+
+#: src/model/watchlist/text.rs
+msgid "BCS tickers are written like SBER or SiZ6."
+msgstr "BCS टिकर SBER या SiZ6 की तरह लिखे जाते हैं।"
+
+#: src/ui/setup/words.rs
+msgid "Chart MOEX markets in real time with your BCS token."
+msgstr "अपने BCS टोकन से MOEX बाज़ार रीयल टाइम में"
+
+#: src/ui/settings/window.rs
+msgid ""
+"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
+"Without a token the Russian market comes from MOEX ISS, fifteen minutes "
+"late."
+msgstr ""
+"BCS Trade API के ज़रिए MOEX के शेयर और FORTS फ़्यूचर्स रीयल टाइम में। बिना "
+"टोकन के रूसी बाज़ार MOEX ISS से 15 मिनट देर से आता है।"
+
+#: src/ui/setup/words.rs
+msgid "Connect BCS Trade API"
+msgstr "BCS Trade API कनेक्ट करें"
+
+#: src/ui/settings/api_keys.rs
+msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
+msgstr "broker.ru (BCS Mir Investitsiy) पर मुफ़्त खाता बनाएँ।"
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"In your account, open Profile → Accounts and tariffs → the account → API "
+"tokens and issue a token with the trade-api-read scope."
+msgstr ""
+"अपने खाते में प्रोफ़ाइल → खाते और टैरिफ़ → खाता → API टोकन पर जाएँ और "
+"trade-api-read अनुमति वाला टोकन जारी करें।"
+
+#: src/ui/setup/words.rs
+msgid ""
+"MOEX shares and FORTS futures come from BCS in real time once its token is "
+"saved. Without one the same markets come from MOEX ISS, fifteen minutes "
+"late."
+msgstr ""
+"टोकन सहेजते ही MOEX के शेयर और FORTS फ़्यूचर्स BCS से रीयल टाइम में आते "
+"हैं। बिना टोकन के यही बाज़ार MOEX ISS से 15 मिनट देर से आते हैं।"
+
+#: src/ui/setup/words.rs
+msgid "MOEX shares and FORTS futures in real time"
+msgstr "MOEX के शेयर और FORTS फ़्यूचर्स रीयल टाइम में"
+
+#: src/ui/settings/api_keys.rs
+msgid "Open BCS API tokens"
+msgstr "BCS के API टोकन खोलें"
+
+#: src/ui/settings/api_keys.rs
+msgid "Paste the refresh token here."
+msgstr "रिफ़्रेश टोकन यहाँ पेस्ट करें।"
+
+#: src/ui/settings/api_keys.rs
+msgid "Real time instead of the fifteen-minute delay"
+msgstr "15 मिनट की देरी की जगह रीयल टाइम"
+
+#: src/ui/settings/api_keys.rs
+msgid "Refresh token"
+msgstr "रिफ़्रेश टोकन"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS in Settings to chart MOEX markets in real time."
+msgstr ""
+"MOEX बाज़ारों को रीयल टाइम में चार्ट करने के लिए सेटिंग में BCS सेट अप "
+"करें।"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart MOEX markets"
+msgstr "MOEX बाज़ारों को चार्ट करने के लिए BCS सेट अप करें"
+
+#: src/ui/setup/words.rs
+msgid "The public MOEX ISS feed stays the fallback without a token"
+msgstr "बिना टोकन के MOEX ISS की सार्वजनिक फ़ीड ही विकल्प बनी रहती है"
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"With a token, quotes and candles of MOEX shares and FORTS futures come "
+"from BCS in real time, and MOEX ISS is not asked for them. Without a token "
+"the same markets come from MOEX ISS, fifteen minutes late. Indices stay on "
+"MOEX ISS. DegenView does not trade or count commissions."
+msgstr ""
+"टोकन के साथ MOEX के शेयरों और FORTS फ़्यूचर्स के भाव और कैंडल BCS से रीयल "
+"टाइम में आते हैं, और इनके लिए MOEX ISS से नहीं पूछा जाता। बिना टोकन के यही "
+"बाज़ार MOEX ISS से 15 मिनट देर से आते हैं। सूचकांक MOEX ISS पर ही रहते "
+"हैं। DegenView ट्रेड नहीं करता और कमीशन नहीं जोड़ता।"

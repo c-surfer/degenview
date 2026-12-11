@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "new",
+    "rank": 7,
+    "text": {
+      "en": "MOEX shares and FORTS futures stream in real time through a BCS Trade API token; without one they stay on the fifteen-minute MOEX feed.",
+      "de": "MOEX-Aktien und FORTS-Futures laufen mit einem BCS-Trade-API-Token in Echtzeit; ohne Token bleiben sie beim 15 Minuten verzögerten MOEX-Feed.",
+      "es": "Las acciones de MOEX y los futuros FORTS llegan en tiempo real con un token de BCS Trade API; sin él siguen en la fuente de MOEX con 15 minutos de retraso.",
+      "ru": "Акции Мосбиржи и фьючерсы FORTS идут в реальном времени через токен BCS Trade API; без токена остаётся лента MOEX с задержкой 15 минут.",
+      "zh": "MOEX 股票和 FORTS 期货通过 BCS Trade API 令牌实时传输；没有令牌时仍使用延迟 15 分钟的 MOEX 数据源。",
+      "hi": "BCS Trade API टोकन के साथ MOEX के शेयर और FORTS फ़्यूचर्स रीयल टाइम में आते हैं; टोकन के बिना वे MOEX की 15 मिनट देर से आने वाली फ़ीड पर ही रहते हैं।"
+    }
+  }
+]

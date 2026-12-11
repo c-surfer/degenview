@@ -506,6 +506,10 @@ msgid ""
 "A name is letters, digits and underscores, and does not start with a digit."
 msgstr ""
 
+#: src/model/alert/draft/mod.rs
+msgid "A percentage alert needs a price above zero."
+msgstr ""
+
 #: src/ui/portfolio/sheets.rs
 msgid "A portfolio with this name already exists."
 msgstr ""
@@ -1078,6 +1082,16 @@ msgstr ""
 msgid "Add your Alpaca API key in Settings to see stock quotes"
 msgstr ""
 
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to chart MOEX markets in real time."
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to see MOEX quotes in real time."
+msgstr ""
+
 #: src/service/snapshot/providers/imgbb.rs
 msgid "Add your ImgBB API key in Settings ▸ Snapshots to share."
 msgstr ""
@@ -1594,6 +1608,10 @@ msgstr ""
 msgid ""
 "An address or a range, like 192.168.1.20 or 10.0.0.0/8. A request from "
 "anywhere else is refused as if the token were wrong."
+msgstr ""
+
+#: src/model/labels.rs
+msgid "An alert level must be above zero."
 msgstr ""
 
 #: src/ui/alert/center.rs
@@ -2156,6 +2174,16 @@ msgstr ""
 
 #: src/ui/chart/card/values_tooltip.rs
 msgid "BB upper"
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid ""
+"BCS refused your API token. Issue a new one in your BCS account and paste it "
+"in Settings."
+msgstr ""
+
+#: src/model/watchlist/text.rs
+msgid "BCS tickers are written like SBER or SiZ6."
 msgstr ""
 
 #: src/ui/broker/chart_trading.rs
@@ -3294,6 +3322,16 @@ msgstr ""
 msgid "Chart"
 msgstr ""
 
+#: src/ui/setup/words.rs
+msgid "Chart MOEX markets in real time with your BCS token."
+msgstr ""
+
+#: src/ui/settings/window.rs
+msgid ""
+"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
+"Without a token the Russian market comes from MOEX ISS, fifteen minutes late."
+msgstr ""
+
 #: src/ui/chart/settings/canvas.rs
 msgid "Chart basic styles"
 msgstr ""
@@ -4045,11 +4083,6 @@ msgstr ""
 msgid "Compact"
 msgstr ""
 
-#: src/ui/pine/settings_popover.rs
-msgctxt "script inputs"
-msgid "Compact"
-msgstr ""
-
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "Compact stats"
 msgstr ""
@@ -4190,6 +4223,10 @@ msgstr ""
 
 #: src/ui/settings/window.rs
 msgid "Connect Alpaca to chart US stocks and ETFs in DegenView."
+msgstr ""
+
+#: src/ui/setup/words.rs
+msgid "Connect BCS Trade API"
 msgstr ""
 
 #: src/ui/settings/window.rs
@@ -4894,6 +4931,10 @@ msgstr ""
 
 #: src/ui/settings/api_keys.rs
 msgid "Create a free Alpaca account."
+msgstr ""
+
+#: src/ui/settings/api_keys.rs
+msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
 msgstr ""
 
 #: src/ui/settings/api_keys.rs
@@ -8845,6 +8886,12 @@ msgstr ""
 msgid "In use"
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid ""
+"In your account, open Profile → Accounts and tariffs → the account → API"
+" tokens and issue a token with the trade-api-read scope."
+msgstr ""
+
 #: src/ui/settings/window.rs
 msgid "In-App Banners"
 msgstr ""
@@ -10293,6 +10340,16 @@ msgstr ""
 msgid ""
 "MCP credentials cannot be protected against edits to the database on this "
 "computer ({error})"
+msgstr ""
+
+#: src/ui/setup/words.rs
+msgid ""
+"MOEX shares and FORTS futures come from BCS in real time once its token is "
+"saved. Without one the same markets come from MOEX ISS, fifteen minutes late."
+msgstr ""
+
+#: src/ui/setup/words.rs
+msgid "MOEX shares and FORTS futures in real time"
 msgstr ""
 
 #: src/model/watchlist/text.rs
@@ -12484,6 +12541,10 @@ msgstr ""
 msgid "Open 24/7"
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid "Open BCS API tokens"
+msgstr ""
+
 #: src/ui/watchlist/sidebar/modals.rs
 msgid "Open File…"
 msgstr ""
@@ -13052,6 +13113,10 @@ msgstr ""
 
 #: src/ui/drawing/content/sheet.rs
 msgid "Paste the link of another post on X."
+msgstr ""
+
+#: src/ui/settings/api_keys.rs
+msgid "Paste the refresh token here."
 msgstr ""
 
 #: src/workspace/chart/context/mod.rs
@@ -14256,6 +14321,10 @@ msgstr ""
 msgid "Real orders on your {broker} account."
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid "Real time instead of the fifteen-minute delay"
+msgstr ""
+
 #: src/ui/paper/tables.rs
 #: src/ui/portfolio/statistics/hero.rs
 msgid "Realized"
@@ -14354,6 +14423,10 @@ msgstr ""
 
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "Reflect the pattern vertically."
+msgstr ""
+
+#: src/ui/settings/api_keys.rs
+msgid "Refresh token"
 msgstr ""
 
 #: src/ui/settings/window.rs
@@ -16258,7 +16331,7 @@ msgstr ""
 msgid "Set Up Later"
 msgstr ""
 
-#: src/ui/alert/editor.rs
+#: src/model/alert/draft/mod.rs
 msgid "Set a level to create the alert."
 msgstr ""
 
@@ -16285,6 +16358,14 @@ msgstr ""
 
 #: src/ui/chart/symbol_picker/notice.rs
 msgid "Set up Alpaca to open a stock"
+msgstr ""
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS in Settings to chart MOEX markets in real time."
+msgstr ""
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart MOEX markets"
 msgstr ""
 
 #: src/ui/chart/symbol_picker/notice.rs
@@ -18705,6 +18786,10 @@ msgstr ""
 #: src/mcp/market/mod.rs
 #: src/service/watchlist_quotes/engine.rs
 msgid "The provider returned no quote"
+msgstr ""
+
+#: src/ui/setup/words.rs
+msgid "The public MOEX ISS feed stays the fallback without a token"
 msgstr ""
 
 #: src/ui/window/update_sheet/mod.rs
@@ -21209,6 +21294,14 @@ msgstr ""
 #: src/pine_studio/drawer/figures.rs
 #: src/ui/pine/report.rs
 msgid "Win rate"
+msgstr ""
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"With a token, quotes and candles of MOEX shares and FORTS futures come from "
+"BCS in real time, and MOEX ISS is not asked for them. Without a token the same"
+" markets come from MOEX ISS, fifteen minutes late. Indices stay on MOEX ISS. "
+"DegenView does not trade or count commissions."
 msgstr ""
 
 #: src/ui/settings/network/dns.rs
@@ -24902,6 +24995,11 @@ msgctxt "replay button"
 msgid "Start"
 msgstr ""
 
+#: src/ui/pine/settings_popover.rs
+msgctxt "script inputs"
+msgid "Compact"
+msgstr ""
+
 #: src/pine_studio/ai/review_view.rs
 msgctxt "select changes"
 msgid "All"
@@ -25087,12 +25185,4 @@ msgstr ""
 #: src/ui/window/chrome.rs
 msgctxt "window button"
 msgid "Minimize"
-msgstr ""
-
-#: src/model/labels.rs
-msgid "An alert level must be above zero."
-msgstr ""
-
-#: src/model/alert/draft/mod.rs
-msgid "A percentage alert needs a price above zero."
 msgstr ""

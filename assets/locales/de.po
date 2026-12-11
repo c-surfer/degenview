@@ -25805,6 +25805,118 @@ msgstr "Eine Alarmmarke muss über null liegen."
 msgid "A percentage alert needs a price above zero."
 msgstr "Ein Prozentalarm braucht einen Kurs über null."
 
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to chart MOEX markets in real "
+"time."
+msgstr ""
+"Hinterlege deinen BCS Trade API-Token in den Einstellungen, um MOEX-Märkte "
+"in Echtzeit im Chart anzuzeigen."
+
+#: src/service/provider_message.rs
+msgid "Add your BCS Trade API token in Settings to see MOEX quotes in real time."
+msgstr ""
+"Hinterlege deinen BCS Trade API-Token in den Einstellungen, um MOEX-Kurse "
+"in Echtzeit zu sehen."
+
+#: src/service/provider_message.rs
+msgid ""
+"BCS refused your API token. Issue a new one in your BCS account and paste "
+"it in Settings."
+msgstr ""
+"BCS hat deinen API-Token abgelehnt. Stelle in deinem BCS-Konto einen neuen "
+"aus und füge ihn in den Einstellungen ein."
+
+#: src/model/watchlist/text.rs
+msgid "BCS tickers are written like SBER or SiZ6."
+msgstr "BCS-Ticker werden wie SBER oder SiZ6 geschrieben."
+
+#: src/ui/setup/words.rs
+msgid "Chart MOEX markets in real time with your BCS token."
+msgstr "MOEX-Märkte in Echtzeit mit deinem BCS-Token"
+
+#: src/ui/settings/window.rs
+msgid ""
+"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
+"Without a token the Russian market comes from MOEX ISS, fifteen minutes "
+"late."
+msgstr ""
+"MOEX-Aktien und FORTS-Futures in Echtzeit über BCS Trade API. Ohne Token "
+"kommt der russische Markt mit 15 Minuten Verzögerung von MOEX ISS."
+
+#: src/ui/setup/words.rs
+msgid "Connect BCS Trade API"
+msgstr "BCS Trade API verbinden"
+
+#: src/ui/settings/api_keys.rs
+msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
+msgstr "Erstelle ein kostenloses Konto bei broker.ru (BCS Mir Investitsiy)."
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"In your account, open Profile → Accounts and tariffs → the account → API "
+"tokens and issue a token with the trade-api-read scope."
+msgstr ""
+"Öffne in deinem Konto Profil → Konten und Tarife → das Konto → API-Token "
+"und stelle einen Token mit der Berechtigung trade-api-read aus."
+
+#: src/ui/setup/words.rs
+msgid ""
+"MOEX shares and FORTS futures come from BCS in real time once its token is "
+"saved. Without one the same markets come from MOEX ISS, fifteen minutes "
+"late."
+msgstr ""
+"Sobald der Token gespeichert ist, kommen MOEX-Aktien und FORTS-Futures in "
+"Echtzeit von BCS. Ohne ihn kommen dieselben Märkte mit 15 Minuten "
+"Verzögerung von MOEX ISS."
+
+#: src/ui/setup/words.rs
+msgid "MOEX shares and FORTS futures in real time"
+msgstr "MOEX-Aktien und FORTS-Futures in Echtzeit"
+
+#: src/ui/settings/api_keys.rs
+msgid "Open BCS API tokens"
+msgstr "BCS-API-Token öffnen"
+
+#: src/ui/settings/api_keys.rs
+msgid "Paste the refresh token here."
+msgstr "Füge den Refresh-Token hier ein."
+
+#: src/ui/settings/api_keys.rs
+msgid "Real time instead of the fifteen-minute delay"
+msgstr "Echtzeit statt 15 Minuten Verzögerung"
+
+#: src/ui/settings/api_keys.rs
+msgid "Refresh token"
+msgstr "Refresh-Token"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS in Settings to chart MOEX markets in real time."
+msgstr ""
+"Richte BCS in den Einstellungen ein, um MOEX-Märkte in Echtzeit im Chart "
+"anzuzeigen."
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart MOEX markets"
+msgstr "BCS einrichten, um MOEX-Märkte im Chart anzuzeigen"
+
+#: src/ui/setup/words.rs
+msgid "The public MOEX ISS feed stays the fallback without a token"
+msgstr "Ohne Token bleibt der öffentliche MOEX-ISS-Feed die Ausweichquelle"
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"With a token, quotes and candles of MOEX shares and FORTS futures come "
+"from BCS in real time, and MOEX ISS is not asked for them. Without a token "
+"the same markets come from MOEX ISS, fifteen minutes late. Indices stay on "
+"MOEX ISS. DegenView does not trade or count commissions."
+msgstr ""
+"Mit einem Token kommen Kurse und Kerzen von MOEX-Aktien und FORTS-Futures "
+"in Echtzeit von BCS, und MOEX ISS wird dafür nicht abgefragt. Ohne Token "
+"kommen dieselben Märkte mit 15 Minuten Verzögerung von MOEX ISS. Indizes "
+"bleiben auf MOEX ISS. DegenView handelt nicht und berechnet keine "
+"Provisionen."
+
 #~ msgid "Chart grid"
 #~ msgstr "Chart-Raster"
 

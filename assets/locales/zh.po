@@ -24527,6 +24527,101 @@ msgstr "提醒价位必须大于零。"
 msgid "A percentage alert needs a price above zero."
 msgstr "百分比提醒需要大于零的价格。"
 
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to chart MOEX markets in real "
+"time."
+msgstr "在设置中添加 BCS Trade API 令牌，即可实时查看 MOEX 市场图表。"
+
+#: src/service/provider_message.rs
+msgid "Add your BCS Trade API token in Settings to see MOEX quotes in real time."
+msgstr "在设置中添加 BCS Trade API 令牌，即可实时查看 MOEX 报价。"
+
+#: src/service/provider_message.rs
+msgid ""
+"BCS refused your API token. Issue a new one in your BCS account and paste "
+"it in Settings."
+msgstr "BCS 拒绝了你的 API 令牌。请在 BCS 账户中重新签发一个，并在设置中粘贴。"
+
+#: src/model/watchlist/text.rs
+msgid "BCS tickers are written like SBER or SiZ6."
+msgstr "BCS 代码的写法如 SBER 或 SiZ6。"
+
+#: src/ui/setup/words.rs
+msgid "Chart MOEX markets in real time with your BCS token."
+msgstr "用 BCS 令牌实时查看 MOEX 市场"
+
+#: src/ui/settings/window.rs
+msgid ""
+"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
+"Without a token the Russian market comes from MOEX ISS, fifteen minutes "
+"late."
+msgstr "通过 BCS Trade API 实时查看 MOEX 股票和 FORTS 期货。没有令牌时，俄罗斯市场数据来自 MOEX ISS，延迟 15 分钟。"
+
+#: src/ui/setup/words.rs
+msgid "Connect BCS Trade API"
+msgstr "连接 BCS Trade API"
+
+#: src/ui/settings/api_keys.rs
+msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
+msgstr "在 broker.ru（BCS Mir Investitsiy）创建免费账户。"
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"In your account, open Profile → Accounts and tariffs → the account → API "
+"tokens and issue a token with the trade-api-read scope."
+msgstr "在账户中依次打开 个人资料 → 账户与资费 → 账户 → API 令牌，签发一个具有 trade-api-read 权限的令牌。"
+
+#: src/ui/setup/words.rs
+msgid ""
+"MOEX shares and FORTS futures come from BCS in real time once its token is "
+"saved. Without one the same markets come from MOEX ISS, fifteen minutes "
+"late."
+msgstr "保存令牌后，MOEX 股票和 FORTS 期货将实时来自 BCS。没有令牌时，同样的市场数据来自 MOEX ISS，延迟 15 分钟。"
+
+#: src/ui/setup/words.rs
+msgid "MOEX shares and FORTS futures in real time"
+msgstr "实时查看 MOEX 股票和 FORTS 期货"
+
+#: src/ui/settings/api_keys.rs
+msgid "Open BCS API tokens"
+msgstr "打开 BCS API 令牌页面"
+
+#: src/ui/settings/api_keys.rs
+msgid "Paste the refresh token here."
+msgstr "在此粘贴刷新令牌。"
+
+#: src/ui/settings/api_keys.rs
+msgid "Real time instead of the fifteen-minute delay"
+msgstr "实时行情，不再延迟 15 分钟"
+
+#: src/ui/settings/api_keys.rs
+msgid "Refresh token"
+msgstr "刷新令牌"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS in Settings to chart MOEX markets in real time."
+msgstr "在设置中配置 BCS，即可实时查看 MOEX 市场图表。"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart MOEX markets"
+msgstr "配置 BCS 以查看 MOEX 市场图表"
+
+#: src/ui/setup/words.rs
+msgid "The public MOEX ISS feed stays the fallback without a token"
+msgstr "没有令牌时仍使用 MOEX ISS 公开数据源"
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"With a token, quotes and candles of MOEX shares and FORTS futures come "
+"from BCS in real time, and MOEX ISS is not asked for them. Without a token "
+"the same markets come from MOEX ISS, fifteen minutes late. Indices stay on "
+"MOEX ISS. DegenView does not trade or count commissions."
+msgstr ""
+"使用令牌后，MOEX 股票和 FORTS 期货的报价与 K 线实时来自 BCS，不再向 MOEX ISS "
+"请求这些数据。没有令牌时，同样的市场数据来自 MOEX ISS，延迟 15 分钟。指数仍来自 MOEX ISS。DegenView "
+"不进行交易，也不计算佣金。"
+
 #~ msgid "Chart grid"
 #~ msgstr "图表网格"
 
