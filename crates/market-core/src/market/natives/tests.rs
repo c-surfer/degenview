@@ -229,6 +229,10 @@ fn bcs_has_its_nine_bars_and_folds_the_rest() {
     assert!(DataSource::Bcs.counts_down_bars());
     assert!(DataSource::Bcs.counts_down_bars_at("SBER", tf("1m")));
     assert!(DataSource::Bcs.counts_down_bars_at("SRZ6", tf("1h")));
+    assert!(DataSource::Bcs.counts_down_bars_at("SBER", tf("2h")));
+    // Its four-hour bars open from Moscow midnight (01:00, 05:00, 09:00 UTC), not on the UTC grid.
+    assert!(!DataSource::Bcs.counts_down_bars_at("SBER", tf("4h")));
+    assert!(!DataSource::Bcs.counts_down_bars_at("SBER", tf("8h")));
     assert!(!DataSource::Bcs.counts_down_bars_at("SBER", tf("1D")));
     assert!(!DataSource::Bcs.counts_down_bars_at("SBER", tf("1W")));
     assert!(DataSource::Bcs.counts_down_only_while_said_open());

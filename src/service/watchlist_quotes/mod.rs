@@ -140,7 +140,7 @@ fn run(
             .collect();
         let (streams, interval, active, renew) = {
             let mut guard = lock(engine);
-            guard.refresh_supplies(provider.as_ref());
+            guard.refresh_supplies(provider.as_ref(), now);
             guard.expire_leases(now);
             guard.set_daily_change(crate::model::watchlist::daily_change::active(), now);
             (

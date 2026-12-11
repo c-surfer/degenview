@@ -34,7 +34,7 @@ const CLOSE_TOLERANCE_MS: i64 = SECOND_MS;
 /// (Renko, Kagi, Line Break, Point & Figure, Range) closes a bar when the price has moved, which
 /// no countdown can promise. Heikin Ashi has one bar per source candle and counts down with it.
 /// A source whose candles are not cut on the UTC grid, or are not real-time bars, has no
-/// countdown either (see [`DataSource::counts_down_bars_of`]). A source that publishes no hours
+/// countdown either (see [`DataSource::counts_down_bars_at`]). A source that publishes no hours
 /// counts down only while it answers that the market is trading
 /// ([`DataSource::counts_down_only_while_said_open`]).
 pub fn eligible(

@@ -743,10 +743,14 @@ impl DataSource {
             return false;
         }
         if self == Self::Bcs {
+            // BCS's four-hour bars open at Moscow midnight and every four hours after it
+            // (01:00, 05:00, 09:00 UTC…), so neither they nor a fold built from them close on
+            // the UTC clock. Its minutes and the hour do.
+            let base = self.plan(timeframe).map_or(timeframe, |plan| plan.base());
             return !matches!(
-                timeframe.unit(),
+                base.unit(),
                 TimeUnit::Day | TimeUnit::Week | TimeUnit::Month
-            );
+            ) && base != Timeframe::HOUR_4;
         }
         true
     }

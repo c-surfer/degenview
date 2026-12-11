@@ -579,4 +579,13 @@ fn a_bcs_chart_counts_down_intraday_but_not_on_daily_bars() {
     data.symbol = "SBER";
     data.said_open = true;
     assert_eq!(Countdown::resolve(&data), None);
+
+    // The four-hour bars open from Moscow midnight, so the UTC grid names their close an hour off.
+    let four = Timeframe::HOUR_4;
+    let newest = candle(four, now);
+    let mut data = input(four, Some(&newest), now);
+    data.source = DataSource::Bcs;
+    data.symbol = "SBER";
+    data.said_open = true;
+    assert_eq!(Countdown::resolve(&data), None);
 }

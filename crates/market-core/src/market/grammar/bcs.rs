@@ -1,8 +1,8 @@
-//! BCS Trade API's ids are MOEX's own: `SBER`, `GAZP`, `SRZ6`, `SiZ6`. Unlike ISS, BCS tells its
-//! FORTS codes apart by case (`SiZ6` is not `SIZ6`, and the live catalog returns it spelled with a
-//! lowercase `i`), so a mixed-case contract is kept as typed while every ordinary ticker is filed
-//! in capitals. A ticker is the asset itself: BCS names no pair, so there is no quote to take out
-//! of one.
+//! BCS Trade API's ids are MOEX's own: `SBER`, `GAZP`, `SRZ6`, `SiZ6`. The exchange spells three
+//! FORTS roots with a lowercase second letter (`Eu`, `Si`, `Su`), and the live catalog returns
+//! those contracts that way; every form typed (`siz6`, `SIZ6`, `SiZ6`) is filed as the venue's
+//! own `SiZ6`, and every other ticker is filed in capitals. A ticker is the asset itself: BCS
+//! names no pair, so there is no quote to take out of one.
 
 use super::SymbolGrammar;
 
@@ -27,9 +27,10 @@ impl SymbolGrammar for Grammar {
         upper
     }
 
-    /// `SiZ6` and `SIZ6` are two contracts on BCS, so nothing is filed together by case.
+    /// `SiZ6` and `SIZ6` name one contract; [`Self::id`] files both as the venue's `SiZ6`, and a
+    /// comparison ignores the case a person typed.
     fn folds_case(&self) -> bool {
-        false
+        true
     }
 
     /// What a chart and a watchlist row show: the id itself, so a contract is not rewritten into a
@@ -87,7 +88,7 @@ mod tests {
         assert_eq!(InstrumentId::new(DataSource::Bcs, "sber").key(), "BCS:SBER");
         assert_eq!(InstrumentId::new(DataSource::Bcs, "SiZ6").key(), "BCS:SiZ6");
         let grammar = crate::market::grammar::of(DataSource::Bcs);
-        assert!(!grammar.folds_case());
+        assert!(grammar.folds_case());
         assert_eq!(grammar.market("SBER"), Market::Spot);
         assert_eq!(grammar.market("SiZ6"), Market::Spot);
     }

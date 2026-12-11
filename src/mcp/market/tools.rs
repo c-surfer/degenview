@@ -566,7 +566,13 @@ impl DegenViewMcp {
         // One feed for Russian markets: a caller that named no provider gets BCS's real-time
         // rows instead of MOEX's fifteen-minute ones. Naming MOEX asks for it, as it should.
         if bcs_ready && !explicit {
-            sources.retain(|source| *source != McpSource::Moex);
+            // MOEX still lists the indices BCS has no twin for; a query that names one asks it.
+            let index = DataSource::Moex.index(&query.to_uppercase()).is_some();
+            if index {
+                sources.retain(|source| *source != McpSource::Bcs);
+            } else {
+                sources.retain(|source| *source != McpSource::Moex);
+            }
         }
         let search = self.shared.market_search();
         let worker = {

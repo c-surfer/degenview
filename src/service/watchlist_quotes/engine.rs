@@ -243,10 +243,21 @@ impl Engine {
     /// Looks again at how every listing's prices are had. A key saved while the app runs (BCS's)
     /// turns a polled source into a streamed one, and its removal turns it back; the supplies are
     /// read once when the engine is made, so a round asks again instead of keeping the first answer
-    /// for as long as the app lives.
-    pub fn refresh_supplies(&mut self, provider: &dyn QuoteProvider) {
+    /// for as long as the app lives. A change also rebuilds what the shared sockets carry: a
+    /// source that has just become streamed has no products yet, and the caller would open an
+    /// empty connection.
+    pub fn refresh_supplies(&mut self, provider: &dyn QuoteProvider, now: i64) {
+        let mut changed = false;
         for (listing, supply) in &mut self.supplies {
-            *supply = provider.supply(*listing);
+            let next = provider.supply(*listing);
+            if *supply != next {
+                *supply = next;
+                changed = true;
+            }
+        }
+        if changed {
+            let wanted = self.wanted();
+            self.sync_streams(&wanted, now);
         }
     }
 
@@ -1621,13 +1632,19 @@ mod tests {
         assert_eq!(provider.supply(listing), Supply::Polled);
         assert_eq!(lock(&engine).supply(listing), Supply::Polled);
 
+        lock(&engine).update(1, vec![id(DataSource::Bcs, "SBER")], true, T0);
+        assert!(lock(&engine).stream_products(DataSource::Bcs).is_empty());
+
         provider.rig.credentials.save_bcs("access");
-        lock(&engine).refresh_supplies(provider.as_ref());
+        lock(&engine).refresh_supplies(provider.as_ref(), T0 + 1);
         assert_eq!(lock(&engine).supply(listing), Supply::Streamed);
+        // The socket has something to carry, so the loop opens it.
+        assert_eq!(lock(&engine).stream_products(DataSource::Bcs).len(), 1);
 
         provider.rig.credentials.forget_bcs();
-        lock(&engine).refresh_supplies(provider.as_ref());
+        lock(&engine).refresh_supplies(provider.as_ref(), T0 + 2);
         assert_eq!(lock(&engine).supply(listing), Supply::Polled);
+        assert!(lock(&engine).stream_products(DataSource::Bcs).is_empty());
     }
 
     #[test]

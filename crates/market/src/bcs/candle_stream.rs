@@ -133,11 +133,18 @@ fn parse_candle(text: &str, base: Timeframe) -> Option<(String, Kline)> {
     }
     let at = value.get("dateTime")?.as_str().and_then(parse_iso8601)?;
     let open_time = bar_open(base, at);
+    // A four-hour bar opens off the UTC grid, so its next UTC bucket is not its close; the other
+    // lengths sit on the grid (a day and longer are calendar buckets).
+    let close_time = if base == Timeframe::HOUR_4 {
+        open_time + base.nominal_ms() - 1
+    } else {
+        next_bucket_start_ms(base, open_time) - 1
+    };
     Some((
         ticker.to_owned(),
         Kline {
             open_time,
-            close_time: next_bucket_start_ms(base, open_time) - 1,
+            close_time,
             open: number(value.get("open"))?,
             high: number(value.get("high"))?,
             low: number(value.get("low"))?,
@@ -149,12 +156,17 @@ fn parse_candle(text: &str, base: Timeframe) -> Option<(String, Kline)> {
 }
 
 /// Where the bar a message names opens on this app's grid. A day, a week and a month are stamped at
-/// 00:00 Moscow and open at 00:00 UTC of that MSK calendar date ([`super::klines`]); an intraday bar
-/// is floored to its own length, so a repeat and an update are one bar.
+/// 00:00 Moscow and open at 00:00 UTC of that MSK calendar date ([`super::klines`]); so does a
+/// four-hour bar, which BCS opens every four hours from Moscow midnight (01:00, 05:00, 09:00 UTC).
+/// The other intraday bars close on the UTC clock and are floored to their own length, so a repeat
+/// and an update are one bar.
 fn bar_open(base: Timeframe, instant: i64) -> i64 {
     match base.unit() {
         TimeUnit::Day | TimeUnit::Week | TimeUnit::Month => {
             bucket_start_ms(base, instant + MSK_OFFSET_MS)
+        }
+        TimeUnit::Hour if base == Timeframe::HOUR_4 => {
+            bucket_start_ms(base, instant + MSK_OFFSET_MS) - MSK_OFFSET_MS
         }
         _ => bucket_start_ms(base, instant),
     }
@@ -261,6 +273,26 @@ mod tests {
             assert_eq!(kline.open_time, at(open), "{base}");
             assert_eq!(kline.close_time, at(close), "{base}");
         }
+    }
+
+    #[test]
+    fn a_four_hour_bar_opens_from_moscow_midnight_not_the_utc_grid() {
+        // 13:00Z is 16:00 MSK: BCS's four-hour bars start at 00:00 MSK and every four hours.
+        let text = r#"{"responseType":"CandleStick","ticker":"SBER","classCode":"TQBR",
+            "timeFrame":"H4","open":244.20,"close":244.50,"high":244.70,"low":243.90,
+            "volume":3200,"dateTime":"2026-12-11T13:00:00.000Z"}"#;
+        let sockets = sockets(&symbols(1), Timeframe::HOUR_4);
+        let [(_, kline)] = &(sockets.parse)(Frame::Text(text))[..] else {
+            panic!("one candle");
+        };
+        assert_eq!(
+            kline.open_time,
+            parse_iso8601("2026-12-11T13:00:00Z").unwrap()
+        );
+        assert_eq!(
+            kline.close_time,
+            parse_iso8601("2026-12-11T16:59:59.999Z").unwrap()
+        );
     }
 
     #[test]
