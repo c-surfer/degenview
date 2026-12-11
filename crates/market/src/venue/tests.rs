@@ -20,7 +20,12 @@ use degenview_market_core::{DataSource, Listing, Timeframe};
 use std::time::Duration;
 
 fn venues() -> Venues {
-    Venues::new(&Rig::new().context())
+    let rig = Rig::new();
+    // A signed-in BCS is the one the app lists: without a token its sockets are withheld (a
+    // keyless handshake is answered 401 and the feed would reconnect for ever), which
+    // `bcs::tests` checks on its own.
+    rig.credentials.save_bcs("token");
+    Venues::new(&rig.context())
 }
 
 /// The sources whose venue has the capability, in the order the pickers list them.

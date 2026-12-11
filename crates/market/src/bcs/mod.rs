@@ -5,15 +5,10 @@
 //! request and the `market-data/ws` handshake carry it as `Authorization: Bearer`.
 //!
 //! The venue spans two transports: REST (`wire`, `klines`, `catalog`, `quotes`) and the market data
-//! socket (`candle_stream`, `quote_stream`). This build lays them out: the endpoints, the catalog
-//! and the sockets are filled by the next workers.
+//! socket (`candle_stream`, `quote_stream`).
 //!
 //! A market is a `(ticker, classCode)` pair on BCS — `SBER` on `TQBR`, `SiZ6` on `SPBFUT` — so
 //! [`Bcs::class_code`] is what every request and subscription starts from.
-
-// A skeleton: `wire`'s endpoints, the catalog and the sockets are filled by the next workers, so
-// some of what is declared here has no caller yet.
-#![allow(dead_code)]
 
 mod candle_stream;
 mod catalog;
@@ -25,7 +20,6 @@ mod tests;
 mod wire;
 
 use self::catalog::Asset;
-use self::quotes::Quotes;
 use super::catalog::Catalog;
 use super::ports::cache::CacheStore;
 use super::ports::clock::Clock;
@@ -50,9 +44,6 @@ pub struct Bcs {
     cache: Arc<dyn CacheStore>,
     /// The tickers and their classes, searched locally once downloaded (`catalog`).
     catalog: Catalog<Asset>,
-    /// The last quote round's snapshot of the book, so one round prices a whole watchlist from one
-    /// request (see `quotes`).
-    quotes: Quotes,
 }
 
 impl Bcs {
@@ -63,16 +54,14 @@ impl Bcs {
             clock: context.clock.clone(),
             cache: context.cache.clone(),
             catalog: Catalog::new(Listing::spot(DataSource::Bcs), "catalog_bcs_v1", context),
-            quotes: Quotes::default(),
         }
     }
 
-    /// Settings ▸ BCS ▸ Test Connection. A missing token is said before anything is asked; the
-    /// cheapest read-only request that proves the token works is W2's, so a saved token answers
-    /// `Ok` for now.
+    /// Settings ▸ BCS ▸ Test Connection. A missing token is said before anything is asked; a saved
+    /// one is proved by the cheapest read-only request BCS has, one instrument of the catalog.
     pub fn test_connection(&self) -> Result<(), ProviderError> {
-        self.token()?;
-        Ok(())
+        let token = self.token()?;
+        wire::Api::new(self.http.clone()).probe(&token).map(|_| ())
     }
 
     /// The `classCode` a request for `symbol` names: the catalog's own when it knows the ticker,
@@ -82,10 +71,8 @@ impl Bcs {
     /// quote round must not wait on a list.
     pub(crate) fn class_code(&self, symbol: &str) -> String {
         let ticker = symbol.trim();
-        if let Some(assets) = self.catalog.peek()
-            && let Some(asset) = assets.iter().find(|asset| asset.ticker == ticker)
-        {
-            return asset.class_code.clone();
+        if let Some(class_code) = self.class_code_of(ticker) {
+            return class_code;
         }
         if DataSource::Bcs.syminfo_kind(ticker) == "futures" {
             catalog::FUTURES_CLASS.to_owned()
@@ -122,11 +109,14 @@ impl Venue for Bcs {
         Some(self)
     }
 
+    /// No token, no socket: a handshake without one is answered 401 and the feed would reconnect
+    /// for ever, so a keyless BCS offers no stream and a chart polls the REST history (which says
+    /// the key is missing) until Settings ▸ BCS signs in.
     fn candle_stream(&self) -> Option<&dyn CandleStream> {
-        Some(self)
+        self.signed_in().then_some(self as &dyn CandleStream)
     }
 
     fn quote_stream(&self) -> Option<&dyn QuoteStream> {
-        Some(self)
+        self.signed_in().then_some(self as &dyn QuoteStream)
     }
 }
