@@ -43,7 +43,8 @@ use std::time::{Duration, Instant};
 pub(super) const CANDLE_LIMIT: u32 = 500;
 pub(super) const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 /// How often a rate-limited provider (one request every few seconds) is asked again, and how long
-/// it is left alone after an error rather than spending the limiter on retries.
+/// a chart is left alone after an error rather than spending the limiter on retries: the rationed
+/// sources on any failure, and every source when it answered a rate limit.
 const SLOW_REFRESH_INTERVAL: Duration = Duration::from_secs(15);
 const SLOW_RETRY_INTERVAL: Duration = Duration::from_secs(45);
 
@@ -527,10 +528,12 @@ impl Chart {
     /// How long after a fetch began the next one is due at `now_ms`.
     pub(super) fn refresh_after(&self, now_ms: i64) -> Duration {
         let cadence = self.refresh_cadence();
-        if self.error.is_some() {
+        if let Some(error) = &self.error {
             // A failed fetch is asked again as soon as any other, open market or not; where
-            // requests are rationed it is left alone rather than spending them on retries.
-            return if is_rationed(self.source, &self.symbol) {
+            // requests are rationed, and where the provider itself said they came too fast, it is
+            // left alone rather than spending them on retries. A `429` waits the long interval on
+            // every source: asked again in five seconds the storm only re-arms itself.
+            return if error.is_rate_limited() || is_rationed(self.source, &self.symbol) {
                 cadence.max(SLOW_RETRY_INTERVAL)
             } else {
                 cadence
@@ -990,6 +993,28 @@ mod tests {
         ));
         assert_eq!(binance.refresh_after(MIDSESSION), REFRESH_INTERVAL);
         assert_eq!(dex.refresh_after(MIDSESSION), SLOW_RETRY_INTERVAL);
+    }
+
+    #[test]
+    fn a_rate_limited_chart_waits_as_long_as_a_rationed_one() {
+        let mut bcs = Chart::blank(1, "SBER", DataSource::Bcs);
+        // BCS's requests are spaced rather than a budget a minute, so its chart asks as often as
+        // any other: its own freshness answers a redraw.
+        assert_eq!(bcs.refresh_after(MIDSESSION), REFRESH_INTERVAL);
+        // A `429` is the provider saying the requests are the storm: asked again in five seconds
+        // the storm re-arms itself, so the chart waits the long interval on any source.
+        bcs.error = Some(ProviderError::http(
+            DataSource::Bcs,
+            degenview_market::ports::http::Error::Status(429),
+        ));
+        assert_eq!(
+            bcs.error.as_ref().map(ProviderError::is_rate_limited),
+            Some(true)
+        );
+        assert_eq!(bcs.refresh_after(MIDSESSION), SLOW_RETRY_INTERVAL);
+        // Every other failure keeps the old wait.
+        bcs.error = Some(ProviderError::refused(DataSource::Bcs, "down"));
+        assert_eq!(bcs.refresh_after(MIDSESSION), REFRESH_INTERVAL);
     }
 
     #[test]

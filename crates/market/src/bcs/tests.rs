@@ -628,11 +628,11 @@ fn a_length_bcs_has_no_bar_of_folds_from_the_finer_one_it_does() {
 }
 
 #[test]
-fn a_latest_series_is_kept_for_ten_seconds_and_a_range_is_not_kept_at_all() {
+fn a_latest_series_is_kept_for_twenty_seconds_and_a_range_is_not_kept_at_all() {
     let rig = Rig::new();
     let body = bars_json(Timeframe::MINUTE_1, 10, Rig::NOON);
-    // Two for the newest series (the kept one and the one asked again after ten seconds) and one
-    // for each of the two range pages that are asked again.
+    // Two for the newest series (the kept one and the one asked again after twenty seconds) and
+    // one for each of the two range pages that are asked again.
     answer_times(&rig, "candles-chart", &body, 4);
     let venue = venue(&rig);
     let sber = symbol("SBER");
@@ -640,8 +640,8 @@ fn a_latest_series_is_kept_for_ten_seconds_and_a_range_is_not_kept_at_all() {
     venue.fetch_candles(&latest).expect("bars");
     venue.fetch_candles(&latest).expect("the kept bars");
     assert_eq!(rig.http.sent().len(), 1, "a second look costs no request");
-    // Ten seconds later the series is asked again.
-    rig.clock.advance(std::time::Duration::from_secs(11));
+    // Twenty seconds later the series is asked again.
+    rig.clock.advance(std::time::Duration::from_secs(21));
     venue.fetch_candles(&latest).expect("bars");
     assert_eq!(rig.http.sent().len(), 2);
     // A range is never kept: the same page is asked every time.

@@ -55,14 +55,17 @@ pub enum Pace {
     Alpaca {
         waits: bool,
     },
-    /// BCS Trade API: ten requests a second for the account, counted as a budget so a round of
-    /// quotes and a chart go at once while there is room.
+    /// BCS Trade API: ten requests a second for the account. Its limiter spaces requests three
+    /// hundred milliseconds apart, but only on the lane that may wait (charts, the catalog): a
+    /// quote round and the token exchange are counted and go.
     Bcs,
 }
 
 impl Pace {
-    /// Whether the host takes one request at a time with a gap between, so that it is asked less
-    /// often and from one worker. A budget a minute is neither.
+    /// Whether a chart of the host is asked at the slow cadence and left alone after any failure,
+    /// from one worker. A budget a minute is neither, and BCS is left out on purpose: its limiter
+    /// spaces requests too, but its chart asks every refresh (its own freshness answers a redraw)
+    /// and only a `429` backs it off; the app puts the catalog on the waiting lane instead.
     pub fn spaces_requests(self) -> bool {
         !matches!(self, Self::Alpaca { .. } | Self::Bcs)
     }

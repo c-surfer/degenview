@@ -66,7 +66,8 @@ fn wait(pace: Pace) {
 pub(super) fn is_held(pace: Pace, may_wait: bool) -> bool {
     match pace {
         Pace::Alpaca { waits } => waits && may_wait,
-        // BCS's ten requests a second are a budget too: only a lane that may wait waits for room.
+        // BCS's three-hundred-millisecond gap is waited for on its lane (charts and the catalog)
+        // and counted where a thread must not be held.
         Pace::Bcs => may_wait,
         _ => true,
     }

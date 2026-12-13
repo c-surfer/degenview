@@ -114,13 +114,14 @@ pub fn alpaca() -> &'static RateLimiter {
     ALPACA.get_or_init(|| RateLimiter::budget(150, Duration::from_secs(60)))
 }
 
-/// BCS Trade API allows ten requests a second for the account and answers `429` beyond. Eight a
-/// second leaves a margin for the requests the account's other client makes — the BCS terminal
-/// open on the same account, a token exchange — so a busy chart is refused less often. A budget,
-/// like Alpaca's: a quote round and a chart go at once while there is room, and only the lane that
-/// may wait is held back.
+/// BCS Trade API allows ten requests a second for the account and answers `429` beyond. One request
+/// every three hundred milliseconds is a third of that, which is what many BCS panes need: a
+/// restored workspace opens all of them at once, and a budget let them go in the same instant — the
+/// burst the account is refused for. The gap also leaves room for what is not held here (the BCS
+/// terminal open on the same account, a token exchange, the quote round). Every caller reserves
+/// its slot before sleeping, so fifty panes queue in order instead of firing together.
 pub fn bcs() -> &'static RateLimiter {
-    BCS.get_or_init(|| RateLimiter::budget(8, Duration::from_secs(1)))
+    BCS.get_or_init(|| RateLimiter::new(Duration::from_millis(300)))
 }
 
 #[cfg(test)]
@@ -166,16 +167,27 @@ mod tests {
     }
 
     #[test]
-    fn bcs_keeps_a_margin_under_its_ten_requests_a_second() {
+    fn bcs_spaces_its_requests_under_its_ten_a_second() {
         let limiter = bcs();
         let now = Instant::now();
-        for _ in 0..8 {
-            assert_eq!(limiter.reserve(now), now);
+        let mut at = Vec::new();
+        for _ in 0..10 {
+            at.push(limiter.reserve(now));
         }
-        assert_eq!(
-            limiter.reserve(now),
-            now + SECOND,
-            "the ninth call waits for the first second to pass"
+        assert_eq!(at[0], now);
+        for pair in at.windows(2) {
+            assert_eq!(
+                pair[1] - pair[0],
+                Duration::from_millis(300),
+                "one request every three hundred milliseconds"
+            );
+        }
+        // Three or four a second, a third of the account's ceiling, however many are asked for at
+        // once: a restored workspace of many panes never arrives as a burst.
+        assert_eq!(at[3], now + Duration::from_millis(900));
+        assert!(
+            at[4] >= now + SECOND,
+            "the fifth call waits for the first second to pass"
         );
     }
 }

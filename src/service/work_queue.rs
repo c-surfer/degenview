@@ -354,8 +354,9 @@ struct Lanes {
     /// Alpaca's requests go at once while its budget has room, so as many as the general workers.
     /// The only workers that wait for it: elsewhere its requests are counted and go.
     alpaca: WorkQueue,
-    /// BCS's ten requests a second are a budget like Alpaca's: requests go at once while there is
-    /// room, and only these workers wait for it.
+    /// BCS's ten requests a second are spaced rather than a budget: every request on these
+    /// workers waits for its three-hundred-millisecond turn, and the catalog download waits with
+    /// the charts.
     bcs: WorkQueue,
     /// A formula's candles wait on whatever its markets' venues keep to, so they take none of the
     /// workers above and may wait for a budget.
@@ -410,8 +411,12 @@ impl Lanes {
 
     /// The workers that suit a search of `source`'s provider: its lane where its host spaces
     /// requests, otherwise the search workers (a search never waits for a budget of candles).
+    /// BCS is the exception to that rule: its search is not one request but the catalog — four
+    /// types read page by page, twenty to thirty requests back to back — so it waits its turn on
+    /// the BCS lane instead of counting its pages down in a burst on the search workers, where it
+    /// would be the likeliest first `429`.
     fn of_search(&self, source: DataSource) -> &WorkQueue {
-        if crate::service::is_paced(source) {
+        if crate::service::is_paced(source) || source == DataSource::Bcs {
             self.of(source)
         } else {
             &self.searches
@@ -683,12 +688,11 @@ mod tests {
             &lanes.searches
         ));
         assert!(!crate::service::is_paced(DataSource::Alpaca));
-        // The same for BCS's ten requests a second.
+        // BCS's requests are spaced, but a chart of it is not rationed: its paces do not change the
+        // refresh cadence. Its search is the catalog, twenty to thirty pages, so it waits on the
+        // BCS lane with the charts and not on the search workers.
         assert!(std::ptr::eq(lanes.of(DataSource::Bcs), &lanes.bcs));
-        assert!(std::ptr::eq(
-            lanes.of_search(DataSource::Bcs),
-            &lanes.searches
-        ));
+        assert!(std::ptr::eq(lanes.of_search(DataSource::Bcs), &lanes.bcs));
         assert!(!crate::service::is_paced(DataSource::Bcs));
         // A formula may wait for any of them, on workers of its own, and so may its legs' threads.
         assert!(std::ptr::eq(lanes.of(DataSource::Formula), &lanes.formula));

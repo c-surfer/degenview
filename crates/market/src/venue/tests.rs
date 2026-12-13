@@ -286,9 +286,10 @@ fn the_sources_whose_candles_are_held_are_the_ones_that_were_hand_listed() {
         assert_eq!(held(source), always(0), "{source:?}");
     }
     assert_eq!(held(Tiingo), always(1), "drawn from the archive");
-    // BCS answers real time one request at a time: a series is held ten seconds, as a chart polls
-    // every five and its forming candle comes from the socket.
-    assert_eq!(held(Bcs), always(10));
+    // BCS answers real time under the app's three-hundred-millisecond gap: a series is held twenty
+    // seconds so that fifty panes ask for 2.5 requests a second, and the forming candle still comes
+    // from the socket.
+    assert_eq!(held(Bcs), always(20));
     for source in [Binance, Bybit, Gate, Mexc, Bitvavo, Bitstamp] {
         assert_eq!(held(source), Caching::WhenFolded, "{source:?}");
     }

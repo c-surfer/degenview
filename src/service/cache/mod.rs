@@ -483,7 +483,7 @@ mod tests {
     }
 
     #[test]
-    fn each_source_is_held_for_the_time_it_always_was() {
+    fn each_source_is_held_for_its_pinned_freshness() {
         let fresh = |source: DataSource| {
             policy(source, Timeframe::HOUR_1).map(|policy| policy.fresh.as_secs())
         };
@@ -505,7 +505,7 @@ mod tests {
             (DataSource::Alpaca, Some(0)),
             (DataSource::Yahoo, Some(0)),
             (DataSource::Moex, Some(300)),
-            (DataSource::Bcs, Some(10)),
+            (DataSource::Bcs, Some(20)),
             (DataSource::Oanda, None),
             (DataSource::Tiingo, Some(1)),
             (DataSource::Biquote, None),

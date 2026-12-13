@@ -84,11 +84,13 @@ impl Bcs {
 
 static INFO: VenueInfo = VenueInfo {
     id: DataSource::Bcs,
-    // BCS allows ten requests a second for the account; the app's budget is eight. A chart polls
-    // REST every five seconds and its forming candle comes from the socket, so a series is held
-    // ten seconds: a redraw or a second chart of the market costs no request, and the HTTP load is
-    // halved without drawing anything stale.
-    caching: Caching::Always(Duration::from_secs(10)),
+    // BCS allows ten requests a second for the account and the app waits three hundred
+    // milliseconds between requests (`service::net::rate_limit::bcs`), so a workspace of many
+    // panes must ask for far fewer. Fifty distinct series at twenty seconds of freshness are 2.5
+    // requests a second, which fits that gap; at ten seconds they would need five. A redraw or a
+    // second chart of the market costs no request at all. Only closed history redraws slower: the
+    // bar forming now still arrives over the socket.
+    caching: Caching::Always(Duration::from_secs(20)),
     pace: Some(Pace::Bcs),
 };
 

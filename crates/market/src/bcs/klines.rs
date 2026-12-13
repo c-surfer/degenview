@@ -28,10 +28,10 @@
 //! and the socket's candles carry the same figure); the app draws it as the market's volume and
 //! never as a trade count.
 //!
-//! The candles of a `Latest` request are also written to the disk cache for ten seconds: a redraw,
-//! a second chart of the same market, or a relaunch inside that time is drawn without a request. A
-//! `Between` request is never cached: it is a page of history older than the newest, asked for once
-//! and rarely again.
+//! The candles of a `Latest` request are also written to the disk cache for twenty seconds: a
+//! redraw, a second chart of the same market, or a relaunch inside that time is drawn without a
+//! request. A `Between` request is never cached: it is a page of history older than the newest,
+//! asked for once and rarely again.
 
 use super::Bcs;
 use super::wire::{self, Api};
@@ -68,11 +68,13 @@ const LOOKBACK: usize = 3;
 const DAY_MS: i64 = 86_400_000;
 const MIN_LOOKBACK_MS: i64 = 4 * DAY_MS;
 
-/// Where a finished `Latest` series is kept on the disk, and for how long: ten seconds, as long as
-/// the venue holds its own series in memory ([`super::INFO`]). A series older than that is asked
-/// again, which is what keeps the newest bar honest.
+/// Where a finished `Latest` series is kept on the disk, and for how long: twenty seconds, as long
+/// as the venue holds its own series in memory ([`super::INFO`]), which is what keeps the newest
+/// bar honest. The forming bar comes over the socket, so only a redraw of closed history waits for
+/// it: fifty series at twenty seconds are 2.5 requests a second, inside the app's three hundred
+/// millisecond gap, where ten seconds of freshness would ask for five.
 const CANDLES_NAMESPACE: &str = "bcs_candles_v1";
-const CANDLES_TTL: Duration = Duration::from_secs(10);
+const CANDLES_TTL: Duration = Duration::from_secs(20);
 
 /// The disk key of a `Latest` request: the ticker, the length and the count. A chart asking for
 /// more candles than the cached answer holds is a different key, so a short series never answers a
@@ -131,7 +133,7 @@ impl CandleSource for Bcs {
         // A length BCS cannot fold to is refused here, before a token is read or a request made.
         let plan = plan(DataSource::Bcs, request.timeframe)?;
         // A finished "newest" series is read from the disk first: the same count of the same length
-        // of the same ticker, answered inside ten seconds, is the same answer.
+        // of the same ticker, answered inside twenty seconds, is the same answer.
         let key = match request.span {
             Span::Latest(count) => {
                 Some(cache_key(request.symbol.as_str(), request.timeframe, count))

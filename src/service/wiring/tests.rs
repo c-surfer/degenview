@@ -80,6 +80,10 @@ mod transport {
         assert!(is_held(Pace::Alpaca { waits: true }, true));
         assert!(!is_held(Pace::Alpaca { waits: true }, false));
         assert!(!is_held(Pace::Alpaca { waits: false }, true));
+        // BCS's gap is waited for on its lane (the charts and the catalog) and counted where a
+        // thread must not be held (the quote round, the token exchange).
+        assert!(is_held(Pace::Bcs, true));
+        assert!(!is_held(Pace::Bcs, false));
         // A host that spaces its requests keeps its gap whoever asks.
         assert!(is_held(Pace::Kraken, false));
         assert!(is_held(Pace::CryptoCap, false));
