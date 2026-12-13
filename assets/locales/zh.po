@@ -5165,9 +5165,8 @@ msgstr "DegenView 已是最新版本"
 msgid "DegenView mark"
 msgstr "DegenView 标记"
 
-#: src/native_bridge.rs
-msgid "DegenView on GitHub"
-msgstr "GitHub 上的 DegenView"
+#~ msgid "DegenView on GitHub"
+#~ msgstr "GitHub 上的 DegenView"
 
 #: src/model/webhook/policy.rs
 msgid "DegenView sets this header itself."
@@ -13785,7 +13784,6 @@ msgstr "旋转矩形"
 msgid "Row offset"
 msgstr "行偏移量"
 
-
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "Row size"
 msgstr "行大小"
@@ -13818,9 +13816,12 @@ msgstr "走势"
 msgid "Run DegenView Snapshots on a server you control, or any host that implements the same protocol."
 msgstr "在你自己控制的服务器上运行 DegenView Snapshots，或使用任何实现了相同协议的主机。"
 
-#: src/service/system/sandbox.rs
-msgid "Run flatpak update if you installed from the DegenView repository, or download the new .flatpak from the release page."
-msgstr "如果你是从 DegenView 软件源安装的，运行 flatpak update；也可以从发布页面下载新的 .flatpak。"
+#~ msgid ""
+#~ "Run flatpak update if you installed from the DegenView repository, or "
+#~ "download the new .flatpak from the release page."
+#~ msgstr ""
+#~ "如果你是从 DegenView 软件源安装的，运行 flatpak update；也可以从发布页面下"
+#~ "载新的 .flatpak。"
 
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "Run it on to the edge of the chart."
@@ -15711,9 +15712,8 @@ msgstr "超级趋势翻转"
 msgid "Support DegenView"
 msgstr "支持 DegenView"
 
-#: src/ui/window/tab_bar/mod.rs
-msgid "Support this project by buying me a coffee"
-msgstr "请我喝杯咖啡，支持这个项目"
+#~ msgid "Support this project by buying me a coffee"
+#~ msgstr "请我喝杯咖啡，支持这个项目"
 
 #: src/model/alert/mod.rs src/model/portfolio/mod.rs
 msgid "Swiss Franc"
@@ -17524,9 +17524,17 @@ msgid "This sends a real order to {name}. Check every line."
 msgstr "这会向 {name} 发送一笔真实订单。逐项核对。"
 
 #: src/model/alert/draft/mod.rs
-msgid "This series has no update schedule, so only a value from the last {count} minute can set off an alert. Set “New data expected every” in Settings ▸ Data Sources."
+msgid ""
+"This series has no update schedule, so only a value from the last {count} "
+"minute can set off an alert. Set “New data expected every” in Settings ▸ "
+"Data Sources."
 msgid_plural ""
-msgstr[0] "此数据序列没有更新计划，因此只有最近 {count} 分钟内的数值才能触发提醒。请在设置 ▸ 数据源中设置“预计新数据间隔”。"
+"This series has no update schedule, so only a value from the last {count} "
+"minutes can set off an alert. Set “New data expected every” in Settings ▸ "
+"Data Sources."
+msgstr[0] ""
+"此数据序列没有更新计划，因此只有最近 {count} 分钟内的数值才能触发提醒。请在设"
+"置 ▸ 数据源中设置“预计新数据间隔”。"
 
 #: src/pine_studio/ai/mod.rs
 msgid "This server does not accept tools, so the assistant answered without them."
@@ -18122,9 +18130,8 @@ msgstr "请输入以 wss:// 开头的地址。"
 msgid "Type an index name or ticker: US500, DE30, JP225."
 msgstr "输入指数名称或代码：US500、DE30、JP225。"
 
-#: src/ui/chart/symbol_picker/mod.rs
-msgid "US indices"
-msgstr "美国股指"
+#~ msgid "US indices"
+#~ msgstr "美国股指"
 
 #: src/model/session_stats/mod.rs
 msgid "US regular hours"
@@ -18711,9 +18718,8 @@ msgstr "View 允许 DegenView 读取余额和订单。Trade 允许它下单和�
 msgid "View only"
 msgstr "仅查看"
 
-#: src/ui/window/tab_bar/mod.rs
-msgid "View project on GitHub"
-msgstr "在 GitHub 上查看项目"
+#~ msgid "View project on GitHub"
+#~ msgstr "在 GitHub 上查看项目"
 
 #: src/ui/portfolio/sheets.rs
 msgid "Viewing"
@@ -23817,6 +23823,7 @@ msgstr "输入 DNS 服务器 URL。"
 #: src/ui/settings/network/mod.rs
 msgid "The DNS server URL must use HTTPS and have no credentials or query string."
 msgstr "DNS 服务器 URL 必须使用 HTTPS，且不能包含凭据或查询字符串。"
+
 #: src/model/labels.rs
 msgid "{count} min delayed"
 msgid_plural "{count} min delayed"
@@ -24013,9 +24020,8 @@ msgstr "调整图表大小"
 msgid "Resize columns"
 msgstr "调整列宽"
 
-#: src/ui/workspace/toolbar.rs
-msgid "Chart grid"
-msgstr "图表网格"
+#~ msgid "Chart grid"
+#~ msgstr "图表网格"
 
 #: src/model/chart/context/mod.rs
 msgid "Duplicate chart"
@@ -24029,14 +24035,14 @@ msgstr "移除图表"
 msgid "These dates also read day first. Month first was assumed: check the preview."
 msgstr "这些日期也可按日在前读取。当前按月在前处理，请检查预览。"
 
-#: src/workspace/grid/preset.rs
-msgid "These leave this tab: {charts}. You can add them again from the symbol search."
-msgstr "以下图表将从此标签页移除：{charts}。你可以通过标的搜索重新添加。"
+#~ msgid ""
+#~ "These leave this tab: {charts}. You can add them again from the symbol "
+#~ "search."
+#~ msgstr "以下图表将从此标签页移除：{charts}。你可以通过标的搜索重新添加。"
 
-#: src/workspace/grid/preset.rs
-msgid "Remove {count} chart?"
-msgid_plural "Remove {count} charts?"
-msgstr[0] "移除 {count} 个图表？"
+#~ msgid "Remove {count} chart?"
+#~ msgid_plural "Remove {count} charts?"
+#~ msgstr[0] "移除 {count} 个图表？"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Sync symbol"
@@ -24428,3 +24434,264 @@ msgstr "代码"
 #: src/ui/workspace/toolbar.rs
 msgid "New layout"
 msgstr "新建布局"
+
+#: src/model/alert/mod.rs
+msgid "1 time"
+msgstr "1 次"
+
+#: src/model/alert/mod.rs
+msgid "2 times"
+msgstr "2 次"
+
+#: src/model/alert/mod.rs
+msgid "3 times"
+msgstr "3 次"
+
+#: src/model/alert/mod.rs
+msgid "5 times"
+msgstr "5 次"
+
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to chart MOEX markets in real time."
+msgstr "在设置中添加 BCS Trade API 令牌，即可实时查看 MOEX 市场图表。"
+
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to see MOEX quotes in real time."
+msgstr "在设置中添加 BCS Trade API 令牌，即可实时查看 MOEX 报价。"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Add your BCS Trade API token to chart Moscow Exchange futures."
+msgstr "添加 BCS Trade API 令牌，即可查看莫斯科交易所期货图表。"
+
+#: src/model/chart/context/mod.rs
+msgid "Auto (fits data to screen)"
+msgstr "自动（数据适应屏幕）"
+
+#: src/service/provider_message.rs
+msgid ""
+"BCS refused your API token. Issue a new one in your BCS account and paste it "
+"in Settings."
+msgstr "BCS 拒绝了你的 API 令牌。请在 BCS 账户中重新签发一个，并在设置中粘贴。"
+
+#: src/model/watchlist/text.rs
+msgid "BCS tickers are written like SBER or SiZ6."
+msgstr "BCS 代码的写法如 SBER 或 SiZ6。"
+
+#: src/ui/setup/words.rs
+msgid "Chart MOEX markets in real time with your BCS token."
+msgstr "用 BCS 令牌实时查看 MOEX 市场"
+
+#: src/ui/settings/window.rs
+msgid ""
+"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
+"Without a token shares come from MOEX ISS, fifteen minutes late; futures "
+"need a BCS token."
+msgstr ""
+"通过 BCS Trade API 实时查看 MOEX 股票和 FORTS 期货。没有令牌时，股票数据来自 "
+"MOEX ISS，延迟 15 分钟；期货需要 BCS 令牌。"
+
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"Combines RSI, Stochastic, ATR Stop-Loss, and Pro multi-timeframe background, "
+"cloud ranges, and divergence detection."
+msgstr ""
+"结合 RSI、Stochastic、ATR 止损，以及 Pro 的多周期背景、云区间与背离检测。"
+
+#: src/ui/setup/words.rs
+msgid "Connect BCS Trade API"
+msgstr "连接 BCS Trade API"
+
+#: src/ui/surfer/mod.rs
+msgid "Could not remove the license: {error}"
+msgstr "无法移除许可证：{error}"
+
+#: src/ui/settings/api_keys.rs
+msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
+msgstr "在 broker.ru（BCS Mir Investitsiy）创建免费账户。"
+
+#: src/ui/alert/center.rs
+msgid "Crosses a level"
+msgstr "穿越水平"
+
+#: src/model/alert/draft/mod.rs
+msgid "Crossing"
+msgstr "穿越"
+
+#: src/ui/settings/appearance.rs
+msgid "Icon style"
+msgstr "图标样式"
+
+#: src/model/chart/context/mod.rs
+msgid "Ignore indicator scale"
+msgstr "忽略指标刻度"
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"In your account, open Profile → Accounts and tariffs → the account → API "
+"tokens and issue a token with the trade-api-read scope."
+msgstr ""
+"在账户中依次打开 个人资料 → 账户与资费 → 账户 → API 令牌，签发一个具有 trade-"
+"api-read 权限的令牌。"
+
+#: src/ui/surfer/mod.rs
+msgid "Inactive"
+msgstr "未激活"
+
+#: src/ui/surfer/mod.rs
+msgid "License Key"
+msgstr "许可证密钥"
+
+#: src/ui/surfer/mod.rs
+msgid "License active until {end_date} (User: {nickname})"
+msgstr "许可证有效期至 {end_date}（用户：{nickname}）"
+
+#: src/ui/surfer/mod.rs
+msgid "License of the Surfer PRO indicator"
+msgstr "Surfer PRO 指标许可证"
+
+#: src/ui/surfer/mod.rs
+msgid "License removed. Basic RSI mode is active."
+msgstr "许可证已移除。当前为 RSI 基础模式。"
+
+#: src/ui/surfer/mod.rs
+msgid "License verification failed"
+msgstr "许可证验证失败"
+
+#: src/ui/setup/words.rs
+msgid "MOEX shares and FORTS futures in real time"
+msgstr "实时查看 MOEX 股票和 FORTS 期货"
+
+#: src/ui/setup/words.rs
+msgid ""
+"MOEX shares come from BCS in real time once its token is saved. Without one "
+"they come from MOEX ISS, fifteen minutes late; FORTS futures need the token."
+msgstr ""
+"保存令牌后，MOEX 股票数据将实时来自 BCS。没有令牌时，数据来自 MOEX ISS，延迟 "
+"15 分钟；FORTS 期货需要令牌。"
+
+#: src/model/watchlist/text.rs
+msgid "MOEX tickers are written like SBER or IMOEX"
+msgstr "MOEX 代码的写法如 SBER 或 IMOEX"
+
+#: src/ui/replay/date_sheet.rs
+msgid "Next month"
+msgstr "下个月"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses a level in either direction."
+msgstr "价格向上或向下穿越某一水平时通知我。"
+
+#: src/ui/settings/api_keys.rs
+msgid "Open BCS API tokens"
+msgstr "打开 BCS API 令牌页面"
+
+#: src/ui/settings/api_keys.rs
+msgid "Paste the refresh token here."
+msgstr "在此粘贴刷新令牌。"
+
+#: src/ui/alert/editor.rs
+msgid "Play a sound when this alert triggers."
+msgstr "此提醒触发时播放声音。"
+
+#: src/ui/replay/date_sheet.rs
+msgid "Previous month"
+msgstr "上个月"
+
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"RSI oscillator with Stochastic, ATR Stop-Loss, and Pro Clouds & Divergences."
+msgstr "RSI 振荡指标，含 Stochastic、ATR 止损以及 Pro 云与背离。"
+
+#: src/ui/settings/api_keys.rs
+msgid "Real time instead of the fifteen-minute delay"
+msgstr "实时行情，不再延迟 15 分钟"
+
+#: src/ui/settings/api_keys.rs
+msgid "Refresh token"
+msgstr "刷新令牌"
+
+#: src/ui/surfer/mod.rs
+msgid "Remove License"
+msgstr "移除许可证"
+
+#: src/service/system/sandbox.rs
+msgid ""
+"Run flatpak update if you installed from the csurfer Flatpak remote, or "
+"download the new .flatpak from the release page."
+msgstr ""
+"如果你是从 csurfer Flatpak 软件源安装的，运行 flatpak update；也可以从发布页"
+"面下载新的 .flatpak。"
+
+#: src/ui/workspace/toolbar.rs
+msgid "Select grid layout"
+msgstr "选择网格布局"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS in Settings to chart MOEX markets in real time."
+msgstr "在设置中配置 BCS，即可实时查看 MOEX 市场图表。"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart FORTS futures"
+msgstr "配置 BCS 以查看 FORTS 期货图表"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart MOEX markets"
+msgstr "配置 BCS 以查看 MOEX 市场图表"
+
+#: src/ui/settings/appearance.rs
+msgid "Size and spacing of the left drawing toolbar."
+msgstr "左侧绘图工具栏的大小与间距。"
+
+#: src/ui/alert/editor.rs
+msgid "Sound alert"
+msgstr "声音提醒"
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Support this project"
+msgstr "支持这个项目"
+
+#: src/ui/surfer/mod.rs
+msgid "Surfer PRO"
+msgstr "Surfer PRO"
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Surfer PRO licence"
+msgstr "Surfer PRO 许可证"
+
+#: src/native_bridge.rs
+msgid "Surfer…"
+msgstr "Surfer…"
+
+#: src/ui/setup/words.rs
+msgid "The public MOEX ISS feed stays the fallback without a token"
+msgstr "没有令牌时仍使用 MOEX ISS 公开数据源"
+
+#: src/trading/paper/backend.rs
+msgid ""
+"This exchange's sessions are not modelled yet, so paper trading skips it."
+msgstr "该交易所的交易时段尚未建模，模拟交易会跳过它。"
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"With a token, quotes and candles of MOEX shares and FORTS futures come from "
+"BCS in real time, and MOEX ISS is not asked for them. Without a token shares "
+"come from MOEX ISS, fifteen minutes late, and futures are not available. "
+"Indices stay on MOEX ISS. DegenView does not trade or count commissions."
+msgstr ""
+"使用令牌后，MOEX 股票和 FORTS 期货的报价与 K 线实时来自 BCS，不再向 MOEX ISS "
+"请求这些数据。没有令牌时，股票数据来自 MOEX ISS，延迟 15 分钟，期货不可用。指"
+"数仍来自 MOEX ISS。DegenView 不进行交易，也不计算佣金。"
+
+#: src/model/pine/bundled/mod.rs
+msgid "[s]RSI"
+msgstr "[s]RSI"
+
+#: src/host/mcp/confirmation.rs
+msgid "{symbol} crosses {price}"
+msgstr "{symbol} 穿越 {price}"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses {price}"
+msgstr "{ticker} 穿越 {price}"

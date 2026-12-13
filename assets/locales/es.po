@@ -5197,9 +5197,8 @@ msgstr "DegenView está actualizado"
 msgid "DegenView mark"
 msgstr "Marca de DegenView"
 
-#: src/native_bridge.rs
-msgid "DegenView on GitHub"
-msgstr "DegenView en GitHub"
+#~ msgid "DegenView on GitHub"
+#~ msgstr "DegenView en GitHub"
 
 #: src/model/webhook/policy.rs
 msgid "DegenView sets this header itself."
@@ -13837,7 +13836,6 @@ msgstr "Rectángulo rotado"
 msgid "Row offset"
 msgstr "Desplazamiento de filas"
 
-
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "Row size"
 msgstr "Tamaño de fila"
@@ -13870,9 +13868,12 @@ msgstr "Tramo"
 msgid "Run DegenView Snapshots on a server you control, or any host that implements the same protocol."
 msgstr "Ejecuta DegenView Snapshots en un servidor que controles, o en cualquier servidor que implemente el mismo protocolo."
 
-#: src/service/system/sandbox.rs
-msgid "Run flatpak update if you installed from the DegenView repository, or download the new .flatpak from the release page."
-msgstr "Ejecuta flatpak update si lo instalaste desde el repositorio de DegenView, o descarga el nuevo .flatpak desde la página de la versión."
+#~ msgid ""
+#~ "Run flatpak update if you installed from the DegenView repository, or "
+#~ "download the new .flatpak from the release page."
+#~ msgstr ""
+#~ "Ejecuta flatpak update si lo instalaste desde el repositorio de "
+#~ "DegenView, o descarga el nuevo .flatpak desde la página de la versión."
 
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "Run it on to the edge of the chart."
@@ -15768,9 +15769,8 @@ msgstr "Giro de Supertrend"
 msgid "Support DegenView"
 msgstr "Apoyar DegenView"
 
-#: src/ui/window/tab_bar/mod.rs
-msgid "Support this project by buying me a coffee"
-msgstr "Apoya este proyecto invitándome a un café"
+#~ msgid "Support this project by buying me a coffee"
+#~ msgstr "Apoya este proyecto invitándome a un café"
 
 #: src/model/alert/mod.rs src/model/portfolio/mod.rs
 msgid "Swiss Franc"
@@ -17579,10 +17579,22 @@ msgid "This sends a real order to {name}. Check every line."
 msgstr "Esto envía una orden real a {name}. Revisa cada línea."
 
 #: src/model/alert/draft/mod.rs
-msgid "This series has no update schedule, so only a value from the last {count} minute can set off an alert. Set “New data expected every” in Settings ▸ Data Sources."
+msgid ""
+"This series has no update schedule, so only a value from the last {count} "
+"minute can set off an alert. Set “New data expected every” in Settings ▸ "
+"Data Sources."
 msgid_plural ""
-msgstr[0] "Esta serie no tiene un calendario de actualización, así que solo un valor del último {count} minuto puede activar una alerta. Define «Se esperan datos nuevos cada» en Ajustes ▸ Fuentes de datos."
-msgstr[1] "Esta serie no tiene un calendario de actualización, así que solo un valor de los últimos {count} minutos puede activar una alerta. Define «Se esperan datos nuevos cada» en Ajustes ▸ Fuentes de datos."
+"This series has no update schedule, so only a value from the last {count} "
+"minutes can set off an alert. Set “New data expected every” in Settings ▸ "
+"Data Sources."
+msgstr[0] ""
+"Esta serie no tiene un calendario de actualización, así que solo un valor "
+"del último {count} minuto puede activar una alerta. Define «Se esperan datos "
+"nuevos cada» en Ajustes ▸ Fuentes de datos."
+msgstr[1] ""
+"Esta serie no tiene un calendario de actualización, así que solo un valor de "
+"los últimos {count} minutos puede activar una alerta. Define «Se esperan "
+"datos nuevos cada» en Ajustes ▸ Fuentes de datos."
 
 #: src/pine_studio/ai/mod.rs
 msgid "This server does not accept tools, so the assistant answered without them."
@@ -18179,9 +18191,8 @@ msgstr "Escribe una dirección que empiece por wss://."
 msgid "Type an index name or ticker: US500, DE30, JP225."
 msgstr "Escribe el nombre o el ticker de un índice: US500, DE30, JP225."
 
-#: src/ui/chart/symbol_picker/mod.rs
-msgid "US indices"
-msgstr "Índices de EE. UU."
+#~ msgid "US indices"
+#~ msgstr "Índices de EE. UU."
 
 #: src/model/session_stats/mod.rs
 msgid "US regular hours"
@@ -18771,9 +18782,8 @@ msgstr "View permite a DegenView leer saldos y órdenes. Trade le permite enviar
 msgid "View only"
 msgstr "Solo lectura"
 
-#: src/ui/window/tab_bar/mod.rs
-msgid "View project on GitHub"
-msgstr "Ver el proyecto en GitHub"
+#~ msgid "View project on GitHub"
+#~ msgstr "Ver el proyecto en GitHub"
 
 #: src/ui/portfolio/sheets.rs
 msgid "Viewing"
@@ -24028,6 +24038,7 @@ msgstr "Introduce una URL de servidor DNS."
 #: src/ui/settings/network/mod.rs
 msgid "The DNS server URL must use HTTPS and have no credentials or query string."
 msgstr "La URL del servidor DNS debe usar HTTPS y no incluir credenciales ni parámetros de consulta."
+
 #: src/model/labels.rs
 msgid "{count} min delayed"
 msgid_plural "{count} min delayed"
@@ -24227,9 +24238,8 @@ msgstr "Cambiar el tamaño de los gráficos"
 msgid "Resize columns"
 msgstr "Cambiar el ancho de las columnas"
 
-#: src/ui/workspace/toolbar.rs
-msgid "Chart grid"
-msgstr "Cuadrícula de gráficos"
+#~ msgid "Chart grid"
+#~ msgstr "Cuadrícula de gráficos"
 
 #: src/model/chart/context/mod.rs
 msgid "Duplicate chart"
@@ -24243,15 +24253,17 @@ msgstr "Quitar gráfico"
 msgid "These dates also read day first. Month first was assumed: check the preview."
 msgstr "Estas fechas también se leen con el día primero. Se ha supuesto el mes primero: revisa la vista previa."
 
-#: src/workspace/grid/preset.rs
-msgid "These leave this tab: {charts}. You can add them again from the symbol search."
-msgstr "Salen de esta pestaña: {charts}. Puedes volver a añadirlos desde la búsqueda de símbolos."
+#~ msgid ""
+#~ "These leave this tab: {charts}. You can add them again from the symbol "
+#~ "search."
+#~ msgstr ""
+#~ "Salen de esta pestaña: {charts}. Puedes volver a añadirlos desde la "
+#~ "búsqueda de símbolos."
 
-#: src/workspace/grid/preset.rs
-msgid "Remove {count} chart?"
-msgid_plural "Remove {count} charts?"
-msgstr[0] "¿Quitar {count} gráfico?"
-msgstr[1] "¿Quitar {count} gráficos?"
+#~ msgid "Remove {count} chart?"
+#~ msgid_plural "Remove {count} charts?"
+#~ msgstr[0] "¿Quitar {count} gráfico?"
+#~ msgstr[1] "¿Quitar {count} gráficos?"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Sync symbol"
@@ -24644,3 +24656,280 @@ msgstr "Símbolo ticker"
 #: src/ui/workspace/toolbar.rs
 msgid "New layout"
 msgstr "Nuevo diseño"
+
+#: src/model/alert/mod.rs
+msgid "1 time"
+msgstr "1 vez"
+
+#: src/model/alert/mod.rs
+msgid "2 times"
+msgstr "2 veces"
+
+#: src/model/alert/mod.rs
+msgid "3 times"
+msgstr "3 veces"
+
+#: src/model/alert/mod.rs
+msgid "5 times"
+msgstr "5 veces"
+
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to chart MOEX markets in real time."
+msgstr ""
+"Añade tu token de BCS Trade API en Ajustes para ver los mercados de MOEX en "
+"tiempo real en el gráfico."
+
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to see MOEX quotes in real time."
+msgstr ""
+"Añade tu token de BCS Trade API en Ajustes para ver cotizaciones de MOEX en "
+"tiempo real."
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Add your BCS Trade API token to chart Moscow Exchange futures."
+msgstr ""
+"Añade tu token de BCS Trade API para ver futuros de la Bolsa de Moscú en el "
+"gráfico."
+
+#: src/model/chart/context/mod.rs
+msgid "Auto (fits data to screen)"
+msgstr "Auto (ajusta los datos a la pantalla)"
+
+#: src/service/provider_message.rs
+msgid ""
+"BCS refused your API token. Issue a new one in your BCS account and paste it "
+"in Settings."
+msgstr ""
+"BCS rechazó tu token de API. Genera uno nuevo en tu cuenta de BCS y pégalo "
+"en Ajustes."
+
+#: src/model/watchlist/text.rs
+msgid "BCS tickers are written like SBER or SiZ6."
+msgstr "Los tickers de BCS se escriben como SBER o SiZ6."
+
+#: src/ui/setup/words.rs
+msgid "Chart MOEX markets in real time with your BCS token."
+msgstr "Los mercados de MOEX en tiempo real con tu token de BCS"
+
+#: src/ui/settings/window.rs
+msgid ""
+"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
+"Without a token shares come from MOEX ISS, fifteen minutes late; futures "
+"need a BCS token."
+msgstr ""
+"Acciones de MOEX y futuros FORTS en tiempo real a través de BCS Trade API. "
+"Sin token, las acciones llegan de MOEX ISS con 15 minutos de retraso; los "
+"futuros necesitan un token de BCS."
+
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"Combines RSI, Stochastic, ATR Stop-Loss, and Pro multi-timeframe background, "
+"cloud ranges, and divergence detection."
+msgstr ""
+"Combina RSI, Stochastic y ATR Stop-Loss con las funciones Pro: fondo "
+"multitemporal, rangos de nubes y detección de divergencias."
+
+#: src/ui/setup/words.rs
+msgid "Connect BCS Trade API"
+msgstr "Conectar BCS Trade API"
+
+#: src/ui/surfer/mod.rs
+msgid "Could not remove the license: {error}"
+msgstr "No se pudo quitar la licencia: {error}"
+
+#: src/ui/settings/api_keys.rs
+msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
+msgstr "Crea una cuenta gratuita en broker.ru (BCS Mir Investitsiy)."
+
+#: src/ui/alert/center.rs
+msgid "Crosses a level"
+msgstr "Cruza un nivel"
+
+#: src/model/alert/draft/mod.rs
+msgid "Crossing"
+msgstr "Cruce"
+
+#: src/ui/settings/appearance.rs
+msgid "Icon style"
+msgstr "Estilo de iconos"
+
+#: src/model/chart/context/mod.rs
+msgid "Ignore indicator scale"
+msgstr "Ignorar la escala de los indicadores"
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"In your account, open Profile → Accounts and tariffs → the account → API "
+"tokens and issue a token with the trade-api-read scope."
+msgstr ""
+"En tu cuenta, abre Perfil → Cuentas y tarifas → la cuenta → Tokens de API y "
+"emite un token con el permiso trade-api-read."
+
+#: src/ui/surfer/mod.rs
+msgid "Inactive"
+msgstr "Inactiva"
+
+#: src/ui/surfer/mod.rs
+msgid "License Key"
+msgstr "Clave de licencia"
+
+#: src/ui/surfer/mod.rs
+msgid "License active until {end_date} (User: {nickname})"
+msgstr "Licencia activa hasta el {end_date} (Usuario: {nickname})"
+
+#: src/ui/surfer/mod.rs
+msgid "License of the Surfer PRO indicator"
+msgstr "Licencia del indicador Surfer PRO"
+
+#: src/ui/surfer/mod.rs
+msgid "License removed. Basic RSI mode is active."
+msgstr "Licencia eliminada. El modo RSI básico está activo."
+
+#: src/ui/surfer/mod.rs
+msgid "License verification failed"
+msgstr "La verificación de la licencia falló"
+
+#: src/ui/setup/words.rs
+msgid "MOEX shares and FORTS futures in real time"
+msgstr "Acciones de MOEX y futuros FORTS en tiempo real"
+
+#: src/ui/setup/words.rs
+msgid ""
+"MOEX shares come from BCS in real time once its token is saved. Without one "
+"they come from MOEX ISS, fifteen minutes late; FORTS futures need the token."
+msgstr ""
+"Las acciones de MOEX llegan de BCS en tiempo real en cuanto se guarda el "
+"token. Sin él, llegan de MOEX ISS con 15 minutos de retraso; los futuros "
+"FORTS necesitan el token."
+
+#: src/model/watchlist/text.rs
+msgid "MOEX tickers are written like SBER or IMOEX"
+msgstr "Los tickers de MOEX se escriben como SBER o IMOEX"
+
+#: src/ui/replay/date_sheet.rs
+msgid "Next month"
+msgstr "Mes siguiente"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses a level in either direction."
+msgstr "Avisarme cuando el precio cruce un nivel en cualquier dirección."
+
+#: src/ui/settings/api_keys.rs
+msgid "Open BCS API tokens"
+msgstr "Abrir los tokens de API de BCS"
+
+#: src/ui/settings/api_keys.rs
+msgid "Paste the refresh token here."
+msgstr "Pega aquí el token de refresco."
+
+#: src/ui/alert/editor.rs
+msgid "Play a sound when this alert triggers."
+msgstr "Reproducir un sonido cuando se active esta alerta."
+
+#: src/ui/replay/date_sheet.rs
+msgid "Previous month"
+msgstr "Mes anterior"
+
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"RSI oscillator with Stochastic, ATR Stop-Loss, and Pro Clouds & Divergences."
+msgstr ""
+"Oscilador RSI con Stochastic, ATR Stop-Loss y nubes y divergencias Pro."
+
+#: src/ui/settings/api_keys.rs
+msgid "Real time instead of the fifteen-minute delay"
+msgstr "Tiempo real en lugar de 15 minutos de retraso"
+
+#: src/ui/settings/api_keys.rs
+msgid "Refresh token"
+msgstr "Token de refresco"
+
+#: src/ui/surfer/mod.rs
+msgid "Remove License"
+msgstr "Quitar licencia"
+
+#: src/service/system/sandbox.rs
+msgid ""
+"Run flatpak update if you installed from the csurfer Flatpak remote, or "
+"download the new .flatpak from the release page."
+msgstr ""
+"Ejecuta flatpak update si lo instalaste desde el repositorio Flatpak de "
+"csurfer, o descarga el nuevo .flatpak desde la página de la versión."
+
+#: src/ui/workspace/toolbar.rs
+msgid "Select grid layout"
+msgstr "Elegir la cuadrícula"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS in Settings to chart MOEX markets in real time."
+msgstr "Configura BCS en Ajustes para ver los mercados de MOEX en tiempo real."
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart FORTS futures"
+msgstr "Configura BCS para ver futuros FORTS"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart MOEX markets"
+msgstr "Configura BCS para ver los mercados de MOEX"
+
+#: src/ui/settings/appearance.rs
+msgid "Size and spacing of the left drawing toolbar."
+msgstr "Tamaño y espaciado de la barra de dibujo izquierda."
+
+#: src/ui/alert/editor.rs
+msgid "Sound alert"
+msgstr "Alerta sonora"
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Support this project"
+msgstr "Apoyar este proyecto"
+
+#: src/ui/surfer/mod.rs
+msgid "Surfer PRO"
+msgstr "Surfer PRO"
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Surfer PRO licence"
+msgstr "Licencia de Surfer PRO"
+
+#: src/native_bridge.rs
+msgid "Surfer…"
+msgstr "Surfer…"
+
+#: src/ui/setup/words.rs
+msgid "The public MOEX ISS feed stays the fallback without a token"
+msgstr "Sin token, el feed público de MOEX ISS sigue siendo el respaldo"
+
+#: src/trading/paper/backend.rs
+msgid ""
+"This exchange's sessions are not modelled yet, so paper trading skips it."
+msgstr ""
+"Las sesiones de esta bolsa aún no están modeladas, así que el trading "
+"simulado las omite."
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"With a token, quotes and candles of MOEX shares and FORTS futures come from "
+"BCS in real time, and MOEX ISS is not asked for them. Without a token shares "
+"come from MOEX ISS, fifteen minutes late, and futures are not available. "
+"Indices stay on MOEX ISS. DegenView does not trade or count commissions."
+msgstr ""
+"Con token, las cotizaciones y las velas de las acciones de MOEX y los "
+"futuros FORTS llegan de BCS en tiempo real, y no se consulta MOEX ISS para "
+"ellas. Sin token, las acciones llegan de MOEX ISS con 15 minutos de retraso "
+"y los futuros no están disponibles. Los índices siguen en MOEX ISS. "
+"DegenView no opera ni calcula comisiones."
+
+#: src/model/pine/bundled/mod.rs
+msgid "[s]RSI"
+msgstr "[s]RSI"
+
+#: src/host/mcp/confirmation.rs
+msgid "{symbol} crosses {price}"
+msgstr "{symbol} cruza {price}"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses {price}"
+msgstr "{ticker} cruza {price}"

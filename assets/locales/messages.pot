@@ -217,6 +217,10 @@ msgstr ""
 msgid "1 of {waiting} waiting. Expires in {time}."
 msgstr ""
 
+#: src/model/alert/mod.rs
+msgid "1 time"
+msgstr ""
+
 #: src/service/snapshot/providers/imgbb.rs
 msgid "1 week"
 msgstr ""
@@ -235,6 +239,10 @@ msgstr ""
 
 #: src/ui/settings/data_sources/sheet/mod.rs
 msgid "2  Columns"
+msgstr ""
+
+#: src/model/alert/mod.rs
+msgid "2 times"
 msgstr ""
 
 #: src/pine_studio/preview/history.rs
@@ -262,6 +270,10 @@ msgstr ""
 msgid "3  Symbols"
 msgstr ""
 
+#: src/model/alert/mod.rs
+msgid "3 times"
+msgstr ""
+
 #: src/model/portfolio/statistics.rs
 #: src/service/snapshot/providers/imgbb.rs
 msgid "30 days"
@@ -274,6 +286,10 @@ msgstr ""
 #: src/ui/market_flow/flow.rs
 #: src/ui/market_flow/mod.rs
 msgid "5 minutes"
+msgstr ""
+
+#: src/model/alert/mod.rs
+msgid "5 times"
 msgstr ""
 
 #: src/pine_studio/preview/history.rs
@@ -842,6 +858,7 @@ msgstr ""
 #: src/ui/alert/center.rs
 #: src/ui/alert/script_list.rs
 #: src/ui/settings/provider_card.rs
+#: src/ui/surfer/mod.rs
 msgid "Active"
 msgstr ""
 
@@ -1203,6 +1220,20 @@ msgstr ""
 msgid "Add your Alpaca API key in Settings to see stock quotes"
 msgstr ""
 
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to chart MOEX markets in real time."
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to see MOEX quotes in real time."
+msgstr ""
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Add your BCS Trade API token to chart Moscow Exchange futures."
+msgstr ""
+
 #: src/service/snapshot/providers/imgbb.rs
 msgid "Add your ImgBB API key in Settings ▸ Snapshots to share."
 msgstr ""
@@ -1472,6 +1503,7 @@ msgid "All sources"
 msgstr ""
 
 #: src/ui/drawing/properties/visibility.rs
+#: src/ui/workspace/toolbar.rs
 msgid "All timeframes"
 msgstr ""
 
@@ -2255,6 +2287,10 @@ msgstr ""
 msgid "Auto"
 msgstr ""
 
+#: src/model/chart/context/mod.rs
+msgid "Auto (fits data to screen)"
+msgstr ""
+
 #: src/ui/replay/bar.rs
 msgid "Auto · {interval}"
 msgstr ""
@@ -2352,6 +2388,16 @@ msgstr ""
 
 #: src/ui/chart/card/values_tooltip.rs
 msgid "BB upper"
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid ""
+"BCS refused your API token. Issue a new one in your BCS account and paste it "
+"in Settings."
+msgstr ""
+
+#: src/model/watchlist/text.rs
+msgid "BCS tickers are written like SBER or SiZ6."
 msgstr ""
 
 #: src/ui/broker/chart_trading.rs
@@ -3530,16 +3576,23 @@ msgstr ""
 msgid "Chart"
 msgstr ""
 
+#: src/ui/setup/words.rs
+msgid "Chart MOEX markets in real time with your BCS token."
+msgstr ""
+
+#: src/ui/settings/window.rs
+msgid ""
+"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
+"Without a token shares come from MOEX ISS, fifteen minutes late; futures need "
+"a BCS token."
+msgstr ""
+
 #: src/ui/chart/settings/canvas.rs
 msgid "Chart basic styles"
 msgstr ""
 
 #: src/ui/chart/symbol_picker/predictions/rows.rs
 msgid "Chart every choice together"
-msgstr ""
-
-#: src/ui/workspace/toolbar.rs
-msgid "Chart grid"
 msgstr ""
 
 #: src/ui/alert/script_list.rs
@@ -4320,6 +4373,12 @@ msgstr ""
 msgid "Columns to import. The first is what a chart shows."
 msgstr ""
 
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"Combines RSI, Stochastic, ATR Stop-Loss, and Pro multi-timeframe background, "
+"cloud ranges, and divergence detection."
+msgstr ""
+
 #: src/model/drawings/style.rs
 msgid "Comet"
 msgstr ""
@@ -4350,6 +4409,7 @@ msgid "Community scripts"
 msgstr ""
 
 #: src/model/editor_theme/typography.rs
+#: src/model/tool_rail.rs
 #: src/ui/drawing/layer/menu.rs
 msgid "Compact"
 msgstr ""
@@ -4498,6 +4558,10 @@ msgstr ""
 
 #: src/ui/settings/window.rs
 msgid "Connect Alpaca to chart US stocks and ETFs in DegenView."
+msgstr ""
+
+#: src/ui/setup/words.rs
+msgid "Connect BCS Trade API"
 msgstr ""
 
 #: src/ui/settings/window.rs
@@ -4967,6 +5031,10 @@ msgstr ""
 msgid "Could not remove the keys: {error}"
 msgstr ""
 
+#: src/ui/surfer/mod.rs
+msgid "Could not remove the license: {error}"
+msgstr ""
+
 #: src/platform.rs
 msgid ""
 "Could not replace the Keychain key, so nothing was changed ({error}). Delete "
@@ -5039,6 +5107,7 @@ msgid "Could not save your themes: {error}"
 msgstr ""
 
 #: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Could not save: {error}"
 msgstr ""
 
@@ -5227,6 +5296,10 @@ msgid "Create a free Alpaca account."
 msgstr ""
 
 #: src/ui/settings/api_keys.rs
+msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
+msgstr ""
+
+#: src/ui/settings/api_keys.rs
 msgid "Create a free account at tiingo.com."
 msgstr ""
 
@@ -5347,6 +5420,10 @@ msgid "Crossed below"
 msgstr ""
 
 #: src/ui/alert/center.rs
+msgid "Crosses a level"
+msgstr ""
+
+#: src/ui/alert/center.rs
 msgid "Crosses above"
 msgstr ""
 
@@ -5357,6 +5434,10 @@ msgstr ""
 #: src/model/drawings/tool.rs
 #: src/ui/chart/settings/canvas.rs
 msgid "Crosshair"
+msgstr ""
+
+#: src/model/alert/draft/mod.rs
+msgid "Crossing"
 msgstr ""
 
 #: src/model/drawings/tool.rs
@@ -5716,6 +5797,7 @@ msgid "Decrease"
 msgstr ""
 
 #: src/model/editor_theme/typography.rs
+#: src/model/tool_rail.rs
 msgid "Default"
 msgstr ""
 
@@ -5769,10 +5851,6 @@ msgstr ""
 
 #: src/ui/snapshot_studio/window/toolbar.rs
 msgid "DegenView mark"
-msgstr ""
-
-#: src/native_bridge.rs
-msgid "DegenView on GitHub"
 msgstr ""
 
 #: src/ui/setup/words.rs
@@ -9116,6 +9194,10 @@ msgid ""
 "bearish, inside is indecision. The lagging span is not drawn."
 msgstr ""
 
+#: src/ui/settings/appearance.rs
+msgid "Icon style"
+msgstr ""
+
 #: src/ui/settings/window.rs
 msgid ""
 "If the background item is disabled or unavailable, alerts keep evaluating "
@@ -9124,6 +9206,10 @@ msgstr ""
 
 #: src/ui/settings/window.rs
 msgid "If the mouse feels sticky inside DegenView, try turning VSync off."
+msgstr ""
+
+#: src/model/chart/context/mod.rs
+msgid "Ignore indicator scale"
 msgstr ""
 
 #: src/model/drawings/tool.rs
@@ -9324,8 +9410,18 @@ msgstr ""
 msgid "In use"
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid ""
+"In your account, open Profile → Accounts and tariffs → the account → API"
+" tokens and issue a token with the trade-api-read scope."
+msgstr ""
+
 #: src/ui/settings/window.rs
 msgid "In-App Banners"
+msgstr ""
+
+#: src/ui/surfer/mod.rs
+msgid "Inactive"
 msgstr ""
 
 #: src/ui/snapshot_studio/window/tests.rs
@@ -9432,6 +9528,7 @@ msgstr ""
 msgid "Indicators: this chart takes none"
 msgstr ""
 
+#: src/ui/chart/symbol_picker/mod.rs
 #: src/ui/chart/symbol_picker/search.rs
 msgid "Indices"
 msgstr ""
@@ -10212,6 +10309,26 @@ msgstr ""
 msgid "License"
 msgstr ""
 
+#: src/ui/surfer/mod.rs
+msgid "License Key"
+msgstr ""
+
+#: src/ui/surfer/mod.rs
+msgid "License active until {end_date} (User: {nickname})"
+msgstr ""
+
+#: src/ui/surfer/mod.rs
+msgid "License of the Surfer PRO indicator"
+msgstr ""
+
+#: src/ui/surfer/mod.rs
+msgid "License removed. Basic RSI mode is active."
+msgstr ""
+
+#: src/ui/surfer/mod.rs
+msgid "License verification failed"
+msgstr ""
+
 #: src/ui/theme/mod.rs
 msgid "Light"
 msgstr ""
@@ -10844,6 +10961,20 @@ msgstr ""
 msgid ""
 "MCP credentials cannot be protected against edits to the database on this "
 "computer ({error})"
+msgstr ""
+
+#: src/ui/setup/words.rs
+msgid "MOEX shares and FORTS futures in real time"
+msgstr ""
+
+#: src/ui/setup/words.rs
+msgid ""
+"MOEX shares come from BCS in real time once its token is saved. Without one "
+"they come from MOEX ISS, fifteen minutes late; FORTS futures need the token."
+msgstr ""
+
+#: src/model/watchlist/text.rs
+msgid "MOEX tickers are written like SBER or IMOEX"
 msgstr ""
 
 #: src/ui/settings/mcp/security.rs
@@ -11828,6 +11959,10 @@ msgstr ""
 msgid "Next match"
 msgstr ""
 
+#: src/ui/replay/date_sheet.rs
+msgid "Next month"
+msgstr ""
+
 #: src/ui/mcp/activity.rs
 msgid "Next page (Page Down)"
 msgstr ""
@@ -12793,6 +12928,10 @@ msgid "Notify me when the price climbs by a percentage from now."
 msgstr ""
 
 #: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses a level in either direction."
+msgstr ""
+
+#: src/model/alert/draft/mod.rs
 msgid "Notify me when the price crosses above a level."
 msgstr ""
 
@@ -13156,6 +13295,10 @@ msgstr ""
 
 #: src/ui/chart/symbol_picker/detail/mod.rs
 msgid "Open 24/7"
+msgstr ""
+
+#: src/ui/settings/api_keys.rs
+msgid "Open BCS API tokens"
 msgstr ""
 
 #: src/ui/watchlist/sidebar/modals.rs
@@ -13746,6 +13889,10 @@ msgstr ""
 msgid "Paste the link of another post on X."
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid "Paste the refresh token here."
+msgstr ""
+
 #: src/workspace/chart/context/mod.rs
 msgid "Pasted {count} drawing."
 msgid_plural "Pasted {count} drawings."
@@ -14096,6 +14243,10 @@ msgstr ""
 msgid "Play a sound when a paper order is filled."
 msgstr ""
 
+#: src/ui/alert/editor.rs
+msgid "Play a sound when this alert triggers."
+msgstr ""
+
 #: src/ui/settings/window.rs
 msgid "Play an alert sound when a notification is delivered."
 msgstr ""
@@ -14405,6 +14556,10 @@ msgstr ""
 
 #: src/pine_studio/editor/find.rs
 msgid "Previous match"
+msgstr ""
+
+#: src/ui/replay/date_sheet.rs
+msgid "Previous month"
 msgstr ""
 
 #: src/ui/mcp/activity.rs
@@ -14802,6 +14957,11 @@ msgstr ""
 msgid "RSI"
 msgstr ""
 
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"RSI oscillator with Stochastic, ATR Stop-Loss, and Pro Clouds & Divergences."
+msgstr ""
+
 #: src/model/drawings/style.rs
 msgid "Radiation"
 msgstr ""
@@ -14986,6 +15146,10 @@ msgstr ""
 msgid "Real orders on your {broker} account."
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid "Real time instead of the fifteen-minute delay"
+msgstr ""
+
 #: src/ui/paper/tables.rs
 #: src/ui/portfolio/statistics/hero.rs
 msgid "Realized"
@@ -15098,6 +15262,10 @@ msgstr ""
 msgid "Reflect the pattern vertically."
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid "Refresh token"
+msgstr ""
+
 #: src/ui/settings/data_sources/detail.rs
 msgid "Refused requests"
 msgstr ""
@@ -15188,7 +15356,6 @@ msgstr ""
 #: src/ui/chart/settings/overlay_popover.rs
 #: src/ui/settings/data_sources/mod.rs
 #: src/workspace/chart/collection.rs
-#: src/workspace/grid/preset.rs
 msgid "Remove"
 msgstr ""
 
@@ -15228,6 +15395,10 @@ msgstr ""
 
 #: src/ui/settings/api_keys.rs
 msgid "Remove Keys"
+msgstr ""
+
+#: src/ui/surfer/mod.rs
+msgid "Remove License"
 msgstr ""
 
 #: src/pine_studio/debug/panel/lists.rs
@@ -15374,12 +15545,6 @@ msgstr ""
 #: src/workspace/chart/collection.rs
 msgid "Remove {chart}?"
 msgstr ""
-
-#: src/workspace/grid/preset.rs
-msgid "Remove {count} chart?"
-msgid_plural "Remove {count} charts?"
-msgstr[0] ""
-msgstr[1] ""
 
 #: src/model/chart/context/mod.rs
 msgid "Remove {count} drawing"
@@ -16157,8 +16322,8 @@ msgstr ""
 
 #: src/service/system/sandbox.rs
 msgid ""
-"Run flatpak update if you installed from the DegenView repository, or download"
-" the new .flatpak from the release page."
+"Run flatpak update if you installed from the csurfer Flatpak remote, or "
+"download the new .flatpak from the release page."
 msgstr ""
 
 #: src/ui/drawing/properties/forecast_pages.rs
@@ -16245,6 +16410,7 @@ msgstr ""
 msgid "Same name"
 msgstr ""
 
+#: src/ui/drawing/properties/tests.rs
 #: src/ui/kit/color_picker/inline.rs
 #: src/ui/kit/color_picker/mod.rs
 msgid "Saturation and brightness"
@@ -16818,6 +16984,10 @@ msgstr ""
 msgid "Select bar on chart"
 msgstr ""
 
+#: src/ui/workspace/toolbar.rs
+msgid "Select grid layout"
+msgstr ""
+
 #: src/ui/tradingview/choose/cards.rs
 msgid "Select none"
 msgstr ""
@@ -17095,6 +17265,18 @@ msgstr ""
 
 #: src/ui/chart/symbol_picker/notice.rs
 msgid "Set up Alpaca to open a stock"
+msgstr ""
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS in Settings to chart MOEX markets in real time."
+msgstr ""
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart FORTS futures"
+msgstr ""
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart MOEX markets"
 msgstr ""
 
 #: src/ui/chart/symbol_picker/notice.rs
@@ -17584,6 +17766,10 @@ msgstr ""
 msgid "Size"
 msgstr ""
 
+#: src/ui/settings/appearance.rs
+msgid "Size and spacing of the left drawing toolbar."
+msgstr ""
+
 #: src/ui/snapshot_studio/window/toolbar.rs
 msgid "Size applies to the Styled look"
 msgstr ""
@@ -17713,6 +17899,10 @@ msgstr ""
 
 #: src/ui/settings/window.rs
 msgid "Sound"
+msgstr ""
+
+#: src/ui/alert/editor.rs
+msgid "Sound alert"
 msgstr ""
 
 #: src/ui/chart/settings/style.rs
@@ -18276,7 +18466,19 @@ msgid "Support DegenView"
 msgstr ""
 
 #: src/ui/window/tab_bar/mod.rs
-msgid "Support this project by buying me a coffee"
+msgid "Support this project"
+msgstr ""
+
+#: src/ui/surfer/mod.rs
+msgid "Surfer PRO"
+msgstr ""
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Surfer PRO licence"
+msgstr ""
+
+#: src/native_bridge.rs
+msgid "Surfer…"
 msgstr ""
 
 #: src/model/alert/mod.rs
@@ -18551,6 +18753,7 @@ msgstr ""
 
 #: src/ui/settings/ai.rs
 #: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "Test Connection"
 msgstr ""
 
@@ -19105,6 +19308,7 @@ msgstr ""
 
 #: src/ui/settings/ai.rs
 #: src/ui/settings/api_keys.rs
+#: src/ui/surfer/mod.rs
 msgid "The connection test stopped unexpectedly."
 msgstr ""
 
@@ -19645,8 +19849,13 @@ msgstr ""
 msgid "The provider doesn't know this market"
 msgstr ""
 
+#: src/mcp/market/mod.rs
 #: src/service/watchlist_quotes/engine.rs
 msgid "The provider returned no quote"
+msgstr ""
+
+#: src/ui/setup/words.rs
+msgid "The public MOEX ISS feed stays the fallback without a token"
 msgstr ""
 
 #: src/host/custom/mod.rs
@@ -20102,11 +20311,6 @@ msgid ""
 "These dates also read day first. Month first was assumed: check the preview."
 msgstr ""
 
-#: src/workspace/grid/preset.rs
-msgid ""
-"These leave this tab: {charts}. You can add them again from the symbol search."
-msgstr ""
-
 #: src/ui/settings/sync.rs
 msgid ""
 "These would have left a portfolio with more sold than bought, so they wait "
@@ -20277,6 +20481,11 @@ msgstr ""
 
 #: src/host/custom/mod.rs
 msgid "This does not look like a CSV, JSON, JSON Lines or Parquet file: {error}"
+msgstr ""
+
+#: src/trading/paper/backend.rs
+msgid ""
+"This exchange's sessions are not modelled yet, so paper trading skips it."
 msgstr ""
 
 #: src/service/tradingview/mod.rs
@@ -21236,10 +21445,6 @@ msgstr ""
 msgid "US Dollar"
 msgstr ""
 
-#: src/ui/chart/symbol_picker/mod.rs
-msgid "US indices"
-msgstr ""
-
 #: src/model/session_stats/mod.rs
 msgid "US regular hours"
 msgstr ""
@@ -21875,10 +22080,6 @@ msgstr ""
 msgid "View only"
 msgstr ""
 
-#: src/ui/window/tab_bar/mod.rs
-msgid "View project on GitHub"
-msgstr ""
-
 #: src/ui/portfolio/sheets.rs
 msgid "Viewing"
 msgstr ""
@@ -21888,6 +22089,7 @@ msgid "Violet"
 msgstr ""
 
 #: src/ui/drawing/properties/mod.rs
+#: src/ui/drawing/properties/tests.rs
 msgid "Visibility"
 msgstr ""
 
@@ -22434,6 +22636,14 @@ msgstr ""
 msgid "Win rate"
 msgstr ""
 
+#: src/ui/settings/api_keys.rs
+msgid ""
+"With a token, quotes and candles of MOEX shares and FORTS futures come from "
+"BCS in real time, and MOEX ISS is not asked for them. Without a token shares "
+"come from MOEX ISS, fifteen minutes late, and futures are not available. "
+"Indices stay on MOEX ISS. DegenView does not trade or count commissions."
+msgstr ""
+
 #: src/ui/settings/network/dns.rs
 msgid ""
 "With an address in place of a name, such as https://192.0.2.1/dns-query, your "
@@ -22782,6 +22992,10 @@ msgstr ""
 
 #: src/ui/workspace/link_charts.rs
 msgid "Zooming one chart adjusts the others."
+msgstr ""
+
+#: src/model/pine/bundled/mod.rs
+msgid "[s]RSI"
 msgstr ""
 
 #: src/ui/settings/mcp/security.rs
@@ -25283,6 +25497,10 @@ msgid "{symbol} crosses below {price}"
 msgstr ""
 
 #: src/host/mcp/confirmation.rs
+msgid "{symbol} crosses {price}"
+msgstr ""
+
+#: src/host/mcp/confirmation.rs
 msgid "{symbol} falls by {price}"
 msgstr ""
 
@@ -25340,6 +25558,10 @@ msgstr ""
 
 #: src/model/alert/draft/mod.rs
 msgid "{ticker} crosses below {price}"
+msgstr ""
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses {price}"
 msgstr ""
 
 #: src/model/alert/draft/mod.rs
