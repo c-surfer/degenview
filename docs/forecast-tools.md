@@ -47,7 +47,7 @@ first two, a click for each more; Backspace takes the last back, Esc or a right-
 | Anchored VWAP | one click (**doc**) | the VWAP from that bar to the latest, with bands | `#1E88E5` 1 px, source HLC3, bands at 1, 2 and 3 deviations (only the first on, **inferred**) |
 | Fixed range volume profile | 2 (**doc**) | a histogram of volume by price over the bars between them | 24 rows, Up/Down, value area 70 %, 70 % wide from the left edge |
 | Anchored volume profile | one click (**doc**) | the same from that bar to the latest | as above |
-| Price range | 2 (**doc**) | a box between two prices with an arrow and a label | `#2962FF` 2 px, background 60 % transparent |
+| Price range | 2 (**doc**) | two price lines with an arrow and a label, no sides | `#2962FF` 2 px, background 60 % transparent |
 | Date range | 2 | a box between two times over the plot's height | as above |
 | Date and price range | 2 | a rectangle between the anchors with both arrows | as above |
 
@@ -171,8 +171,8 @@ Price range, Date range and Date and price range read two anchors. The label pri
   between the anchors, which is not the bars (a market that is shut at weekends has no bars there).
 - **Volume** is the volume of those bars, only when the market has any.
 
-A price range is a box over the width of the drag, a date range a box over the plot's full height, and a
-date and price range the rectangle between the anchors. The label hangs beyond the box on the side the
+A price range is two price lines over the width of the drag, a date range a box over the plot's full
+height, and a date and price range the rectangle between the anchors. The label hangs beyond the box on the side the
 price went (a date range's sits in the middle); a note of the user's sits above it.
 
 ## Anchored VWAP

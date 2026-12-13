@@ -768,7 +768,16 @@ fn measurement(
         rect.right_bottom(),
         rect.left_bottom(),
     ];
-    screen.outlines.push(polygon.clone());
+    if kind == MeasureKind::Price {
+        // A price range is two horizontal lines and no box: the vertical sides would join them
+        // into a rectangle the user did not ask for.
+        screen.lines.push(vec![rect.left_top(), rect.right_top()]);
+        screen
+            .lines
+            .push(vec![rect.left_bottom(), rect.right_bottom()]);
+    } else {
+        screen.outlines.push(polygon.clone());
+    }
     screen.fill = polygon;
 
     // The arrows: one across the price move, one along the time.

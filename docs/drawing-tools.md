@@ -20,6 +20,10 @@ Fibonacci and Gann tools (retracement, extension, channel, time zone, speed resi
 time, circles, spiral, speed resistance arcs, wedge, Pitchfan; Gann box, square fixed, square and fan) are
 in a sixth, the Fibonacci and Gann tile, documented in [Fibonacci and Gann tools](fibonacci-gann-tools.md).
 
+A **Price range** is painted as its two horizontal price lines, the arrow between them, its label and
+the handles at its two anchors; the vertical sides that would close it into a box are not drawn, and
+the handles still resize it (`ui::drawing::layer::forecast_shapes::measurement`).
+
 TradingView's own documentation and its Charting Library defaults are the reference. What they
 state is marked **doc** or **lib**; what they do not state, and was chosen here, is marked
 **inferred**. Nothing was compared pixel for pixel against TradingView (no access), so the visual

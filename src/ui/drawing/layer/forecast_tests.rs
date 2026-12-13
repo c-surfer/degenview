@@ -777,14 +777,16 @@ fn a_sector_takes_the_short_way_round() {
 // MARK: Measurers
 
 #[test]
-fn a_price_range_is_a_box_between_two_prices_with_an_arrow_and_its_numbers() {
+fn a_price_range_is_two_price_lines_with_an_arrow_and_its_numbers() {
     let screen = built(Tool::PriceRange, &[at(2, 100.0), at(5, 112.0)]);
-    // From (250, 200) to (550, 80): the box over the drag's width.
-    assert_eq!(screen.outlines.len(), 1);
-    assert!(near(screen.outlines[0][0], pos2(250.0, 80.0)));
-    assert!(near(screen.outlines[0][2], pos2(550.0, 200.0)));
-    // An arrow from the first price to the second down the middle.
-    assert!(near(screen.lines[0][0], pos2(400.0, 200.0)));
+    // From (250, 200) to (550, 80): the two lines over the drag's width, and the arrow between
+    // them down the middle.
+    assert_eq!(screen.lines.len(), 3, "two lines and the arrow");
+    assert!(near(screen.lines[0][0], pos2(250.0, 80.0)));
+    assert!(near(screen.lines[0][1], pos2(550.0, 80.0)));
+    assert!(near(screen.lines[1][0], pos2(250.0, 200.0)));
+    assert!(near(screen.lines[1][1], pos2(550.0, 200.0)));
+    assert!(near(screen.lines[2][0], pos2(400.0, 200.0)));
     assert_eq!(screen.solids.len(), 1);
     // +12 on 100: 12 %, and 1,200 steps of a cent.
     assert_eq!(texts(&screen), ["+12.00 (+12.00%) +1,200"]);
@@ -795,6 +797,31 @@ fn a_price_range_is_a_box_between_two_prices_with_an_arrow_and_its_numbers() {
         screen.labels[0].look,
         LabelLook::Plate { fill, .. } if fill == DrawingStyle::default().measure.label
     ));
+}
+
+#[test]
+fn a_price_range_draws_no_vertical_side_between_its_lines() {
+    let screen = built(Tool::PriceRange, &[at(2, 100.0), at(5, 112.0)]);
+    assert!(screen.outlines.is_empty(), "no closed box");
+    // Nothing joins (250, 80)-(250, 200) or (550, 80)-(550, 200): only the lines and the arrow
+    // are drawn.
+    let pairs: Vec<[Pos2; 2]> = screen
+        .lines
+        .iter()
+        .chain(&screen.outlines)
+        .flat_map(|path| path.windows(2).map(|pair| [pair[0], pair[1]]))
+        .collect();
+    for x in [250.0, 550.0] {
+        let side = |from: Pos2, to: Pos2| near(from, pos2(x, 80.0)) && near(to, pos2(x, 200.0));
+        assert!(
+            !pairs
+                .iter()
+                .any(|[from, to]| side(*from, *to) || side(*to, *from)),
+            "no side at x = {x}"
+        );
+    }
+    // Both anchors keep their handles, which are how the range is resized.
+    assert_eq!(screen.handles.len(), 2);
 }
 
 #[test]
