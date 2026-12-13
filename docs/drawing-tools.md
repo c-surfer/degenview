@@ -411,10 +411,13 @@ close of the nearest bar; Weak only within 20 px. Holding ⌘/Ctrl **boosts** th
 as long as the key is held and puts the chart's setting back when it is let go (⌘ on macOS): the
 magnet is a deliberate setting, so the key raises it rather than turning it over. That holds on
 placement, on a drawing placed by dragging from its first press, and on the handles of a reshape
-(**doc**). Shift is the other momentary key, and it is the way to place without the magnet at all,
-while a freehand stroke never snaps. The magnet acts on placement and on handle drags, never on
-freehand samples or on moving a whole drawing, and it reads the constructed bars the chart draws
-(Renko bricks…) cut at the replay cursor, so it cannot reach a bar replay has not shown.
+(**doc**). The boost is live the moment the tool is armed: with a tool in hand and no point placed
+yet, the crosshair itself sits on the bar's price the first click will take, so the key shows its
+magnet before that click and letting it go puts the crosshair back without one. Shift is the other
+momentary key, and it is the way to place without the magnet at all, while a freehand stroke never
+snaps. The magnet acts on placement and on handle drags, never on freehand samples or on moving a
+whole drawing, and it reads the constructed bars the chart draws (Renko bricks…) cut at the replay
+cursor, so it cannot reach a bar replay has not shown.
 
 Keep drawing (off by default, as TradingView's "Stay in drawing mode" is) stays on the tool after
 a drawing; off returns to the crosshair. Magnet, keep drawing and the grouped tile's tool persist.

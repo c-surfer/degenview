@@ -655,6 +655,9 @@ pub(in crate::ui) struct DrawingLayer {
     textures: draw::Textures,
     /// Where the pointer was on the plot last frame, for the picture waiting to be placed.
     pointer: Option<Pos2>,
+    /// Where the pointer would place its next anchor while a tool is armed and nothing is placed
+    /// yet: the first click's anchor, so the crosshair shows the magnet before the click.
+    landing: Option<Anchor>,
     /// Drawings asked to be duplicated from outside the chart.
     pending_clone: Option<Vec<u64>>,
     /// The right-click menu, while it is open.
@@ -829,6 +832,14 @@ impl DrawingLayer {
     /// Forgets the hovered drawing (input is bypassed this frame).
     pub(in crate::ui) fn clear_hover(&mut self) {
         self.hover = None;
+        self.landing = None;
+    }
+
+    /// Where the pointer would place its next anchor this frame, while a tool is armed and no
+    /// point is down: the anchor the first click lands on, magnet and boost key included. The
+    /// chart's crosshair reads it, so the magnet is seen on the pointer before that click.
+    pub(in crate::ui) fn landing(&self) -> Option<Anchor> {
+        self.landing
     }
 
     /// Drops everything in progress on the drawings shown, committing nothing: the gesture, an
@@ -988,6 +999,7 @@ impl DrawingLayer {
         });
 
         self.pointer = pointer.filter(|point| plot.contains(*point));
+        self.landing = None;
         // A gesture must not outlive the conditions it began under: the card going unseen
         // (another tab), the window losing focus, or the tool being switched.
         let frame_nr = ui.ctx().cumulative_frame_nr();
@@ -1118,6 +1130,16 @@ impl DrawingLayer {
             let first = baseline(&draft.placed, proj);
             let point = constrained(draft.tool, first, point, modifiers.shift, proj);
             draft.rubber = Self::anchor_for(draft.tool, point, modifiers, frame, proj);
+        }
+
+        // With a tool in hand and nothing placed yet, the pointer's next point is known now: the
+        // crosshair follows it, so the magnet (and Ctrl/⌘'s boost) is seen on the pointer itself
+        // before the first click lands, as it is on the rubber after it.
+        if self.gesture.is_none()
+            && frame.tool != Tool::Cursor
+            && let Some(point) = pointer.filter(|point| plot.contains(*point))
+        {
+            self.landing = Some(Self::anchor_for(frame.tool, point, modifiers, frame, proj));
         }
 
         self.set_cursor(ui, pointer.filter(|_| response.hovered()), frame, plot);

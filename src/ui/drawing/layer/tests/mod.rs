@@ -1933,6 +1933,83 @@ fn letting_go_of_the_boost_key_returns_to_the_setting() {
     );
 }
 
+/// The boost is live on the pointer itself: with a tool in hand and nothing placed yet, the anchor
+/// the first click will take is already the bar's price, and it is the one the crosshair follows.
+#[test]
+fn a_hover_with_the_boost_key_already_stands_on_the_bar_price() {
+    let mut rig = Rig::with_tool(Tool::Arrow);
+    rig.magnet = MagnetMode::Off;
+    rig.modifiers = Modifiers::COMMAND;
+    // Between the open and the close of the third bar, well outside the weak magnet's 20 px.
+    let hover = pos2(255.0, rig.scale.y(97.5));
+    rig.move_to(hover);
+    let landing = rig.layer.landing().expect("the pointer's landing");
+    assert_eq!((landing.time_ms, landing.price), (120_000, 100.0));
+
+    // The first click takes that very anchor, so the pointer did not move between them.
+    rig.click(hover);
+    let Some(Gesture::Draft(draft)) = &rig.layer.gesture else {
+        panic!("the arrow waits for its second point");
+    };
+    assert_eq!(
+        (draft.placed[0].time_ms, draft.placed[0].price),
+        (120_000, 100.0)
+    );
+}
+
+#[test]
+fn a_hover_without_the_boost_key_stays_where_the_pointer_is() {
+    let mut rig = Rig::with_tool(Tool::Arrow);
+    rig.magnet = MagnetMode::Off;
+    let hover = pos2(255.0, rig.scale.y(97.5));
+    rig.move_to(hover);
+    let landing = rig.layer.landing().expect("the pointer's landing");
+    assert_eq!(landing.time_ms, 120_000, "the column's bar");
+    assert!(
+        (landing.price - rig.scale.price(hover.y)).abs() < 1e-6,
+        "{landing:?}"
+    );
+
+    // Holding the key raises it on the next frame and letting it go puts it back: no click, and
+    // the pointer does not even move.
+    rig.modifiers = Modifiers::COMMAND;
+    rig.frame(Vec::new());
+    assert_eq!(rig.layer.landing().expect("a landing").price, 100.0);
+    rig.modifiers = Modifiers::NONE;
+    rig.frame(Vec::new());
+    assert!(
+        (rig.layer.landing().expect("a landing").price - rig.scale.price(hover.y)).abs() < 1e-6,
+        "released: the setting's own magnet, off here"
+    );
+
+    // The Cursor's own Command gestures (multi-select, a copied drag) are no placement at all.
+    let mut cursor = Rig::new();
+    cursor.modifiers = Modifiers::COMMAND;
+    cursor.move_to(hover);
+    assert!(cursor.layer.landing().is_none());
+}
+
+#[test]
+fn shift_suppresses_the_boost_key_on_a_hover() {
+    let mut rig = Rig::with_tool(Tool::Arrow);
+    rig.magnet = MagnetMode::Off;
+    rig.modifiers = Modifiers::COMMAND | Modifiers::SHIFT;
+    let hover = pos2(255.0, rig.scale.y(97.5));
+    rig.move_to(hover);
+    assert!(
+        (rig.layer.landing().expect("a landing").price - rig.scale.price(hover.y)).abs() < 1e-6,
+        "Shift places without the magnet"
+    );
+
+    // A freehand stroke never snaps, the key or not.
+    let mut brush = Rig::with_tool(Tool::Brush);
+    brush.modifiers = Modifiers::COMMAND;
+    brush.move_to(hover);
+    assert!(
+        (brush.layer.landing().expect("a landing").price - brush.scale.price(hover.y)).abs() < 1e-6
+    );
+}
+
 #[test]
 fn a_brush_stroke_keeps_a_sample_per_bar_and_price_and_curves_them() {
     let mut rig = Rig::with_tool(Tool::Brush);

@@ -448,6 +448,10 @@ impl ChartCard {
 /// price plot and the script panes under it share the time axis, so either gives a column; each
 /// gives a level on its own scale. The time shared is the period of the bar under the pointer.
 /// `time` is the chart's time scale, given only when its slots are time (see [`ChartCard::takes_part_in_sync`]): the other charts find the pointer's column by it.
+///
+/// `landing` is where a tool in hand would place its next point, magnet and boost key included:
+/// the crosshair's level follows it, so the magnet is seen on the pointer before the first click
+/// (and returns to the setting as soon as the key is let go, without a click in between).
 pub(super) fn report_hover(
     pointer: &mut ChartPointer,
     response: &Response,
@@ -455,6 +459,7 @@ pub(super) fn report_hover(
     view: &View,
     projection: &Projection,
     time: Option<TimeAxis>,
+    landing: Option<Anchor>,
 ) {
     let Some(position) = response.hover_pos() else {
         return;
@@ -477,7 +482,10 @@ pub(super) fn report_hover(
         axis.bar_period(slots.at(column))
     });
     if on_plot {
-        pointer.hover_level = Some(HoverLevel::Price(view.scale.price(position.y)));
+        // A tool in hand knows where its point goes: the crosshair's line and its price tag sit
+        // where the click will land, not where the hand is.
+        let price = landing.map_or_else(|| view.scale.price(position.y), |anchor| anchor.price);
+        pointer.hover_level = Some(HoverLevel::Price(price));
         pointer.hover_anchor = Some(projection.bar_anchor(position, MagnetMode::Off).0);
     } else if let Some((pane, (id, pine))) = on_pane {
         let shown = &layout.bars[view.start..view.end];
@@ -797,7 +805,23 @@ impl ChartCard {
         let time = self
             .takes_part_in_sync(source)
             .then(|| self.sync_axis((symbol, source), bars));
-        body::report_hover(&mut pointer, &response, &layout, &view, &projection, time);
+        // Where the tool in hand would place its next point this frame, magnet and boost key
+        // included: the crosshair follows it (see `report_hover`). The layer clears it on every
+        // update, and with the hover when the input is bypassed, so it is never a stale frame's.
+        let landing = if layout.main_visible {
+            self.layer.landing()
+        } else {
+            None
+        };
+        body::report_hover(
+            &mut pointer,
+            &response,
+            &layout,
+            &view,
+            &projection,
+            time,
+            landing,
+        );
 
         pointer.clicked = response.clicked() && !self.marker_claims_drag();
         pointer
