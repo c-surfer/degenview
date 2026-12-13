@@ -92,8 +92,20 @@ jobs:
           RUN_TAG: ${{ github.event.workflow_run.head_branch }}
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           RUN_EVENT: ${{ github.event.workflow_run.event }}
+          GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
+          GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+
+          # Publishing needs the key that signs the repository, and the key exists only in this
+          # repository's secrets. Until it is set up, a release has no remote to land in: the
+          # `.flatpak` asset on the release page is the whole channel. Say so once and stop,
+          # rather than failing a run for every release the fork makes in the meantime.
+          if [ -z "$GPG_KEY_ID" ] || [ -z "$GPG_PRIVATE_KEY" ]; then
+            echo "::notice::No Flatpak signing key in this repository (FLATPAK_GPG_KEY_ID / FLATPAK_GPG_PRIVATE_KEY); the release is published without an OSTree repository. See docs/fork-flatpak-remote.md."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           # A fork release tag is `v<semver>+ru`, the shape docs/fork-releases.md asks for, or the
           # older `v<semver>-ru` this fork used before. Nothing else is ours: upstream tags
