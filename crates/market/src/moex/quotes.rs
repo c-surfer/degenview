@@ -314,6 +314,8 @@ fn quote_of(row: &Row) -> Option<SourceQuote> {
         trade_time_unknown: timestamp_ms.is_none(),
         extended: None,
         market_closed: false,
+        // ISS lists markets, never a series the user keeps: no leg of a formula is its own.
+        own: Vec::new(),
     })
 }
 

@@ -141,6 +141,8 @@ fn parse_quote(text: &str) -> Option<StreamTick> {
                 .is_some_and(is_closed),
             // The quote is dated by its own answer; only an undated one has no trade time.
             trade_time_unknown: timestamp_ms.is_none(),
+            // BCS lists markets, never a series the user keeps: no leg of a formula is its own.
+            own: Vec::new(),
         },
     })
 }

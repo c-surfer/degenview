@@ -30,7 +30,7 @@ use alerts::AlertUi;
 use chart::context::ContextState;
 use chart::snapshot::SnapshotState;
 use chart::{Chart, displayed_candles};
-use degenview_chart_core::grid::{ChartColumn, resolved as resolved_columns};
+use degenview_chart_core::grid::ChartColumn;
 use degenview_market_core::lock::lock;
 use degenview_market_core::{DataSource, InstrumentId, Listing, Timeframe};
 use drawing::is_lockable;

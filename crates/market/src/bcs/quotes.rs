@@ -196,6 +196,8 @@ fn quote_of(row: &Row) -> Option<SourceQuote> {
         trade_time_unknown: row.date_time.is_none(),
         extended: None,
         market_closed: row.status.is_some_and(is_closed),
+        // BCS lists markets, never a series the user keeps: no leg of a formula is its own.
+        own: Vec::new(),
     })
 }
 

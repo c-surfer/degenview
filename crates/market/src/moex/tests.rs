@@ -412,6 +412,7 @@ fn venue_with(rig: &Rig, iss: Arc<Iss>) -> Moex {
         diagnostics: rig.diagnostics.clone(),
         catalogs: rig.catalogs.clone(),
         legs: rig.legs.clone(),
+        series: rig.series.clone(),
     };
     Moex::new(&context)
 }

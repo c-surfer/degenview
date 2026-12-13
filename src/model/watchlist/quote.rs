@@ -253,7 +253,6 @@ impl WatchlistQuote {
             volume_kind: quote.volume_kind,
             // When the price was last the market's; unknown stays unknown.
             timestamp_ms: (!quote.trade_time_unknown)
-            timestamp_ms: (!quote.trade_time_unknown)
                 .then(|| outdated.or(quote.timestamp_ms).unwrap_or(received_at_ms)),
             freshness: if undated {
                 Freshness::Stale
@@ -846,6 +845,7 @@ mod tests {
             trade_time_unknown: true,
             extended: None,
             market_closed: false,
+            own: Vec::new(),
         };
         let quote = WatchlistQuote::from_source(
             ("SBER", DataSource::Moex),
@@ -864,7 +864,8 @@ mod tests {
             trade_time_unknown: false,
             price: 314.0,
             previous_day_price: Some(312.5),
-            ..previous_close
+            // Cloned, not moved: the quote below still spreads the same base.
+            ..previous_close.clone()
         };
         let quote =
             WatchlistQuote::from_source(("SBER", DataSource::Moex), &traded, MONDAY_10AM_EST);
@@ -875,7 +876,8 @@ mod tests {
             price: 5.0,
             previous_day_price: Some(5.0),
             trade_time_unknown: false,
-            ..previous_close
+            // Cloned, not moved: the quote above spread the same base by clone.
+            ..previous_close.clone()
         };
         let quote =
             WatchlistQuote::from_source(("X", DataSource::Binance), &untimed, MONDAY_10AM_EST);
@@ -896,6 +898,7 @@ mod tests {
             trade_time_unknown: true,
             extended: None,
             market_closed: false,
+            own: Vec::new(),
         };
         let quote = WatchlistQuote::from_source(
             ("TSTA", DataSource::Moex),
