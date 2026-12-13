@@ -154,7 +154,7 @@ impl ChartCard {
         }
         // The magnet reads the price chart's bars, so it only pulls a click on the price chart.
         let magnet = match pick.pane {
-            None => magnet.inverted(ui.input(|input| input.modifiers.command)),
+            None => magnet.boosted(ui.input(|input| input.modifiers.command)),
             Some(_) => MagnetMode::Off,
         };
         let (anchor, snapped) = projection.bar_anchor(at, magnet);

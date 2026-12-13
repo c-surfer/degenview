@@ -1125,8 +1125,8 @@ impl DrawingLayer {
     }
 
     /// The anchor a placed or dragged point lands on: on the bar under the pointer, its price
-    /// snapped by the magnet (inverted while the invert key is held; Shift holds it off, and a
-    /// freehand stroke never takes it).
+    /// snapped by the magnet, raised to Strong while the boost key is held (Shift holds it off,
+    /// and a freehand stroke never takes it).
     fn anchor_for(
         tool: Tool,
         point: Pos2,
@@ -1138,7 +1138,7 @@ impl DrawingLayer {
         let magnet = if freehand || modifiers.shift {
             MagnetMode::Off
         } else {
-            frame.magnet.inverted(modifiers.command)
+            frame.magnet.boosted(modifiers.command)
         };
         proj.bar_anchor(point, magnet).0
     }
@@ -1361,7 +1361,9 @@ impl DrawingLayer {
             return;
         }
         let tool = frame.tool;
-        let anchor = Self::anchor_for(tool, press, egui::Modifiers::NONE, frame, proj);
+        // The press's own modifiers, not `NONE`: a drawing placed by dragging is under the key
+        // from the press on, and the anchor it starts from must be the boosted one too.
+        let anchor = Self::anchor_for(tool, press, modifiers, frame, proj);
         self.gesture = Some(Gesture::Draft(Draft {
             tool,
             placed: vec![anchor],

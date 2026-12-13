@@ -1871,14 +1871,21 @@ fn the_magnet_snaps_placed_anchors_but_not_brush_samples() {
     assert_eq!((anchors[0].time_ms, anchors[0].price), (120_000, 110.0));
     assert_eq!((anchors[1].time_ms, anchors[1].price), (300_000, 90.0));
 
-    // The invert key turns it off.
-    let mut inverted = Rig::with_tool(Tool::Arrow);
-    inverted.magnet = MagnetMode::Strong;
-    inverted.modifiers = Modifiers::COMMAND;
-    inverted.click(pos2(255.0, inverted.scale.y(108.0)));
-    inverted.click(pos2(555.0, inverted.scale.y(92.0)));
-    let free = inverted.last().anchors();
-    assert!(free[0].price != 110.0 && free[0].price != 105.0);
+    // The boost key snaps to the bar's price while it is held, from a setting of off: the first
+    // click is a pixel over the weak magnet's 20 px reach, and lands on the high all the same.
+    let mut boosted = Rig::with_tool(Tool::Arrow);
+    boosted.magnet = MagnetMode::Off;
+    boosted.modifiers = Modifiers::COMMAND;
+    boosted.click(pos2(255.0, boosted.scale.y(108.0) + 1.0));
+    boosted.click(pos2(555.0, boosted.scale.y(92.0)));
+    let snapped = boosted.last().anchors();
+    assert_eq!(
+        (
+            (snapped[0].time_ms, snapped[0].price),
+            (snapped[1].time_ms, snapped[1].price)
+        ),
+        ((120_000, 110.0), (300_000, 90.0))
+    );
 
     // A freehand stroke takes no price from the magnet.
     let mut brush = Rig::with_tool(Tool::Brush);
@@ -1889,6 +1896,40 @@ fn the_magnet_snaps_placed_anchors_but_not_brush_samples() {
         prices
             .iter()
             .all(|price| ![90.0, 100.0, 105.0, 110.0].contains(price))
+    );
+}
+
+#[test]
+fn a_drag_begun_with_the_boost_key_snaps_the_anchor_it_starts_on() {
+    // The gesture is "hold the key and drag": the press that opens the drawing must see it too.
+    let mut rig = Rig::with_tool(Tool::Arrow);
+    rig.magnet = MagnetMode::Off;
+    rig.modifiers = Modifiers::COMMAND;
+    rig.drag(
+        pos2(255.0, rig.scale.y(108.0)),
+        pos2(555.0, rig.scale.y(92.0)),
+    );
+    let anchors = rig.last().anchors();
+    assert_eq!((anchors[0].time_ms, anchors[0].price), (120_000, 110.0));
+    assert_eq!((anchors[1].time_ms, anchors[1].price), (300_000, 90.0));
+}
+
+#[test]
+fn letting_go_of_the_boost_key_returns_to_the_setting() {
+    let mut rig = Rig::with_tool(Tool::Arrow);
+    rig.magnet = MagnetMode::Weak;
+    rig.modifiers = Modifiers::COMMAND;
+    // Between the close and the high of the third bar: strong takes it, weak leaves it.
+    let between = pos2(250.0, rig.scale.y(97.0));
+    rig.click(between);
+    rig.modifiers = Modifiers::NONE;
+    rig.click(between);
+    let anchors = rig.last().anchors();
+    assert_eq!(anchors[0].price, 100.0, "held: strong");
+    assert!(
+        (anchors[1].price - 97.0).abs() < 0.5,
+        "released: the weak setting leaves it where it was clicked: {}",
+        anchors[1].price
     );
 }
 

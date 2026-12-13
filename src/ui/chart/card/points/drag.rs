@@ -239,7 +239,7 @@ impl ChartCard {
             drag.cancelled = true;
         }
         let mut escaped = false;
-        // With ⌘ held to turn the magnet over, too: egui ends the drag on any Esc.
+        // With ⌘ held to boost the magnet, too: egui ends the drag on any Esc.
         if !drag.cancelled && crate::ui::kit::focus::take_escape(ui.ctx()) {
             drag.cancelled = true;
             escaped = true;
@@ -255,7 +255,7 @@ impl ChartCard {
                 .iter()
                 .any(|(pane, _)| *pane == marked.instance);
             let magnet = if on_price_chart {
-                magnet.inverted(ui.input(|input| input.modifiers.command))
+                magnet.boosted(ui.input(|input| input.modifiers.command))
             } else {
                 MagnetMode::Off
             };

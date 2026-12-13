@@ -322,14 +322,15 @@ impl MagnetMode {
         }
     }
 
-    /// The mode in force while the invert key (Ctrl/⌘) is held: it turns the magnet on when it is
-    /// off (weak) and off when it is on.
-    pub const fn inverted(self, held: bool) -> Self {
-        match (held, self) {
-            (false, mode) => mode,
-            (true, Self::Off) => Self::Weak,
-            (true, _) => Self::Off,
-        }
+    /// The mode in force while the boost key (Ctrl/⌘) is held: `Strong`, whatever the setting, and
+    /// the setting itself again once it is let go.
+    ///
+    /// The magnet is a deliberate setting, so the key raises it for as long as it is held rather
+    /// than turning it over: a point placed or dragged with a boost is on a price, and the next
+    /// one goes back to what the strip says. Shift is the other momentary key, and it is the
+    /// bypass: it places a point with no magnet at all (freehand never takes one).
+    pub const fn boosted(self, held: bool) -> Self {
+        if held { Self::Strong } else { self }
     }
 }
 
@@ -1358,14 +1359,18 @@ mod tests {
     }
 
     #[test]
-    fn the_magnet_cycles_and_the_invert_key_flips_it() {
+    fn the_magnet_cycles_and_the_boost_key_raises_it_to_strong() {
         assert_eq!(MagnetMode::Off.next(), MagnetMode::Weak);
         assert_eq!(MagnetMode::Weak.next(), MagnetMode::Strong);
         assert_eq!(MagnetMode::Strong.next(), MagnetMode::Off);
-        assert_eq!(MagnetMode::Off.inverted(false), MagnetMode::Off);
-        assert_eq!(MagnetMode::Off.inverted(true), MagnetMode::Weak);
-        assert_eq!(MagnetMode::Strong.inverted(true), MagnetMode::Off);
-        assert_eq!(MagnetMode::Weak.inverted(false), MagnetMode::Weak);
+        assert_eq!(MagnetMode::Off.boosted(false), MagnetMode::Off);
+        // Held, every setting is the strong one.
+        assert_eq!(MagnetMode::Off.boosted(true), MagnetMode::Strong);
+        assert_eq!(MagnetMode::Weak.boosted(true), MagnetMode::Strong);
+        assert_eq!(MagnetMode::Strong.boosted(true), MagnetMode::Strong);
+        // Let go, it is the setting again.
+        assert_eq!(MagnetMode::Weak.boosted(false), MagnetMode::Weak);
+        assert_eq!(MagnetMode::Strong.boosted(false), MagnetMode::Strong);
     }
 
     #[test]

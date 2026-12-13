@@ -212,6 +212,23 @@ fn picked(harness: &mut Harness) -> Vec<(i64, f64)> {
         .collect()
 }
 
+/// A press and release at `at` with ⌘ held, the key that boosts the magnet while it is down. The
+/// harness's events carry no modifiers, so the pass's own are set instead: a pick reads those.
+fn command_click(harness: &mut Harness, at: Pos2) {
+    harness.pointer = Some(at);
+    harness.frame();
+    harness
+        .ctx
+        .input_mut(|input| input.modifiers = egui::Modifiers::COMMAND);
+    harness.button = Some(true);
+    harness.frame();
+    harness.button = Some(false);
+    harness.frame();
+    harness
+        .ctx
+        .input_mut(|input| input.modifiers = egui::Modifiers::NONE);
+}
+
 #[test]
 fn a_click_gives_the_bars_open_time_and_the_price_under_it() {
     let mut harness = picking();
@@ -234,6 +251,41 @@ fn a_click_gives_the_bars_open_time_and_the_price_under_it() {
     assert!(
         (price - guess).abs() < (probe.maximum - probe.minimum) * 0.1,
         "{price} against {guess}"
+    );
+}
+
+#[test]
+fn a_click_with_the_boost_key_snaps_the_picked_price_to_a_bars_price() {
+    let mut harness = picking();
+    let probe = harness.card.probe.expect("a plot");
+    let at = probe.plot.center();
+    // A plain click first, to learn which bar the middle of the plot stands on.
+    click(&mut harness, at);
+    let [(time_ms, _)] = picked(&mut harness)[..] else {
+        panic!("a pick");
+    };
+    let candle = harness
+        .candles
+        .iter()
+        .find(|candle| candle.open_time == time_ms)
+        .expect("the bar that was clicked")
+        .clone();
+    // Forty pixels above the high of that bar: nearer that price than any other, but out of a
+    // weak magnet's reach, so only the boost takes it.
+    let y_of = |price: f64| {
+        probe.plot.top()
+            + ((probe.maximum - price) / (probe.maximum - probe.minimum)) as f32
+                * probe.plot.height()
+    };
+    command_click(&mut harness, Pos2::new(at.x, y_of(candle.high) - 40.0));
+    let events = picked(&mut harness);
+    let [(clicked_ms, clicked_price)] = events[..] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(clicked_ms, candle.open_time);
+    assert_eq!(
+        clicked_price, candle.high,
+        "the boost put the point on the bar's price"
     );
 }
 
