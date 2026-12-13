@@ -12,7 +12,7 @@ pub mod lookup;
 
 use crate::service::for_source;
 use degenview_market::error::ProviderError;
-use degenview_market::venue::candles::TAIL_LIMIT;
+use degenview_market::venue::candles::{Refresh, TAIL_LIMIT};
 use degenview_market::venue::info::Caching;
 #[cfg(test)]
 use degenview_market_core::DataSource;
@@ -105,13 +105,16 @@ fn patched(candles: &[Kline], tail: &[Kline]) -> Option<Vec<Kline>> {
 /// Candles for `symbol`/`timeframe` through `fetch`, which asks the provider for a `limit`.
 ///
 /// Fresh candles are served as they are; older ones are patched with `fetch(TAIL_LIMIT)`; anything
-/// else, or a tail that failed for any reason but a rate limit, is fetched whole. Calls for one
+/// else, or a tail that failed for any reason but a rate limit, is fetched whole. A [`Refresh::Forced`]
+/// refresh skips the first: an entry too young to poll is still asked about, and patched as any
+/// older one is, because the caller wants what is true now (a bar just closed). Calls for one
 /// series wait for each other, and the later ones find what the first brought.
 pub fn fetch(
     symbol: &VenueSymbol,
     timeframe: Timeframe,
     limit: u32,
     policy: Policy,
+    refresh: Refresh,
     fetch: impl Fn(u32) -> Result<Vec<Kline>, ProviderError>,
 ) -> Result<Vec<Kline>, ProviderError> {
     let source = symbol.source();
@@ -147,7 +150,9 @@ pub fn fetch(
             })
     };
     if let Some((age, requested, candles)) = current {
-        if age < policy.fresh {
+        // A forced refresh is a question about now, not about what was held a moment ago: the
+        // entry's age says nothing, and it is patched like any older one.
+        if refresh == Refresh::Cached && age < policy.fresh {
             return Ok(newest(&candles, limit));
         }
         if age < MAX_PATCH_AGE {
@@ -278,19 +283,113 @@ mod tests {
             })
         };
         let symbol = VenueSymbol::new(DataSource::Coinbase, "patch-test");
-        let first = fetch(&symbol, Timeframe::HOUR_1, 10, LONG, provider).unwrap();
+        let first = fetch(
+            &symbol,
+            Timeframe::HOUR_1,
+            10,
+            LONG,
+            Refresh::Cached,
+            provider,
+        )
+        .unwrap();
         assert_eq!(first.len(), 10);
         // Served from memory.
-        fetch(&symbol, Timeframe::HOUR_1, 10, LONG, provider).unwrap();
+        fetch(
+            &symbol,
+            Timeframe::HOUR_1,
+            10,
+            LONG,
+            Refresh::Cached,
+            provider,
+        )
+        .unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         // No longer fresh: only the tail is asked for, and the series keeps its length.
-        let patched = fetch(&symbol, Timeframe::HOUR_1, 10, STALE, provider).unwrap();
+        let patched = fetch(
+            &symbol,
+            Timeframe::HOUR_1,
+            10,
+            STALE,
+            Refresh::Cached,
+            provider,
+        )
+        .unwrap();
         assert_eq!(*asked.lock().unwrap(), [10, TAIL_LIMIT]);
         assert_eq!(patched.len(), 10);
         assert_eq!(patched.last().unwrap().open_time, 110);
         // More than was held needs a whole fetch.
-        fetch(&symbol, Timeframe::HOUR_1, 50, LONG, provider).unwrap();
+        fetch(
+            &symbol,
+            Timeframe::HOUR_1,
+            50,
+            LONG,
+            Refresh::Cached,
+            provider,
+        )
+        .unwrap();
         assert_eq!(*asked.lock().unwrap(), [10, TAIL_LIMIT, 50]);
+    }
+
+    #[test]
+    fn a_forced_refresh_asks_the_venue_though_the_candles_held_are_fresh() {
+        let asked = Mutex::new(Vec::new());
+        let provider = |limit: u32| {
+            asked.lock().unwrap().push(limit);
+            Ok(if limit == TAIL_LIMIT {
+                series(8..12)
+            } else {
+                series(0..10)
+            })
+        };
+        let symbol = VenueSymbol::new(DataSource::Bcs, "forced-test");
+        fetch(
+            &symbol,
+            Timeframe::MINUTE_1,
+            10,
+            LONG,
+            Refresh::Cached,
+            provider,
+        )
+        .unwrap();
+        // Fresh: an ordinary poll is answered from memory and asks nothing.
+        fetch(
+            &symbol,
+            Timeframe::MINUTE_1,
+            10,
+            LONG,
+            Refresh::Cached,
+            provider,
+        )
+        .unwrap();
+        assert_eq!(*asked.lock().unwrap(), [10], "inside the freshness window");
+        // The bar that just closed is asked about all the same, and only its tail goes out.
+        let confirmed = fetch(
+            &symbol,
+            Timeframe::MINUTE_1,
+            10,
+            LONG,
+            Refresh::Forced,
+            provider,
+        )
+        .unwrap();
+        assert_eq!(*asked.lock().unwrap(), [10, TAIL_LIMIT]);
+        assert_eq!(confirmed.len(), 10, "the series keeps its length");
+        assert_eq!(
+            confirmed.last().unwrap().open_time,
+            110,
+            "the venue's newest bar"
+        );
+        // What it brought took the place of what was held: the next poll asks nothing again.
+        fetch(
+            &symbol,
+            Timeframe::MINUTE_1,
+            10,
+            LONG,
+            Refresh::Cached,
+            provider,
+        )
+        .unwrap();
+        assert_eq!(asked.lock().unwrap().len(), 2);
     }
 
     #[test]
@@ -309,6 +408,7 @@ mod tests {
             Timeframe::DAY_1,
             10,
             STALE,
+            Refresh::Cached,
             provider,
         )
         .unwrap();
@@ -317,6 +417,7 @@ mod tests {
             Timeframe::DAY_1,
             10,
             STALE,
+            Refresh::Cached,
             provider,
         )
         .unwrap();
@@ -342,6 +443,7 @@ mod tests {
             Timeframe::HOUR_1,
             10,
             STALE,
+            Refresh::Cached,
             provider,
         )
         .unwrap();
@@ -350,6 +452,7 @@ mod tests {
             Timeframe::HOUR_1,
             10,
             STALE,
+            Refresh::Cached,
             provider,
         );
         assert_eq!(refreshed.unwrap().len(), 10);
@@ -375,6 +478,7 @@ mod tests {
             Timeframe::HOUR_1,
             10,
             STALE,
+            Refresh::Cached,
             provider,
         )
         .unwrap();
@@ -383,6 +487,7 @@ mod tests {
             Timeframe::HOUR_1,
             10,
             STALE,
+            Refresh::Cached,
             provider,
         );
         assert!(refreshed.unwrap_err().is_rate_limited());
@@ -397,6 +502,7 @@ mod tests {
             Timeframe::HOUR_1,
             10,
             STALE,
+            Refresh::Cached,
             ok,
         )
         .unwrap();
@@ -412,6 +518,7 @@ mod tests {
                 Timeframe::HOUR_1,
                 10,
                 STALE,
+                Refresh::Cached,
                 broken
             )
             .is_err()
@@ -430,6 +537,7 @@ mod tests {
                         Timeframe::HOUR_1,
                         10,
                         LONG,
+                        Refresh::Cached,
                         |_| {
                             calls.fetch_add(1, Ordering::SeqCst);
                             std::thread::sleep(Duration::from_millis(60));
@@ -459,6 +567,7 @@ mod tests {
             Timeframe::DAY_1,
             10,
             LONG,
+            Refresh::Cached,
             provider,
         )
         .unwrap();
@@ -469,6 +578,7 @@ mod tests {
             Timeframe::DAY_1,
             10,
             LONG,
+            Refresh::Cached,
             provider,
         )
         .unwrap();

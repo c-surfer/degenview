@@ -24,6 +24,7 @@ use crate::model::overlay::{OverlayId, OverlayList};
 use crate::service::provider_message;
 use crate::service::{self, LiveCandles};
 use degenview_market::error::{ErrorKind, ProviderError};
+use degenview_market::venue::candles::Refresh;
 use degenview_market_core::market;
 use degenview_market_core::market::bucket::Grid;
 use degenview_market_core::market::feed::SETTLED_POLL;
@@ -84,7 +85,7 @@ impl OverlayBackend for ServiceBackend {
         timeframe: Timeframe,
         limit: u32,
     ) -> Result<LiveCandles, ProviderError> {
-        service::fetch_klines_live(market, timeframe, limit)
+        service::fetch_klines_live(market, timeframe, limit, Refresh::Cached)
     }
 
     fn page(

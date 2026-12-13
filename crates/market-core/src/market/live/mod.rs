@@ -268,6 +268,12 @@ impl LiveMark {
         Self { open_time, arrived }
     }
 
+    /// The opening of the bar the socket drew: a later one than a chart held means the bar it was
+    /// drawing closed.
+    pub fn open_time(&self) -> i64 {
+        self.open_time
+    }
+
     /// How long ago the socket delivered it.
     pub fn age(&self) -> Duration {
         self.arrived.elapsed()

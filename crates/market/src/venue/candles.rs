@@ -32,12 +32,30 @@ impl Span {
     }
 }
 
+/// Whether a request may be answered from a series a cache holds, or must be put to the provider.
+///
+/// A refresh is normally served from what is held ([`Self::Cached`]): the ordinary poll rides on
+/// the freshness a source pins to its series. [`Self::Forced`] is the exception a chart asks for
+/// once at a candle's close, so that the venue's own final figures of the bar that just closed
+/// land at the close instead of a cache period later. It skips every read a cache would answer
+/// from, and what comes back takes the place of what was held, as any other answer does.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Refresh {
+    /// Answered from a held series while it is fresh.
+    #[default]
+    Cached,
+    /// Puts the request to the provider: no cache is read for it.
+    Forced,
+}
+
 /// What a venue is asked for: candles of `timeframe` of one market.
 #[derive(Clone, Copy, Debug)]
 pub struct CandleRequest<'a> {
     pub symbol: &'a VenueSymbol,
     pub timeframe: Timeframe,
     pub span: Span,
+    /// Whether a held series may answer it (see [`Refresh`]).
+    pub refresh: Refresh,
 }
 
 impl<'a> CandleRequest<'a> {
@@ -47,7 +65,13 @@ impl<'a> CandleRequest<'a> {
             symbol,
             timeframe,
             span: Span::Latest(count),
+            refresh: Refresh::Cached,
         }
+    }
+
+    /// The same request, put to the provider rather than answered from a held series.
+    pub fn refreshed(self, refresh: Refresh) -> Self {
+        Self { refresh, ..self }
     }
 
     /// The newest `max` candles that open in `[start_ms, end_ms)`.
@@ -66,6 +90,7 @@ impl<'a> CandleRequest<'a> {
                 end_ms,
                 max,
             },
+            refresh: Refresh::Cached,
         }
     }
 }

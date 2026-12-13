@@ -26,6 +26,7 @@ impl CandleSource for Kraken {
             symbol,
             timeframe,
             span,
+            ..
         } = *request;
         let plan = plan(DataSource::Kraken, timeframe)?;
         match span {

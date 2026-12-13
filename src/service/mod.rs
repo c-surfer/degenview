@@ -33,7 +33,7 @@ pub mod work_queue;
 use degenview_market::candles::normalize;
 use degenview_market::error::{ErrorKind, ProviderError};
 use degenview_market::venue::Venue;
-use degenview_market::venue::candles::{CandleRequest, Span};
+use degenview_market::venue::candles::{CandleRequest, Refresh, Span};
 use degenview_market::venue::exchange::ExchangeVenue;
 use degenview_market::venue::options::OptionChain;
 use degenview_market::venue::search::{SearchResult, StockListing};
@@ -164,6 +164,10 @@ pub fn month_trends() -> &'static discovery::trend::TrendLoader {
 /// source folds finer candles for a length it lacks and answers `ErrorKind::Unsupported` when it
 /// cannot reach it, never a nearby one. A source whose API takes no time range
 /// (`Candles::Newest`) answers `ErrorKind::NoTimeRange` to any span but the newest.
+///
+/// A request marked [`Refresh::Forced`] reads past every cache — the series held in memory here
+/// (`cache::fetch`) and the one the venue itself keeps — so it is put to the provider; the answer
+/// takes the place of what was held. Every other request is served as the caches allow.
 pub fn fetch_candles(request: &CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError> {
     let source = request.symbol.source();
     let venue = for_source(source);
@@ -182,13 +186,16 @@ pub fn fetch_candles(request: &CandleRequest<'_>) -> Result<Vec<Kline>, Provider
     };
     let symbol = request.symbol;
     let timeframe = request.timeframe;
-    let tail = |limit: u32| fetch(&CandleRequest::latest(symbol, timeframe, limit as usize));
+    let refresh = request.refresh;
+    let tail = |limit: u32| {
+        fetch(&CandleRequest::latest(symbol, timeframe, limit as usize).refreshed(refresh))
+    };
     // What may be rewritten is never held: a formula made with the user's data, as the data
     // itself.
     let policy = cache::policy(symbol.listing(), timeframe)
         .filter(|_| !source.restates_history(symbol.as_str()));
     match policy {
-        Some(policy) => cache::fetch(symbol, timeframe, limit as u32, policy, tail),
+        Some(policy) => cache::fetch(symbol, timeframe, limit as u32, policy, refresh, tail),
         None => tail(limit as u32),
     }
 }
@@ -252,13 +259,17 @@ impl From<Vec<Kline>> for LiveCandles {
 /// [`fetch_candles`]' newest `limit` for a chart, and for a source that streams its candles and folds `timeframe` from finer
 /// ones, one more small request for those candles of the newest bucket (one bucket's
 /// worth, after the folded answer). A failed second request leaves `bars` empty: the candles are
-/// still good.
+/// still good. Only the first request takes `refresh`: the second is the forming bucket's, which
+/// the socket is drawing, and a forced one is the closed bar's.
 pub fn fetch_klines_live(
     symbol: &VenueSymbol,
     timeframe: Timeframe,
     limit: u32,
+    refresh: Refresh,
 ) -> Result<LiveCandles, ProviderError> {
-    let candles = fetch_candles(&CandleRequest::latest(symbol, timeframe, limit as usize))?;
+    let candles = fetch_candles(
+        &CandleRequest::latest(symbol, timeframe, limit as usize).refreshed(refresh),
+    )?;
     let bars = symbol
         .plan(timeframe)
         .filter(|plan| !plan.is_native() && streams_candles(symbol.listing()))

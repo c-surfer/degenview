@@ -39,6 +39,7 @@ impl CandleSource for Coinbase {
             symbol,
             timeframe,
             span,
+            ..
         } = *request;
         let plan = plan(DataSource::Coinbase, timeframe)?;
         let (seconds, needed) = Self::request(plan, span.count());

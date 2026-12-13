@@ -185,7 +185,12 @@ impl ChartWorkspace {
                 &mut chart.candles,
                 kline.clone(),
             ) {
+                // A bar opening later than the live one ended it: the socket drew the closed bar
+                // whole, and the venue's own final figures of it are asked for by the next
+                // refresh with one forced tail. A message for the same bar asks for nothing.
+                let closed = chart.live.is_some_and(|mark| open_time > mark.open_time());
                 chart.live = Some(LiveMark::new(open_time, now));
+                chart.confirm_closed |= closed;
                 chart.note_arrival(timeframe, crate::clock::now_ms());
             }
         }
@@ -723,5 +728,101 @@ mod tests {
             workspace.charts[0].candles[0].volume, 14.0,
             "three minutes of 2 and the socket's 8"
         );
+    }
+
+    /// A chart holding one minute bar, with the socket's mark on it, plus its workspace.
+    fn chart_with_socket_bar(symbol: &str, source: DataSource) -> ChartWorkspace {
+        let mut workspace = empty_workspace(1);
+        workspace.shared_timeframe = Timeframe::MINUTE_1;
+        let mut chart = Chart::blank(1, symbol, source);
+        chart.candles = vec![candle(0, 1.0)];
+        chart.live = Some(LiveMark::new(0, Instant::now()));
+        chart.last_fetch = Instant::now();
+        workspace.charts.push(chart);
+        workspace
+    }
+
+    /// The socket's message for the minute after the one `chart_with_socket_bar` holds.
+    fn socket_after(workspace: &mut ChartWorkspace, symbol: &str, source: DataSource, open: i64) {
+        workspace.apply_live_kline(
+            InstrumentId::new(source, symbol).listing(),
+            Timeframe::MINUTE_1,
+            symbol,
+            candle(open, 2.0),
+            Instant::now(),
+        );
+    }
+
+    #[test]
+    fn a_socket_bar_opening_later_asks_the_venue_once_for_the_one_it_closed() {
+        let mut workspace = chart_with_socket_bar("BTCUSDT", DataSource::Binance);
+        let now = crate::clock::now_ms();
+        assert!(!workspace.charts[0].confirm_due(now), "nothing has closed");
+
+        socket_after(&mut workspace, "BTCUSDT", DataSource::Binance, 60_000);
+
+        // The minute the chart held closed, and the venue's own figures of it are owed: the
+        // refresh loop asks at once, though the five seconds since the last fetch are not up.
+        assert!(workspace.charts[0].confirm_due(now));
+        assert!(workspace.charts[0].refresh_due());
+
+        // One fetch takes the debt — the forced tail — and no later fetch can repeat it.
+        assert!(workspace.charts[0].take_confirm(), "the forced fetch");
+        assert!(!workspace.charts[0].confirm_due(now));
+        assert!(!workspace.charts[0].refresh_due());
+        assert!(
+            !workspace.charts[0].take_confirm(),
+            "one request per close, not one per message"
+        );
+    }
+
+    #[test]
+    fn a_socket_message_for_the_bar_already_drawn_asks_for_nothing() {
+        let mut workspace = chart_with_socket_bar("BTCUSDT", DataSource::Binance);
+        socket_after(&mut workspace, "BTCUSDT", DataSource::Binance, 60_000);
+        assert!(workspace.charts[0].take_confirm());
+
+        // The next message is the same minute, changing its figures: no bar closed.
+        socket_after(&mut workspace, "BTCUSDT", DataSource::Binance, 60_000);
+        assert!(!workspace.charts[0].confirm_due(crate::clock::now_ms()));
+        assert!(!workspace.charts[0].take_confirm());
+    }
+
+    #[test]
+    fn a_shut_market_has_no_bar_to_confirm() {
+        let mut workspace = chart_with_socket_bar("AAPL", DataSource::Alpaca);
+        socket_after(&mut workspace, "AAPL", DataSource::Alpaca, 60_000);
+        // Monday 30 November 2026, 11:00 in New York: the session is on, so the close is owed.
+        // The Saturday before it, at what would be midsession: the exchange shut on Friday, no
+        // bar closed, and nothing is asked of a market that will not answer.
+        let midsession =
+            degenview_market_core::calendar::parse_iso8601("2026-11-30T16:00:00Z").expect("a time");
+        let saturday =
+            degenview_market_core::calendar::parse_iso8601("2026-11-28T17:00:00Z").expect("a time");
+        assert!(workspace.charts[0].confirm_due(midsession));
+        assert!(!workspace.charts[0].confirm_due(saturday));
+    }
+
+    #[test]
+    fn a_hidden_chart_is_not_asked_to_confirm_a_closed_bar() {
+        let mut workspace = chart_with_socket_bar("BTCUSDT", DataSource::Binance);
+        workspace.charts[0].hidden = true;
+        socket_after(&mut workspace, "BTCUSDT", DataSource::Binance, 60_000);
+        // A hidden chart streams no bar at all, so nothing closed on it to be asked about.
+        assert!(!workspace.charts[0].confirm_due(crate::clock::now_ms()));
+        assert!(!workspace.charts[0].take_confirm());
+    }
+
+    #[test]
+    fn another_timeframe_or_market_forgets_the_bar_it_was_to_confirm() {
+        let mut workspace = chart_with_socket_bar("BTCUSDT", DataSource::Binance);
+        socket_after(&mut workspace, "BTCUSDT", DataSource::Binance, 60_000);
+        assert!(workspace.charts[0].confirm_due(crate::clock::now_ms()));
+
+        // A timeframe change (`Chart::reload`) and a market change (`replace_market`) both drop
+        // the candles they held: the close belonged to those, and no fetch reads a stale one.
+        workspace.charts[0].forget_candles();
+        assert!(!workspace.charts[0].confirm_due(crate::clock::now_ms()));
+        assert!(!workspace.charts[0].take_confirm());
     }
 }

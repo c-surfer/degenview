@@ -170,6 +170,7 @@ impl CandleSource for Alpaca {
             symbol,
             timeframe,
             span,
+            ..
         } = *request;
         let plan = market_plan(symbol, timeframe)?;
         let requested = plan.base_count(span.count()).min(MAX_BARS);

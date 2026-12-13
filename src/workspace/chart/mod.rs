@@ -26,6 +26,7 @@ use crate::service::{self};
 use crate::ui::ReplayGap;
 use crate::ui::{ChartCard, SeriesLine};
 use degenview_market::error::{ErrorKind, ProviderError};
+use degenview_market::venue::candles::Refresh;
 use degenview_market_core::market;
 use degenview_market_core::market::bucket::Grid;
 use degenview_market_core::market::feed::SETTLED_POLL;
@@ -125,6 +126,11 @@ pub(super) struct Chart {
     said_open: bool,
     /// The newest bar the live feed delivered: a refresh begun before it keeps it.
     pub(super) live: Option<LiveMark>,
+    /// The socket drew a bar that closed since the last fetch, and the venue's own final figures
+    /// of it are still to be asked for: the next refresh asks with a tail that reads past every
+    /// cache (`Refresh::Forced`), once. Set by a later opening than [`Self::live`] holds, and
+    /// taken by the fetch that follows it.
+    pub(super) confirm_closed: bool,
     /// The live klines of the bucket forming, when the timeframe is folded from finer ones.
     pub(super) live_fold: LiveFold,
     /// Prediction markets: the choices charted together as lines, when there are several.
@@ -235,6 +241,7 @@ impl Chart {
             data_timeframe: None,
             said_open: false,
             live: None,
+            confirm_closed: false,
             live_fold: LiveFold::default(),
             pm_series: Vec::new(),
             overlays: OverlayList::new(),
@@ -482,6 +489,14 @@ impl Chart {
         if !self.is_market() || self.hidden {
             return;
         }
+        // A bar the socket closed since the last fetch is confirmed by this one: the venue is
+        // asked with a tail that reads past every cache, and the flag goes here so that no later
+        // fetch reads it again.
+        let refresh = if self.take_confirm() {
+            Refresh::Forced
+        } else {
+            Refresh::Cached
+        };
         let (sender, receiver) = mpsc::channel();
         let symbol = self.symbol.clone();
         let source = self.source;
@@ -505,7 +520,7 @@ impl Chart {
                 return;
             }
             let result = if choices.is_empty() {
-                service::fetch_klines_live(&market, timeframe, count).map(|live| Fetched {
+                service::fetch_klines_live(&market, timeframe, count, refresh).map(|live| Fetched {
                     candles: live.candles,
                     bars: live.bars,
                     series: Vec::new(),
@@ -596,17 +611,38 @@ impl Chart {
     /// Forgets what the live feed delivered: the candles are another market's or timeframe's.
     pub(super) fn forget_live(&mut self) {
         self.live = None;
+        self.confirm_closed = false;
         self.live_fold.reset();
+    }
+
+    /// Whether there is a bar the venue must still confirm: the socket drew it closed, and the
+    /// market is open — a settled one closes nothing, so nothing is asked of it. The refresh loop
+    /// takes this as its cue, before the cadence is up.
+    pub(super) fn confirm_due(&self, now_ms: i64) -> bool {
+        self.confirm_closed
+            && !self
+                .source
+                .bars_are_settled(&self.symbol, self.shown_session, now_ms)
+    }
+
+    /// Takes the closed bar's confirmation, if there is one to take: the fetch that follows asks
+    /// the venue once with a tail that reads past every cache, and no later fetch repeats it.
+    pub(super) fn take_confirm(&mut self) -> bool {
+        let due = self.confirm_due(crate::clock::now_ms());
+        self.confirm_closed = false;
+        due
     }
 
     /// Whether the refresh loop should fetch again: a request is not out, the time is up, and the
     /// last answer was not that the source has no such timeframe, which asking again cannot
-    /// change. The market and the timeframe are fetched when they change, whatever this says.
+    /// change. A bar the socket closed asks at once, whatever the cadence says. The market and the
+    /// timeframe are fetched when they change, whatever this says.
     pub(super) fn refresh_due(&self) -> bool {
         self.is_market()
             && !self.hidden
             && self.inbox.is_none()
-            && (self.has_news()
+            && (self.confirm_due(crate::clock::now_ms())
+                || self.has_news()
                 || self.last_fetch.elapsed() >= self.refresh_after(crate::clock::now_ms()))
             && !self
                 .error

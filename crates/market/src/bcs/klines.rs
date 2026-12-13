@@ -30,14 +30,15 @@
 //!
 //! The candles of a `Latest` request are also written to the disk cache for twenty seconds: a
 //! redraw, a second chart of the same market, or a relaunch inside that time is drawn without a
-//! request. A `Between` request is never cached: it is a page of history older than the newest,
-//! asked for once and rarely again.
+//! request. A forced request ([`Refresh::Forced`]) reads past it, so a bar that just closed is
+//! asked for now. A `Between` request is never cached: it is a page of history older than the
+//! newest, asked for once and rarely again.
 
 use super::Bcs;
 use super::wire::{self, Api};
 use crate::candles::{normalize, plan};
 use crate::error::{ErrorKind, ProviderError};
-use crate::venue::candles::{CandleRequest, CandleSource, Span};
+use crate::venue::candles::{CandleRequest, CandleSource, Refresh, Span};
 use crate::venue::ticker::number;
 use degenview_market_core::calendar::parse_iso8601;
 use degenview_market_core::market::bucket::{FoldPlan, bucket_start_ms, next_bucket_start_ms};
@@ -133,18 +134,21 @@ impl CandleSource for Bcs {
         // A length BCS cannot fold to is refused here, before a token is read or a request made.
         let plan = plan(DataSource::Bcs, request.timeframe)?;
         // A finished "newest" series is read from the disk first: the same count of the same length
-        // of the same ticker, answered inside twenty seconds, is the same answer.
+        // of the same ticker, answered inside twenty seconds, is the same answer. A forced request
+        // reads past it: a chart asking at a bar's close wants the bar now, not in twenty seconds.
         let key = match request.span {
             Span::Latest(count) => {
                 Some(cache_key(request.symbol.as_str(), request.timeframe, count))
             }
             Span::Between { .. } => None,
         };
-        if let Some(hit) = key.as_ref().and_then(|key| {
-            self.cache
-                .get::<Vec<StoredCandle>>(CANDLES_NAMESPACE, key, CANDLES_TTL)
-                .filter(|hit| hit.fresh)
-        }) {
+        if request.refresh == Refresh::Cached
+            && let Some(hit) = key.as_ref().and_then(|key| {
+                self.cache
+                    .get::<Vec<StoredCandle>>(CANDLES_NAMESPACE, key, CANDLES_TTL)
+                    .filter(|hit| hit.fresh)
+            })
+        {
             return Ok(hit.value.into_iter().map(Kline::from).collect());
         }
         // The base candles to ask for as the fold plan counts them, at most what a fetch reaches.

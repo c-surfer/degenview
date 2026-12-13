@@ -25,7 +25,7 @@ mod tests;
 use super::ports::context::MarketContext;
 use super::ports::legs::Legs;
 use super::venue::Venue;
-use super::venue::candles::{CandleRequest, CandleSource, Candles, Span};
+use super::venue::candles::{CandleRequest, CandleSource, Candles, Refresh, Span};
 use super::venue::info::{Caching, VenueInfo};
 use super::venue::quotes::{Fetched, Outcome, QuoteRequest, QuoteSource};
 use super::venue::search::{Found, SymbolSearch};
@@ -346,6 +346,7 @@ impl Formula {
             symbol: &symbol,
             timeframe,
             span,
+            refresh: Refresh::Cached,
         });
         match answer {
             Err(error) if error.kind == ErrorKind::NoTimeRange => Ok(Vec::new()),

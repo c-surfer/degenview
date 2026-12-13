@@ -42,7 +42,7 @@ use crate::candles::plan;
 use crate::error::ProviderError;
 use crate::paging::{HistoryStart, Paging};
 use crate::url::encode_component;
-use crate::venue::candles::{CandleRequest, CandleSource, Span};
+use crate::venue::candles::{CandleRequest, CandleSource, Refresh, Span};
 use degenview_market_core::lock::lock;
 use degenview_market_core::market::bucket::{bucket_start_ms, next_bucket_start_ms};
 use degenview_market_core::{DataSource, Kline, TimeUnit, Timeframe};
@@ -190,19 +190,23 @@ impl CandleSource for Moex {
             symbol,
             timeframe,
             span,
+            refresh,
         } = *request;
         // A finished "newest" series is read from the disk first: the same count of the same
         // length of the same SECID, answered inside five minutes, is the same answer. A range is
-        // no cached series: it is a page of older history, asked for once and rarely again.
+        // no cached series: it is a page of older history, asked for once and rarely again. A
+        // forced request reads past the disk: a chart asking at a bar's close wants the bar now.
         let key = match span {
             Span::Latest(count) => Some(cache_key(symbol.as_str(), timeframe, count)),
             Span::Between { .. } => None,
         };
-        if let Some(hit) = key.as_ref().and_then(|key| {
-            self.cache
-                .get::<Vec<StoredCandle>>(CANDLES_NAMESPACE, key, CANDLES_TTL)
-                .filter(|hit| hit.fresh)
-        }) {
+        if refresh == Refresh::Cached
+            && let Some(hit) = key.as_ref().and_then(|key| {
+                self.cache
+                    .get::<Vec<StoredCandle>>(CANDLES_NAMESPACE, key, CANDLES_TTL)
+                    .filter(|hit| hit.fresh)
+            })
+        {
             return Ok(hit.value.into_iter().map(Kline::from).collect());
         }
         let plan = plan(DataSource::Moex, timeframe)?;

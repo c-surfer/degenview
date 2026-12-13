@@ -13,7 +13,7 @@ use crate::error::{ErrorKind, ProviderError};
 use crate::ports::fakes::Rig;
 use crate::ports::http::{Error as HttpError, Pace, Retry};
 use crate::venue::Venue;
-use crate::venue::candles::{CandleRequest, CandleSource};
+use crate::venue::candles::{CandleRequest, CandleSource, Refresh};
 use crate::venue::quotes::{QuoteRequest, QuoteSource};
 use crate::venue::search::SymbolSearch;
 use degenview_market_core::calendar::{iso8601, parse_iso8601};
@@ -297,6 +297,33 @@ fn a_refusal_body_says_what_the_status_does_not() {
     assert_eq!(
         refusal(400, "{}").kind,
         ErrorKind::Transport(HttpError::Status(400))
+    );
+}
+
+#[test]
+fn a_forced_request_reads_past_the_candles_kept_on_disk() {
+    let rig = Rig::new();
+    let body = bars_json(Timeframe::MINUTE_1, 2, Rig::NOON);
+    answer_times(&rig, "candles-chart", &body, 2);
+    let venue = venue(&rig);
+    let market = symbol("SBER");
+    let ask = |refresh| {
+        venue
+            .fetch_candles(
+                &CandleRequest::latest(&market, Timeframe::MINUTE_1, 2).refreshed(refresh),
+            )
+            .map(|candles| candles.len())
+    };
+    assert_eq!(ask(Refresh::Cached).unwrap(), 2);
+    // The same series inside the twenty seconds: the disk answers, and nothing goes out.
+    assert_eq!(ask(Refresh::Cached).unwrap(), 2);
+    assert_eq!(rig.http.urls().len(), 1, "the second read is the disk's");
+    // A bar just closed: the chart asks for its final figures, and the disk keeps out of it.
+    assert_eq!(ask(Refresh::Forced).unwrap(), 2);
+    assert_eq!(
+        rig.http.urls().len(),
+        2,
+        "a forced request always reaches the venue"
     );
 }
 

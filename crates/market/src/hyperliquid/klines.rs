@@ -87,6 +87,7 @@ impl CandleSource for Hyperliquid {
             symbol,
             timeframe,
             span,
+            ..
         } = *request;
         let (start_ms, end_ms, max) = match span {
             Span::Latest(count) => (0, self.clock.now_ms() + 1, count),

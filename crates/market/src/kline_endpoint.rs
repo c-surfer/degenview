@@ -47,6 +47,7 @@ pub(crate) fn candles<E: KlineEndpoint>(
         symbol,
         timeframe,
         span,
+        ..
     } = *request;
     match span {
         Span::Latest(count) => latest(endpoint, now_ms, symbol, timeframe, count),
