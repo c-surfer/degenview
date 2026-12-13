@@ -1,0 +1,515 @@
+name: Flatpak repository
+
+# Publishes the fork's own Flatpak repository to GitHub Pages. It is the only way a Flatpak
+# installation of this fork ever updates: a sandboxed app cannot replace itself
+# (src/service/system/sandbox.rs) and the in-app updater installs non-Flatpak builds only, so
+# `flatpak update` against this remote is the whole update path for Flatpak users.
+#
+# Layout published at https://c-surfer.github.io/degenview/ :
+#   repo/                        the OSTree repository (`flatpak update` reads this)
+#   degenview-fork.flatpakrepo   what a user adds, public key included
+#   index.html                   what the rest of that page explains
+#   .nojekyll                    Pages must copy `repo/` as it is, not run it through Jekyll
+#
+# The app id stays `es.nico.degenview` so an existing installation can migrate in place
+# (`flatpak install --reinstall`); the runbook is docs/fork-flatpak-remote.md and the release
+# contract this depends on is docs/fork-releases.md.
+#
+# Nothing here chooses what is published. The tag, the release and the bundles come from
+# build-all-os.yml, and a release is accepted only when this workflow has checked that it was
+# published by the workflow bot, is immutable, and carries a bundle named after its tag.
+#
+# The ref served is `app/es.nico.degenview/<arch>/<branch>`. `beta` holds release candidates (a tag
+# with `-rc.`, which is what this fork cuts) and `stable` a final release, the same split
+# docs/flatpak.md describes for upstream, so an installation made from an upstream `//beta` stays on
+# the branch it already has.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, e.g. v0.6.0-rc.51+ru. Empty publishes the newest fork release (a tag ending in -ru or +ru)."
+        type: string
+        default: ""
+      branch:
+        description: "Flatpak branch to publish. Empty derives it from the tag: beta for an -rc. tag, stable otherwise. It must be the branch the bundle was built for, which the import below checks."
+        type: string
+        default: ""
+  workflow_run:
+    # The fork's release workflow builds the bundles and publishes the release; this one imports
+    # them once that run has finished, because a release's assets exist only at the end of it.
+    workflows: ["Build All OS Installers"]
+    types: [completed]
+  push:
+    tags:
+      # Every tag, then the gate in `resolve`. `+` is a wildcard character in a tag filter, and
+      # escaping it (`v*\+ru`) is the kind of detail that fails silently as "this workflow never
+      # runs". A filter that cannot miss is worth one cheap job on the tags this fork also mirrors
+      # from upstream.
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  # One publication at a time. Two runs would each force-push `gh-pages` from a shallow clone and
+  # one of them would lose the other's commit. `cancel-in-progress: false` queues the second run
+  # instead of killing a run that may already have signed the repository.
+  group: flatpak-repo
+  cancel-in-progress: false
+
+env:
+  APP_ID: es.nico.degenview
+  PAGE_URL: https://c-surfer.github.io/degenview
+  # Same image, same digest as the Flatpak build (flatpak.yml): the repository format, the deltas
+  # and the signing tool must be one known version, and the tag only says which one it is.
+  FLATPAK_IMAGE: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08@sha256:6ed6921bb5a9e1a916989971844f159b854b7b225880c381fa34f7a158863039
+
+jobs:
+  resolve:
+    name: Resolve the release
+    runs-on: ubuntu-24.04
+    # A tag push arrives before its release exists, and build-all-os.yml takes about an hour: the
+    # wait below is bounded by this timeout.
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+      tag: ${{ steps.check.outputs.tag }}
+      branch: ${{ steps.check.outputs.branch }}
+      arches: ${{ steps.check.outputs.arches }}
+    steps:
+      - name: Deciding what to publish
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_BRANCH: ${{ inputs.branch }}
+          PUSHED_TAG: ${{ github.ref_name }}
+          RUN_TAG: ${{ github.event.workflow_run.head_branch }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          set -euo pipefail
+
+          # A fork release tag is `v<semver>+ru`, the shape docs/fork-releases.md asks for, or the
+          # older `v<semver>-ru` this fork used before. Nothing else is ours: upstream tags
+          # (`v0.6.0-rc.51`) are mirrored into this repository and must not be published.
+          is_fork_tag() {
+            [[ $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?-ru$ ]] ||
+              [[ $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?\+ru$ ]]
+          }
+
+          case "$EVENT_NAME" in
+            workflow_dispatch) tag="$INPUT_TAG" ;;
+            workflow_run)
+              if [ "$RUN_CONCLUSION" != "success" ] || [ "$RUN_EVENT" != "push" ]; then
+                echo "::notice::The publishing run did not succeed on a tag push; nothing to publish."
+                echo "publish=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              tag="$RUN_TAG"
+              ;;
+            push) tag="$PUSHED_TAG" ;;
+            *)
+              echo "::error::Unexpected trigger ${EVENT_NAME}."
+              exit 1
+              ;;
+          esac
+
+          if [ -z "$tag" ]; then
+            if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+              echo "::notice::No tag to publish from this event."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # An empty input means "the newest fork release", newest by creation, which is the
+            # order `gh release list` returns. A final and an `-rc.N` both qualify: whichever the
+            # tag says is what `branch` below follows.
+            tag=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' |
+              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?(\+ru|-ru)$' | head -1 || true)
+          fi
+
+          if [ -z "$tag" ] || ! is_fork_tag "$tag"; then
+            echo "::notice::'${tag}' is not a fork release tag (…-ru or …+ru); nothing to publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # A tag push runs before the bundles exist. Wait for the release instead of failing: the
+          # release is what says the build succeeded.
+          deadline=$((SECONDS + 3600))
+          while ! gh release view "$tag" --json tagName > /dev/null 2>&1; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::${tag} was not published within 60 minutes. Re-run this workflow once it is."
+              exit 1
+            fi
+            echo "waiting for the release ${tag} to be published"
+            sleep 60
+          done
+
+          # The raw release, not `gh release view --json`: `immutable` is the API's own field and
+          # this workflow must not turn a renamed gh field into "not immutable, publish anyway".
+          gh api "repos/${GH_REPO}/releases/tags/${tag}" > release.json
+
+          if [ "$(jq -r '.draft' release.json)" != "false" ]; then
+            echo "::error::${tag} is a draft."
+            exit 1
+          fi
+
+          # The same two facts the in-app updater trusts (service::update::check): only the release
+          # workflow's bot may author a release, and it must be immutable so an asset cannot change
+          # under a version that users already have.
+          author=$(jq -r '.author.login // ""' release.json)
+          if [ "$author" != "github-actions[bot]" ]; then
+            echo "::error::${tag} was published by '${author}', not github-actions[bot]. Releasing is the workflow's job (tools/release.sh); a hand-made release is not published here."
+            exit 1
+          fi
+          if [ "$(jq -r '.immutable' release.json)" != "true" ]; then
+            echo "::error::${tag} is not an immutable release. Turn on Settings ▸ General ▸ Releases ▸ Enable release immutability and re-run."
+            exit 1
+          fi
+
+          # Which architectures this release actually carries. The fork builds x86_64 only today
+          # (build-all-os.yml passes arm64: false), so a missing arm64 bundle is normal, not an
+          # error; a release with neither is.
+          arches=""
+          for pair in x86_64:x64 aarch64:arm64; do
+            arch=${pair%%:*}
+            suffix=${pair##*:}
+            if jq -e --arg name "DegenView-${tag}-linux-${suffix}.flatpak" \
+              'any(.assets[]; .name == $name)' release.json > /dev/null; then
+              arches="${arches}${arches:+ }${arch}:${suffix}"
+            else
+              echo "::warning::${tag} carries no DegenView-${tag}-linux-${suffix}.flatpak; ${arch} is not published."
+            fi
+          done
+          if [ -z "$arches" ]; then
+            echo "::error::${tag} carries no Flatpak bundle at all. Check the release workflow's flatpak job."
+            exit 1
+          fi
+
+          if [ -n "$INPUT_BRANCH" ]; then
+            branch="$INPUT_BRANCH"
+            case "$branch" in
+              beta | stable) ;;
+              *)
+                echo "::error::'${branch}' is not a branch this repository publishes (beta or stable)."
+                exit 1
+                ;;
+            esac
+          else
+            # The same rule release.yml uses for the bundle's own ref: a release candidate is
+            # `beta`, a final is `stable`. If the two ever disagree the import below refuses, rather
+            # than publishing a branch nothing was built for.
+            case "$tag" in
+              *-rc.*) branch=beta ;;
+              *) branch=stable ;;
+            esac
+          fi
+
+          {
+            echo "publish=true"
+            echo "tag=${tag}"
+            echo "branch=${branch}"
+            echo "arches=${arches}"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Publishing ${tag}"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Branch | \`${branch}\` |"
+            echo "| Architectures | \`${arches}\` |"
+            echo "| Release | ${tag} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download the bundles
+        if: steps.check.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p bundles
+          # `gh` takes the tag as an argument and encodes it itself; `+` in a tag is legal in a URL
+          # path, and `gh release download` is the one place that has to get that right.
+          gh release download "$TAG" --pattern '*.flatpak' --dir bundles
+          ls -l bundles
+
+      # The signing job must not download from the network and must not need a token to read the
+      # release: it gets the bundles as an artifact.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.check.outputs.publish == 'true'
+        with:
+          name: flatpak-bundles
+          path: bundles
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Sign and publish the repository
+    needs: resolve
+    if: needs.resolve.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      # The push to `gh-pages` is the only write.
+      contents: write
+    # The signing key lives here, not in `release`: the release job's secrets (the macOS
+    # certificate) and this one never share a job, and moving the key into the environment later
+    # needs no change below. Repository secrets are visible here too.
+    environment: flatpak-repo
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08@sha256:6ed6921bb5a9e1a916989971844f159b854b7b225880c381fa34f7a158863039
+      # flatpak's own sandbox needs the namespaces of a privileged container, as it does for the
+      # build; signing and publishing barely use it.
+      options: --privileged
+    env:
+      TAG: ${{ needs.resolve.outputs.tag }}
+      BRANCH: ${{ needs.resolve.outputs.branch }}
+      ARCHES: ${{ needs.resolve.outputs.arches }}
+      KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
+      GH_REPO: ${{ github.repository }}
+      # Created per run and deleted at the end. `runner.temp` is outside the workspace, so it can
+      # never be picked up by `git add` in the publishing step even if the delete failed.
+      GNUPGHOME: ${{ runner.temp }}/gnupg
+      REPO: ${{ runner.temp }}/ostree
+    steps:
+      - name: Check the tools this job needs
+        run: |
+          set -euo pipefail
+          command -v flatpak > /dev/null || {
+            echo "::error::The pinned image has no flatpak."
+            exit 1
+          }
+          # Nothing else is installed for its own sake: gnupg signs, git pushes, ostree creates the
+          # repository `flatpak build-import-bundle` then fills in (it refuses to create one). The
+          # packages are Ubuntu's, which the pinned image is built on.
+          packages=""
+          command -v gpg > /dev/null || packages="${packages} gnupg"
+          command -v git > /dev/null || packages="${packages} git"
+          command -v ostree > /dev/null || packages="${packages} ostree"
+          if [ -n "$packages" ]; then
+            echo "::warning::The pinned image lacks${packages}; installing it."
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $packages
+          fi
+          flatpak --version
+          gpg --version 2> /dev/null | sed -n 1p
+          ostree --version 2> /dev/null | sed -n 1p
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: flatpak-bundles
+          path: bundles
+
+      - name: Import the signing key into a throwaway keyring
+        env:
+          # The private key never reaches a file, the workspace or a command line: it goes from the
+          # secret through a pipe into gpg. The keyring is `$GNUPGHOME`, removed when the job ends.
+          SIGNING_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEY_ID:-}" ]; then
+            echo "::error::FLATPAK_GPG_KEY_ID is not set. See docs/fork-flatpak-remote.md."
+            exit 1
+          fi
+          if [ -z "${SIGNING_KEY:-}" ]; then
+            echo "::error::FLATPAK_GPG_PRIVATE_KEY is not set. See docs/fork-flatpak-remote.md."
+            exit 1
+          fi
+          install -d -m 700 "$GNUPGHOME"
+          printf '%s\n' "$SIGNING_KEY" | gpg --batch --quiet --import
+          # A secret that is the wrong key, or a public key without its private half, fails here
+          # rather than as an unsigned repository. Written to a file, not piped through `grep -q`:
+          # that closes the pipe on the first match and `pipefail` would read the closed pipe as a
+          # gpg failure.
+          gpg --batch --with-colons --list-secret-keys "$KEY_ID" > "$RUNNER_TEMP/keys.txt" 2> /dev/null || true
+          if ! grep -q '^sec:' "$RUNNER_TEMP/keys.txt"; then
+            echo "::error::No secret key ${KEY_ID} in FLATPAK_GPG_PRIVATE_KEY."
+            exit 1
+          fi
+          awk -F: '/^fpr:/ { print "signing with " $10; exit }' "$RUNNER_TEMP/keys.txt"
+          rm -f "$RUNNER_TEMP/keys.txt"
+
+      - name: Import the bundles into an OSTree repository
+        run: |
+          set -euo pipefail
+          # `flatpak build-import-bundle` opens an existing repository and fails on an empty
+          # directory, so the archive repository is created first.
+          if [ ! -f "$REPO/config" ]; then
+            ostree init --mode=archive --repo="$REPO"
+          fi
+          for pair in $ARCHES; do
+            arch=${pair%%:*}
+            suffix=${pair##*:}
+            bundle="bundles/DegenView-${TAG}-linux-${suffix}.flatpak"
+            [ -f "$bundle" ] || { echo "::error::${bundle} is missing"; exit 1; }
+            echo "importing ${bundle} as app/${APP_ID}/${arch}/${BRANCH}"
+            flatpak build-import-bundle --gpg-homedir="$GNUPGHOME" --gpg-sign="$KEY_ID" "$REPO" "$bundle"
+            # A bundle carries the branch it was built for, and `build-import-bundle` keeps that
+            # branch: the file below is the only proof that it is the one this run means to serve.
+            if [ ! -f "$REPO/refs/heads/app/${APP_ID}/${arch}/${BRANCH}" ]; then
+              echo "::error::${bundle} was built for another branch than ${BRANCH}. Re-run with branch= set to the branch the bundle carries (see release.yml's rule: -rc. is beta)."
+              exit 1
+            fi
+          done
+
+      - name: Sign the commits and the summary
+        run: |
+          set -euo pipefail
+          for pair in $ARCHES; do
+            arch=${pair%%:*}
+            flatpak build-sign --arch="$arch" --gpg-homedir="$GNUPGHOME" --gpg-sign="$KEY_ID" \
+              "$REPO" "$APP_ID" "$BRANCH"
+          done
+          # `--generate-static-deltas`: a client downloads what changed, not the whole app again.
+          # `--prune --prune-depth=2`: keep the current commit and its parent per ref, so the delta
+          # to it stays usable and the published tree stays inside Pages' 1 GB site limit.
+          # Signing the summary here is what a client checks before it trusts any of it.
+          flatpak build-update-repo \
+            --title="DegenView (c-surfer fork)" \
+            --comment="Russian DegenView fork of es.nico.degenview" \
+            --homepage="https://github.com/${GH_REPO}" \
+            --default-branch="$BRANCH" \
+            --prune --prune-depth=2 \
+            --generate-static-deltas \
+            --gpg-homedir="$GNUPGHOME" --gpg-sign="$KEY_ID" \
+            "$REPO"
+          ls -l "$REPO" | head -20
+
+      - name: Check out what is already published
+        # Before anything is written into `$PAGES`: a `reset --hard` after the copy below would
+        # delete it.
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PAGES: ${{ runner.temp }}/pages
+        run: |
+          set -euo pipefail
+          remote="https://x-access-token:${TOKEN}@github.com/${GH_REPO}.git"
+          install -d "$PAGES"
+          cd "$PAGES"
+          git init --quiet --initial-branch=gh-pages
+          # Keep what is already published. Pruned objects go away on their own; starting from the
+          # previous tree keeps the commit small and the page consistent with the last publication.
+          git fetch --quiet --depth=1 "$remote" gh-pages 2> /dev/null || true
+          if git rev-parse --verify --quiet FETCH_HEAD > /dev/null; then
+            git reset --quiet --hard FETCH_HEAD
+            echo "gh-pages has $(git rev-list --count HEAD) commit(s); its files are kept"
+          else
+            echo "gh-pages does not exist yet; this run creates it"
+          fi
+
+      - name: Write the .flatpakrepo file and the page
+        env:
+          PAGES: ${{ runner.temp }}/pages
+        run: |
+          set -euo pipefail
+          [ -f "$REPO/summary.sig" ] || { echo "::error::The summary was not signed"; exit 1; }
+
+          # The public half of the signing key, which is what a client pins. base64 of the
+          # ASCII-armored key is the form `GPGKey=` wants.
+          key=$(gpg --homedir "$GNUPGHOME" --batch --export --armor "$KEY_ID" | base64 -w0)
+
+          install -d "$PAGES"
+          {
+            printf '[Flatpak Repo]\n'
+            printf 'Title=DegenView (c-surfer fork)\n'
+            printf 'Comment=Russian DegenView fork of es.nico.degenview\n'
+            printf 'Url=%s/repo/\n' "$PAGE_URL"
+            printf 'Homepage=https://github.com/%s\n' "$GH_REPO"
+            # The runtime stays on Flathub: this repository holds the app and nothing else, and
+            # `flatpak install` then adds Flathub for org.freedesktop.Platform//26.08 by itself.
+            printf 'RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo\n'
+            printf 'DefaultBranch=%s\n' "$BRANCH"
+            printf 'SuggestRemoteName=csurfer\n'
+            printf 'GPGKey=%s\n' "$key"
+          } > "$PAGES/degenview-fork.flatpakrepo"
+
+          # Replaced wholesale, not overlaid: an object pruned from the local repository must also
+          # disappear from the page, or the 1 GB site would only ever grow.
+          rm -rf "$PAGES/repo"
+          install -d "$PAGES/repo"
+          cp -a "$REPO/." "$PAGES/repo/"
+          # A repository's lock and scratch files mean nothing on a web server.
+          rm -rf "$PAGES/repo/tmp" "$PAGES/repo/lock"
+          # Pages would otherwise run the tree through Jekyll, which has no business with an OSTree
+          # repository.
+          : > "$PAGES/.nojekyll"
+
+          cat > "$PAGES/index.html" << HTML
+          <!doctype html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>DegenView (c-surfer fork) — Flatpak repository</title>
+          <style>
+            body { max-width: 40rem; margin: 4rem auto; padding: 0 1.25rem;
+                   font: 16px/1.6 system-ui, sans-serif; color: #e6e6e6; background: #16181a; }
+            h1 { font-size: 1.4rem; font-weight: 600; }
+            code { font-family: ui-monospace, monospace; }
+            pre { background: #212427; padding: .75rem 1rem; overflow-x: auto; }
+            a { color: #e6e6e6; }
+            p.note { color: #9a9a9a; font-size: .9rem; }
+          </style>
+          <h1>DegenView — the c-surfer fork</h1>
+          <p>This is the Flatpak repository of a fork of DegenView, not the upstream application.
+          It serves <code>app/es.nico.degenview/x86_64/${BRANCH}</code> (and aarch64 when built),
+          signed with the key below.</p>
+          <pre>flatpak remote-add --if-not-exists csurfer ${PAGE_URL}/degenview-fork.flatpakrepo
+          flatpak install csurfer es.nico.degenview//${BRANCH}</pre>
+          <p>Updates arrive with <code>flatpak update</code>, which is the only way a Flatpak
+          installation updates itself.</p>
+          <p><a href="degenview-fork.flatpakrepo">degenview-fork.flatpakrepo</a> ·
+          <a href="https://github.com/${GH_REPO}/releases">releases</a></p>
+          <p class="note">The runtime comes from Flathub. The app id is shared with upstream, so an
+          installation belongs to one repository: this one or upstream's, never both.</p>
+          </html>
+          HTML
+
+          cat "$PAGES/degenview-fork.flatpakrepo"
+          du -sh "$PAGES/repo"
+
+      - name: Publish to gh-pages
+        env:
+          # The push uses the token in the URL of the command that needs it, so no credential is
+          # written into a git config that a later step could read or a log could show.
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PAGES: ${{ runner.temp }}/pages
+        run: |
+          set -euo pipefail
+          remote="https://x-access-token:${TOKEN}@github.com/${GH_REPO}.git"
+          cd "$PAGES"
+          git add --all
+          if git diff --cached --quiet; then
+            echo "The published repository is already current; nothing to push."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -m "Publish ${TAG} (${BRANCH})"
+          # A force push, because the tree is built from a one-commit history each run.
+          git push --force --quiet "$remote" gh-pages:gh-pages
+          echo "Published ${TAG} to ${PAGE_URL}/"
+
+      - name: Remove the signing key from the runner
+        # Runs even when an earlier step failed: a failed import or a failed push must not leave the
+        # key behind on a runner whose disk is reused.
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -n "${GNUPGHOME:-}" ] && [ -d "$GNUPGHOME" ]; then
+            gpgconf --homedir "$GNUPGHOME" --kill all 2> /dev/null || true
+            rm -rf "$GNUPGHOME"
+          fi
+          if [ -e "${GNUPGHOME:-/nonexistent}" ]; then
+            echo "::error::The keyring at ${GNUPGHOME} is still there."
+            exit 1
+          fi
+          echo "The keyring is gone."
