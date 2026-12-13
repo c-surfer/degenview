@@ -4,18 +4,54 @@ on:
   workflow_dispatch:
   push:
     tags:
-      - "v*-ru"
+      - "v*+ru"
 
 permissions:
   contents: read
 
 env:
   RUST_TOOLCHAIN: "1.100.0"
-  TAG: "v0.6.0-rc.50-ru"
+  TAG: "v0.6.0-rc.51+ru"
 
 jobs:
+  guard:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # The tag carries the SemVer build metadata `+ru`, so it can never be a version Cargo.toml
+      # names: it is the release's whole identity, and nothing derives it. A pushed tag names it in
+      # `GITHUB_REF`. A manual run is started from a branch or from the tag, so it names a commit
+      # instead — and it must not skip this check: `env.TAG` is text a person typed, so a dispatch
+      # from `main` could otherwise publish the branch's build under a tag that does not exist or
+      # names another commit. The asset names, the download links and the release would then point
+      # at different releases. Every run therefore has to name a tag that exists and is the commit
+      # being built.
+      - name: The run's tag is the one this file publishes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$GITHUB_REF" = "refs/tags/$TAG" ]; then
+            exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "::error::$GITHUB_REF was pushed, but env.TAG is $TAG. Set env.TAG to the tag being released."
+            exit 1
+          fi
+          commit=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha 2>/dev/null || true)
+          if [ -z "$commit" ]; then
+            echo "::error::${TAG} is not a tag in ${GITHUB_REPOSITORY}. Create the signed tag first, or set env.TAG to the tag being released."
+            exit 1
+          fi
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "::error::${TAG} names ${commit}, but this run builds ${GITHUB_SHA}. Start the run from the tagged commit, or set env.TAG to a tag of it."
+            exit 1
+          fi
+
   windows:
     name: Build Windows (x64)
+    needs: guard
     runs-on: windows-latest
     permissions:
       contents: read
@@ -53,6 +89,7 @@ jobs:
 
   linux:
     name: Build Linux (x64)
+    needs: guard
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -95,6 +132,7 @@ jobs:
 
   macos:
     name: Build macOS (arm64)
+    needs: guard
     # GitHub does not hand this fork an arm64 macOS runner: jobs sit in the queue
     # for 15 minutes and are cancelled. Build the arm64 binaries on the Intel
     # runner instead and package them here.
@@ -151,6 +189,7 @@ jobs:
 
   macos-x64:
     name: Build macOS (Intel x64)
+    needs: guard
     runs-on: macos-15-intel
     permissions:
       contents: read
@@ -196,11 +235,12 @@ jobs:
 
   flatpak:
     name: Build Flatpak
+    needs: guard
     permissions:
       contents: read
     uses: ./.github/workflows/flatpak.yml
     with:
-      bundle-prefix: DegenView-v0.6.0-rc.50-ru-linux
+      bundle-prefix: DegenView-v0.6.0-rc.51+ru-linux
       branch: beta
       arm64: false
 
@@ -232,38 +272,61 @@ jobs:
           echo "=== Release Assets to Upload ==="
           ls -la release-assets/
 
-      - name: Create or Update GitHub Release
+      # The updater reads `DegenView-<tag>-notes.json` (`service::update::check`) and shows what
+      # changed between the running build and the release. It is cut by the project's own generator
+      # from release-notes.json, the same file upstream's release.yml publishes, so the fork's entry
+      # is ranked and translated like any other. Our tag adds the build metadata `+ru`, which
+      # release-notes.json does not carry: look the version up without it.
+      - name: Write the in-app notes asset
+        run: |
+          tools/changelog.sh asset "${TAG%%+ru}" > "release-assets/DegenView-${TAG}-notes.json"
+          ls -la "release-assets/DegenView-${TAG}-notes.json"
+
+      - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat << 'EOF' > release-notes.md
           ## Что нового и исправлено / Custom Improvements
-          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.50`.
-          * **Новое от автора**: графики формул из рынков, например `BTCUSDT/ETHUSDT` или `(BTC/ETH)-TOTAL2`, прямо из поиска символов; канадские акции и фонды TSX/TSX Venture и портфели в канадских долларах; пре/постмаркет и ночная цена в строке избранного с колонкой Extended hours; DNS-over-HTTPS (Cloudflare, Google, OpenDNS или свой сервер) в настройках сети; перетаскивание кнопок плавающей панели избранных инструментов; инверсные перпетуалы Bybit (`BTCUSD.P`); компактный режим настроек скрипта. Исправлены формулы с парами в нотации TradingView, недельные свечи Bitvavo, пропажи истории Hyperliquid и графики очень малых значений.
-          * **Меню сетки**: все четыре синхронизации в одном меню (`Синхр. символ`, `Синхр. таймфрейм`, `Синхр. позиция`, `Синхр. масштаб`), короткие подписи и аккуратные глифы раскладок 1–6.
-          * **Смена раскладки**: при уменьшении числа графиков лишние **скрываются**, а не удаляются; при возврате к большему числу те же графики появляются со своими рисунками, индикаторами и настройками. Крестик по-прежнему удаляет график насовсем.
-          * **Синхронизация символа**: один актив на всех видимых графиках, у каждого остаётся свой таймфрейм; Ctrl+Z откатывает все графики одним шагом, гейджи не затрагиваются.
-          * **Клик по избранному**: строка списка открывается в **выделенном** графике, даже если этот же актив уже показан на другом графике раскладки; переброс фокуса на соседний график убран.
-          * **Оформление**: карточки со скруглением 6 px и тонкими разделителями, компактные кнопки шапки.
-          * **MOEX**: акции и индексы Московской биржи, русский корневой сертификат TLS, корректная датировка неторговавшихся бумаг.
-          * **БКС (BCS Trade API)**: акции и фьючерсы Московской биржи в реальном времени без 15-минутной задержки — по токену BCS Trade API (Настройки ▸ БКС), со свечами M1–H1 и котировками watchlist через WebSocket; без токена остаётся прежний MOEX ISS с пометкой задержки. Бумажная торговля BCS отключена.
-          * **Исправления**: после роста раскладки при включённой синхронизации символа вернувшиеся графики получают текущий рынок; подключённые по MCP помощники сразу видят все инструменты после смены разрешений.
+          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.51`.
+          * **Свои данные в графике**: добавьте в Настройки ▸ Источники данных файл CSV, JSON или Parquet, веб-API, живой поток, запрос SQLite или PostgreSQL или данные из своих программ — и используйте их как любой символ.
+          * **Рисунки как в TradingView**: выбор и перемещение ближе к линиям и по нажатию; Ctrl/⌘-щелчок выбирает несколько фигур, Ctrl/⌘-перетаскивание двигает копию; у длинной и короткой позиции маркеры цели, стопа и входа слева, а маркер ширины — справа.
+          * **Новый макет**: актив, открытый в новой вкладке, загружается в последний использованный макет, а в меню макетов появился пункт «Новый макет» для чистого старта.
+          * **«Символ на панели»**: другой символ на отдельной панели под графиком — добавьте индикатор «Символ на панели» или перенесите туда сравниваемый рынок из его меню.
+          * **Списки наблюдения**: можно показывать только тикеры вместо названий компаний (пункт «Отображение символов»), а иконки сессий у символа показывают, торгуется ли рынок.
+          * **Windows**: импорт и экспорт файлов открывают системные диалоги выбора файла.
+          * **Исправления**: сразу после закрытия цена акции Alpaca больше не показывает сделку после закрытия как цену закрытия.
 
           ### Downloads
 
           | Platform | Arch | Link |
           | --- | --- | --- |
-          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.50-ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.50-ru/DegenView-v0.6.0-rc.50-ru-macos-arm64.dmg) |
-          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.50-ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.50-ru/DegenView-v0.6.0-rc.50-ru-macos-x64.dmg) |
-          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.50-ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.50-ru/DegenView-v0.6.0-rc.50-ru-macos-arm64.zip) |
-          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.50-ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.50-ru/DegenView-v0.6.0-rc.50-ru-macos-x64.zip) |
-          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.50-ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.50-ru/DegenView-v0.6.0-rc.50-ru-windows-x64-setup.exe) |
-          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.50-ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.50-ru/DegenView-v0.6.0-rc.50-ru-windows-x64.zip) |
-          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.50-ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.50-ru/DegenView-v0.6.0-rc.50-ru-linux-x64.tar.gz) |
-          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.50-ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.50-ru/DegenView-v0.6.0-rc.50-ru-linux-x64.flatpak) |
+          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.51+ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-macos-arm64.dmg) |
+          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.51+ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-macos-x64.dmg) |
+          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.51+ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-macos-arm64.zip) |
+          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.51+ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-macos-x64.zip) |
+          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.51+ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-windows-x64-setup.exe) |
+          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.51+ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-windows-x64.zip) |
+          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.51+ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-linux-x64.tar.gz) |
+          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.51+ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-linux-x64.flatpak) |
           EOF
 
-          gh release create ${{ env.TAG }} release-assets/* \
-            --title "DegenView ${{ env.TAG }} (Multi-Chart)" \
-            --notes-file release-notes.md || \
-          (gh release edit ${{ env.TAG }} --title "DegenView ${{ env.TAG }} (Multi-Chart)" --notes-file release-notes.md && gh release upload ${{ env.TAG }} release-assets/* --clobber)
+          # A release candidate is a prerelease to GitHub, so it is not handed to stable users and
+          # the update check sees the flag its tag already implies.
+          case "$TAG" in
+            *-*) prerelease=--prerelease ;;
+            *) prerelease= ;;
+          esac
+
+          # Releases are immutable: a published release's assets and tag cannot be replaced, added
+          # to or re-uploaded, so the old `|| (gh release edit … && gh release upload --clobber)`
+          # fallback can no longer work and would fail halfway. A second run for a tag that already
+          # has a release is refused outright instead: a fix is a new tag, the next rc number.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::A release for $TAG already exists, and it is immutable: its assets cannot be replaced or re-uploaded. Publish a fix under a new tag: bump env.TAG to the next rc number."
+            exit 1
+          fi
+
+          gh release create "$TAG" release-assets/* \
+            --title "DegenView $TAG (Multi-Chart)" \
+            --notes-file release-notes.md $prerelease

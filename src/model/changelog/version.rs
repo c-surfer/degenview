@@ -138,3 +138,37 @@ fn cmp_prerelease(a: &str, b: &str) -> std::cmp::Ordering {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fork's tags carry the SemVer build metadata `+ru`: `v0.6.0-rc.51+ru` is upstream's
+    /// `0.6.0-rc.51` with a marker for whose build it is. SemVer does not compare build metadata
+    /// and this parser keeps that rule, so a fork tag reads as exactly the version it was cut
+    /// from — which is what lets `stability()` still see the release candidate in it.
+    #[test]
+    fn fork_build_metadata_changes_nothing_about_a_version() {
+        assert_eq!(
+            Version::parse("v0.6.0-rc.51+ru"),
+            Version::parse("0.6.0-rc.51")
+        );
+        assert_eq!(
+            Version::parse("0.6.0-rc.51+ru").map(|version| version.stability()),
+            Some(Stability::ReleaseCandidate)
+        );
+        // Not part of the ordering either: the next candidate is above it.
+        assert!(Version::parse("0.6.0-rc.51+ru") < Version::parse("0.6.0-rc.52"));
+    }
+
+    /// Why the fork writes `+ru` and not `-ru`. After a hyphen the `ru` is a prerelease part, so
+    /// the tag is neither a release candidate nor stable and no channel offers it. It would also
+    /// sort above `rc.52`, because a text part outranks a numeric one — a build carrying it would
+    /// sit above every later candidate and see no updates at all.
+    #[test]
+    fn a_hyphenated_fork_suffix_is_not_a_release_candidate() {
+        let hyphenated = Version::parse("0.6.0-rc.51-ru").unwrap();
+        assert_eq!(hyphenated.stability(), Stability::Other);
+        assert!(hyphenated > Version::parse("0.6.0-rc.52").unwrap());
+    }
+}

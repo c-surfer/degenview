@@ -15,7 +15,10 @@ use std::time::{Duration, UNIX_EPOCH};
 
 pub const NAME: &str = "DegenView";
 pub const LICENSE: &str = "GPL-3.0-only";
-pub const REPOSITORY_URL: &str = "https://github.com/degenview/degenview";
+/// The repository this build belongs to: the fork's, where its releases, issues and source live.
+/// Pointing at upstream would send a user somewhere its version, its assets and its issues are not
+/// ours — the updater reads this repository's releases and installs no other.
+pub const REPOSITORY_URL: &str = "https://github.com/c-surfer/degenview";
 pub const DONATION_URL: &str = crate::ui::window::tab_bar::COFFEE_URL;
 pub const DOCS_URL: &str = crate::ui::window::tab_bar::DOCS_URL;
 

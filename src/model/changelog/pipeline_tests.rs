@@ -478,7 +478,7 @@ fn a_page_stays_within_githubs_limit_by_dropping_the_least_important() {
     tree.release("0.6.0", &[]);
     let body = tree.output_of(&["notes", "v0.6.0", "v0.5.0"]);
     assert!(body.chars().count() < 120_000, "{}", body.chars().count());
-    assert!(body.contains("more changes in [CHANGELOG.md](https://github.com/degenview/degenview/blob/v0.6.0/CHANGELOG.md)."));
+    assert!(body.contains("more changes in [CHANGELOG.md](https://github.com/c-surfer/degenview/blob/v0.6.0/CHANGELOG.md)."));
     assert!(body.contains("DegenView-v0.6.0-notes.json) (+"));
     // The most important survive: rank 10 is all there, rank 0 is not.
     assert!(body.contains("- Change 10 word"));

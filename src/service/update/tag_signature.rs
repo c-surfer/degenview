@@ -1,5 +1,8 @@
-//! Checks that a release's git tag was signed by the DegenView maintainer before the updater
+//! Checks that a release's git tag was signed by the fork's maintainer before the updater
 //! downloads anything.
+//!
+//! The app follows the fork's releases only (`c-surfer/degenview`), so the only identity accepted
+//! here is the one whose signing key is registered on the fork's account.
 //!
 //! Tags are SSH-signed (`git tag -s`) and GitHub verifies the signature when the tag is pushed,
 //! reporting `verification { verified, reason }` on the tag object. That alone only says "signed by
@@ -24,10 +27,11 @@ use crate::service::net::http::{self, Retry};
 use crate::service::update::check::github_headers;
 use serde::Deserialize;
 
-/// Tagger emails accepted on a verified tag. `tools/release.sh` and the release workflow check the
-/// same identity.
-const MAINTAINER_EMAILS: &[&str] = &["nicoswd@gmail.com"];
-const API: &str = "https://api.github.com/repos/degenview/degenview/git";
+/// Tagger emails accepted on a verified tag: the fork's maintainer, whose signing key is the one
+/// registered on `c-surfer`. Upstream's maintainer is deliberately absent — this app follows the
+/// fork's releases only, and their tags are not signed by upstream's identity.
+const MAINTAINER_EMAILS: &[&str] = &["40859223+c-surfer@users.noreply.github.com"];
+const API: &str = "https://api.github.com/repos/c-surfer/degenview/git";
 
 #[derive(Debug, Eq, PartialEq, thiserror::Error)]
 pub enum TagError {
@@ -88,10 +92,12 @@ pub fn verify_release_tag(tag: &str) -> Result<(), TagError> {
 }
 
 fn verify_release_tag_at(api: &str, tag: &str) -> Result<(), TagError> {
+    // The one character a fork tag adds to a version is the SemVer build metadata's `+`
+    // (`v0.6.0-rc.51+ru`), and it is legal in a URL path segment as it is in a git ref name.
     if tag.is_empty()
         || !tag
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
     {
         return Err(TagError::WrongTag);
     }
@@ -163,36 +169,34 @@ mod tests {
         serde_json::from_value(json).unwrap()
     }
 
-    /// The release workflow refuses to build a tag by anyone else, so its identity and the one the
-    /// app trusts must be the same.
+    /// The releases this app installs are the fork's, published by `build-all-os.yml`; upstream's
+    /// `release.yml` still gates on upstream's maintainer and publishes nothing this app reads. So
+    /// the accepted list names the fork's maintainer, and nobody else — not upstream's either.
     #[test]
-    fn the_workflow_and_the_app_trust_the_same_maintainer() {
-        let workflow = include_str!("../../../.github/workflows/release.yml");
-        let emails: Vec<&str> = workflow
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix("MAINTAINER_EMAIL:"))
-            .map(str::trim)
-            .collect();
-        assert!(!emails.is_empty(), "release.yml names no MAINTAINER_EMAIL");
-        for email in emails {
-            assert!(
-                MAINTAINER_EMAILS
-                    .iter()
-                    .any(|trusted| trusted.eq_ignore_ascii_case(email)),
-                "{email} is trusted by release.yml but not by the app"
-            );
-        }
+    fn only_the_forks_maintainer_identity_is_trusted() {
+        assert!(MAINTAINER_EMAILS.contains(&"40859223+c-surfer@users.noreply.github.com"));
+        assert!(!MAINTAINER_EMAILS.contains(&"nicoswd@gmail.com"));
     }
 
+    /// A verified tag tagged by the fork's maintainer is installable. The address is matched
+    /// case-insensitively, as the check has always done: the trust anchor is the account, not the
+    /// exact spelling of the address it owns.
     #[test]
-    fn the_real_v0_1_2_tag_is_trusted() {
-        assert_eq!(evaluate("v0.1.2", &tag(|_| {})), Ok(()));
-    }
-
-    #[test]
-    fn the_maintainer_email_matches_case_insensitively() {
-        let upper = tag(|json| json["tagger"]["email"] = "NicoSWD@Gmail.com".into());
+    fn the_forks_maintainer_is_trusted() {
+        let signed = tag(|json| json["tagger"]["email"] = MAINTAINER_EMAILS[0].into());
+        assert_eq!(evaluate("v0.1.2", &signed), Ok(()));
+        let upper = tag(|json| {
+            json["tagger"]["email"] = "40859223+C-Surfer@Users.Noreply.GitHub.Com".into();
+        });
         assert_eq!(evaluate("v0.1.2", &upper), Ok(()));
+    }
+
+    /// The reply GitHub really gave for upstream's `v0.1.2`: an annotated tag it verified, tagged
+    /// by upstream's maintainer. The signature is valid, and still the tag is refused: this app
+    /// only installs the fork's releases, so the identity, not just the signature, has to be ours.
+    #[test]
+    fn upstreams_real_v0_1_2_tag_is_not_trusted() {
+        assert_eq!(evaluate("v0.1.2", &tag(|_| {})), Err(TagError::NotTrusted));
     }
 
     #[test]
@@ -263,12 +267,19 @@ mod tests {
                 Err(TagError::WrongTag)
             );
         }
+        // A fork tag's build metadata (`v0.6.0-rc.51+ru`) is not such a name: the request is made,
+        // and fails here only because the address has nothing listening.
+        assert!(matches!(
+            verify_release_tag_at("http://127.0.0.1:1", "v0.6.0-rc.51+ru"),
+            Err(TagError::Network(_))
+        ));
     }
 
-    /// Hits GitHub: `cargo test -- --ignored the_published_tag`.
+    /// Hits GitHub: `cargo test -- --ignored the_published_tag`. Needs the fork's release to be
+    /// published with its signed tag.
     #[test]
     #[ignore = "queries GitHub"]
     fn the_published_tag_verifies_live() {
-        assert_eq!(verify_release_tag("v0.1.2"), Ok(()));
+        assert_eq!(verify_release_tag("v0.6.0-rc.51+ru"), Ok(()));
     }
 }

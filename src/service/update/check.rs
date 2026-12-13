@@ -1,5 +1,9 @@
-//! "Is there a newer DegenView?" — asks GitHub for the recent releases of `degenview/degenview`,
-//! picks the newest one the chosen `Channel` accepts and compares its tag with the running version.
+//! "Is there a newer DegenView?" — asks GitHub for the recent releases of `c-surfer/degenview`,
+//! the fork this build is published from, picks the newest one the chosen `Channel` accepts and
+//! compares its tag with the running version. Upstream's own releases are never read: they carry
+//! none of the fork's assets, and the fork's tags (`v0.6.0-rc.51+ru`) parse equal to the upstream
+//! version they are built from, so pointing at upstream could only offer a release this app cannot
+//! install.
 //! Read-only: it never downloads or installs anything, it only reports where the release page is.
 
 use crate::i18n::{tr, tr_c};
@@ -12,7 +16,7 @@ use std::time::Duration;
 
 /// The recent releases, prereleases included (`/releases/latest` never returns one, and is "the
 /// most recently created stable release", not the highest version).
-const RELEASE_LIST_URL: &str = "https://api.github.com/repos/degenview/degenview/releases";
+const RELEASE_LIST_URL: &str = "https://api.github.com/repos/c-surfer/degenview/releases";
 /// Releases per page of the list, and how many pages one check reads at most. The list is ordered
 /// by creation, so a run of release candidates can push the newest stable release past page one.
 const PAGE_SIZE: usize = 30;
@@ -20,7 +24,7 @@ const MAX_PAGES: usize = 3;
 /// How long the notes file may take: a small file, and the update does not wait for it to be seen.
 const NOTES_TIMEOUT: Duration = Duration::from_secs(20);
 /// Where "view release" falls back to when the API reply carries no page URL.
-pub const RELEASES_URL: &str = "https://github.com/degenview/degenview/releases";
+pub const RELEASES_URL: &str = "https://github.com/c-surfer/degenview/releases";
 
 /// Which releases the updater offers. A channel also takes everything more stable than itself, so
 /// a Release Candidate user moves on to `0.6.0` rather than staying on `0.6.0-rc.2`.
@@ -121,7 +125,7 @@ const MAX_ASSET_BYTES: u64 = 256 * 1024 * 1024;
 /// its own assets for a signed tag, with no workflow run and so no provenance attestation. A
 /// release made by hand is a manual download.
 const RELEASE_AUTHORS: &[&str] = &["github-actions[bot]"];
-const DOWNLOAD_PREFIX: &str = "https://github.com/degenview/degenview/releases/download/";
+const DOWNLOAD_PREFIX: &str = "https://github.com/c-surfer/degenview/releases/download/";
 
 #[derive(Deserialize)]
 struct ReleaseDto {
@@ -444,7 +448,7 @@ mod tests {
         .collect();
         let prerelease = tag.contains('-');
         format!(
-            r#"{{"tag_name":"{tag}","prerelease":{prerelease},"immutable":{immutable},"author":{{"login":"{author}"}},"html_url":"https://github.com/degenview/degenview/releases/tag/{tag}","assets":[{}]}}"#,
+            r#"{{"tag_name":"{tag}","prerelease":{prerelease},"immutable":{immutable},"author":{{"login":"{author}"}},"html_url":"https://github.com/c-surfer/degenview/releases/tag/{tag}","assets":[{}]}}"#,
             assets.join(",")
         )
     }
@@ -502,7 +506,7 @@ mod tests {
         assert_eq!(release.version, "0.2.0");
         assert_eq!(
             release.url,
-            "https://github.com/degenview/degenview/releases/tag/v0.2.0"
+            "https://github.com/c-surfer/degenview/releases/tag/v0.2.0"
         );
         assert_eq!(release.manual_only, None);
         // An installable asset exists only on platforms the updater can replace in place.

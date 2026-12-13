@@ -28,7 +28,7 @@ changelog=CHANGELOG.md
 archive=release-notes.json
 fragments_dir=changes
 locales_dir=assets/locales
-repository=${GITHUB_REPOSITORY:-degenview/degenview}
+repository=${GITHUB_REPOSITORY:-c-surfer/degenview}
 
 # The longest text of a change, in characters: English is what apps up to 0.6.0-rc.41 show, and they
 # cut at 400.

@@ -16,11 +16,11 @@ pub fn is_flatpak() -> bool {
 
 /// What an update notice says in a Flatpak. Flatpak records nothing about the remote an app was
 /// installed from (`/.flatpak-info` has no such key), so the app cannot tell a copy installed from
-/// the hosted repo, which `flatpak update` replaces, from one installed from a downloaded bundle,
-/// which it cannot. The notice is true for both. The repo can trail GitHub by hours.
+/// our own OSTree remote, which `flatpak update` replaces, from one installed from a downloaded
+/// bundle, which it cannot. The notice is true for both. The repo can trail GitHub by hours.
 pub fn flatpak_update_note() -> &'static str {
     tr!(
-        "Run flatpak update if you installed from the DegenView repository, or download the new .flatpak from the release page."
+        "Run flatpak update if you installed from the csurfer Flatpak remote, or download the new .flatpak from the release page."
     )
 }
 
