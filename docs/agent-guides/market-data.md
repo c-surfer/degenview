@@ -24,11 +24,23 @@
    - Use `Request::get(url)` with any needed `headers`, `retry`, `max_body_bytes`, `paced` and
      `statuses` settings, then `http.fetch(venue, &request)`. A single pace constant feeds
      `INFO.pace` (worker lane) and each paced request (limiter). Requests without it are unpaced.
-     A pace either spaces every request (`Pace::spaces_requests`: one worker, charts and failed
-     fetches asked less often) or is a budget a minute (`Pace::Alpaca`: requests go at once while
-     there is room, a lane of several workers, the usual refresh cadence). Only that lane's workers
-     wait for a budget (`work_queue::may_wait_for_budget`): the alerts fetch `request.security` on
-     the UI thread and chart scripts on the general workers, where a request is counted and goes.
+     A pace throttles one of two ways. A **gap** (`RateLimiter::new`: CoinGecko, GeckoTerminal,
+     Kraken, Tiingo, CryptoCap, BCS) reserves a slot before it sleeps, so requests leave one gap
+     apart, never in a burst, and many callers queue in the order they asked. A **budget**
+     (`RateLimiter::budget`, `Pace::Alpaca`) spends an allowance in a window: requests go at once
+     while there is room, then wait once it is spent. `Pace::spaces_requests` answers a different
+     question — whether a **chart's refresh is rationed** (asked on the slow cadence from one
+     worker, and left alone after any failure): it is false for a budget, and false for BCS, whose
+     limiter is a gap all the same. BCS allows ten requests a second for the account and its
+     limiter leaves a **300 ms gap** (`rate_limit::bcs`), a third of that, because a restored
+     workspace opens many panes at once; its candles are **20 s** fresh (`Caching::Always(20 s)`,
+     the forming bar arriving over the socket), a chart refused with `429` is asked again after
+     **45 s**, and its catalog — four types page by page, twenty to thirty requests — goes on the
+     BCS lane, where the pages wait their turn. Only a budget's lane holds a request back for it
+     (`work_queue::may_wait_for_budget`): the alerts fetch `request.security` on the UI thread and
+     chart scripts on the general workers, where a request is counted and goes. BCS's gap is waited
+     for on its lane (charts, the catalog) and counted where a thread must not be held (a quote
+     round, the token exchange); every other gap is waited for wherever it is asked.
    - For sockets, supply `venue::socket::Session` (URL, subscriptions and `Keepalive`) and parse
      `Frame`s. App feeds open sockets via `service::net::ws::run` (proxy and reconnect). Each venue
      capability attempts once. A prerequisite lookup that fails (e.g. Bybit's liquidation
