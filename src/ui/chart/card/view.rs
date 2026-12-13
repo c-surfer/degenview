@@ -347,7 +347,7 @@ impl ChartCard {
         if !framing.ignore_indicators
             && let Some((from, to)) = self
                 .overlay_frame(candles, start, end, chart_type, reference)
-                .extent()
+                .extent(mode.is_logarithmic())
         {
             low = low.min(from);
             high = high.max(to);

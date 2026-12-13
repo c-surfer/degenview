@@ -53,6 +53,10 @@ pub fn set_pro_extension_provider(provider: ProExtensionProvider) {
     }
 }
 
+/// The indicator that draws one symbol in a pane of its own, and the name of its symbol input.
+pub const SYMBOL_PANE: &str = "symbol-pane";
+pub const SYMBOL_PANE_INPUT: &str = "sym";
+
 /// The prefix of a bundled indicator's script id on a chart.
 pub const SCRIPT_ID_PREFIX: &str = "builtin:";
 
@@ -86,7 +90,7 @@ macro_rules! indicator {
 }
 
 /// Every bundled indicator: overlays first, then the ones with a pane of their own.
-pub static ALL: [BundledIndicator; 22] = [
+pub static ALL: [BundledIndicator; 23] = [
     indicator!(
         "ichimoku-cloud",
         tr_noop!("Ichimoku Cloud"),
@@ -322,6 +326,23 @@ pub static ALL: [BundledIndicator; 22] = [
             "Bill Williams' histogram: a 5-period average of the midpoint minus a 34-period one. Green bars are rising and red bars falling; crossing zero is a momentum shift."
         ),
         ["ao", "bill williams"]
+    ),
+    indicator!(
+        "symbol-pane",
+        tr_noop!("Symbol in a Pane"),
+        Structure,
+        false,
+        tr_noop!("Another market or your own series, below the chart with its own scale."),
+        tr_noop!(
+            "Draws one symbol in a pane of its own: a market from any source or one of your own data series. A value appears on the bar it was known on and stands until the next one."
+        ),
+        [
+            "compare",
+            "spread",
+            "custom data",
+            "another symbol",
+            "own pane"
+        ]
     ),
     indicator!(
         "surfer-rsi",

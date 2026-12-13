@@ -51,12 +51,14 @@ fn supports_ticker_icon_lookup(source: DataSource) -> bool {
         | DataSource::Oanda
         | DataSource::Tiingo => true,
         // A prediction market brings its own artwork, and a formula trades no one asset. BCS lists
-        // MOEX's shares, funds and futures, none of them a coin: a monogram says so.
+        // MOEX's shares, funds and futures, none of them a coin: a monogram says so. A name of the
+        // user's own is no ticker to look up, and must not be sent to an icon service.
         DataSource::Polymarket
         | DataSource::Kalshi
         | DataSource::CoinMarketCap
+        | DataSource::Formula
         | DataSource::Bcs
-        | DataSource::Formula => false,
+        | DataSource::Custom => false,
     }
 }
 

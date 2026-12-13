@@ -137,7 +137,7 @@ impl ChartWorkspace {
         // night and on a weekend and an order would fill at the last session's close: paper
         // trading for MOEX arrives with its sessions. BCS carries the same exchange and its paper
         // accounts hold no rouble currency, so it waits with MOEX.
-        source.has_tradable_price() && !matches!(source, DataSource::Moex | DataSource::Bcs)
+        source.supports_paper_trading()
     }
 
     /// Runs what the chart overlay asked for and returns why any of it failed, for the panel to

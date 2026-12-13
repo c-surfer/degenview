@@ -7,8 +7,8 @@ use crate::service::{
 };
 use DataSource::{
     Alpaca, Bcs, Binance, Bitget, Bitstamp, Bitvavo, Bybit, CoinGecko, CoinMarketCap, Coinbase,
-    DexScreener, Formula, Gate, Hyperliquid, Kalshi, Kraken, KuCoin, Mexc, Moex, Oanda, Okx,
-    Polymarket, Tiingo, Yahoo,
+    Custom, DexScreener, Formula, Gate, Hyperliquid, Kalshi, Kraken, KuCoin, Mexc, Moex, Oanda,
+    Okx, Polymarket, Tiingo, Yahoo,
 };
 use degenview_market::error::ErrorKind;
 use degenview_market::venue::Venue;
@@ -68,7 +68,8 @@ fn a_listing_streams_its_candles_only_where_its_venue_follows_that_market() {
 fn older_candles_can_be_had_where_they_could_when_the_sources_were_listed_by_hand() {
     // The hand list: every exchange and Tiingo's archive, Kraken once (it holds 720 candles), and GeckoTerminal's
     // pools while a page of the base candles is short of its 180 days (from 1m up to the 8h
-    // folded from 4h; no seconds, and 12h and longer are first-fetch cap); no line chart.
+    // folded from 4h; no seconds, and 12h and longer are first-fetch cap); no line chart. The
+    // user's own series page back through what is kept of them.
     // MOEX's ISS serves ranges and its history outlasts any page, so it pages back wherever it
     // serves a length at all; its lack of second bars is `serves`'s to say, and no chart is drawn
     // at those. BCS serves the same exchange and pages back the same way.
@@ -93,6 +94,7 @@ fn older_candles_can_be_had_where_they_could_when_the_sources_were_listed_by_han
         Tiingo,
         // As far back as its legs go.
         Formula,
+        Custom,
     ];
     let pools = [
         Timeframe::MINUTE_1,

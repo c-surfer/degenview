@@ -166,13 +166,23 @@ impl ChartCard {
                             .iter()
                             .map(|context| gap + dot_width + measure(ui, context, 12.0))
                             .collect();
-                        let delay = self.shown_delay(symbol, source).map(|delay| {
-                            let words = crate::model::labels::data_delay(delay);
+                        // A late price, or one of the user's series gone quiet, which has no
+                        // letter of its own and is always said in words.
+                        let delayed = self.shown_delay(symbol, source);
+                        let late = delayed.is_some() || self.shown_stale();
+                        let delay = late.then(|| {
+                            let words = delayed.map_or_else(
+                                || tr!("Stale").to_owned(),
+                                crate::model::labels::data_delay,
+                            );
+                            let word_width = gap + measure(ui, &words, 12.0);
                             let widths = DelayWidths {
-                                words: gap + header_pill_size(ui, &words).x,
-                                badge: gap + crate::ui::kit::delay_badge_size(ui).x,
+                                words: word_width,
+                                badge: delayed.map_or(word_width, |_| {
+                                    gap + crate::ui::kit::delay_badge_size(ui).x
+                                }),
                             };
-                            (delay, words, widths)
+                            (delayed, words, widths)
                         });
                         let fit = fit_title(
                             title_max_width - name_width,
@@ -231,17 +241,19 @@ impl ChartCard {
                             );
                         }
                         match (fit.delay, delay) {
-                            (Some(DelayMark::Words), Some((_, words, _))) => {
-                                header_pill(
-                                    ui,
-                                    crate::ui::icons::Icon::ClockBadge,
-                                    &words,
-                                    crate::ui::kit::Tone::Warning.text(),
-                                )
-                                .on_hover_text(tr!("Data is delayed"));
+                            (Some(DelayMark::Badge), Some((Some(delayed), _, _))) => {
+                                crate::ui::kit::delay_badge(ui, delayed);
                             }
-                            (Some(DelayMark::Badge), Some((delay, _, _))) => {
-                                crate::ui::kit::delay_badge(ui, delay);
+                            (Some(_), Some((delayed, words, _))) => {
+                                ui.label(
+                                    egui::RichText::new(words)
+                                        .size(12.0)
+                                        .color(crate::ui::kit::Tone::Warning.text()),
+                                )
+                                .on_hover_text(match delayed {
+                                    Some(_) => tr!("Data is delayed"),
+                                    None => tr!("No new data for longer than expected"),
+                                });
                             }
                             _ => {}
                         }
@@ -476,8 +488,11 @@ pub(super) fn fit_title(room: f32, contexts: &[f32], delay: Option<DelayWidths>)
     }
 }
 
-/// The space a header capsule with `words` takes: icon, gap, words and padding.
-fn header_pill_size(ui: &egui::Ui, words: &str) -> Vec2 {
+/// "Pre-market", "Post-market" or "Overnight" beside a stock's name while its session is shut, with the icon in
+/// the session's colour; the size and fill of the replay badge.
+fn session_pill(ui: &mut egui::Ui, session: ExtendedSession) {
+    let words = crate::model::labels::extended_session(session);
+    let icon = crate::ui::icons::Icon::of_session(session);
     let label = crate::ui::kit::galley(
         ui,
         words,
@@ -486,26 +501,10 @@ fn header_pill_size(ui: &egui::Ui, words: &str) -> Vec2 {
         crate::ui::kit::primary(0.7),
         f32::INFINITY,
     );
-    Vec2::new(8.0 + 9.0 + 4.0 + label.size().x + 8.0, 20.0)
-}
-
-/// A header capsule: a tinted plate with a small icon and a 10-point caption, the size and fill of
-/// the replay badge. The session pills and a market's delay notice share it, so both look alike.
-fn header_pill(
-    ui: &mut egui::Ui,
-    icon: crate::ui::icons::Icon,
-    words: &str,
-    icon_color: egui::Color32,
-) -> egui::Response {
-    let label = crate::ui::kit::galley(
-        ui,
-        words,
-        10.0,
-        crate::ui::kit::MEDIUM,
-        crate::ui::kit::primary(0.7),
-        f32::INFINITY,
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(8.0 + 9.0 + 4.0 + label.size().x + 8.0, 20.0),
+        Sense::hover(),
     );
-    let (rect, response) = ui.allocate_exact_size(header_pill_size(ui, words), Sense::hover());
     ui.painter()
         .rect_filled(rect, 10.0, crate::ui::kit::primary(0.06));
     crate::ui::icons::paint(
@@ -515,25 +514,13 @@ fn header_pill(
             Vec2::splat(9.0),
         ),
         icon,
-        icon_color,
+        theme::extended_session(session),
     );
     ui.painter().galley(
         Pos2::new(rect.left() + 21.0, rect.center().y - label.size().y / 2.0),
         label,
         crate::ui::kit::primary(0.7),
     );
-    response
-}
-
-/// "Pre-market", "Post-market" or "Overnight" beside a stock's name while its session is shut, with
-/// the icon in the session's colour; the size and fill of the replay badge.
-fn session_pill(ui: &mut egui::Ui, session: ExtendedSession) {
-    let (words, icon) = match session {
-        ExtendedSession::Pre => (tr!("Pre-market"), crate::ui::icons::Icon::SunMaxFill),
-        ExtendedSession::Post => (tr!("Post-market"), crate::ui::icons::Icon::MoonFill),
-        ExtendedSession::Overnight => (tr!("Overnight"), crate::ui::icons::Icon::MoonFill),
-    };
-    header_pill(ui, icon, words, theme::extended_session(session));
 }
 
 /// The "Chart settings" hover hint, except where a chart has no settings to open.

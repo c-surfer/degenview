@@ -7,7 +7,8 @@ use crate::model::PriceFormat;
 use degenview_market_core::DataSource;
 use degenview_market_core::market::bucket::Grid;
 use degenview_market_core::market::crypto_cap;
-use degenview_market_core::market::quote::{ExtendedQuote, SourceQuote, VolumeKind};
+use degenview_market_core::market::custom;
+use degenview_market_core::market::quote::{ExtendedQuote, OwnReading, SourceQuote, VolumeKind};
 use degenview_market_core::market::session::SessionMode;
 use degenview_market_core::market::session::forex;
 use degenview_market_core::market::yahoo_listing;
@@ -49,7 +50,8 @@ impl ChangeBasis {
             | DataSource::Moex
             | DataSource::Bcs
             | DataSource::Biquote
-            | DataSource::Formula => Self::PreviousClose,
+            | DataSource::Formula
+            | DataSource::Custom => Self::PreviousClose,
             DataSource::Polymarket | DataSource::Kalshi | DataSource::CoinMarketCap => Self::Window,
         }
     }
@@ -112,6 +114,8 @@ pub struct WatchlistQuote {
     /// The extended-hours price, while a stock's regular session is shut. `last` stays the
     /// latest trade the source gave; what a watchlist shows beside this is [`Self::shown`].
     pub extended: Option<ExtendedQuote>,
+    /// For a formula made with the user's own series: the newest of each it was made from.
+    pub own: Vec<OwnReading>,
 }
 
 /// The price and move a watchlist shows as the market's own: the regular session's while an
@@ -136,6 +140,7 @@ impl Default for WatchlistQuote {
             freshness: Freshness::Unavailable,
             note: None,
             extended: None,
+            own: Vec::new(),
         }
     }
 }
@@ -228,6 +233,17 @@ impl WatchlistQuote {
         // request. Bitstamp's ticker dates its answer too, and its last price is still the
         // market's, so only a quote with no time of its own at all reads stale.
         let undated = quote.trade_time_unknown && quote.timestamp_ms.is_none();
+        // A formula is current only while the user's data in it is.
+        let outdated = quote
+            .own
+            .iter()
+            .filter(|reading| {
+                own_age_limit_secs(DataSource::Custom, &reading.series).is_some_and(|window| {
+                    received_at_ms - reading.known_ms > window.saturating_mul(1_000)
+                })
+            })
+            .map(|reading| reading.known_ms)
+            .min();
         Self {
             last: Some(quote.price),
             change,
@@ -237,7 +253,8 @@ impl WatchlistQuote {
             volume_kind: quote.volume_kind,
             // When the price was last the market's; unknown stays unknown.
             timestamp_ms: (!quote.trade_time_unknown)
-                .then(|| quote.timestamp_ms.unwrap_or(received_at_ms)),
+            timestamp_ms: (!quote.trade_time_unknown)
+                .then(|| outdated.or(quote.timestamp_ms).unwrap_or(received_at_ms)),
             freshness: if undated {
                 Freshness::Stale
             } else {
@@ -246,12 +263,14 @@ impl WatchlistQuote {
                     confirmed_ms(source, quote.timestamp_ms, received_at_ms),
                     received_at_ms,
                 ) {
+                    _ if outdated.is_some() => Freshness::Stale,
                     Freshness::Live if quote.market_closed => Freshness::MarketClosed,
                     freshness => freshness,
                 }
             },
             note: None,
             extended: quote.extended,
+            own: quote.own.clone(),
         }
     }
 }
@@ -273,7 +292,9 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         | DataSource::Yahoo
         | DataSource::Oanda
         | DataSource::Tiingo
-        | DataSource::Biquote => 5,
+        | DataSource::Biquote
+        // Read from this computer.
+        | DataSource::Custom => 5,
         // Every ticker is one request, which weighs 25 of Bitvavo's 1,000 a minute.
         // Hyperliquid's quotes are one query per dex, each weighing 20 of 1,200 a minute.
         // KuCoin's socket brings its prices; the poll beside it is every ticker, half a megabyte.
@@ -302,6 +323,9 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
 /// that are the delay old when they are new, with a minute for its own pace (VIX quotes reached
 /// 912 seconds on a 900 second delay).
 pub fn maximum_price_age_secs((symbol, source): (&str, DataSource)) -> i64 {
+    if let Some(secs) = own_age_limit_secs(source, symbol) {
+        return secs;
+    }
     match source.data_delay(symbol) {
         Some(delay) => delay.as_secs() as i64 + 60,
         None => maximum_age_secs(source),
@@ -345,7 +369,18 @@ pub fn maximum_age_secs(source: DataSource) -> i64 {
         }
         DataSource::CryptoCap => CRYPTO_CAP_PRICE_AGE_SECS,
         DataSource::CoinMarketCap => 0,
+        // What a series says of itself comes first ([`maximum_price_age_secs`]); this is for one
+        // that says nothing, so that values imported from long ago set off no alert.
+        DataSource::Custom => 300,
     }
+}
+
+/// How old the user's own series says its newest value may be.
+fn own_age_limit_secs(source: DataSource, symbol: &str) -> Option<i64> {
+    (source == DataSource::Custom)
+        .then(|| custom::find(symbol)?.stale_after_secs)
+        .flatten()
+        .map(|secs| i64::try_from(secs).unwrap_or(i64::MAX / 1_000))
 }
 
 /// How old a price read from what is kept may be and still read as current: a quiet pair's
@@ -358,7 +393,9 @@ const KEPT_PRICE_AGE_SECS: i64 = 300;
 /// a round that succeeds with a reading from before the outage confirms nothing newer than it.
 pub fn confirmed_ms(source: DataSource, price_ms: Option<i64>, received_at_ms: i64) -> i64 {
     match price_ms {
-        Some(at) if source.answers_with_kept_readings() => at.min(received_at_ms),
+        Some(at) if source.answers_with_kept_readings() || source == DataSource::Custom => {
+            at.min(received_at_ms)
+        }
         _ => received_at_ms,
     }
 }
@@ -373,6 +410,16 @@ pub fn evaluate_freshness(
     confirmed_at_ms: i64,
     now_ms: i64,
 ) -> Freshness {
+    // A series of the user's ages only if it says how fast; it has no hours to be shut in.
+    if source == DataSource::Custom {
+        let stale = own_age_limit_secs(source, symbol)
+            .is_some_and(|window| now_ms - confirmed_at_ms > window.saturating_mul(1_000));
+        return if stale {
+            Freshness::Stale
+        } else {
+            Freshness::Live
+        };
+    }
     let kept = source.answers_from_kept_prices();
     let window = if kept {
         KEPT_PRICE_AGE_SECS
@@ -749,6 +796,7 @@ mod tests {
             maximum_age_secs: limit as f64,
             fingerprint: String::new(),
             candle: None,
+            own: Vec::new(),
         };
         assert!(market(9 * 60).is_fresh());
         assert!(!market(11 * 60).is_fresh());
@@ -975,6 +1023,7 @@ mod tests {
                 extended: None,
                 market_closed: false,
                 trade_time_unknown: false,
+                own: Vec::new(),
             };
             WatchlistQuote::from_source(("X", source), &quote, wednesday).freshness
         };
@@ -1245,5 +1294,37 @@ mod tests {
                 "{symbol} at {at}"
             );
         }
+    }
+
+    #[test]
+    fn a_formula_is_stale_when_the_users_data_in_it_is() {
+        custom::set(
+            "ROW_LEG",
+            custom::CustomMarket {
+                stale_after_secs: Some(3_600),
+                ..custom::CustomMarket::default()
+            },
+        );
+        let now = 1_800_000_000_000;
+        let row = |known_ms| {
+            let quote = SourceQuote {
+                price: 2.0,
+                own: vec![OwnReading {
+                    series: "ROW_LEG".to_owned(),
+                    known_ms,
+                    value: 1.0,
+                }],
+                ..SourceQuote::default()
+            };
+            let symbol = "CUSTOM:ROW_LEG*BINANCE:BTCUSDT";
+            WatchlistQuote::from_source((symbol, DataSource::Formula), &quote, now)
+        };
+        let current = row(now - 60_000);
+        assert_eq!(current.freshness, Freshness::Live);
+        assert_eq!(current.timestamp_ms, Some(now));
+        let old = row(now - 7_200_000);
+        assert_eq!(old.freshness, Freshness::Stale);
+        // No alert judges it either: its time is the data's.
+        assert_eq!(old.timestamp_ms, Some(now - 7_200_000));
     }
 }

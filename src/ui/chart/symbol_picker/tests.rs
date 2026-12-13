@@ -2458,7 +2458,7 @@ fn a_picker_open_in_another_window_does_not_hold_this_ones_scroll() {
 #[test]
 fn one_russian_feed_is_asked_and_moex_stays_for_indices_or_an_explicit_prefix() {
     use super::search::sources_for;
-    let asks = |scope, venue, query, russian| sources_for(scope, venue, query, russian);
+    let asks = |scope, venue, query, russian| sources_for(scope, venue, query, russian, false);
     // With BCS on, a plain ticker asks BCS alone: no ISS request is made for a market it hides.
     let all = asks(Scope::All, None, "SBER", DataSource::Bcs);
     assert!(all.contains(&DataSource::Bcs));

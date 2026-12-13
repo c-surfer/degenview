@@ -38,15 +38,32 @@ pub fn connect(
     port: u16,
     headers: &[(String, String)],
 ) -> Result<(WebSocket<MaybeTlsStream<TcpStream>>, Route), String> {
-    // Refreshed and read first: a change while dialling then counts as a change after.
-    current::refresh_if_stale();
-    let route = Route(current::generation());
-    let stream = proxy::dial(host, port, CONNECT_TIMEOUT).map_err(|error| error.to_string())?;
+/// Bound TCP connect and TLS/WebSocket handshakes before entering the read loop. The connection
+/// goes through the proxy in force, unless it skips `host` (see `net::proxy`). `headers` go into
+/// the handshake request, before anything is subscribed: BCS signs the connection in there, and a
+/// value must never be logged.
+pub fn connect(
+    url: &str,
+    host: &str,
+    port: u16,
+    headers: &[(String, String)],
+) -> Result<(WebSocket<MaybeTlsStream<TcpStream>>, Route), String> {
+    let (stream, route) = dial(host, port)?;
     let request = handshake(url, headers)?;
     let (mut socket, _) = tungstenite::client_tls_with_config(request, stream, None, None)
         .map_err(|error| error.to_string())?;
     configure(&mut socket).map_err(|error| error.to_string())?;
     Ok((socket, route))
+}
+
+/// A connection to `host`, and the route it was made by, for a caller that does the handshake
+/// itself.
+pub fn dial(host: &str, port: u16) -> Result<(TcpStream, Route), String> {
+    // Refreshed and read first: a change while dialling then counts as a change after.
+    current::refresh_if_stale();
+    let route = Route(current::generation());
+    let stream = proxy::dial(host, port, CONNECT_TIMEOUT).map_err(|error| error.to_string())?;
+    Ok((stream, route))
 }
 
 /// The handshake request of `url` with `headers` added. A plain function, so that what a session
@@ -67,7 +84,7 @@ pub fn configure(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>) -> io::Resul
     tcp(socket)?.set_write_timeout(Some(READ_TIMEOUT))
 }
 
-fn set_read_timeout(
+pub fn set_read_timeout(
     socket: &mut WebSocket<MaybeTlsStream<TcpStream>>,
     timeout: Duration,
 ) -> io::Result<()> {
