@@ -35,11 +35,10 @@ on:
         description: "Flatpak branch to publish. Empty derives it from the tag: beta for an -rc. tag, stable otherwise. It must be the branch the bundle was built for, which the import below checks."
         type: string
         default: ""
-  workflow_run:
-    # The fork's release workflow builds the bundles and publishes the release; this one imports
-    # them once that run has finished, because a release's assets exist only at the end of it.
-    workflows: ["Build All OS Installers"]
-    types: [completed]
+  # No `workflow_run` trigger: GitHub only honours one from a file that exists on the default
+  # branch, and this fork's default branch is frozen at rc.38. A tag push starts this run, and the
+  # `resolve` job waits for that tag's release to appear before it imports anything, which is the
+  # same ordering without the branch that GitHub insists on.
   push:
     tags:
       # Every tag, then the gate in `resolve`. `+` is a wildcard character in a tag filter, and
