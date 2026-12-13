@@ -2,9 +2,13 @@ name: Build All OS Installers
 
 on:
   workflow_dispatch:
+  # Every tag, not `v*+ru`: GitHub rejects a `+` in a tag pattern outright ("push event
+  # contained invalid tags patterns"), and that failure is a startup failure — the workflow is
+  # never handed a runner, so nothing in it can explain itself. The guard job decides below
+  # which tags this file builds, and every other job waits for it.
   push:
     tags:
-      - "v*+ru"
+      - "v*"
 
 permissions:
   contents: read
@@ -19,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      build: ${{ steps.check.outputs.build }}
     steps:
       # The tag carries the SemVer build metadata `+ru`, so it can never be a version Cargo.toml
       # names: it is the release's whole identity, and nothing derives it. A pushed tag names it in
@@ -29,15 +35,29 @@ jobs:
       # at different releases. Every run therefore has to name a tag that exists and is the commit
       # being built.
       - name: The run's tag is the one this file publishes
+        id: check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ "$GITHUB_REF" = "refs/tags/$TAG" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            echo "::error::$GITHUB_REF was pushed, but env.TAG is $TAG. Set env.TAG to the tag being released."
-            exit 1
+            # This file watches every tag now, to see the fork's own `…+ru` ones. A tag that is
+            # not the fork's — an upstream release mirrored into this repository — is not the
+            # release this file builds: say so once and let the run end green.
+            case "$GITHUB_REF" in
+              *+ru|*-ru)
+                echo "::error::$GITHUB_REF was pushed, but env.TAG is $TAG. Set env.TAG to the tag being released."
+                exit 1
+                ;;
+              *)
+                echo "::notice::$GITHUB_REF is not a fork release tag (…+ru or …-ru); nothing to build."
+                echo "build=false" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+            esac
           fi
           commit=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha 2>/dev/null || true)
           if [ -z "$commit" ]; then
@@ -48,10 +68,12 @@ jobs:
             echo "::error::${TAG} names ${commit}, but this run builds ${GITHUB_SHA}. Start the run from the tagged commit, or set env.TAG to a tag of it."
             exit 1
           fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
 
   windows:
     name: Build Windows (x64)
     needs: guard
+    if: needs.guard.outputs.build == 'true'
     runs-on: windows-latest
     permissions:
       contents: read
@@ -90,6 +112,7 @@ jobs:
   linux:
     name: Build Linux (x64)
     needs: guard
+    if: needs.guard.outputs.build == 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -133,6 +156,7 @@ jobs:
   macos:
     name: Build macOS (arm64)
     needs: guard
+    if: needs.guard.outputs.build == 'true'
     # GitHub does not hand this fork an arm64 macOS runner: jobs sit in the queue
     # for 15 minutes and are cancelled. Build the arm64 binaries on the Intel
     # runner instead and package them here.
@@ -190,6 +214,7 @@ jobs:
   macos-x64:
     name: Build macOS (Intel x64)
     needs: guard
+    if: needs.guard.outputs.build == 'true'
     runs-on: macos-15-intel
     permissions:
       contents: read
@@ -236,6 +261,7 @@ jobs:
   flatpak:
     name: Build Flatpak
     needs: guard
+    if: needs.guard.outputs.build == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/flatpak.yml
