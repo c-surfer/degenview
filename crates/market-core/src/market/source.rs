@@ -601,7 +601,9 @@ impl DataSource {
             | Self::Tiingo
             | Self::Biquote
             | Self::Polymarket
-            | Self::Kalshi => true,
+            | Self::Kalshi
+            | Self::Moex
+            | Self::Bcs => true,
             Self::CryptoCap | Self::CoinMarketCap | Self::Formula | Self::Custom => false,
         }
     }

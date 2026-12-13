@@ -38,16 +38,6 @@ pub fn connect(
     port: u16,
     headers: &[(String, String)],
 ) -> Result<(WebSocket<MaybeTlsStream<TcpStream>>, Route), String> {
-/// Bound TCP connect and TLS/WebSocket handshakes before entering the read loop. The connection
-/// goes through the proxy in force, unless it skips `host` (see `net::proxy`). `headers` go into
-/// the handshake request, before anything is subscribed: BCS signs the connection in there, and a
-/// value must never be logged.
-pub fn connect(
-    url: &str,
-    host: &str,
-    port: u16,
-    headers: &[(String, String)],
-) -> Result<(WebSocket<MaybeTlsStream<TcpStream>>, Route), String> {
     let (stream, route) = dial(host, port)?;
     let request = handshake(url, headers)?;
     let (mut socket, _) = tungstenite::client_tls_with_config(request, stream, None, None)
