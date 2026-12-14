@@ -83,3 +83,42 @@ fn live_bitstamp_rows_have_a_trade_time_only_where_something_traded() {
     assert_eq!(row.freshness, Freshness::Live);
     assert_eq!(row.timestamp_ms, None, "no trade, no time");
 }
+
+/// Binance's combined `@ticker` socket keeps a pair it lists ticking when the subscription also
+/// names one it does not know: a stream name it cannot serve may close the whole connection
+/// instead, and the rows would then have only their 5 s REST poll. A tick rewrites a row's time
+/// about once a second, REST once every five, so the changes are counted.
+#[test]
+#[ignore = "needs the network"]
+fn live_binance_ticker_stream_keeps_a_known_pair_ticking_beside_an_unknown_one() {
+    let known = InstrumentId::new(DataSource::Binance, "BTCUSDT");
+    let unknown = InstrumentId::new(DataSource::Binance, "ZZZZUSDT");
+    let ids = vec![known.clone(), unknown.clone()];
+    let book = WatchlistQuoteBook::default();
+    let coordinator = WatchlistQuoteCoordinator::new(book.clone(), Arc::new(|| {}));
+    coordinator.set_demand(1 << 57, ids.clone(), true);
+
+    let mut moved = 0;
+    let mut last = None;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(500));
+        coordinator.set_demand(1 << 57, ids.clone(), true);
+        let Some(row) = book.get(&known) else {
+            continue;
+        };
+        if row.timestamp_ms != last {
+            last = row.timestamp_ms;
+            moved += 1;
+        }
+    }
+
+    let row = book.get(&known).expect("a Bitcoin row");
+    println!("BTCUSDT: {row:?}, moved {moved} times in 15 s");
+    assert!(row.last.is_some_and(|price| price > 0.0), "{row:?}");
+    assert!(
+        moved >= 8,
+        "no tick arrived beside the unknown pair ({moved} changes in 15 s)"
+    );
+    println!("ZZZZUSDT: {:?}", book.get(&unknown));
+}

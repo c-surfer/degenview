@@ -172,6 +172,9 @@ pub struct Engine {
     stream_products: HashMap<DataSource, HashMap<VenueSymbol, String>>,
     /// When each streamed market was first asked for, by instrument key.
     stream_subscribed_at: HashMap<String, i64>,
+    /// The listings whose socket has delivered a tick: one that never has is not working, and
+    /// its markets keep the REST pace a polled source has (`is_polled`).
+    stream_heard: HashSet<Listing>,
     /// The price a day ago the last tick of each streamed market gave, and when: instrument key ->
     /// (price, time).
     stream_references: HashMap<String, (f64, i64)>,
@@ -216,6 +219,7 @@ impl Engine {
             unresolved_chains: HashSet::new(),
             stream_products: HashMap::new(),
             stream_subscribed_at: HashMap::new(),
+            stream_heard: HashSet::new(),
             stream_references: HashMap::new(),
             polled_states: HashMap::new(),
             polls: HashMap::new(),
@@ -722,6 +726,13 @@ impl Engine {
             // ([`DataSource::polls_beside_its_stream`]).
             Supply::Streamed if instrument.source.polls_beside_its_stream() => true,
             Supply::Streamed => {
+                // A socket that has never delivered a tick of this listing is not working (a
+                // proxy that refuses the upgrade, a blocked region): until one arrives, the
+                // source keeps the REST pace it would have without a socket, instead of the
+                // slower one that only fills gaps in a stream that is known to flow.
+                if !self.stream_heard.contains(&instrument.listing()) {
+                    return true;
+                }
                 // The socket supplies prices; REST fills a product it has not answered, and
                 // refreshes one it has gone quiet on, so a thin market's price never ages.
                 if let Some(last) = self.received.get(key) {
@@ -1121,11 +1132,17 @@ impl Engine {
         let mut latest: HashMap<String, WatchlistQuote> = HashMap::new();
         let mut heard: HashSet<DataSource> = HashSet::new();
         for tick in ticks {
-            let Some(key) = self.stream_products.get(&tick.source).and_then(|products| {
-                products.get(&VenueSymbol::new(tick.source, &tick.product_id))
-            }) else {
+            let product = VenueSymbol::new(tick.source, &tick.product_id);
+            let Some(key) = self
+                .stream_products
+                .get(&tick.source)
+                .and_then(|products| products.get(&product))
+            else {
                 continue;
             };
+            // The socket carries this listing's markets, so a tick says the socket works, whether
+            // or not this one is newer than the last poll.
+            self.stream_heard.insert(product.listing());
             let Some(mut quote) = self.since_poll(tick.source, key, tick.quote, now) else {
                 continue;
             };
@@ -2896,7 +2913,7 @@ mod tests {
     }
 
     #[test]
-    fn coinbase_is_fed_by_the_socket_with_rest_as_a_fallback() {
+    fn coinbase_polls_at_its_own_pace_until_the_socket_ticks_then_rest_fills_gaps() {
         let (engine, book, provider) = setup();
         provider.price("BTC-USD", 100.0);
         let btc = id(DataSource::Coinbase, "BTC-USD");
@@ -2906,26 +2923,32 @@ mod tests {
             vec![VenueSymbol::new(DataSource::Coinbase, "BTC-USD")]
         );
 
-        // The socket has not answered yet: REST waits out the fallback delay.
+        // The socket has delivered nothing yet: a blocked or dead one must not leave the row on
+        // the gap-filling pace, so its markets keep the source's own 5 s.
+        round(&engine, &provider, T0);
+        assert_eq!(provider.calls().len(), 1, "a market with no price at once");
         round(&engine, &provider, T0 + 1_000);
-        assert!(provider.calls().is_empty());
-        round(&engine, &provider, T0 + 6_000);
+        let asked = provider.calls().len();
+        for second in [5_000, 10_000, 15_000] {
+            round(&engine, &provider, T0 + second);
+        }
         assert_eq!(
             provider.calls().len(),
-            1,
-            "REST fills a product the socket has not answered"
+            asked + 3,
+            "every round asks, not the 6 s fallback and then every 30 s"
         );
 
         // A tick lands: the socket now owns the price and REST stays quiet...
-        lock(&engine).receive_ticks(vec![tick("btc-usd", 105.0, Some(100.0))], T0 + 7_000);
+        lock(&engine).receive_ticks(vec![tick("btc-usd", 105.0, Some(100.0))], T0 + 16_000);
         let quote = book.get(&btc).unwrap();
         assert_eq!(quote.last, Some(105.0));
         assert!((quote.change_percent.unwrap() - 5.0).abs() < 1e-9);
-        round(&engine, &provider, T0 + 20_000);
-        assert_eq!(provider.calls().len(), 1);
+        let answered = provider.calls().len();
+        round(&engine, &provider, T0 + 30_000);
+        assert_eq!(provider.calls().len(), answered, "the socket answered");
         // ...until it has been quiet for 30 s, when REST refreshes it.
-        round(&engine, &provider, T0 + 37_000);
-        assert_eq!(provider.calls().len(), 2);
+        round(&engine, &provider, T0 + 46_000);
+        assert_eq!(provider.calls().len(), answered + 1);
     }
 
     #[test]

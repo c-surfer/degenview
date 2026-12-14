@@ -564,9 +564,9 @@ Price alerts follow the same rule through `model::alert::PriceUnit`
   `degenview_market_core::market::grammar::perpetual` and `InstrumentId::market()`; a `Listing` (source and market) decides candle lengths, live feeds,
   overlay streams, quote batches and backoff. Never test a symbol for `.P` elsewhere. What differs
   between the two APIs is data in `crates/market/src/binance/endpoints.rs`, not branches. Watchlists
-  take spot prices from the combined `@ticker` socket (`Binance::quote_stream`, cap of 256 markets a
-  connection) and keep polling the perpetuals: the watchlist opens one socket per source and the two
-  markets live on different hosts. Futures
+  take spot prices from the combined `@ticker` socket (`Binance::quote_stream`, a cap of 256 markets a
+  connection and `SUBSCRIBE`/`UNSUBSCRIBE` on the open one) and keep polling the perpetuals: the
+  watchlist opens one socket per source and the two markets live on different hosts. Futures
   facts (checked 2026-11-27): klines have no `1s`; kline sockets answer only under
   `fstream.binance.com/market/` (other paths connect and stay silent); the 24h ticker takes one
   `symbol` or none (`symbols` is ignored), so one watched perpetual is asked by name (HTTP 400

@@ -15,7 +15,7 @@ pub(crate) struct Endpoints {
     pub lists: fn(&Value) -> bool,
     /// The combined-stream socket of klines, without its `?streams=`.
     pub kline_stream_url: &'static str,
-    /// The same of 24-hour tickers, without its `?streams=`.
+    /// The socket of 24-hour tickers, whose streams are named in a subscription message.
     pub ticker_stream_url: &'static str,
     pub stream_host: &'static str,
     pub ticker_url: &'static str,
