@@ -244,6 +244,21 @@ mod tests {
     }
 
     #[test]
+    fn a_binance_spot_row_comes_from_its_ticker_socket_and_its_perpetuals_keep_their_poll() {
+        let venues = Venues::new(&Rig::new().context());
+        let provider = LiveProvider::over(&venues, |_, _| {});
+        assert_eq!(
+            provider.supply(Listing::spot(DataSource::Binance)),
+            Supply::Streamed
+        );
+        assert_eq!(
+            provider.supply(Listing::new(DataSource::Binance, Market::Perpetual)),
+            Supply::Polled,
+            "one socket per source, and the perpetuals are another host"
+        );
+    }
+
+    #[test]
     fn a_network_is_found_by_the_venue_that_has_pools() {
         let rig = Rig::new();
         rig.http.on(

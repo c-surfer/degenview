@@ -563,7 +563,10 @@ Price alerts follow the same rule through `model::alert::PriceUnit`
   (`BTCUSD.P`). The suffix is read only by
   `degenview_market_core::market::grammar::perpetual` and `InstrumentId::market()`; a `Listing` (source and market) decides candle lengths, live feeds,
   overlay streams, quote batches and backoff. Never test a symbol for `.P` elsewhere. What differs
-  between the two APIs is data in `crates/market/src/binance/endpoints.rs`, not branches. Futures
+  between the two APIs is data in `crates/market/src/binance/endpoints.rs`, not branches. Watchlists
+  take spot prices from the combined `@ticker` socket (`Binance::quote_stream`, cap of 256 markets a
+  connection) and keep polling the perpetuals: the watchlist opens one socket per source and the two
+  markets live on different hosts. Futures
   facts (checked 2026-11-27): klines have no `1s`; kline sockets answer only under
   `fstream.binance.com/market/` (other paths connect and stay silent); the 24h ticker takes one
   `symbol` or none (`symbols` is ignored), so one watched perpetual is asked by name (HTTP 400
@@ -1031,7 +1034,8 @@ Price alerts follow the same rule through `model::alert::PriceUnit`
   fetched whole.
 - `service::cache::fetch`: a failed tail refresh falls back to the whole fetch, except a rate limit,
   which is returned.
-- Visible watchlists share one ticker socket per source whose venue has a `QuoteStream` (Coinbase: last
+- Visible watchlists share one ticker socket per source whose venue has a `QuoteStream` (Binance: its
+  combined `@ticker` stream, spot only; Coinbase: last
   trade, 24-hour open, volume, it has no candle channel; OKX: its `tickers` channel on `/ws/v5/public`; Kraken: its v2 `ticker`; Bybit: `tickers.<SYMBOL>`; Bitget: its `ticker` channel, perpetuals included; Gate.io: `spot.tickers`, with the price a day ago taken from its 24h change in percent; Hyperliquid: `activeAssetCtx`, for perpetuals and spot). Kraken's REST ticker has only the UTC day's open (`o`), which is not a price a day ago, so its REST quote reports no change; the socket's rolling `change` gives it, and the engine keeps that reference (`stream_references`, `Config::stream_reference_ms`, 10 minutes) for a REST refresh of a streamed market whose socket went quiet. A market the socket never answered shows no change. Each venue's `quote_stream.rs` holds its
   protocol and `watchlist_quotes::quote_stream` the one socket the engine opens on it; the engine keeps per-source products, and REST fills a product the socket has
   not answered. A new socket is a `Session` plus a parser, never another copy of the connect/read/backoff loop.

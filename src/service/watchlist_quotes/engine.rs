@@ -1473,6 +1473,12 @@ mod tests {
 
     impl QuoteProvider for FakeProvider {
         fn supply(&self, listing: Listing) -> Supply {
+            // Binance's spot rows come from its ticker socket (`binance::quote_stream`); the fake
+            // runs no Binance feed, so they are polled like the rest of its table.
+            // `provider::tests` checks the real answer.
+            if listing == Listing::spot(DataSource::Binance) {
+                return Supply::Polled;
+            }
             Supply::of(self.venues.venue(listing.source), listing.market)
         }
 

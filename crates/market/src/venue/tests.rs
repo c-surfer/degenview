@@ -149,10 +149,11 @@ fn a_chart_takes_its_forming_candle_from_a_socket_on_fourteen_venues_and_eightee
 }
 
 #[test]
-fn watchlist_prices_come_from_a_ticker_socket_on_thirteen_venues() {
+fn watchlist_prices_come_from_a_ticker_socket_on_fourteen_venues() {
     assert_eq!(
         having(|venue| venue.quote_stream().is_some()),
         [
+            Binance,
             Coinbase,
             Okx,
             Kraken,
