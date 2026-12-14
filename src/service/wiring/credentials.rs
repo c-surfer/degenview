@@ -1,15 +1,16 @@
 use crate::service::keychain::api_keys::{
-    self, AlpacaCredentialsStore, ApiKeyStore, OandaCredentialsStore,
+    self, AlpacaCredentialsStore, AlpacaSignInStore, ApiKeyStore, OandaCredentialsStore,
 };
 use degenview_market::error::ProviderError;
-use degenview_market::ports::credentials::Credentials;
+use degenview_market::ports::credentials::{AlpacaAuth, Credentials};
 use degenview_market_core::market::oanda::OandaCredentials;
 
-/// The keys saved in Settings (the Keychain, or memory when it is turned off), else the
-/// environment: `service::keychain::api_keys` holds the rules and the order. Each venue is asked
-/// of its own store.
+/// The login saved in Settings (the Keychain, or memory when it is turned off; Alpaca's sign-in
+/// or its keys), else the environment: `service::keychain::api_keys` holds the rules and the
+/// order. Each venue is asked of its own store.
 pub struct KeychainCredentials<'a> {
     alpaca: &'a AlpacaCredentialsStore,
+    alpaca_sign_in: &'a AlpacaSignInStore,
     oanda: &'a OandaCredentialsStore,
     cmc: &'a ApiKeyStore,
     tiingo: &'a ApiKeyStore,
@@ -21,6 +22,7 @@ impl KeychainCredentials<'static> {
     pub fn app() -> Self {
         Self::over(
             AlpacaCredentialsStore::shared(),
+            AlpacaSignInStore::shared(),
             OandaCredentialsStore::shared(),
             ApiKeyStore::cmc(),
             ApiKeyStore::tiingo(),
@@ -32,6 +34,7 @@ impl KeychainCredentials<'static> {
 impl<'a> KeychainCredentials<'a> {
     pub fn over(
         alpaca: &'a AlpacaCredentialsStore,
+        alpaca_sign_in: &'a AlpacaSignInStore,
         oanda: &'a OandaCredentialsStore,
         cmc: &'a ApiKeyStore,
         tiingo: &'a ApiKeyStore,
@@ -39,6 +42,7 @@ impl<'a> KeychainCredentials<'a> {
     ) -> Self {
         Self {
             alpaca,
+            alpaca_sign_in,
             oanda,
             cmc,
             tiingo,
@@ -48,8 +52,8 @@ impl<'a> KeychainCredentials<'a> {
 }
 
 impl Credentials for KeychainCredentials<'_> {
-    fn alpaca(&self) -> Option<(String, String)> {
-        api_keys::alpaca_credentials_with(self.alpaca, &self.env)
+    fn alpaca(&self) -> Option<AlpacaAuth> {
+        api_keys::alpaca_credentials_with(self.alpaca, self.alpaca_sign_in, &self.env)
     }
 
     fn oanda(&self) -> Option<OandaCredentials> {

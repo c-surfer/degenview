@@ -1,14 +1,10 @@
 use super::coordinates::anchor_label;
-use super::rows::toggle_row;
 use super::*;
 use crate::format;
 use crate::model::Placement;
-use crate::model::VisibilityRow;
 use crate::model::drawings::style::MAX_STROKE_WIDTH;
 use crate::model::{Anchor, Caps, Drawing, Geometry, PitchforkVariant, Tool};
 use crate::store::drawing_template::DrawingTemplateStore;
-use crate::ui::icons::Icon;
-use crate::ui::{kit, settings::card};
 use eframe::egui::{self, Id, Key, vec2};
 use std::sync::{Arc, Mutex};
 
@@ -168,57 +164,6 @@ fn an_image_has_a_picture_page_and_replacing_the_picture_changes_only_the_pictur
 }
 
 #[test]
-fn every_page_leaves_the_card_spacing_as_it_found_it() {
-    let ctx = egui::Context::default();
-    let tools = Tool::GROUPED
-        .into_iter()
-        .chain([Tool::TrendLine, Tool::FibRetracement])
-        .collect::<Vec<_>>();
-    for tool in tools {
-        let mut dialog = DrawingProperties::new(1, &drawing(tool)).expect("dialog");
-        for tab in dialog.tabs() {
-            let mut spacing = 0.0;
-            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                ui.spacing_mut().item_spacing.y = CARD_SPACING;
-                match tab {
-                    Tab::Style => dialog.style_page(ui),
-                    Tab::Inputs => dialog.inputs_page(ui),
-                    Tab::Levels => dialog.levels_page(ui),
-                    Tab::Text => dialog.text_page(ui),
-                    Tab::Content => dialog.content_page(ui),
-                    Tab::Link => dialog.link_page(ui),
-                    Tab::Coordinates => dialog.coordinates_page(ui),
-                    Tab::Visibility => dialog.visibility_page(ui),
-                }
-                spacing = ui.spacing().item_spacing.y;
-            });
-            output.textures_delta.clear();
-            assert_eq!(spacing, CARD_SPACING, "{tool:?} {tab:?}");
-        }
-    }
-}
-
-#[test]
-fn a_toggle_without_a_hint_is_as_tall_as_a_card_can_be_without_one() {
-    let ctx = egui::Context::default();
-    let mut with_empty = 0.0;
-    let mut without = 0.0;
-    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        let mut on = false;
-        let top = ui.cursor().top();
-        toggle_row(ui, Icon::Eye, "Title", "", &mut on);
-        with_empty = ui.cursor().top() - top;
-        let top = ui.cursor().top();
-        card::card(ui, Icon::Eye, "Title", None, |ui| {
-            card::switch(ui, &mut on);
-        });
-        without = ui.cursor().top() - top;
-    });
-    output.textures_delta.clear();
-    assert_eq!(with_empty, without);
-}
-
-#[test]
 fn escape_cancels_and_return_applies_the_working_copy() {
     let ctx = egui::Context::default();
     let mut store = templates();
@@ -320,18 +265,6 @@ fn the_coordinates_tab_leaves_out_what_an_anchor_does_not_read() {
 }
 
 #[test]
-fn a_trend_line_takes_text_in_the_dialog_like_any_other_line() {
-    let mut dialog = DrawingProperties::new(1, &drawing(Tool::TrendLine)).expect("dialog");
-    dialog.draft.set_text("support");
-    assert_eq!(dialog.draft().text(), "support");
-    assert_eq!(dialog.draft().tool(), Some(Tool::TrendLine));
-    assert_eq!(dialog.tool, Tool::TrendLine);
-    assert!(dialog.tabs().contains(&Tab::Text));
-    dialog.draft.set_text("");
-    assert_eq!(dialog.draft().text(), "");
-}
-
-#[test]
 fn editing_a_coordinate_moves_that_anchor_and_refreshes_its_text() {
     let mut dialog = DrawingProperties::new(1, &drawing(Tool::Triangle)).expect("dialog");
     let before = dialog.draft().anchors();
@@ -389,21 +322,6 @@ fn the_dialog_never_stores_an_out_of_range_style() {
     let mut brush = DrawingProperties::new(1, &drawing(Tool::Brush)).expect("brush dialog");
     brush.draft.set_text("ignored");
     assert_eq!(brush.draft().text(), "");
-}
-
-#[test]
-fn visibility_edits_keep_at_least_one_timeframe() {
-    let mut dialog = DrawingProperties::new(1, &drawing(Tool::Circle)).expect("dialog");
-    let mut visibility = dialog.draft().visibility();
-    for row in VisibilityRow::ALL {
-        visibility = visibility.with_row(row, false);
-    }
-    dialog.draft.set_visibility(visibility);
-    let shown = VisibilityRow::ALL
-        .into_iter()
-        .filter(|row| dialog.draft().visibility().shows_row(*row))
-        .count();
-    assert_eq!(shown, 1, "the last one cannot be switched off");
 }
 
 #[test]

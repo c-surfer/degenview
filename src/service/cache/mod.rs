@@ -593,7 +593,7 @@ mod tests {
     }
 
     #[test]
-    fn each_source_is_held_for_its_pinned_freshness() {
+    fn each_source_is_held_for_the_time_it_always_was() {
         let fresh = |source: DataSource| {
             policy(source, Timeframe::HOUR_1).map(|policy| policy.fresh.as_secs())
         };

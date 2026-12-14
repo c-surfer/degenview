@@ -102,7 +102,7 @@ impl ChartWorkspace {
                 }
                 self.settings_chart = None;
                 self.settings_baseline = None;
-                self.script_popover = None;
+                self.dismiss_script_popover();
                 self.overlay_popover = None;
             }
             Some(ChartSettingsAction::RemoveChart) => {
@@ -115,7 +115,7 @@ impl ChartWorkspace {
             Some(ChartSettingsAction::OpenPineStudio) => {
                 self.settings_chart = None;
                 self.settings_baseline = None;
-                self.script_popover = None;
+                self.dismiss_script_popover();
                 self.overlay_popover = None;
                 actions.push(WorkspaceAction::OpenPineScripts);
             }
@@ -144,7 +144,7 @@ impl ChartWorkspace {
                 // The picker is a modal of its own: the sheet gives way to it.
                 self.settings_chart = None;
                 self.settings_baseline = None;
-                self.script_popover = None;
+                self.dismiss_script_popover();
                 self.overlay_popover = None;
                 self.focus_chart(chart_id);
                 self.open_compare_picker();
