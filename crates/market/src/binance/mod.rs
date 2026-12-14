@@ -2,7 +2,8 @@
 //! (`degenview_market_core::market::grammar::perpetual`) and [`endpoints`] where that market is served.
 //!
 //! Its other capabilities are beside it: `quotes` (the 24-hour ticker), `candle_stream` (the
-//! combined kline socket), `depth`, `liquidations` and `taker_flow`.
+//! combined kline socket), `quote_stream` (the combined ticker sockets of both markets), `depth`,
+//! `liquidations` and `taker_flow`.
 
 mod candle_stream;
 mod catalog;
@@ -10,6 +11,7 @@ mod depth;
 mod endpoints;
 mod klines;
 mod liquidations;
+mod quote_stream;
 mod quotes;
 mod taker_flow;
 
@@ -25,7 +27,7 @@ use super::venue::flows::{LiquidationStream, TakerFlowStream};
 use super::venue::info::{Caching, VenueInfo};
 use super::venue::quotes::QuoteSource;
 use super::venue::search::{Found, SymbolSearch};
-use super::venue::streams::CandleStream;
+use super::venue::streams::{CandleStream, QuoteStream};
 use crate::error::{ErrorKind, ProviderError, Statuses};
 use catalog::Pair;
 use degenview_market_core::exchange::Market;
@@ -110,6 +112,10 @@ impl Venue for Binance {
     }
 
     fn candle_stream(&self) -> Option<&dyn CandleStream> {
+        Some(self)
+    }
+
+    fn quote_stream(&self) -> Option<&dyn QuoteStream> {
         Some(self)
     }
 

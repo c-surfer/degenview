@@ -16807,7 +16807,7 @@ msgstr "Синхронизировать везде"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Sync horizontal position"
-msgstr "Синхронизировать позицию по времени"
+msgstr "Синхр. позиция"
 
 #: src/ui/drawing/sync.rs
 msgid "Sync in layout"
@@ -16815,7 +16815,7 @@ msgstr "Синхронизировать в макете"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Sync timeframe"
-msgstr "Синхронизировать таймфрейм"
+msgstr "Синхр. таймфрейм"
 
 #: src/ui/settings/sync.rs
 msgid ""
@@ -16839,7 +16839,7 @@ msgstr "Что синхронизировать"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Sync zoom level"
-msgstr "Синхронизировать масштаб"
+msgstr "Синхр. масштаб"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Off, the timeframe you pick applies to the selected chart only."
@@ -20006,7 +20006,7 @@ msgstr "Вертикальная линия"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Vertical scales remain independent."
-msgstr "Вертикальные ценовые шкалы остаются независимыми."
+msgstr "Ценовые шкалы независимые"
 
 #: src/pine_studio/menu_bar/mod.rs
 msgid "View"
@@ -25959,7 +25959,7 @@ msgstr "Эти даты читаются и в порядке «день, мес
 
 #: src/ui/workspace/link_charts.rs
 msgid "Sync symbol"
-msgstr "Синхронизировать символ"
+msgstr "Синхр. символ"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Changing the market of one chart changes the others."

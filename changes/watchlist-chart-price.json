@@ -1,0 +1,15 @@
+[
+  {
+    "kind": "fixed",
+    "rank": 5,
+    "text": {
+      "en": "A symbol's row in a watchlist now shows the price of its chart while that chart is open, so one market never shows two prices seconds apart.",
+      "de": "Die Zeile eines Symbols in der Watchlist zeigt jetzt den Preis seines offenen Charts, sodass derselbe Markt nie zwei Preise mit Sekundenabstand zeigt.",
+      "es": "La fila de un símbolo en la lista de seguimiento muestra ahora el precio de su gráfico mientras está abierto, así que un mismo mercado nunca enseña dos precios con segundos de diferencia.",
+      "ru": "Строка символа в списке наблюдения теперь показывает цену его открытого графика, поэтому один и тот же рынок не показывает две цены с разницей в секунды.",
+      "zh": "自选列表中的品种行在其图表打开时显示图表上的价格，同一市场不会再出现相差几秒的两个价格。",
+      "hi": "वॉचलिस्ट में किसी सिंबल की पंक्ति अब उसके खुले चार्ट वाली कीमत दिखाती है, ताकि एक ही बाज़ार कभी सेकंडों के अंतर वाली दो कीमतें न दिखाए।",
+      "pl": "Wiersz symbolu na liście obserwowanych pokazuje teraz cenę jego otwartego wykresu, więc jeden rynek nigdy nie wyświetla dwóch cen oddalonych o kilka sekund."
+    }
+  }
+]

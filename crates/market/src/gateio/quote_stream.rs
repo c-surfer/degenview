@@ -6,7 +6,8 @@
 use super::Gate;
 use super::quotes::ticker;
 use crate::venue::socket::{Keepalive, Session};
-use crate::venue::streams::{QuoteStream, StreamTick, TickParser};
+use crate::venue::streams::{QuoteSockets, QuoteStream, StreamTick};
+use degenview_market_core::exchange::Market;
 use degenview_market_core::{DataSource, VenueSymbol};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -53,8 +54,8 @@ fn parse_tick(text: &str) -> Option<StreamTick> {
 }
 
 impl QuoteStream for Gate {
-    fn open(&self, products: &[VenueSymbol]) -> (Session, TickParser) {
-        (session(products), |text| {
+    fn open(&self, _: Market, products: &[VenueSymbol]) -> QuoteSockets {
+        QuoteSockets::one(session(products), |text| {
             parse_tick(text).into_iter().collect()
         })
     }

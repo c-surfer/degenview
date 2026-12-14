@@ -2,6 +2,7 @@
 //! type, a replay cursor, a log scale or a timeframe never rewrite them, and that a drawing's
 //! own changes never touch the data or a script's run.
 
+use super::canvas_tests::{Drawn, gather};
 use super::*;
 use crate::model::drawings::style::{Visibility, VisibilityRow};
 use crate::model::{Anchor, ChartType, Drawing, IndicatorConfig, Placement, Tool};
@@ -380,6 +381,194 @@ fn a_price_tag_on_the_axis_reads_as_the_axis_does_while_the_line_keeps_its_price
     assert!(!added.contains(&price), "{added:?}");
     // The line is still the one stored at its price.
     assert_eq!(line[0].anchors()[0].price, tag_price);
+}
+
+/// A horizontal line at `price`, anchored on the bar of `hour`.
+fn level_at(hour: i64, price: f64) -> Drawing {
+    Drawing::sample(
+        Tool::HorizontalLine,
+        1,
+        &[anchor(hour, price)],
+        Tool::HorizontalLine.default_style(),
+    )
+    .expect("a level")
+}
+
+/// The tag on the price axis that reads `label`: the axis's tick labels have no fill behind them,
+/// so only a tag sits in a filled rect around its text.
+fn price_tag(drawn: &Drawn, label: &str) -> Option<Rect> {
+    drawn
+        .texts
+        .iter()
+        .filter(|(at, text, _)| text == label && at.x > SIZE.x - 60.0)
+        .find_map(|(at, _, _)| {
+            drawn
+                .rects
+                .iter()
+                .map(|(rect, _)| *rect)
+                // A tag's label is centred in it; a tick's label only falls under a tag that
+                // happens to neighbour it.
+                .filter(|rect| {
+                    rect.contains(*at)
+                        && (8.0..40.0).contains(&rect.height())
+                        && (rect.center().y - at.y).abs() < 2.0
+                })
+                .min_by(|a, b| a.width().total_cmp(&b.width()))
+        })
+}
+
+/// The last price's tag: the one the bars' own colour fills.
+fn last_price_tag(drawn: &Drawn, card: &ChartCard) -> Rect {
+    let colors = card.bar_colors(ChartType::Candles);
+    drawn
+        .rects
+        .iter()
+        .filter(|(rect, fill)| {
+            rect.left() > SIZE.x - 60.0 && (*fill == colors.up || *fill == colors.down)
+        })
+        .map(|(rect, _)| *rect)
+        .next()
+        .expect("the last price is tagged")
+}
+
+/// The height the drawing's horizontal line is painted at, found by its own colour.
+fn level_height(drawn: &Drawn, fill: Color32) -> f32 {
+    drawn
+        .segments
+        .iter()
+        .find(|(points, stroke)| stroke.color == fill && points[0].y == points[1].y)
+        .map(|(points, _)| points[0].y)
+        .expect("the line is drawn at its price")
+}
+
+/// Whether two tags share any area: tags that only touch at an edge do not.
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.left() < b.right() && b.left() < a.right() && a.top() < b.bottom() && b.top() < a.bottom()
+}
+
+#[test]
+fn a_drawing_price_tag_steps_off_the_last_price() {
+    let mut chart = Chart::new();
+    let close = chart.candles.last().expect("candles").close;
+    // The drawing is at the market's own price: its tag would sit on the last price's.
+    let line = [level_at(260, close)];
+    let bare = gather(&chart.draw(&[]));
+    let with = gather(&chart.draw(&line));
+    let before = last_price_tag(&bare, &chart.card);
+    let after = last_price_tag(&with, &chart.card);
+    assert_eq!(after, before, "the current price keeps its row");
+    let fill = series::color(line[0].style().expect("a style").stroke.color).to_opaque();
+    let tag = with
+        .rects
+        .iter()
+        .filter(|(_, drawn)| *drawn == fill)
+        .map(|(rect, _)| *rect)
+        .next()
+        .expect("the line's price is tagged");
+    assert!(
+        !tag.intersects(before),
+        "the drawing's tag {tag:?} covers the last price {before:?}"
+    );
+}
+
+#[test]
+fn a_drawing_price_tag_steps_off_the_two_row_last_price() {
+    use crate::model::chart::countdown::Countdown;
+    let mut chart = Chart::new();
+    chart.card.set_countdown(Some(Countdown {
+        close_ms: 1_000_000 + 125_000,
+        remaining_ms: 125_000,
+    }));
+    let close = chart.candles.last().expect("candles").close;
+    let line = [level_at(260, close)];
+    let drawn = gather(&chart.draw(&line));
+    let band = last_price_tag(&drawn, &chart.card);
+    assert!(
+        band.height() > 20.0,
+        "the countdown makes a second row: {band:?}"
+    );
+    let fill = series::color(line[0].style().expect("a style").stroke.color).to_opaque();
+    let tag = drawn
+        .rects
+        .iter()
+        .filter(|(_, drawn)| *drawn == fill)
+        .map(|(rect, _)| *rect)
+        .next()
+        .expect("the line's price is tagged");
+    assert!(
+        !overlaps(tag, band),
+        "the drawing's tag {tag:?} covers the two-row last price {band:?}"
+    );
+}
+
+#[test]
+fn drawing_price_tags_never_cover_the_last_price_on_a_full_axis() {
+    use crate::model::chart::countdown::Countdown;
+    let mut chart = Chart::new();
+    // A countdown widens the band to two rows, and thirty lines packed under the market's price
+    // ask for more tags than the axis has room for: the spreading cannot place them all and would
+    // leave some over the last price.
+    chart.card.set_countdown(Some(Countdown {
+        close_ms: 1_000_000 + 125_000,
+        remaining_ms: 125_000,
+    }));
+    let close = chart.candles.last().expect("candles").close;
+    let lines: Vec<Drawing> = (0..30)
+        .map(|step| level_at(260 + step % 5, close - 21.0 + step as f64 * 0.7))
+        .collect();
+    let drawn = gather(&chart.draw(&lines));
+    let band = last_price_tag(&drawn, &chart.card);
+    assert!(
+        band.height() > 20.0,
+        "the countdown makes a second row: {band:?}"
+    );
+    let fill = series::color(lines[0].style().expect("a style").stroke.color).to_opaque();
+    let tags: Vec<Rect> = drawn
+        .rects
+        .iter()
+        .filter(|(_, drawn)| *drawn == fill)
+        .map(|(rect, _)| *rect)
+        .collect();
+    assert!(tags.len() >= 20, "the lines are tagged: {}", tags.len());
+    for tag in tags {
+        assert!(
+            !overlaps(tag, band),
+            "a drawing's tag {tag:?} covers the last price {band:?}"
+        );
+    }
+}
+
+#[test]
+fn two_drawing_price_tags_closer_than_a_tag_are_pushed_apart() {
+    let mut chart = Chart::new();
+    let format = chart.card.price_format();
+    let (lower, upper) = (230.0, 232.0);
+    let lines = [level_at(260, lower), level_at(262, upper)];
+    let drawn = gather(&chart.draw(&lines));
+    let below = price_tag(&drawn, &format.format(lower)).expect("the lower price is tagged");
+    let above = price_tag(&drawn, &format.format(upper)).expect("the upper price is tagged");
+    let gap = (below.center().y - above.center().y).abs();
+    assert!(
+        gap >= below.height() + 0.5,
+        "the tags {below:?} and {above:?} are {gap} apart, a tag is {}",
+        below.height()
+    );
+}
+
+#[test]
+fn a_drawing_price_tag_far_from_the_last_price_keeps_its_own_height() {
+    let mut chart = Chart::new();
+    let price = 230.0;
+    let line = [level_at(260, price)];
+    let drawn = gather(&chart.draw(&line));
+    let tag = price_tag(&drawn, &chart.card.price_format().format(price)).expect("it is tagged");
+    let fill = series::color(line[0].style().expect("a style").stroke.color);
+    let level = level_height(&drawn, fill);
+    assert!(
+        (tag.center().y - level).abs() < 0.5,
+        "the tag {tag:?} moved off its line at {level}"
+    );
+    assert!(!tag.intersects(last_price_tag(&drawn, &chart.card)));
 }
 
 #[test]

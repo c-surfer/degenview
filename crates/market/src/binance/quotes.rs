@@ -164,24 +164,43 @@ fn parse(
         let Some(price) = number(ticker.get("lastPrice")).filter(|price| *price > 0.0) else {
             continue;
         };
-        let mut quote = SourceQuote {
+        let mut quote = source_quote(
+            symbol,
             price,
-            previous_day_price: number(ticker.get("openPrice")),
-            timestamp_ms: ticker.get("closeTime").and_then(Value::as_i64),
-            ..SourceQuote::default()
-        };
-        // Turnover is only a dollar figure on a dollar-quoted pair; otherwise report units traded.
-        let dollar_quoted = DOLLAR_QUOTES.iter().any(|quote| symbol.ends_with(quote));
-        if let (true, Some(turnover)) = (dollar_quoted, number(ticker.get("quoteVolume"))) {
-            quote.volume_24h = Some(turnover);
-            quote.volume_kind = Some(VolumeKind::QuoteCurrency);
-        } else if let Some(units) = number(ticker.get("volume")) {
-            quote.volume_24h = Some(units);
-            quote.volume_kind = Some(VolumeKind::Base);
-        }
+            number(ticker.get("openPrice")),
+            number(ticker.get("volume")),
+            number(ticker.get("quoteVolume")),
+        );
+        quote.timestamp_ms = ticker.get("closeTime").and_then(Value::as_i64);
         quotes.insert(request.symbol.as_str().to_owned(), quote);
     }
     Ok(quotes)
+}
+
+/// What a ticker's figures make of a market: its last price, the open 24 hours ago as the price its
+/// day's change is measured from, and the volume. Turnover is only a dollar figure on a
+/// dollar-quoted pair; otherwise the units traded are reported.
+pub(super) fn source_quote(
+    symbol: &str,
+    price: f64,
+    previous_day_price: Option<f64>,
+    volume: Option<f64>,
+    turnover: Option<f64>,
+) -> SourceQuote {
+    let mut quote = SourceQuote {
+        price,
+        previous_day_price,
+        ..SourceQuote::default()
+    };
+    let dollar_quoted = DOLLAR_QUOTES.iter().any(|quote| symbol.ends_with(quote));
+    if let (true, Some(turnover)) = (dollar_quoted, turnover) {
+        quote.volume_24h = Some(turnover);
+        quote.volume_kind = Some(VolumeKind::QuoteCurrency);
+    } else if let Some(units) = volume {
+        quote.volume_24h = Some(units);
+        quote.volume_kind = Some(VolumeKind::Base);
+    }
+    quote
 }
 
 #[cfg(test)]

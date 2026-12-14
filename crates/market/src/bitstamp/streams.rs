@@ -11,9 +11,10 @@
 use super::{Bitstamp, HOST, SOCKET_URL};
 use crate::venue::socket::{Frame, Keepalive, Session};
 use crate::venue::streams::{
-    CandleSockets, CandleStream, QuoteStream, StreamTick, TickParser, see_price,
+    CandleSockets, CandleStream, QuoteSockets, QuoteStream, StreamTick, see_price,
 };
 use crate::venue::ticker::number;
+use degenview_market_core::exchange::Market;
 use degenview_market_core::lock::lock;
 use degenview_market_core::market::bucket::{bucket_start_ms, next_bucket_start_ms};
 use degenview_market_core::market::quote::SourceQuote;
@@ -120,8 +121,8 @@ fn parse_ticks(text: &str) -> Vec<StreamTick> {
 }
 
 impl QuoteStream for Bitstamp {
-    fn open(&self, products: &[VenueSymbol]) -> (Session, TickParser) {
-        (session(products), parse_ticks)
+    fn open(&self, _: Market, products: &[VenueSymbol]) -> QuoteSockets {
+        QuoteSockets::one(session(products), parse_ticks)
     }
 }
 

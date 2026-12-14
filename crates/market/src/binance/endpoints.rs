@@ -15,6 +15,8 @@ pub(crate) struct Endpoints {
     pub lists: fn(&Value) -> bool,
     /// The combined-stream socket of klines, without its `?streams=`.
     pub kline_stream_url: &'static str,
+    /// The socket of 24-hour tickers, whose streams are named in a subscription message.
+    pub ticker_stream_url: &'static str,
     pub stream_host: &'static str,
     pub ticker_url: &'static str,
     /// How many symbols the 24-hour ticker takes by name in one request; `None` for an API that
@@ -30,19 +32,21 @@ static SPOT: Endpoints = Endpoints {
     exchange_info_url: "https://api.binance.com/api/v3/exchangeInfo?symbolStatus=TRADING&showPermissionSets=false",
     lists: super::catalog::is_trading,
     kline_stream_url: "wss://stream.binance.com/stream",
+    ticker_stream_url: "wss://stream.binance.com/stream",
     stream_host: "stream.binance.com",
     ticker_url: "https://api.binance.com/api/v3/ticker/24hr",
     ticker_batch: Some(100),
 };
 
-/// The futures API takes no filter on its list (1.2 MB), and its kline streams are served only
-/// under `/market`: any other path connects and says nothing.
+/// The futures API takes no filter on its list (1.2 MB), and its sockets are served only under
+/// `/market`: any other path connects and says nothing, klines and tickers alike.
 static PERPETUAL: Endpoints = Endpoints {
     listing: Listing::BINANCE_PERPETUAL,
     klines_url: "https://fapi.binance.com/fapi/v1/klines",
     exchange_info_url: "https://fapi.binance.com/fapi/v1/exchangeInfo",
     lists: super::catalog::is_trading_perpetual,
     kline_stream_url: "wss://fstream.binance.com/market/stream",
+    ticker_stream_url: "wss://fstream.binance.com/market/stream",
     stream_host: "fstream.binance.com",
     ticker_url: "https://fapi.binance.com/fapi/v1/ticker/24hr",
     ticker_batch: None,

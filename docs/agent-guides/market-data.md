@@ -565,9 +565,15 @@ Price alerts follow the same rule through `model::alert::PriceUnit`
   (`BTCUSD.P`). The suffix is read only by
   `degenview_market_core::market::grammar::perpetual` and `InstrumentId::market()`; a `Listing` (source and market) decides candle lengths, live feeds,
   overlay streams, quote batches and backoff. Never test a symbol for `.P` elsewhere. What differs
-  between the two APIs is data in `crates/market/src/binance/endpoints.rs`, not branches. Futures
-  facts (checked 2026-11-27): klines have no `1s`; kline sockets answer only under
-  `fstream.binance.com/market/` (other paths connect and stay silent); the 24h ticker takes one
+  between the two APIs is data in `crates/market/src/binance/endpoints.rs`, not branches. Watchlists
+  take both markets' prices from the combined `@ticker` streams (`Binance::quote_stream`, a cap of 256
+  markets a connection and `SUBSCRIBE`/`UNSUBSCRIBE` on the open one; markets past the cap are still
+  streamed listings without a subscription, so REST fills them once after the 6 s fallback and then
+  every 30 s), one connection a market: spot
+  is on `stream.binance.com/stream`, the perpetuals on `fstream.binance.com/market/stream`. Futures
+  facts (checked 2026-11-27): klines have no `1s`; sockets answer only under
+  `fstream.binance.com/market/` (other paths connect and stay silent, the tickers as much as the
+  klines); the 24h ticker takes one
   `symbol` or none (`symbols` is ignored), so one watched perpetual is asked by name (HTTP 400
   for a name never listed, HTTP 200 with `{}` for a contract that no longer trades) and more as the whole list; `exchangeInfo` takes no filter. The futures list keeps
   `PERPETUAL` and `TRADIFI_PERPETUAL` contracts whose name the app reads back unchanged. Each
@@ -600,9 +606,11 @@ Price alerts follow the same rule through `model::alert::PriceUnit`
   category answers an inverse symbol's klines too, but its ticker list and sockets do not, so do
   not rely on it. Liquidations follow the linear socket only. The lists also hold dated futures and
   USDC perpetuals named `BTCPERP`: only `LinearPerpetual` and `InversePerpetual` contracts whose name
-  the app reads back unchanged are listed, so **USDC perpetuals are not offered**. The linear `tickers` topic sends only the fields that changed, so
-  watchlists poll perpetuals (one request answers all of them) and the ticker socket carries spot
-  only (`QuoteStream::carries`).
+  the app reads back unchanged are listed, so **USDC perpetuals are not offered**. The `tickers`
+  topic sends only the fields that changed, so a delta may leave out `prevPrice24h`; the 24h open is
+  then rebuilt from `price24hPcnt`. Watchlists take both markets from those topics — spot on
+  `/v5/public/spot`, the perpetuals on `linear` and `inverse` — one session a category that any
+  product needs (`Bybit::quote_stream`), and REST fills a market the socket has not answered.
 - **Oanda has two environments** (`degenview_market_core::market::oanda::OandaEnvironment`), live
   (`api-fxtrade.oanda.com`) and practice (`api-fxpractice.oanda.com`), and a token works only on its
   own: the other answers 401. The choice is saved with the account id and token (items without it are
@@ -1033,9 +1041,13 @@ Price alerts follow the same rule through `model::alert::PriceUnit`
   fetched whole.
 - `service::cache::fetch`: a failed tail refresh falls back to the whole fetch, except a rate limit,
   which is returned.
-- Visible watchlists share one ticker socket per source whose venue has a `QuoteStream` (Coinbase: last
-  trade, 24-hour open, volume, it has no candle channel; OKX: its `tickers` channel on `/ws/v5/public`; Kraken: its v2 `ticker`; Bybit: `tickers.<SYMBOL>`; Bitget: its `ticker` channel, perpetuals included; Gate.io: `spot.tickers`, with the price a day ago taken from its 24h change in percent; Hyperliquid: `activeAssetCtx`, for perpetuals and spot). Kraken's REST ticker has only the UTC day's open (`o`), which is not a price a day ago, so its REST quote reports no change; the socket's rolling `change` gives it, and the engine keeps that reference (`stream_references`, `Config::stream_reference_ms`, 10 minutes) for a REST refresh of a streamed market whose socket went quiet. A market the socket never answered shows no change. Each venue's `quote_stream.rs` holds its
-  protocol and `watchlist_quotes::quote_stream` the one socket the engine opens on it; the engine keeps per-source products, and REST fills a product the socket has
+- Visible watchlists share one ticker socket per streamed listing (a source and market) whose venue
+  has a `QuoteStream`, or one per source for a venue whose socket prices every market
+  (`QuoteStream::spans_markets`: Bitget, Hyperliquid). Binance: its
+  combined `@ticker` streams, one connection for spot and one for the perpetuals; Coinbase: last
+  trade, 24-hour open, volume, it has no candle channel; OKX: its `tickers` channel on `/ws/v5/public`; Kraken: its v2 `ticker`; Bybit: `tickers.<SYMBOL>`, one socket a category (spot, linear, inverse) and, on the perpetuals, delta messages whose price a day ago comes from `price24hPcnt`; Bitget: its `ticker` channel, perpetuals included on the one connection; Gate.io: `spot.tickers`, with the price a day ago taken from its 24h change in percent; Hyperliquid: `activeAssetCtx`, for perpetuals and spot. Kraken's REST ticker has only the UTC day's open (`o`), which is not a price a day ago, so its REST quote reports no change; the socket's rolling `change` gives it, and the engine keeps that reference (`stream_references`, `Config::stream_reference_ms`, 10 minutes) for a REST refresh of a streamed market whose socket went quiet. A market the socket never answered shows no change. Each venue's `quote_stream.rs` holds its
+  protocol (`QuoteSockets`: the connections a listing needs and how to read them) and
+  `watchlist_quotes::quote_stream` the sockets the engine opens on it; the engine keeps per-listing products, and REST fills a product the socket has
   not answered. A new socket is a `Session` plus a parser, never another copy of the connect/read/backoff loop.
 - **Polling a metered source.** Hyperliquid weighs every request against 1,200 a minute for the
   address: a candle request is 20, and one more for every sixty candles it answers.

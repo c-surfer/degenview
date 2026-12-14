@@ -9,8 +9,9 @@
 use super::KuCoin;
 use super::klines::interval;
 use crate::venue::socket::{Keepalive, Session};
-use crate::venue::streams::{CandleSockets, CandleStream, QuoteStream, StreamTick, TickParser};
+use crate::venue::streams::{CandleSockets, CandleStream, QuoteSockets, QuoteStream, StreamTick};
 use crate::venue::ticker::number;
+use degenview_market_core::exchange::Market;
 use degenview_market_core::market::bucket::next_bucket_start_ms;
 use degenview_market_core::market::quote::SourceQuote;
 use degenview_market_core::{DataSource, Kline, Listing, Timeframe, VenueSymbol};
@@ -144,10 +145,10 @@ fn parse_ticks(text: &str) -> Vec<StreamTick> {
 }
 
 impl QuoteStream for KuCoin {
-    fn open(&self, products: &[VenueSymbol]) -> (Session, TickParser) {
+    fn open(&self, _: Market, products: &[VenueSymbol]) -> QuoteSockets {
         // The markets past what one connection takes are priced by the polls.
         let carried = &products[..products.len().min(MARKETS_PER_CONNECTION)];
-        (session(carried, "1min"), parse_ticks)
+        QuoteSockets::one(session(carried, "1min"), parse_ticks)
     }
 }
 
@@ -217,7 +218,8 @@ mod tests {
 
     #[test]
     fn a_watchlist_tick_is_the_close_of_the_forming_minute() {
-        let (session, parse) = QuoteStream::open(&venue(), &symbols(300));
+        let sockets = QuoteStream::open(&venue(), Market::Spot, &symbols(300));
+        let (session, parse) = (&sockets.sessions[0], sockets.parse);
         assert_eq!(session.subscribe.len(), MARKETS_PER_CONNECTION);
         let [tick] = &parse(PUSH)[..] else {
             panic!("one tick");

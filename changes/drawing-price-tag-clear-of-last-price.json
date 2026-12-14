@@ -1,0 +1,15 @@
+[
+  {
+    "kind": "fixed",
+    "rank": 4,
+    "text": {
+      "en": "A drawing's price label no longer hides the current price on the price scale: labels of drawings step aside from it, and from each other.",
+      "de": "Das Preis-Etikett einer Zeichnung verdeckt nicht mehr den aktuellen Kurs auf der Preisskala: Die Etiketten der Zeichnungen weichen ihm und einander aus.",
+      "es": "La etiqueta de precio de un dibujo ya no tapa el precio actual en la escala de precios: las etiquetas de los dibujos se apartan de ella y entre sí.",
+      "ru": "Подпись цены рисунка больше не закрывает текущую цену на ценовой шкале: подписи рисунков отступают и от неё, и друг от друга.",
+      "zh": "绘图的价格标签不再遮住价格轴上的当前价格：绘图标签会避开它，也会彼此错开。",
+      "hi": "किसी ड्रॉइंग का मूल्य लेबल अब मूल्य स्केल पर मौजूदा कीमत को नहीं ढकता: ड्रॉइंग के लेबल उससे और एक-दूसरे से हट जाते हैं।",
+      "pl": "Etykieta ceny rysunku nie zasłania już bieżącej ceny na skali cen: etykiety rysunków ustępują jej i sobie nawzajem."
+    }
+  }
+]

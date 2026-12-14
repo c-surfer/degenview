@@ -4,8 +4,8 @@
 //!
 //! Its concerns are beside this file: `klines` (candles), `catalog` (its market list and the
 //! search over it), `wire` (the envelope every answer comes in and what its statuses mean),
-//! `quotes` (watchlist prices), `candle_stream` (its public sockets), `quote_stream` (spot only),
-//! `depth`, `liquidations` and `taker_flow`.
+//! `quotes` (watchlist prices), `candle_stream` (its public sockets), `quote_stream` (the ticker
+//! sockets of the three categories), `depth`, `liquidations` and `taker_flow`.
 
 mod candle_stream;
 mod catalog;

@@ -16,8 +16,7 @@
 use super::Bcs;
 use super::catalog::FUTURES_CLASS;
 use super::wire;
-use crate::venue::socket::Session;
-use crate::venue::streams::{QuoteStream, StreamTick, TickParser};
+use crate::venue::streams::{QuoteSockets, QuoteStream, StreamTick};
 use crate::venue::ticker::number;
 use degenview_market_core::calendar::parse_iso8601;
 use degenview_market_core::exchange::Market;
@@ -37,7 +36,7 @@ impl QuoteStream for Bcs {
         market == Market::Spot
     }
 
-    fn open(&self, products: &[VenueSymbol]) -> (Session, TickParser) {
+    fn open(&self, _: Market, products: &[VenueSymbol]) -> QuoteSockets {
         // One socket, the first hundred: the trait hands back one connection and the watchlist's
         // coordinator sends every market it shows. Beyond that the rest keep their REST poll.
         let subscribe = if products.is_empty() {
@@ -48,7 +47,7 @@ impl QuoteStream for Bcs {
         // Without a token the socket is refused (401) and the watchlist polls REST, which says the
         // key is missing.
         let token = self.token().ok();
-        (wire::session(token.as_deref(), subscribe), parse_ticks)
+        QuoteSockets::one(wire::session(token.as_deref(), subscribe), parse_ticks)
     }
 }
 
@@ -321,7 +320,8 @@ mod tests {
     fn one_socket_subscribes_the_first_hundred_markets_and_carries_the_token() {
         let venue = venue();
         let products = products(150);
-        let (session, parse) = QuoteStream::open(&venue, &products);
+        let sockets = QuoteStream::open(&venue, Market::Spot, &products);
+        let (session, parse) = (&sockets.sessions[0], sockets.parse);
         let [subscribe] = &session.subscribe[..] else {
             panic!("one subscription");
         };
@@ -356,7 +356,8 @@ mod tests {
 
     #[test]
     fn without_markets_no_subscription_is_sent() {
-        let (session, _) = QuoteStream::open(&venue(), &[]);
+        let sockets = QuoteStream::open(&venue(), Market::Spot, &[]);
+        let session = &sockets.sessions[0];
         assert!(session.subscribe.is_empty());
     }
 }

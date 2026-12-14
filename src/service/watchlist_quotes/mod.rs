@@ -2,7 +2,8 @@
 //!
 //! Sidebars say which markets they need and whether they are on screen
 //! (`set_demand`); the coordinator merges those needs by market, polls each source
-//! once per round in a background thread, and feeds one shared ticker socket per streamed source. Quotes
+//! once per round in a background thread, and feeds one shared ticker socket per streamed
+//! listing (or per source, for a venue whose socket prices every market). Quotes
 //! land in a `WatchlistQuoteBook` the UI reads; a repaint callback fires when any
 //! quote changes. Nothing here touches the database or the egui types.
 
@@ -26,11 +27,12 @@ use crate::clock::now_ms;
 use crate::model::alert::AlertProviderHealth;
 use crate::service::venues;
 use degenview_market::venue::streams::{QuoteStream, StreamTick};
-use degenview_market_core::{DataSource, InstrumentId};
+use degenview_market_core::exchange::Market;
+use degenview_market_core::{DataSource, InstrumentId, Listing, VenueSymbol};
 use engine::Engine;
 use provider::LiveProvider;
 use quote_stream::QuoteSocket;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
@@ -126,7 +128,7 @@ fn run(
     shutdown: &AtomicBool,
 ) {
     let (sender, receiver): (_, Receiver<StreamTick>) = mpsc::channel();
-    let mut sockets: HashMap<DataSource, QuoteSocket> = HashMap::new();
+    let mut sockets: HashMap<Listing, QuoteSocket> = HashMap::new();
     let mut last_round = i64::MIN / 2;
     let mut seen_revision = book.revision();
 
@@ -138,16 +140,13 @@ fn run(
         let streamed: Vec<(DataSource, &dyn QuoteStream)> = venues()
             .filter_map(|venue| Some((venue.info().id, venue.quote_stream()?)))
             .collect();
-        let (streams, interval, active, renew) = {
+        let (wanted, interval, active, renew) = {
             let mut guard = lock(engine);
             guard.refresh_supplies(provider.as_ref(), now);
             guard.expire_leases(now);
             guard.set_daily_change(crate::model::watchlist::daily_change::active(), now);
             (
-                streamed
-                    .iter()
-                    .map(|&(source, stream)| (source, stream, guard.stream_products(source)))
-                    .collect::<Vec<_>>(),
+                wanted(&guard, &streamed),
                 guard.poll_interval_ms(),
                 guard.has_subscriptions(),
                 guard.lease_aging(now),
@@ -158,25 +157,22 @@ fn run(
             repaint();
         }
 
-        // A source that no longer streams (its key was removed) loses its socket.
-        let streaming: Vec<DataSource> = streams.iter().map(|(source, _, _)| *source).collect();
-        sockets.retain(|source, _| streaming.contains(source));
+        // A listing no longer streamed (its key was removed, its rows went) loses its sockets.
+        let open: HashSet<Listing> = wanted.iter().map(|(listing, _, _)| *listing).collect();
+        sockets.retain(|listing, _| open.contains(listing));
 
-        // One socket per streamed source, for every product any visible sidebar shows of it.
-        for (source, stream, products) in streams {
-            if let Some(socket) = sockets.get_mut(&source)
-                && !products.is_empty()
+        // One socket per streamed listing, for every product any visible sidebar shows of it.
+        for (listing, stream, products) in wanted {
+            if let Some(socket) = sockets.get_mut(&listing)
                 && (socket.products() == products || socket.retarget(stream, &products))
             {
                 continue;
             }
-            sockets.remove(&source);
-            if !products.is_empty() {
-                sockets.insert(
-                    source,
-                    QuoteSocket::connect(stream, products, sender.clone()),
-                );
-            }
+            sockets.remove(&listing);
+            sockets.insert(
+                listing,
+                QuoteSocket::connect(stream, listing, products, sender.clone()),
+            );
         }
 
         let ticks: Vec<StreamTick> = receiver.try_iter().collect();
@@ -217,4 +213,34 @@ fn run(
             repaint();
         }
     }
+}
+
+/// The sockets the visible sidebars need, each for the listing it prices: a venue whose socket
+/// prices spot and the perpetuals together (`QuoteStream::spans_markets`) keeps its one connection
+/// under the spot listing, and every other gets a connection a market. Listings with no products
+/// are left out.
+fn wanted<'a>(
+    engine: &Engine,
+    streamed: &[(DataSource, &'a dyn QuoteStream)],
+) -> Vec<(Listing, &'a dyn QuoteStream, Vec<VenueSymbol>)> {
+    let mut wanted: Vec<(Listing, &dyn QuoteStream, Vec<VenueSymbol>)> = Vec::new();
+    for &(source, stream) in streamed {
+        for market in [Market::Spot, Market::Perpetual] {
+            let listing = Listing::new(source, market);
+            let products = engine.stream_products(listing);
+            if products.is_empty() {
+                continue;
+            }
+            let key = if stream.spans_markets() {
+                Listing::spot(source)
+            } else {
+                listing
+            };
+            match wanted.iter_mut().find(|(held, _, _)| *held == key) {
+                Some((_, _, held)) => held.extend(products),
+                None => wanted.push((key, stream, products)),
+            }
+        }
+    }
+    wanted
 }
