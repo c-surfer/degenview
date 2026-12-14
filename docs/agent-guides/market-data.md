@@ -565,7 +565,9 @@ Price alerts follow the same rule through `model::alert::PriceUnit`
   overlay streams, quote batches and backoff. Never test a symbol for `.P` elsewhere. What differs
   between the two APIs is data in `crates/market/src/binance/endpoints.rs`, not branches. Watchlists
   take both markets' prices from the combined `@ticker` streams (`Binance::quote_stream`, a cap of 256
-  markets a connection and `SUBSCRIBE`/`UNSUBSCRIBE` on the open one), one connection a market: spot
+  markets a connection and `SUBSCRIBE`/`UNSUBSCRIBE` on the open one; markets past the cap are still
+  streamed listings without a subscription, so REST fills them once after the 6 s fallback and then
+  every 30 s), one connection a market: spot
   is on `stream.binance.com/stream`, the perpetuals on `fstream.binance.com/market/stream`. Futures
   facts (checked 2026-11-27): klines have no `1s`; sockets answer only under
   `fstream.binance.com/market/` (other paths connect and stay silent, the tickers as much as the
@@ -602,9 +604,11 @@ Price alerts follow the same rule through `model::alert::PriceUnit`
   category answers an inverse symbol's klines too, but its ticker list and sockets do not, so do
   not rely on it. Liquidations follow the linear socket only. The lists also hold dated futures and
   USDC perpetuals named `BTCPERP`: only `LinearPerpetual` and `InversePerpetual` contracts whose name
-  the app reads back unchanged are listed, so **USDC perpetuals are not offered**. The linear `tickers` topic sends only the fields that changed, so
-  watchlists poll perpetuals (one request answers all of them) and the ticker socket carries spot
-  only (`QuoteStream::carries`).
+  the app reads back unchanged are listed, so **USDC perpetuals are not offered**. The `tickers`
+  topic sends only the fields that changed, so a delta may leave out `prevPrice24h`; the 24h open is
+  then rebuilt from `price24hPcnt`. Watchlists take both markets from those topics — spot on
+  `/v5/public/spot`, the perpetuals on `linear` and `inverse` — one session a category that any
+  product needs (`Bybit::quote_stream`), and REST fills a market the socket has not answered.
 - **Oanda has two environments** (`degenview_market_core::market::oanda::OandaEnvironment`), live
   (`api-fxtrade.oanda.com`) and practice (`api-fxpractice.oanda.com`), and a token works only on its
   own: the other answers 401. The choice is saved with the account id and token (items without it are
