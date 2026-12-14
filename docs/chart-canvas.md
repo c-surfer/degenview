@@ -360,9 +360,12 @@ hovered label or cell after the tables are drawn (see the Pine guide), and a sna
   the tag, as TradingView lays them out (measured on its canvas: equal glyph heights, rows 14 CSS px
   apart, left-aligned). The text is black on the greens and light fills and white on the reds and
   dark ones (`on_color`, shared with the other axis tags), since white on the green is hard to read.
-  Comparison-overlay tags keep clear of the whole tag (`TagBand`): the room they have is the plot
-  less the tag, each keeps its side, and one its side has no room for goes to the other, so the
-  plot's edge never pushes a tag back over the countdown. The axis is
+  Comparison-overlay tags and a drawing's price tags keep clear of the whole tag
+  (`ui::chart::axis_tags::TagBand`): the room they have is the plot less the tag, each keeps its
+  side, and one its side has no room for goes to the other, so the plot's edge never pushes a tag
+  back over the countdown. The two sets are placed in separate passes, so a drawing's tag can still
+  lie over an overlay's; an axis too full to spread them leaves the drawing's tags over each other
+  rather than over the last price (`keep_clear`). The axis is
   sized by its prices alone: a countdown longer than they are (`HH:MM:SS`) takes the tag left over
   the plot, with the delay mark and the overlay tags drawn in the plot keeping clear of it, so the
   countdown never changes the axis's width. The tag is measured with each digit written as the

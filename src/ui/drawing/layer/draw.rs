@@ -3,7 +3,7 @@
 //! neutral plates behind labels and the handle faces.
 
 use super::Projection;
-use super::shape::{HandleSpot, LabelLook, LabelPlace, PivotLabel, Screen, Tag, TextPlace};
+use super::shape::{HandleSpot, LabelLook, LabelPlace, PivotLabel, Screen, TextPlace};
 use crate::i18n::tr;
 use crate::model::Drawing;
 use crate::model::chart::kind::LineDash;
@@ -13,7 +13,6 @@ use crate::model::drawings::style::{
 use crate::ui::chart::canvas::CanvasStyle;
 use crate::ui::chart::canvas::{dash_pattern, dashed};
 use crate::ui::chart::price_text;
-use crate::ui::chart::time_tag;
 use crate::ui::drawing::geometry as geo;
 use crate::ui::drawing::geometry::line as lines;
 use crate::ui::drawing::render::{ArrowReadout, HANDLE_RADIUS};
@@ -1139,44 +1138,6 @@ fn draw_angle(
         FontId::proportional(size.min(13.0)),
         color,
     ))
-}
-
-/// Paints a line's tag on the axis it belongs to: its price on the price axis, its time on the
-/// time axis. `rect` is the chart with its axes, `plot` the part inside them.
-pub(super) fn paint_tag(
-    painter: &Painter,
-    tag: Tag,
-    rect: Rect,
-    plot: Rect,
-    proj: &Projection,
-    style: &CanvasStyle,
-    time_text: &dyn Fn(i64) -> String,
-) {
-    match tag {
-        Tag::Price { y, price, color } => {
-            // On the axis it reads as the axis does (a change in Percent), while the line stays
-            // anchored to the real price.
-            let label = proj.scale.tag_label(proj.format, price);
-            paint_price_tag(
-                painter,
-                y,
-                &label,
-                series::color(color).to_opaque(),
-                rect,
-                plot,
-                style,
-            );
-        }
-        Tag::Time { x, time_ms, color } => time_tag::paint(
-            painter,
-            plot,
-            rect,
-            x,
-            time_text(time_ms),
-            series::color(color).to_opaque(),
-            style,
-        ),
-    }
 }
 
 /// A price at `y` on the price axis, which runs from `plot.right()` to `rect.right()`: the tag as

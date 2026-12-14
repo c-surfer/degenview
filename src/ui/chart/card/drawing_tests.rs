@@ -457,6 +457,11 @@ fn level_height(drawn: &Drawn, fill: Color32) -> f32 {
         .expect("the line is drawn at its price")
 }
 
+/// Whether two tags share any area: tags that only touch at an edge do not.
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.left() < b.right() && b.left() < a.right() && a.top() < b.bottom() && b.top() < a.bottom()
+}
+
 #[test]
 fn a_drawing_price_tag_steps_off_the_last_price() {
     let mut chart = Chart::new();
@@ -480,6 +485,73 @@ fn a_drawing_price_tag_steps_off_the_last_price() {
         !tag.intersects(before),
         "the drawing's tag {tag:?} covers the last price {before:?}"
     );
+}
+
+#[test]
+fn a_drawing_price_tag_steps_off_the_two_row_last_price() {
+    use crate::model::chart::countdown::Countdown;
+    let mut chart = Chart::new();
+    chart.card.set_countdown(Some(Countdown {
+        close_ms: 1_000_000 + 125_000,
+        remaining_ms: 125_000,
+    }));
+    let close = chart.candles.last().expect("candles").close;
+    let line = [level_at(260, close)];
+    let drawn = gather(&chart.draw(&line));
+    let band = last_price_tag(&drawn, &chart.card);
+    assert!(
+        band.height() > 20.0,
+        "the countdown makes a second row: {band:?}"
+    );
+    let fill = series::color(line[0].style().expect("a style").stroke.color).to_opaque();
+    let tag = drawn
+        .rects
+        .iter()
+        .filter(|(_, drawn)| *drawn == fill)
+        .map(|(rect, _)| *rect)
+        .next()
+        .expect("the line's price is tagged");
+    assert!(
+        !overlaps(tag, band),
+        "the drawing's tag {tag:?} covers the two-row last price {band:?}"
+    );
+}
+
+#[test]
+fn drawing_price_tags_never_cover_the_last_price_on_a_full_axis() {
+    use crate::model::chart::countdown::Countdown;
+    let mut chart = Chart::new();
+    // A countdown widens the band to two rows, and thirty lines packed under the market's price
+    // ask for more tags than the axis has room for: the spreading cannot place them all and would
+    // leave some over the last price.
+    chart.card.set_countdown(Some(Countdown {
+        close_ms: 1_000_000 + 125_000,
+        remaining_ms: 125_000,
+    }));
+    let close = chart.candles.last().expect("candles").close;
+    let lines: Vec<Drawing> = (0..30)
+        .map(|step| level_at(260 + step % 5, close - 21.0 + step as f64 * 0.7))
+        .collect();
+    let drawn = gather(&chart.draw(&lines));
+    let band = last_price_tag(&drawn, &chart.card);
+    assert!(
+        band.height() > 20.0,
+        "the countdown makes a second row: {band:?}"
+    );
+    let fill = series::color(lines[0].style().expect("a style").stroke.color).to_opaque();
+    let tags: Vec<Rect> = drawn
+        .rects
+        .iter()
+        .filter(|(_, drawn)| *drawn == fill)
+        .map(|(rect, _)| *rect)
+        .collect();
+    assert!(tags.len() >= 20, "the lines are tagged: {}", tags.len());
+    for tag in tags {
+        assert!(
+            !overlaps(tag, band),
+            "a drawing's tag {tag:?} covers the last price {band:?}"
+        );
+    }
 }
 
 #[test]

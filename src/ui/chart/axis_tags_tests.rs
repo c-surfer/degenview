@@ -1,10 +1,62 @@
 //! Placing the tags on a price axis so none hides another or the last price: the tests of
 //! [`axis_tags`](super::axis_tags).
 
-use super::axis_tags::{TagBand, spread};
+use super::axis_tags::{TagBand, keep_clear, spread};
 use eframe::egui::{Color32, Pos2, Rect};
 
 const HALF: f32 = 9.0;
+
+/// The heights `keep_clear` leaves of `ys`, for the tags it keeps.
+fn kept(ys: &[f32], band: TagBand, plot: Rect) -> Vec<f32> {
+    let tags = ys
+        .iter()
+        .map(|y| (*y, Color32::GRAY, String::new()))
+        .collect();
+    keep_clear(tags, band, HALF, plot)
+        .into_iter()
+        .map(|tag| tag.0)
+        .collect()
+}
+
+fn band(top: f32, bottom: f32) -> TagBand {
+    TagBand {
+        top,
+        bottom,
+        left: 0.0,
+    }
+}
+
+#[test]
+fn a_tag_meeting_the_band_moves_to_its_nearest_side() {
+    let band = band(100.0, 120.0);
+    // Above the band's middle goes above it, below goes below, one point clear either way.
+    assert_eq!(
+        kept(&[108.0, 114.0], band, plot(400.0)),
+        [band.top - 1.0 - HALF, band.bottom + 1.0 + HALF]
+    );
+}
+
+#[test]
+fn a_tag_touching_the_band_stays_where_it_is() {
+    let band = band(100.0, 120.0);
+    let above = band.top - HALF;
+    let below = band.bottom + HALF;
+    assert_eq!(kept(&[above, below], band, plot(400.0)), [above, below]);
+}
+
+#[test]
+fn a_side_without_room_sends_the_tag_to_the_other_one() {
+    // The band at the plot's top: nothing stands above it.
+    let band = band(4.0, 24.0);
+    assert_eq!(kept(&[10.0], band, plot(400.0)), [band.bottom + 1.0 + HALF]);
+}
+
+#[test]
+fn a_band_leaving_no_room_on_either_side_drops_the_tag() {
+    let plot = plot(60.0);
+    let band = band(10.0, 50.0);
+    assert!(kept(&[30.0], band, plot).is_empty());
+}
 
 fn plot(height: f32) -> Rect {
     Rect::from_min_max(Pos2::ZERO, Pos2::new(400.0, height))

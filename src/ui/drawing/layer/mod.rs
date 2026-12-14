@@ -49,9 +49,10 @@ use crate::model::{
     Anchor, Caps, CursorMode, Drawing, DrawingCommand, Geometry, MAX_POINTS, MagnetMode, Placement,
     PriceFormat, Tool,
 };
-use crate::ui::chart::axis_tags::{TagBand, spread};
+use crate::ui::chart::axis_tags::{TagBand, keep_clear, spread};
 use crate::ui::chart::card::PriceScale;
 use crate::ui::chart::series;
+use crate::ui::chart::time_tag;
 use crate::ui::kit::click;
 use degenview_market_core::{Kline, Timeframe};
 use edit::{BoxHandle, Part};
@@ -2052,7 +2053,8 @@ impl DrawingLayer {
 
     /// Paints the tags the drawings painted this frame asked for on the price and time axes. A
     /// price tag is placed in the axis's column like the card's own tags, clear of `avoid` (the
-    /// last price's tag) and of its neighbours, so no drawing hides the price the market is at.
+    /// last price's tag) and of its neighbours — even on an axis too full to spread them, where
+    /// the last price wins.
     pub(in crate::ui) fn paint_tags(
         &self,
         painter: &Painter,
@@ -2071,12 +2073,26 @@ impl DrawingLayer {
                     series::color(color).to_opaque(),
                     proj.scale.tag_label(proj.format, price),
                 )),
-                Tag::Time { .. } => {
-                    draw::paint_tag(painter, *tag, rect, plot, proj, style, time_text)
-                }
+                Tag::Time { x, time_ms, color } => time_tag::paint(
+                    painter,
+                    plot,
+                    rect,
+                    x,
+                    time_text(time_ms),
+                    series::color(color).to_opaque(),
+                    style,
+                ),
             }
         }
-        for (y, fill, label) in spread(prices, style.tag_half_height(), plot, avoid) {
+        let half = style.tag_half_height();
+        let placed = spread(prices, half, plot, avoid);
+        // An axis too full for the tags it holds leaves them over the last price; a drawing's tag
+        // is the one thing that may never hide it.
+        let placed = match avoid {
+            Some(band) => keep_clear(placed, band, half, plot),
+            None => placed,
+        };
+        for (y, fill, label) in placed {
             draw::paint_price_tag(painter, y, &label, fill, rect, plot, style);
         }
     }

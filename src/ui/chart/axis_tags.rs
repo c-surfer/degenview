@@ -1,9 +1,11 @@
-//! Tags on a chart's price axis: one column of them, pushed apart where they would stack and kept
-//! clear of the chart's own last price.
+//! Placing the tags on a chart's price axis: one column of them, pushed apart where they would
+//! stack.
 //!
-//! The card places its overlay and session tags with this, and so does the drawing layer for the
-//! prices of its horizontal lines: the axis is one column, so every tag that lands in it is placed
-//! against the others.
+//! Two passes use this, each on its own: the card places its overlay and session tags against the
+//! last price's tag ([`spread`]), and the drawing layer places its price tags the same way and then
+//! takes them out of that tag's band for good ([`keep_clear`]). Neither pass knows what the other
+//! placed, so a drawing's tag can still lie over an overlay's; what is guaranteed is that no
+//! drawing's price tag covers the last price.
 
 use eframe::egui::{Color32, Pos2, Rect};
 
@@ -62,6 +64,46 @@ pub(in crate::ui) fn spread(
     placed.extend(stack(lower, half, below.rect(plot)));
     placed.sort_by(|a, b| a.0.total_cmp(&b.0));
     placed
+}
+
+/// Takes every tag of `tags` out of `band`, the last price's tag: one whose own tag would meet it
+/// moves to the side of the band nearest to it, or to the other side when the first has no room in
+/// the plot. Tags that land on one side may overlap each other there; none of them may cover the
+/// band, which is painted under them.
+///
+/// A tag with room on neither side is dropped: the plot has no space for a tag that would not hide
+/// the last price, and showing the price the market is at wins.
+pub(in crate::ui) fn keep_clear(
+    tags: Vec<AxisTag>,
+    band: TagBand,
+    half: f32,
+    plot: Rect,
+) -> Vec<AxisTag> {
+    // A tag is fully above or below the band, one point clear of it, inside the plot.
+    let above = band.top - 1.0 - half >= plot.top() + half;
+    let below = band.bottom + 1.0 + half <= plot.bottom() - half;
+    let middle = (band.top + band.bottom) / 2.0;
+    tags.into_iter()
+        .filter_map(|mut tag| {
+            if tag.0 + half <= band.top || tag.0 - half >= band.bottom {
+                return Some(tag);
+            }
+            let nearest_above = tag.0 < middle;
+            let y = if nearest_above && above {
+                Some(band.top - 1.0 - half)
+            } else if !nearest_above && below {
+                Some(band.bottom + 1.0 + half)
+            } else if above {
+                Some(band.top - 1.0 - half)
+            } else if below {
+                Some(band.bottom + 1.0 + half)
+            } else {
+                None
+            };
+            tag.0 = y?;
+            Some(tag)
+        })
+        .collect()
 }
 
 /// A stretch of the axis between two heights.
