@@ -198,6 +198,26 @@ impl WatchlistQuote {
         }
     }
 
+    /// The same quote showing `price` as the market's last: a chart of it draws that price as its
+    /// newest bar, and the row beside it must not show another feed's older answer. The change,
+    /// the volume and the freshness stay the quote's own.
+    ///
+    /// The price cell reads [`Self::shown`], which beside an extended price is the regular close:
+    /// a chart drawing the regular session shows its own last close there, so that close follows
+    /// `price`. One drawing the extended hours keeps the regular close in the cell, and there the
+    /// extended price its column shows follows `price` instead.
+    pub fn at_chart_price(mut self, price: f64, session: SessionMode) -> Self {
+        self.last = Some(price);
+        if let Some(extended) = &mut self.extended {
+            if session.is_regular() {
+                extended.regular_close = price;
+            } else {
+                extended.price = price;
+            }
+        }
+        self
+    }
+
     /// A provider's answer as a row value. Change is the provider's own reference (rolling
     /// 24h, or the previous close for stocks); with no usable reference it stays `None`
     /// rather than being guessed from other data.
@@ -1182,6 +1202,73 @@ mod tests {
         );
         assert_eq!(extended_percent(Some(&WatchlistQuote::default())), None);
         assert_eq!(extended_percent(None), None);
+    }
+
+    /// A chart draws the price in its own newest bar; the row must show that number, whatever the
+    /// ticker feed last answered. The change and the freshness stay the quote's.
+    #[test]
+    fn a_chart_price_is_the_number_the_row_shows() {
+        let quote = WatchlistQuote {
+            last: Some(46_901.0),
+            change: Some(-20.0),
+            change_percent: Some(-0.04),
+            freshness: Freshness::Live,
+            ..WatchlistQuote::default()
+        };
+        let charted = quote.clone().at_chart_price(46_911.0, SessionMode::Regular);
+        assert_eq!(charted.last, Some(46_911.0));
+        assert_eq!(charted.shown().last, Some(46_911.0));
+        assert_eq!(
+            last_text(
+                Some(&charted),
+                Some(DataSource::Bybit),
+                PriceFormat::quoted(DataSource::Bybit, "BTCUSDT.P")
+            ),
+            "46,911"
+        );
+        assert_eq!(
+            (charted.change, charted.freshness),
+            (Some(-20.0), Freshness::Live)
+        );
+    }
+
+    /// Beside an extended price the price cell is the regular close: a chart drawing the regular
+    /// session shows its own last close there, and a chart drawing the extended hours shows the
+    /// extended price they add.
+    #[test]
+    fn a_chart_price_follows_the_hours_the_chart_draws() {
+        let extended = ExtendedQuote {
+            session: ExtendedSession::Pre,
+            price: 352.455,
+            timestamp_ms: 0,
+            regular_close: 354.0,
+            previous_close: Some(358.54),
+            regular_close_ms: 0,
+        };
+        let quote = WatchlistQuote {
+            last: Some(354.0),
+            extended: Some(extended),
+            ..WatchlistQuote::default()
+        };
+        // Regular hours: the cell is the chart's close, and the pre-market price is left beside it.
+        let regular = quote.clone().at_chart_price(351.9, SessionMode::Regular);
+        assert_eq!(regular.shown().last, Some(351.9));
+        assert_eq!(
+            regular.extended.map(|extended| extended.price),
+            Some(352.455)
+        );
+        // Extended hours: the cell keeps the regular close, and the pre-market price is the
+        // chart's own newest trade.
+        let extended = quote.at_chart_price(351.9, SessionMode::Extended);
+        assert_eq!(extended.shown().last, Some(354.0));
+        assert_eq!(
+            extended.extended.map(|extended| extended.price),
+            Some(351.9)
+        );
+        assert_eq!(
+            extended_percent(Some(&extended)),
+            Some(("-0.59%".to_owned(), Direction::Down))
+        );
     }
 
     /// At 16:05 New York a stock has shut and `^VIX` has not; at 04:00 only `^VIX` trades.
