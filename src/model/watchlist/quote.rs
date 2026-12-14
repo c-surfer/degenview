@@ -296,7 +296,8 @@ impl WatchlistQuote {
 
 // MARK: Freshness
 
-/// Seconds between refreshes of a source while a sidebar is visible.
+/// Seconds between the polls of a source while a sidebar is visible: a polled source's refresh,
+/// and the pace a streamed one's markets keep while its socket has never delivered a price.
 pub fn refresh_interval_secs(source: DataSource) -> u64 {
     match source {
         DataSource::Binance

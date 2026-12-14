@@ -1,64 +1,106 @@
-//! One shared ticker socket per streamed source, for every market a visible watchlist shows of
-//! it. The ticker carries the last trade plus the 24h open and volume, which is all a row needs.
+//! One shared ticker feed per streamed listing, for every market a visible watchlist shows of it.
+//! The ticker carries the last trade plus the 24h open and volume, which is all a row needs.
 
 use crate::service::net::ws;
 use degenview_market::venue::streams::{QuoteStream, StreamTick};
-use degenview_market_core::VenueSymbol;
+use degenview_market_core::{Listing, VenueSymbol};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
-/// A live connection; dropping it closes the socket.
+/// The least time between two moves of an open connection to another set of markets. Binance takes
+/// five messages a second (a subscribe or an unsubscribe is one), and a symbol picker's highlight
+/// changes the set many times a second: a stale subscription in between only sends ticks the engine
+/// drops.
+const RETARGET_EVERY: Duration = Duration::from_secs(1);
+
+/// A live feed; dropping it closes its sockets.
 pub struct QuoteSocket {
     shutdown: Arc<AtomicBool>,
+    listing: Listing,
     products: Vec<VenueSymbol>,
     changes: Arc<ws::Changes>,
+    /// When the open connection was last moved to another set of markets.
+    retargeted: Option<Instant>,
+    /// Whether the feed is one connection that can be retargeted in place (`QuoteStream::change`).
+    in_place: bool,
 }
 
 impl QuoteSocket {
-    /// Opens the ticker of `products` on `stream`.
+    /// Opens the tickers of `products`, all of `listing`'s market, on `stream`: one connection, or
+    /// several where the venue serves a listing in parts (Bybit's linear and inverse perpetuals).
     pub fn connect(
         stream: &dyn QuoteStream,
+        listing: Listing,
         products: Vec<VenueSymbol>,
         sender: Sender<StreamTick>,
     ) -> Self {
-        let (session, parse) = stream.open(&products);
+        let sockets = stream.open(listing.market, &products);
         let finish = stream.finisher();
+        let in_place = sockets.sessions.len() == 1 && stream.change(&products, &products).is_some();
         let shutdown = Arc::new(AtomicBool::new(false));
-        let thread_shutdown = Arc::clone(&shutdown);
         let changes = Arc::new(ws::Changes::default());
-        let thread_changes = Arc::clone(&changes);
-        let in_place = stream.change(&products, &products).is_some();
-        std::thread::spawn(move || {
-            let on_text = |text: &str| {
-                parse(text).into_iter().all(|mut tick| {
-                    if let Some(finish) = &finish {
-                        finish(&mut tick);
-                    }
-                    sender.send(tick).is_ok()
-                })
-            };
-            if in_place {
-                ws::run_changing(&session, &thread_changes, &thread_shutdown, on_text);
-            } else {
-                ws::run(&session, &thread_shutdown, on_text);
-            }
-        });
+        for session in sockets.sessions {
+            let parse = sockets.parse;
+            let finish = finish.clone();
+            let (shutdown, changes, sender) =
+                (Arc::clone(&shutdown), Arc::clone(&changes), sender.clone());
+            std::thread::spawn(move || {
+                let on_text = |text: &str| {
+                    parse(text).into_iter().all(|mut tick| {
+                        if let Some(finish) = &finish {
+                            finish(&mut tick);
+                        }
+                        sender.send(tick).is_ok()
+                    })
+                };
+                if in_place {
+                    ws::run_changing(&session, &changes, &shutdown, on_text);
+                } else {
+                    ws::run(&session, &shutdown, on_text);
+                }
+            });
+        }
         Self {
             shutdown,
+            listing,
             products,
             changes,
+            retargeted: None,
+            in_place,
         }
     }
 
     /// Moves the open socket to `products`; `false` for a venue that has to open another.
+    ///
+    /// A venue that keeps its connection is told about a change at most once a second
+    /// (`RETARGET_EVERY`): `true` without moving means "keep this socket, ask again next tick",
+    /// and `products()` still differs, so the caller does.
     pub fn retarget(&mut self, stream: &dyn QuoteStream, products: &[VenueSymbol]) -> bool {
+        if !self.in_place {
+            return false;
+        }
         let Some(messages) = stream.change(&self.products, products) else {
             return false;
         };
-        self.changes
-            .change(stream.open(products).0.subscribe, messages);
+        if self
+            .retargeted
+            .is_some_and(|last| last.elapsed() < RETARGET_EVERY)
+        {
+            return true;
+        }
+        let Some(session) = stream
+            .open(self.listing.market, products)
+            .sessions
+            .into_iter()
+            .next()
+        else {
+            return false;
+        };
+        self.changes.change(session.subscribe, messages);
         self.products = products.to_vec();
+        self.retargeted = Some(Instant::now());
         true
     }
 
@@ -77,10 +119,22 @@ impl Drop for QuoteSocket {
 mod tests {
     use super::*;
     use degenview_market::venue::socket::{Keepalive, Session};
-    use degenview_market::venue::streams::TickParser;
+    use degenview_market::venue::streams::QuoteSockets;
     use degenview_market_core::DataSource;
+    use degenview_market_core::exchange::Market;
+    use degenview_market_core::market::quote::SourceQuote;
 
     fn connect(source: DataSource, products: &[&str], sender: Sender<StreamTick>) -> QuoteSocket {
+        connect_listing(source, Market::Spot, products, sender)
+    }
+
+    /// A socket of `market`'s products on the venue's own feed.
+    fn connect_listing(
+        source: DataSource,
+        market: Market,
+        products: &[&str],
+        sender: Sender<StreamTick>,
+    ) -> QuoteSocket {
         let stream = crate::service::for_source(source)
             .quote_stream()
             .expect("the source has a ticker socket");
@@ -88,14 +142,14 @@ mod tests {
             .iter()
             .map(|product| VenueSymbol::new(source, product))
             .collect();
-        QuoteSocket::connect(stream, products, sender)
+        QuoteSocket::connect(stream, Listing::new(source, market), products, sender)
     }
 
     /// A venue on this machine whose subscription messages are the product names.
     struct Local(u16);
 
     impl QuoteStream for Local {
-        fn open(&self, products: &[VenueSymbol]) -> (Session, TickParser) {
+        fn open(&self, _: Market, products: &[VenueSymbol]) -> QuoteSockets {
             let session = Session {
                 url: format!("ws://127.0.0.1:{}", self.0),
                 host: "127.0.0.1".to_owned(),
@@ -105,7 +159,7 @@ mod tests {
                 max_data_silence: std::time::Duration::from_secs(60),
                 keepalive: Keepalive::Frame,
             };
-            (session, |_| Vec::new())
+            QuoteSockets::one(session, |_| Vec::new())
         }
 
         fn change(&self, _: &[VenueSymbol], to: &[VenueSymbol]) -> Option<Vec<String>> {
@@ -130,12 +184,146 @@ mod tests {
         let venue = Local(port);
         let product = |name| VenueSymbol::new(DataSource::Hyperliquid, name);
         let (sender, _receiver) = std::sync::mpsc::channel();
-        let mut socket = QuoteSocket::connect(&venue, vec![product("BTC")], sender);
+        let mut socket = QuoteSocket::connect(
+            &venue,
+            Listing::new(DataSource::Hyperliquid, Market::Spot),
+            vec![product("BTC")],
+            sender,
+        );
         let wait = std::time::Duration::from_secs(10);
         assert_eq!(hears.recv_timeout(wait).unwrap(), "BTC");
         assert!(socket.retarget(&venue, &[product("ETH")]));
         assert_eq!(hears.recv_timeout(wait).unwrap(), "+ETH");
         assert_eq!(socket.products(), [product("ETH")]);
+    }
+
+    #[test]
+    fn a_change_right_after_another_waits_a_second() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (heard, hears) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut socket = tungstenite::accept(stream).unwrap();
+            while let Ok(message) = socket.read() {
+                if let tungstenite::Message::Text(text) = message {
+                    let _ = heard.send(text.to_string());
+                }
+            }
+        });
+        let venue = Local(port);
+        let product = |name| VenueSymbol::new(DataSource::Hyperliquid, name);
+        let (sender, _receiver) = std::sync::mpsc::channel();
+        let mut socket = QuoteSocket::connect(
+            &venue,
+            Listing::new(DataSource::Hyperliquid, Market::Spot),
+            vec![product("BTC")],
+            sender,
+        );
+        let wait = std::time::Duration::from_secs(10);
+        assert_eq!(hears.recv_timeout(wait).unwrap(), "BTC");
+
+        // The first change right after the socket opens is told at once...
+        assert!(socket.retarget(&venue, &[product("ETH")]));
+        assert_eq!(hears.recv_timeout(wait).unwrap(), "+ETH");
+
+        // ...a second one straight after is held back: the connection hears at most one a second,
+        // and `products()` still names what it has not been told, so the caller asks again.
+        assert!(socket.retarget(&venue, &[product("XRP")]));
+        assert_eq!(socket.products(), [product("ETH")]);
+        assert!(
+            hears
+                .recv_timeout(std::time::Duration::from_millis(250))
+                .is_err(),
+            "nothing is sent yet"
+        );
+
+        std::thread::sleep(super::RETARGET_EVERY + std::time::Duration::from_millis(50));
+        assert!(socket.retarget(&venue, &[product("XRP")]));
+        assert_eq!(hears.recv_timeout(wait).unwrap(), "+XRP");
+        assert_eq!(socket.products(), [product("XRP")]);
+    }
+
+    /// A venue of one listing split over two connections, as Bybit's linear and inverse
+    /// perpetuals are: the first product on the first, the rest on the second.
+    struct Split(u16, u16);
+
+    impl QuoteStream for Split {
+        fn open(&self, _: Market, products: &[VenueSymbol]) -> QuoteSockets {
+            let session = |port: u16, products: &[VenueSymbol]| Session {
+                url: format!("ws://127.0.0.1:{port}"),
+                host: "127.0.0.1".to_owned(),
+                port,
+                headers: Vec::new(),
+                subscribe: vec![products[0].as_str().to_owned()],
+                max_data_silence: std::time::Duration::from_secs(60),
+                keepalive: Keepalive::Frame,
+            };
+            QuoteSockets {
+                sessions: vec![
+                    session(self.0, &products[..1]),
+                    session(self.1, &products[1..]),
+                ],
+                // Each message says which market it prices, as a venue names it.
+                parse: |text| {
+                    vec![StreamTick {
+                        source: DataSource::Bybit,
+                        product_id: text.to_owned(),
+                        quote: SourceQuote {
+                            price: 1.0,
+                            ..Default::default()
+                        },
+                    }]
+                },
+            }
+        }
+    }
+
+    /// A socket on this machine that answers what it was asked with the same text, so a message
+    /// comes back as the tick its parser makes of it.
+    fn echoing() -> u16 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut socket = tungstenite::accept(stream).unwrap();
+            while let Ok(tungstenite::Message::Text(text)) = socket.read() {
+                if socket
+                    .send(tungstenite::Message::Text(text.as_str().into()))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn a_listing_over_two_connections_ticks_from_both() {
+        let venue = Split(echoing(), echoing());
+        let names = ["BTCUSDT.P", "BTCUSD.P"];
+        let products = names.map(|name| VenueSymbol::new(DataSource::Bybit, name));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let _socket = QuoteSocket::connect(
+            &venue,
+            Listing::new(DataSource::Bybit, Market::Perpetual),
+            products.to_vec(),
+            sender,
+        );
+        let wait = std::time::Duration::from_secs(10);
+        let mut heard = std::collections::BTreeSet::new();
+        while heard.len() < products.len() {
+            let tick = receiver
+                .recv_timeout(wait)
+                .expect("a tick from each socket");
+            heard.insert(tick.product_id);
+        }
+        assert_eq!(
+            heard.into_iter().collect::<Vec<_>>(),
+            ["BTCUSD.P", "BTCUSDT.P"],
+            "both connections of the listing answered"
+        );
     }
 
     /// Run with `cargo test --lib quote_stream::tests::live_bitvavo -- --ignored --nocapture`.
@@ -304,6 +492,57 @@ mod tests {
             .expect("a tick in 30 s");
         assert_eq!(tick.source, DataSource::Bybit);
         assert_eq!(tick.product_id, "BTCUSDT");
+        assert!(tick.quote.price > 0.0 && tick.quote.previous_day_price.is_some());
+    }
+
+    /// Run with `cargo test --lib quote_stream::tests::live_bybit_perpetual -- --ignored`.
+    #[test]
+    #[ignore = "needs the network"]
+    fn live_bybit_perpetual_streams_a_ticker_of_each_category() {
+        use std::time::{Duration, Instant};
+        // A linear and an inverse contract, on two connections: snapshots, then deltas.
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let _socket = connect_listing(
+            DataSource::Bybit,
+            Market::Perpetual,
+            &["BTCUSDT.P", "BTCUSD.P"],
+            sender,
+        );
+        let mut heard = std::collections::BTreeSet::new();
+        let deadline = Instant::now() + Duration::from_secs(90);
+        while heard.len() < 2 && Instant::now() < deadline {
+            if let Ok(tick) = receiver.recv_timeout(Duration::from_secs(1)) {
+                assert!(tick.quote.price > 0.0, "{tick:?}");
+                assert!(
+                    tick.quote.previous_day_price.is_some(),
+                    "a delta's percentage gives the price a day ago: {tick:?}"
+                );
+                heard.insert(tick.product_id);
+            }
+        }
+        assert_eq!(
+            heard.into_iter().collect::<Vec<_>>(),
+            ["BTCUSD.P", "BTCUSDT.P"]
+        );
+    }
+
+    /// Run with `cargo test --lib quote_stream::tests::live_binance_perpetual -- --ignored`.
+    #[test]
+    #[ignore = "needs the network"]
+    fn live_binance_perpetual_streams_a_ticker() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        // The futures socket answers only under `/market`, as the kline socket does.
+        let _socket = connect_listing(
+            DataSource::Binance,
+            Market::Perpetual,
+            &["BTCUSDT.P"],
+            sender,
+        );
+        let tick = receiver
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .expect("a tick in 30 s");
+        assert_eq!(tick.source, DataSource::Binance);
+        assert_eq!(tick.product_id, "BTCUSDT.P");
         assert!(tick.quote.price > 0.0 && tick.quote.previous_day_price.is_some());
     }
 

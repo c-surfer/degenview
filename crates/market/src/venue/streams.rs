@@ -101,15 +101,40 @@ pub type TickParser = fn(&str) -> Vec<StreamTick>;
 /// What a venue adds to a tick its parser read, from what only the venue holds.
 pub type TickFinisher = Arc<dyn Fn(&mut StreamTick) + Send + Sync>;
 
-/// A venue whose watchlist prices come from one shared ticker socket, REST filling in.
+/// What a ticker feed runs: the connections to open and how to read their messages. A market may
+/// need more than one, as Bybit's linear and inverse perpetuals do (`Category::all`).
+pub struct QuoteSockets {
+    pub sessions: Vec<Session>,
+    pub parse: TickParser,
+}
+
+impl QuoteSockets {
+    /// One connection for the `products` of a market.
+    pub fn one(session: Session, parse: TickParser) -> Self {
+        Self {
+            sessions: vec![session],
+            parse,
+        }
+    }
+}
+
+/// A venue whose watchlist prices come from ticker sockets of its own, REST filling in.
 pub trait QuoteStream: Send + Sync {
     /// Whether the socket prices `market`'s markets; the others are polled.
     fn carries(&self, market: Market) -> bool {
         market == Market::Spot
     }
 
-    /// The ticker of `products` and how to read it.
-    fn open(&self, products: &[VenueSymbol]) -> (Session, TickParser);
+    /// Whether one connection prices every market of the venue: `Bitget` and `Hyperliquid` put
+    /// spot and the perpetuals on one socket. Elsewhere the markets are separate endpoints
+    /// (Binance's spot and futures hosts, Bybit's spot, linear and inverse categories) and each
+    /// listing is asked for a connection of its own.
+    fn spans_markets(&self) -> bool {
+        false
+    }
+
+    /// The tickers of `products`, all of `market`'s, and how to read their messages.
+    fn open(&self, market: Market, products: &[VenueSymbol]) -> QuoteSockets;
 
     /// The messages that make an open socket carrying `from` carry `to`, for a venue whose
     /// subscriptions change on a connection. `None` (the default) opens a new one.
