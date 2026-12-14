@@ -5,6 +5,7 @@ use super::overlays::{SessionTag, on_color};
 use super::*;
 use crate::model::IndicatorConfig;
 use crate::model::VOLUME_FOLLOW_ALPHA;
+use crate::ui::chart::axis_tags::TagBand;
 use crate::ui::chart::series::snap_column;
 use crate::ui::chart::time_tag;
 use degenview_market_core::market::bucket::Grid;

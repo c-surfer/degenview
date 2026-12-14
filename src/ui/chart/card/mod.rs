@@ -164,7 +164,6 @@ pub use context::ContextRequest;
 use crosshair::{CrosshairBars, READOUT_MARGIN, READOUT_PAD, READOUT_ROW_GAP};
 use legend_change::BarChange;
 use live_overlays::LiveOverlays;
-use overlays::TagBand;
 use paint::VolumeBars;
 pub use plot_map::PlotMap;
 pub use points::{PendingScript, PickView, PointMove, SetupEvent, SetupView};
