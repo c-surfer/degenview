@@ -765,7 +765,14 @@ impl ChartCard {
         if main_visible {
             let format = moment_format::active();
             let time_text = |time_ms| time_tag::text(time_ms, self.timeframe, grid, format);
-            layer.paint_tags(&main_painter, rect, plot, &projection, style, &time_text);
+            layer.paint_tags(
+                &main_painter,
+                rect,
+                &projection,
+                style,
+                &time_text,
+                last_price_tag,
+            );
         }
         // The bar under the crosshair, or else the last one: what the values line and the legend
         // name.

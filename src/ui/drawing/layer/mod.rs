@@ -49,12 +49,14 @@ use crate::model::{
     Anchor, Caps, CursorMode, Drawing, DrawingCommand, Geometry, MAX_POINTS, MagnetMode, Placement,
     PriceFormat, Tool,
 };
+use crate::ui::chart::axis_tags::{TagBand, spread};
 use crate::ui::chart::card::PriceScale;
+use crate::ui::chart::series;
 use crate::ui::kit::click;
 use degenview_market_core::{Kline, Timeframe};
 use edit::{BoxHandle, Part};
 use eframe::egui::{self, Color32, CursorIcon, Painter, PointerButton, Pos2, Rect, Response};
-use shape::Screen;
+use shape::{Screen, Tag};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 pub(in crate::ui) use text::TextMeasure;
@@ -2048,18 +2050,34 @@ impl DrawingLayer {
         self.textures.end();
     }
 
-    /// Paints the tags the drawings painted this frame asked for on the price and time axes.
+    /// Paints the tags the drawings painted this frame asked for on the price and time axes. A
+    /// price tag is placed in the axis's column like the card's own tags, clear of `avoid` (the
+    /// last price's tag) and of its neighbours, so no drawing hides the price the market is at.
     pub(in crate::ui) fn paint_tags(
         &self,
         painter: &Painter,
         rect: Rect,
-        plot: Rect,
         proj: &Projection,
         style: &crate::ui::chart::canvas::CanvasStyle,
         time_text: &dyn Fn(i64) -> String,
+        avoid: Option<TagBand>,
     ) {
+        let plot = proj.plot;
+        let mut prices = Vec::new();
         for tag in &self.tags {
-            draw::paint_tag(painter, *tag, rect, plot, proj, style, time_text);
+            match *tag {
+                Tag::Price { y, price, color } => prices.push((
+                    y,
+                    series::color(color).to_opaque(),
+                    proj.scale.tag_label(proj.format, price),
+                )),
+                Tag::Time { .. } => {
+                    draw::paint_tag(painter, *tag, rect, plot, proj, style, time_text)
+                }
+            }
+        }
+        for (y, fill, label) in spread(prices, style.tag_half_height(), plot, avoid) {
+            draw::paint_price_tag(painter, y, &label, fill, rect, plot, style);
         }
     }
 
