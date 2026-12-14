@@ -5,7 +5,7 @@ use super::alerts::AlertRequest;
 use crate::i18n::tr;
 use crate::model::alert::AlertAsset;
 use crate::model::chart::events::new_york;
-use crate::model::watchlist::quote::{ChangeBasis, WatchlistQuote, evaluate_freshness};
+use crate::model::watchlist::quote::{ChangeBasis, Freshness, WatchlistQuote, evaluate_freshness};
 use crate::model::watchlist::text::ImportReport;
 use crate::model::watchlist::{EntryId, WatchlistError, WatchlistInstrument, WatchlistNotice};
 use crate::service::system::file_dialog;
@@ -16,11 +16,11 @@ use crate::ui::watchlist::sidebar::{
     self, WatchlistAction, WatchlistSidebarInput, WatchlistSidebarState,
 };
 use degenview_fundamentals::{Part, Priority};
-use degenview_market_core::InstrumentId;
 use degenview_market_core::lock::lock;
 use degenview_market_core::market::session::SessionMode;
+use degenview_market_core::{DataSource, InstrumentId};
 use eframe::egui;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Shows why a change was refused. A failed save already shows the store's own message.
@@ -49,22 +49,34 @@ struct ChartedPrice {
 }
 
 impl ChartedPrices {
-    /// The charts of `workspace` being drawn. A hidden card is drawn nowhere and streams nothing,
-    /// and a replay shows history up to its position rather than a price: neither takes a row.
+    /// The charts of `workspace` the grid draws. A hidden card is drawn nowhere and streams
+    /// nothing; a card that is not in a column yet (a copy, before it is placed) is not drawn
+    /// either; and a replay shows history up to its position rather than a price. None of them
+    /// takes a row.
     fn of(workspace: &ChartWorkspace) -> Self {
         let mut prices = HashMap::new();
         if workspace.replay.is_engaged() {
             return Self { prices };
         }
+        let placed: HashSet<u64> = workspace
+            .columns
+            .iter()
+            .flat_map(|column| column.chart_ids().iter().copied())
+            .collect();
         for chart in &workspace.charts {
-            if chart.hidden || !chart.is_market() {
+            if chart.hidden || !chart.is_market() || !placed.contains(&chart.id) {
                 continue;
             }
-            let Some(last) = chart.candles.last() else {
+            let Some(close) = chart
+                .candles
+                .last()
+                .map(|last| last.close)
+                .filter(|close| usable_price(chart.source, *close))
+            else {
                 continue;
             };
             let price = ChartedPrice {
-                last: last.close,
+                last: close,
                 session: chart.shown_session,
                 arrived_ms: chart.last_data_ms,
             };
@@ -101,16 +113,27 @@ impl ChartedPrices {
                 WatchlistQuote {
                     last: Some(charted.last),
                     change_basis: Some(ChangeBasis::for_source(instrument.source)),
-                    freshness: evaluate_freshness(
-                        (&instrument.symbol, instrument.source),
-                        charted.arrived_ms.unwrap_or(now_ms),
-                        now_ms,
-                    ),
+                    // A chart whose candles arrived at no time anyone recorded is not known to be
+                    // current: say so rather than claim the chart is live.
+                    freshness: charted.arrived_ms.map_or(Freshness::Stale, |arrived_ms| {
+                        evaluate_freshness(
+                            (&instrument.symbol, instrument.source),
+                            arrived_ms,
+                            now_ms,
+                        )
+                    }),
                     ..WatchlistQuote::default()
                 }
             }
         })
     }
+}
+
+/// Whether a bar's close may stand as a market's price. A provider's zero or `NaN` bar is a gap in
+/// its history, not a trade, and must not replace a good number the quote book holds; a market
+/// whose values may be negative or zero (a spread, the user's own series) keeps its own.
+fn usable_price(source: DataSource, close: f64) -> bool {
+    close.is_finite() && (close > 0.0 || source.takes_values_below_zero())
 }
 
 /// Asks for a file of watchlist symbols and reads it, on the workers that wait on the user. The
@@ -575,7 +598,7 @@ impl ChartWorkspace {
 
 #[cfg(test)]
 mod tests {
-    use super::ChartedPrices;
+    use super::{ChartedPrices, usable_price};
     use crate::host::paper::PaperHost;
     use crate::host::tradingview::{Providers, Start, Targets, TradingViewImport};
     use crate::model::watchlist::WatchlistInstrument;
@@ -916,6 +939,7 @@ mod tests {
         // The charts of one market each with its own timeframe: a copy, not another `add`.
         let minute = price_chart(&mut workspace, DataSource::Binance, "BTCUSDT", 101.0, 1_000);
         let day = workspace.copy_chart(minute, &ctx).expect("a second chart");
+        workspace.place_in_grid(day);
         let shared = workspace.shared_timeframe;
         let copy = workspace
             .charts
@@ -943,6 +967,43 @@ mod tests {
         assert_eq!(
             row_price(&workspace, DataSource::Binance, "BTCUSDT"),
             Some(101.0)
+        );
+    }
+
+    /// A copy is made aside before the grid places it, and a card the grid does not draw is not a
+    /// price on screen: only a chart in a column says what its row shows.
+    #[test]
+    fn a_chart_the_grid_does_not_draw_does_not_take_the_rows_price() {
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(1);
+        let drawn = price_chart(
+            &mut workspace,
+            DataSource::Binance,
+            "BTCUSDT",
+            101.0,
+            crate::clock::now_ms(),
+        );
+        let aside = workspace.copy_chart(drawn, &ctx).expect("a copy");
+        let shared = workspace.shared_timeframe;
+        let copy = workspace
+            .charts
+            .iter_mut()
+            .find(|chart| chart.id == aside)
+            .expect("the copy");
+        copy.candles = vec![candle(0, 120.0)];
+        copy.note_arrival(shared, crate::clock::now_ms() + 1_000);
+        book_quote(&workspace, DataSource::Binance, "BTCUSDT", 100.0);
+
+        // Not in a column: the drawn chart's price is the market's.
+        assert_eq!(
+            row_price(&workspace, DataSource::Binance, "BTCUSDT"),
+            Some(101.0)
+        );
+        // Placed, it is drawn, and its newer arrival says the price.
+        workspace.place_in_grid(aside);
+        assert_eq!(
+            row_price(&workspace, DataSource::Binance, "BTCUSDT"),
+            Some(120.0)
         );
     }
 
@@ -991,6 +1052,174 @@ mod tests {
             quote.change_basis,
             Some(ChangeBasis::Rolling24h),
             "the row's move is measured as its market measures it"
+        );
+    }
+
+    /// A perpetual and its spot pair are two markets: a chart of one never prices the other's row.
+    #[test]
+    fn a_perpetual_row_keeps_its_own_price_beside_a_spot_chart() {
+        let mut workspace = empty_workspace(1);
+        price_chart(
+            &mut workspace,
+            DataSource::Bybit,
+            "BTCUSDT",
+            101.0,
+            crate::clock::now_ms(),
+        );
+        book_quote(&workspace, DataSource::Bybit, "BTCUSDT.P", 100.0);
+
+        assert_eq!(
+            row_price(&workspace, DataSource::Bybit, "BTCUSDT.P"),
+            Some(100.0)
+        );
+        assert_eq!(
+            row_price(&workspace, DataSource::Bybit, "BTCUSDT"),
+            Some(101.0),
+            "and the charted spot row takes its chart's price"
+        );
+    }
+
+    /// A chart with no bars (still loading, or a market whose history failed) is no price: the
+    /// book's answer stands.
+    #[test]
+    fn a_chart_with_no_bars_leaves_the_rows_price_to_the_book() {
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(1);
+        workspace.add_chart_for(&InstrumentId::new(DataSource::Binance, "BTCUSDT"), &ctx);
+        assert!(workspace.charts[0].candles.is_empty());
+        book_quote(&workspace, DataSource::Binance, "BTCUSDT", 100.0);
+
+        assert_eq!(
+            row_price(&workspace, DataSource::Binance, "BTCUSDT"),
+            Some(100.0)
+        );
+    }
+
+    /// A provider's broken bar is a gap in its history, not a trade, and must not replace a good
+    /// number the book holds. A market whose values may be at or below zero keeps its own.
+    #[test]
+    fn a_broken_bar_does_not_take_the_rows_price() {
+        for (label, close) in [
+            ("not a number", f64::NAN),
+            ("infinite", f64::INFINITY),
+            ("zero", 0.0),
+            ("negative", -1.0),
+        ] {
+            let mut workspace = empty_workspace(1);
+            price_chart(
+                &mut workspace,
+                DataSource::Binance,
+                "BTCUSDT",
+                close,
+                crate::clock::now_ms(),
+            );
+            book_quote(&workspace, DataSource::Binance, "BTCUSDT", 100.0);
+            assert_eq!(
+                row_price(&workspace, DataSource::Binance, "BTCUSDT"),
+                Some(100.0),
+                "{label}"
+            );
+        }
+        // A spread or the user's own series may be at or below zero.
+        for source in [DataSource::Formula, DataSource::Custom] {
+            assert!(usable_price(source, -0.5), "{source:?}");
+            assert!(usable_price(source, 0.0), "{source:?}");
+        }
+    }
+
+    /// A chart whose candles arrived at no time anyone recorded cannot be called current.
+    #[test]
+    fn a_chart_with_no_known_arrival_reads_stale_not_live() {
+        let mut workspace = empty_workspace(1);
+        price_chart(
+            &mut workspace,
+            DataSource::Binance,
+            "BTCUSDT",
+            101.0,
+            crate::clock::now_ms(),
+        );
+        workspace.charts[0].last_data_ms = None;
+
+        let quote = ChartedPrices::of(&workspace)
+            .quote(
+                &workspace.quote_book,
+                &InstrumentId::new(DataSource::Binance, "BTCUSDT"),
+            )
+            .expect("a quote");
+        assert_eq!(quote.last, Some(101.0));
+        assert_eq!(quote.freshness, Freshness::Stale);
+    }
+
+    /// Every piece of text the workspace painted in a frame, with where it was put.
+    fn painted_texts(
+        workspace: &mut ChartWorkspace,
+        paper: &Arc<Mutex<PaperHost>>,
+    ) -> Vec<(String, egui::Pos2)> {
+        fn collect(shape: &egui::Shape, found: &mut Vec<(String, egui::Pos2)>) {
+            match shape {
+                egui::Shape::Text(text) => found.push((text.galley.text().to_owned(), text.pos)),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, found)),
+                _ => {}
+            }
+        }
+        let ctx = egui::Context::default();
+        let mut found = Vec::new();
+        // Two frames: egui sizes a panel as it first draws it, and fills it on the next.
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200.0, 800.0),
+                )),
+                focused: true,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                workspace.ui(ui, paper);
+            });
+            output.textures_delta.clear();
+            found.clear();
+            for clipped in &output.shapes {
+                collect(&clipped.shape, &mut found);
+            }
+        }
+        found
+    }
+
+    /// The bug as the user saw it, through the workspace's own frame: the sidebar's quote lookup is
+    /// what paints a row, so going back to the quote book there makes the row paint 46,901 again
+    /// and this frame fails. The chart's price must be the only one of the two on screen.
+    #[test]
+    fn the_sidebar_paints_the_price_of_the_chart_beside_it() {
+        let mut workspace = empty_workspace(1);
+        let paper_store: SharedStore = Arc::new(Mutex::new(Store::open_in_memory().unwrap()));
+        let paper = Arc::new(Mutex::new(PaperHost::load(paper_store)));
+        let item = row(DataSource::Bybit, "BTCUSDT.P");
+        let list = degenview_market_core::lock::lock(&workspace.watchlist).lists()[0].id;
+        degenview_market_core::lock::lock(&workspace.watchlist)
+            .add_to_list(list, item)
+            .expect("a row");
+        workspace.watchlist_pane.set_visible(true);
+        price_chart(
+            &mut workspace,
+            DataSource::Bybit,
+            "BTCUSDT.P",
+            46_911.0,
+            crate::clock::now_ms(),
+        );
+        book_quote(&workspace, DataSource::Bybit, "BTCUSDT.P", 46_901.0);
+
+        let painted: Vec<String> = painted_texts(&mut workspace, &paper)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect();
+        assert!(
+            painted.iter().any(|text| text == "46,911"),
+            "the chart's price is on screen: {painted:?}"
+        );
+        assert!(
+            !painted.iter().any(|text| text == "46,901"),
+            "the book's older price is not: {painted:?}"
         );
     }
 }

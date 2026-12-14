@@ -200,9 +200,12 @@ impl WatchlistQuote {
 
     /// The same quote showing `price` as the market's last: a chart of it draws that price as its
     /// newest bar, and the row beside it must not show another feed's older answer. The change,
-    /// the volume and the freshness stay the quote's own; the figure the price cell reads
-    /// ([`Self::shown`]) follows `price` too — on a chart drawing the regular session that is the
-    /// extended quote's regular close, on one drawing more than it, the extended price.
+    /// the volume and the freshness stay the quote's own.
+    ///
+    /// The price cell reads [`Self::shown`], which beside an extended price is the regular close:
+    /// a chart drawing the regular session shows its own last close there, so that close follows
+    /// `price`. One drawing the extended hours keeps the regular close in the cell, and there the
+    /// extended price its column shows follows `price` instead.
     pub fn at_chart_price(mut self, price: f64, session: SessionMode) -> Self {
         self.last = Some(price);
         if let Some(extended) = &mut self.extended {
