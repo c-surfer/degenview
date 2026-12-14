@@ -2,7 +2,7 @@
 //! (`degenview_market_core::market::grammar::perpetual`) and [`endpoints`] where that market is served.
 //!
 //! Its other capabilities are beside it: `quotes` (the 24-hour ticker), `candle_stream` (the
-//! combined kline socket), `quote_stream` (the combined ticker socket, spot only), `depth`,
+//! combined kline socket), `quote_stream` (the combined ticker sockets of both markets), `depth`,
 //! `liquidations` and `taker_flow`.
 
 mod candle_stream;

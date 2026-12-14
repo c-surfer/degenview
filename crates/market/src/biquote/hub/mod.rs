@@ -14,10 +14,11 @@
 use super::{Biquote, DAY_MS, klines};
 use crate::venue::socket::{Keepalive, Session};
 use crate::venue::streams::{
-    CandleSockets, CandleStream, QuoteStream, StreamTick, TickFinisher, TickParser, see_price,
+    CandleSockets, CandleStream, QuoteSockets, QuoteStream, StreamTick, TickFinisher, see_price,
 };
 use crate::venue::ticker::number;
 use degenview_market_core::calendar::parse_iso8601;
+use degenview_market_core::exchange::Market;
 use degenview_market_core::lock::lock;
 use degenview_market_core::market::grammar::biquote;
 use degenview_market_core::market::quote::SourceQuote;
@@ -101,8 +102,8 @@ fn parse_ticks(text: &str) -> Vec<StreamTick> {
 }
 
 impl QuoteStream for Biquote {
-    fn open(&self, products: &[VenueSymbol]) -> (Session, TickParser) {
-        (session(products), parse_ticks)
+    fn open(&self, _: Market, products: &[VenueSymbol]) -> QuoteSockets {
+        QuoteSockets::one(session(products), parse_ticks)
     }
 
     fn change(&self, from: &[VenueSymbol], to: &[VenueSymbol]) -> Option<Vec<String>> {

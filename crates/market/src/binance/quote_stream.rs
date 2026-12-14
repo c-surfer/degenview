@@ -1,29 +1,26 @@
-//! Binance's `@ticker` streams on the public spot socket: the last price, the open 24 hours ago,
-//! the volume and the turnover of every market asked for. The streams are named in the
-//! subscription, as OKX's are: the watched set changes with every highlight of the symbol picker,
-//! and an address may open only so many connections a minute, so the open socket subscribes and
-//! unsubscribes instead of being dialled again.
+//! Binance's `@ticker` streams: the last price, the open 24 hours ago, the volume and the turnover
+//! of every market asked for. The streams are named in the subscription, as OKX's are: the watched
+//! set changes with every highlight of the symbol picker, and an address may open only so many
+//! connections a minute, so the open socket subscribes and unsubscribes instead of being dialled
+//! again.
 //!
-//! Only spot is carried: the USDⓈ-M perpetuals are served by another host (`fstream.binance.com`),
-//! and the watchlist keeps one socket per source, so perpetuals are polled instead
-//! (`QuoteStream::carries`).
+//! Spot and the USDⓈ-M perpetuals are served by different hosts (`stream.binance.com`, and
+//! `fstream.binance.com`, whose sockets answer only under `/market`), so each market is a
+//! connection of its own: [`QuoteStream::spans_markets`] stays `false` and the watchlist opens one
+//! socket a listing.
 
 use super::quotes::source_quote;
 use super::{Binance, endpoints};
 use crate::url::encode_component;
 use crate::venue::socket::{Keepalive, Session};
-use crate::venue::streams::{QuoteStream, StreamTick, TickParser};
+use crate::venue::streams::{QuoteSockets, QuoteStream, StreamTick, TickParser};
 use crate::venue::ticker::number;
 use degenview_market_core::exchange::Market;
-use degenview_market_core::market::grammar::perpetual::split_market;
+use degenview_market_core::market::grammar::perpetual::{join_market, split_market};
 use degenview_market_core::{DataSource, VenueSymbol};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::time::Duration;
-
-/// The market whose socket is opened. Spot and the perpetuals cannot share one connection: they
-/// are different hosts, and the watchlist opens one socket per source.
-const CARRIED: Market = Market::Spot;
 
 /// How many markets one connection subscribes to. Binance takes 1,024 streams on a connection, but
 /// the subscription frame is a message like any other, so this keeps it to a few kilobytes that
@@ -43,8 +40,9 @@ fn stream(product: &VenueSymbol) -> String {
     format!("{}@ticker", encode_component(&pair))
 }
 
-fn session(products: &[VenueSymbol]) -> Session {
-    let endpoints = endpoints(CARRIED);
+/// `products` are all of `market`, as the app names them.
+fn session(market: Market, products: &[VenueSymbol]) -> Session {
+    let endpoints = endpoints(market);
     let streams: Vec<String> = carried(products).iter().map(stream).collect();
     let subscribe = if streams.is_empty() {
         Vec::new()
@@ -69,6 +67,9 @@ fn session(products: &[VenueSymbol]) -> Session {
 /// `{"result":null,"id":…}`, which is no stream's message and is ignored. Leaving first, so the
 /// connection never holds more than it may; the ids only pair an answer with its request, and the
 /// answers are not read.
+///
+/// The frames name streams, not markets, so they are the same on either host, and one socket
+/// carries one market's at a time.
 fn resubscribe(from: &[VenueSymbol], to: &[VenueSymbol]) -> Vec<String> {
     let (from, to) = (carried(from), carried(to));
     let frame = |products: &[VenueSymbol], method: &str, leave: &[VenueSymbol], id: u8| {
@@ -93,8 +94,8 @@ fn resubscribe(from: &[VenueSymbol], to: &[VenueSymbol]) -> Vec<String> {
 }
 
 /// `{"stream":"btcusdt@ticker","data":{"e":"24hrTicker","E":…,"s":"BTCUSDT","o":"…","c":"…",
-/// "v":"…","q":"…",…}}`, from the spot socket: the symbol is given as the app names it.
-fn parse_tick(text: &str) -> Option<StreamTick> {
+/// "v":"…","q":"…",…}}`, from `market`'s socket: the symbol is given as the app names it.
+fn parse_tick(market: Market, text: &str) -> Option<StreamTick> {
     let value: Value = serde_json::from_str(text).ok()?;
     let pair = value
         .get("stream")?
@@ -113,16 +114,24 @@ fn parse_tick(text: &str) -> Option<StreamTick> {
     quote.timestamp_ms = ticker.get("E").and_then(Value::as_i64);
     Some(StreamTick {
         source: DataSource::Binance,
-        product_id: pair,
+        product_id: join_market(&pair, market),
         quote,
     })
 }
 
 impl QuoteStream for Binance {
-    fn open(&self, products: &[VenueSymbol]) -> (Session, TickParser) {
-        (session(products), |text| {
-            parse_tick(text).into_iter().collect()
-        })
+    /// Spot and the perpetuals both stream, each from its own host.
+    fn carries(&self, _: Market) -> bool {
+        true
+    }
+
+    fn open(&self, market: Market, products: &[VenueSymbol]) -> QuoteSockets {
+        // A parser is a bare function: one for each market's socket.
+        let parse: TickParser = match market {
+            Market::Spot => |text| parse_tick(Market::Spot, text).into_iter().collect(),
+            Market::Perpetual => |text| parse_tick(Market::Perpetual, text).into_iter().collect(),
+        };
+        QuoteSockets::one(session(market, products), parse)
     }
 
     fn change(&self, from: &[VenueSymbol], to: &[VenueSymbol]) -> Option<Vec<String>> {
@@ -156,25 +165,39 @@ mod tests {
     }
 
     #[test]
-    fn the_lower_cased_pairs_are_subscribed_on_the_ticker_stream() {
-        let session = session(&symbols(&["BTCUSDT", "ETHUSDT"]));
-        assert_eq!(session.url, "wss://stream.binance.com/stream");
-        assert_eq!(session.host, "stream.binance.com");
+    fn the_lower_cased_pairs_are_subscribed_on_the_markets_host() {
+        let spot = session(Market::Spot, &symbols(&["BTCUSDT", "ETHUSDT"]));
+        assert_eq!(spot.url, "wss://stream.binance.com/stream");
+        assert_eq!(spot.host, "stream.binance.com");
         assert_eq!(
-            messages(&session),
+            messages(&spot),
             [json!({
                 "method": "SUBSCRIBE",
                 "params": ["btcusdt@ticker", "ethusdt@ticker"],
                 "id": 1,
             })]
         );
+
+        // The futures socket answers only under `/market`, as the kline socket does: the bare
+        // `/stream` acknowledges a subscription and delivers nothing (checked 2026-12-14).
+        let perpetual = session(Market::Perpetual, &symbols(&["BTCUSDT.P"]));
+        assert_eq!(perpetual.url, "wss://fstream.binance.com/market/stream");
+        assert_eq!(perpetual.host, "fstream.binance.com");
+        assert_eq!(
+            messages(&perpetual),
+            [json!({"method": "SUBSCRIBE", "params": ["btcusdt@ticker"], "id": 1})]
+        );
     }
 
     #[test]
-    fn the_socket_carries_spot_and_the_perpetuals_keep_their_poll() {
+    fn the_socket_carries_the_two_markets_on_a_connection_each() {
         let venue = venue();
         assert!(venue.carries(Market::Spot));
-        assert!(!venue.carries(Market::Perpetual));
+        assert!(venue.carries(Market::Perpetual));
+        assert!(
+            !venue.spans_markets(),
+            "spot and the perpetuals are different hosts"
+        );
     }
 
     #[test]
@@ -196,12 +219,17 @@ mod tests {
         assert!(resubscribe(&from, &from).is_empty());
         assert_eq!(resubscribe(&[], &to).len(), 1, "nothing to leave");
         assert_eq!(resubscribe(&from, &[]).len(), 1, "nothing to join");
+        // A perpetual's stream is its pair's, as its kline stream is.
+        assert_eq!(
+            resubscribe(&[], &symbols(&["BTCUSDT.P"]))[0],
+            json!({"method": "SUBSCRIBE", "params": ["btcusdt@ticker"], "id": 2}).to_string()
+        );
     }
 
     #[test]
     fn parses_a_ticker_with_the_price_a_day_ago_and_ignores_the_rest() {
         let text = r#"{"stream":"btcusdt@ticker","data":{"e":"24hrTicker","E":1700000000123,"s":"BTCUSDT","p":"150.5","P":"0.22","o":"64200.1","h":"64900.0","l":"63800.0","c":"64350.6","v":"12400.5","q":"801846107.8","O":1699913600000,"C":1700000000000}}"#;
-        let tick = parse_tick(text).expect("tick");
+        let tick = parse_tick(Market::Spot, text).expect("tick");
         assert_eq!(tick.source, DataSource::Binance);
         assert_eq!(tick.product_id, "BTCUSDT");
         assert_eq!(tick.quote.price, 64_350.6);
@@ -220,14 +248,14 @@ mod tests {
             r#"{"stream":"btcusdt@ticker","data":[]}"#,
             "not json",
         ] {
-            assert!(parse_tick(ignored).is_none(), "{ignored}");
+            assert!(parse_tick(Market::Spot, ignored).is_none(), "{ignored}");
         }
     }
 
     #[test]
     fn a_pair_that_is_not_dollar_quoted_reports_the_units_traded() {
         let text = r#"{"stream":"ethbtc@ticker","data":{"c":"0.05","o":"0.049","v":"2000","q":"100","E":1}}"#;
-        let tick = parse_tick(text).expect("tick");
+        let tick = parse_tick(Market::Spot, text).expect("tick");
         assert_eq!(
             (tick.quote.volume_24h, tick.quote.volume_kind),
             (Some(2_000.0), Some(VolumeKind::Base))
@@ -235,11 +263,20 @@ mod tests {
     }
 
     #[test]
+    fn a_perpetual_message_is_named_as_the_app_names_it() {
+        let text = r#"{"stream":"btcusdt@ticker","data":{"c":"2","o":"1","v":"5","q":"10","E":1}}"#;
+        let tick = parse_tick(Market::Perpetual, text).expect("tick");
+        assert_eq!(tick.product_id, "BTCUSDT.P");
+        let tick = parse_tick(Market::Spot, text).expect("tick");
+        assert_eq!(tick.product_id, "BTCUSDT");
+    }
+
+    #[test]
     fn one_socket_takes_the_first_markets_and_the_rest_keep_their_refresh() {
         let products: Vec<VenueSymbol> = (0..MAX_PRODUCTS + 4)
             .map(|index| VenueSymbol::new(DataSource::Binance, &format!("S{index:03}USDT")))
             .collect();
-        let session = session(&products);
+        let session = session(Market::Spot, &products);
         let [subscribe] = &messages(&session)[..] else {
             panic!("one subscription");
         };

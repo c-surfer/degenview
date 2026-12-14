@@ -244,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn a_binance_spot_row_comes_from_its_ticker_socket_and_its_perpetuals_keep_their_poll() {
+    fn a_binance_row_comes_from_its_ticker_socket_in_both_markets() {
         let venues = Venues::new(&Rig::new().context());
         let provider = LiveProvider::over(&venues, |_, _| {});
         assert_eq!(
@@ -252,9 +252,39 @@ mod tests {
             Supply::Streamed
         );
         assert_eq!(
-            provider.supply(Listing::new(DataSource::Binance, Market::Perpetual)),
-            Supply::Polled,
-            "one socket per source, and the perpetuals are another host"
+            provider.supply(Listing::BINANCE_PERPETUAL),
+            Supply::Streamed,
+            "the perpetuals have a socket of their own on fstream.binance.com"
+        );
+    }
+
+    #[test]
+    fn a_bybit_row_comes_from_its_ticker_socket_in_both_markets() {
+        let venues = Venues::new(&Rig::new().context());
+        let provider = LiveProvider::over(&venues, |_, _| {});
+        assert_eq!(
+            provider.supply(Listing::spot(DataSource::Bybit)),
+            Supply::Streamed
+        );
+        assert_eq!(
+            provider.supply(Listing::BYBIT_PERPETUAL),
+            Supply::Streamed,
+            "linear and inverse perpetuals have sockets of their own"
+        );
+    }
+
+    #[test]
+    fn a_venue_that_prices_spot_alone_keeps_polling_its_perpetuals() {
+        let venues = Venues::new(&Rig::new().context());
+        let provider = LiveProvider::over(&venues, |_, _| {});
+        // OKX's ticker channel prices spot alone: its perpetuals keep their one request a round.
+        assert_eq!(
+            provider.supply(Listing::new(DataSource::Okx, Market::Perpetual)),
+            Supply::Polled
+        );
+        assert_eq!(
+            provider.supply(Listing::spot(DataSource::Okx)),
+            Supply::Streamed
         );
     }
 

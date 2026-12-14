@@ -4,8 +4,8 @@
 
 use super::candle_stream::session;
 use super::{Tiingo, wire};
-use crate::venue::socket::Session;
-use crate::venue::streams::{QuoteStream, StreamTick, TickFinisher, TickParser};
+use crate::venue::streams::{QuoteSockets, QuoteStream, StreamTick, TickFinisher};
+use degenview_market_core::exchange::Market;
 use degenview_market_core::market::quote::SourceQuote;
 use degenview_market_core::{DataSource, VenueSymbol};
 use std::sync::Arc;
@@ -33,10 +33,10 @@ fn parse_ticks(text: &str) -> Vec<StreamTick> {
 }
 
 impl QuoteStream for Tiingo {
-    fn open(&self, products: &[VenueSymbol]) -> (Session, TickParser) {
+    fn open(&self, _: Market, products: &[VenueSymbol]) -> QuoteSockets {
         // Without a token the socket refuses the subscription; the quotes say why (`MissingKey`).
         let token = self.token().unwrap_or_default();
-        (session(&token, products), parse_ticks)
+        QuoteSockets::one(session(&token, products), parse_ticks)
     }
 
     fn finisher(&self) -> Option<TickFinisher> {

@@ -167,9 +167,9 @@ pub struct Engine {
     rejected: HashMap<String, i64>,
     chains: HashMap<String, String>,
     unresolved_chains: HashSet<String>,
-    /// Per streamed source: the markets its shared socket carries, each with the instrument key
-    /// whose price it is.
-    stream_products: HashMap<DataSource, HashMap<VenueSymbol, String>>,
+    /// Per streamed listing: the markets its socket carries, each with the instrument key whose
+    /// price it is.
+    stream_products: HashMap<Listing, HashMap<VenueSymbol, String>>,
     /// When each streamed market was first asked for, by instrument key.
     stream_subscribed_at: HashMap<String, i64>,
     /// When a listing's socket last delivered a tick: one that has not for `stream_refresh_ms` has
@@ -418,15 +418,26 @@ impl Engine {
             .collect()
     }
 
-    /// The products the shared socket of `source` should carry, sorted.
-    pub fn stream_products(&self, source: DataSource) -> Vec<VenueSymbol> {
+    /// The products the socket of `listing` should carry, sorted.
+    pub fn stream_products(&self, listing: Listing) -> Vec<VenueSymbol> {
         let mut products: Vec<VenueSymbol> = self
             .stream_products
-            .get(&source)
+            .get(&listing)
             .map(|products| products.keys().cloned().collect())
             .unwrap_or_default();
         products.sort_by(|a, b| a.as_str().cmp(b.as_str()));
         products
+    }
+
+    /// The market a tick of `source` under `product_id` prices, and the instrument key it is shown
+    /// on: a venue's spot and perpetual products are one namespace (`BTCUSDT`, `BTCUSDT.P`), so
+    /// the name says which listing heard it.
+    fn stream_product(&self, source: DataSource, product_id: &str) -> Option<(&String, Listing)> {
+        let product = VenueSymbol::new(source, product_id);
+        self.stream_products
+            .iter()
+            .filter(|(listing, _)| listing.source == source)
+            .find_map(|(listing, products)| Some((products.get(&product)?, *listing)))
     }
 
     fn reconcile(&mut self, now: i64) {
@@ -526,11 +537,11 @@ impl Engine {
     }
 
     fn sync_streams(&mut self, wanted: &BTreeMap<String, InstrumentId>, now: i64) {
-        let mut streams: HashMap<DataSource, HashMap<VenueSymbol, String>> = HashMap::new();
+        let mut streams: HashMap<Listing, HashMap<VenueSymbol, String>> = HashMap::new();
         for (key, instrument) in wanted {
             if self.supply(instrument.listing()) == Supply::Streamed {
                 streams
-                    .entry(instrument.source)
+                    .entry(instrument.listing())
                     .or_default()
                     .insert(instrument.venue_symbol(), key.clone());
                 self.stream_subscribed_at.entry(key.clone()).or_insert(now);
@@ -1135,20 +1146,18 @@ impl Engine {
     /// short interval, so a busy feed becomes a few updates a second.
     pub fn receive_ticks(&mut self, ticks: Vec<StreamTick>, now: i64) {
         let mut latest: HashMap<String, WatchlistQuote> = HashMap::new();
-        let mut heard: HashSet<DataSource> = HashSet::new();
+        let mut heard: HashSet<Listing> = HashSet::new();
         for tick in ticks {
-            let product = VenueSymbol::new(tick.source, &tick.product_id);
-            let Some(key) = self
-                .stream_products
-                .get(&tick.source)
-                .and_then(|products| products.get(&product))
+            let Some((key, listing)) = self
+                .stream_product(tick.source, &tick.product_id)
+                .map(|(key, listing)| (key.clone(), listing))
             else {
                 continue;
             };
             // The socket carries this listing's markets, so a tick says the socket flows, whether
             // or not this one is newer than the last poll.
-            self.stream_last_tick.insert(product.listing(), now);
-            let Some(mut quote) = self.since_poll(tick.source, key, tick.quote, now) else {
+            self.stream_last_tick.insert(listing, now);
+            let Some(mut quote) = self.since_poll(tick.source, &key, tick.quote, now) else {
                 continue;
             };
             if tick.source.ticks_lack_market_state() {
@@ -1156,7 +1165,7 @@ impl Engine {
                 // taken for an open market's may fill a paper order.
                 let Some((shut, _)) = self
                     .polled_states
-                    .get(key)
+                    .get(&key)
                     .filter(|(_, at)| now - at <= self.config.stream_refresh_ms)
                 else {
                     continue;
@@ -1170,7 +1179,7 @@ impl Engine {
                 key.clone(),
                 WatchlistQuote::from_source((&tick.product_id, tick.source), &quote, now),
             );
-            heard.insert(tick.source);
+            heard.insert(listing);
         }
         if latest.is_empty() {
             return;
@@ -1179,13 +1188,13 @@ impl Engine {
             self.received.insert(key.clone(), now);
             self.known.insert(key.clone(), quote.clone());
         }
-        for source in heard {
+        for listing in heard {
             // Polls say how a source polled beside its socket fares: a tick is no answer to
             // them, and ends no backoff.
-            if source.polls_beside_its_stream() {
+            if listing.source.polls_beside_its_stream() {
                 continue;
             }
-            let state = self.sources.entry(source.into()).or_default();
+            let state = self.sources.entry(listing).or_default();
             state.last_successful_quote_ms = Some(now);
             state.last_error = None;
             state.transient_streak = 0;
@@ -1655,18 +1664,31 @@ mod tests {
         assert_eq!(lock(&engine).supply(listing), Supply::Polled);
 
         lock(&engine).update(1, vec![id(DataSource::Bcs, "SBER")], true, T0);
-        assert!(lock(&engine).stream_products(DataSource::Bcs).is_empty());
+        assert!(
+            lock(&engine)
+                .stream_products(Listing::spot(DataSource::Bcs))
+                .is_empty()
+        );
 
         provider.rig.credentials.save_bcs("access");
         lock(&engine).refresh_supplies(provider.as_ref(), T0 + 1);
         assert_eq!(lock(&engine).supply(listing), Supply::Streamed);
         // The socket has something to carry, so the loop opens it.
-        assert_eq!(lock(&engine).stream_products(DataSource::Bcs).len(), 1);
+        assert_eq!(
+            lock(&engine)
+                .stream_products(Listing::spot(DataSource::Bcs))
+                .len(),
+            1
+        );
 
         provider.rig.credentials.forget_bcs();
         lock(&engine).refresh_supplies(provider.as_ref(), T0 + 2);
         assert_eq!(lock(&engine).supply(listing), Supply::Polled);
-        assert!(lock(&engine).stream_products(DataSource::Bcs).is_empty());
+        assert!(
+            lock(&engine)
+                .stream_products(Listing::spot(DataSource::Bcs))
+                .is_empty()
+        );
     }
 
     #[test]
@@ -2919,7 +2941,7 @@ mod tests {
         let btc = id(DataSource::Coinbase, "BTC-USD");
         lock(&engine).update(1, vec![btc.clone()], true, T0);
         assert_eq!(
-            lock(&engine).stream_products(DataSource::Coinbase),
+            lock(&engine).stream_products(Listing::spot(DataSource::Coinbase)),
             vec![VenueSymbol::new(DataSource::Coinbase, "BTC-USD")]
         );
 
@@ -3217,6 +3239,48 @@ mod tests {
     }
 
     #[test]
+    fn a_streamed_source_carries_its_spot_and_perpetual_markets_apart() {
+        let (engine, book, provider) = setup();
+        let spot = id(DataSource::Bybit, "BTCUSDT");
+        let perp = id(DataSource::Bybit, "BTCUSDT.P");
+        lock(&engine).update(1, vec![spot.clone(), perp.clone()], true, T0);
+        // A socket a market: the coordinator opens one for each listing.
+        assert_eq!(
+            lock(&engine).stream_products(Listing::spot(DataSource::Bybit)),
+            vec![VenueSymbol::new(DataSource::Bybit, "BTCUSDT")]
+        );
+        assert_eq!(
+            lock(&engine).stream_products(Listing::BYBIT_PERPETUAL),
+            vec![VenueSymbol::new(DataSource::Bybit, "BTCUSDT.P")]
+        );
+
+        // A perpetual tick prices the `.P` row and never the spot row of the same pair.
+        let mut ticked = tick("BTCUSDT.P", 105.0, Some(100.0));
+        ticked.source = DataSource::Bybit;
+        lock(&engine).receive_ticks(vec![ticked], T0 + 1_000);
+        assert_eq!(last(&book, &perp), Some(105.0));
+        assert!(book.get(&spot).is_none());
+
+        // The spot market's own tick leaves the perpetual row as it was.
+        let mut ticked = tick("BTCUSDT", 98.0, Some(95.0));
+        ticked.source = DataSource::Bybit;
+        lock(&engine).receive_ticks(vec![ticked], T0 + 25_000);
+        assert_eq!(last(&book, &spot), Some(98.0));
+        assert_eq!(last(&book, &perp), Some(105.0));
+
+        // Each market keeps its own REST fallback: the perpetual's socket has been quiet for
+        // 30 s, the spot one for 7, so only the perpetual is asked for.
+        round(&engine, &provider, T0 + 32_000);
+        let asked: Vec<Vec<String>> = provider
+            .calls()
+            .into_iter()
+            .filter(|(source, _)| *source == DataSource::Bybit)
+            .map(|(_, symbols)| symbols)
+            .collect();
+        assert_eq!(asked, vec![vec!["BTCUSDT.P".to_owned()]]);
+    }
+
+    #[test]
     fn ticks_for_unwatched_products_are_ignored_and_hiding_closes_the_socket_set() {
         let (engine, book, _provider) = setup();
         let btc = id(DataSource::Coinbase, "BTC-USD");
@@ -3229,7 +3293,7 @@ mod tests {
         lock(&engine).update(1, vec![btc], false, T0 + 1);
         assert!(
             lock(&engine)
-                .stream_products(DataSource::Coinbase)
+                .stream_products(Listing::spot(DataSource::Coinbase))
                 .is_empty()
         );
     }
@@ -3538,11 +3602,11 @@ mod tests {
         let coinbase = id(DataSource::Coinbase, "BTC-USD");
         lock(&engine).update(1, vec![okx.clone(), coinbase.clone()], true, T0);
         assert_eq!(
-            lock(&engine).stream_products(DataSource::Okx),
+            lock(&engine).stream_products(Listing::spot(DataSource::Okx)),
             vec![VenueSymbol::new(DataSource::Okx, "BTC-USDT")]
         );
         assert_eq!(
-            lock(&engine).stream_products(DataSource::Coinbase),
+            lock(&engine).stream_products(Listing::spot(DataSource::Coinbase)),
             vec![VenueSymbol::new(DataSource::Coinbase, "BTC-USD")]
         );
 
@@ -3579,7 +3643,7 @@ mod tests {
         let (engine, _book, _provider) = setup();
         lock(&engine).update(1, vec![id(DataSource::Coinbase, "eth")], true, T0);
         assert_eq!(
-            lock(&engine).stream_products(DataSource::Coinbase),
+            lock(&engine).stream_products(Listing::spot(DataSource::Coinbase)),
             vec![VenueSymbol::new(DataSource::Coinbase, "ETH-USD")]
         );
     }

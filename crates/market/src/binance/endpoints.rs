@@ -38,17 +38,15 @@ static SPOT: Endpoints = Endpoints {
     ticker_batch: Some(100),
 };
 
-/// The futures API takes no filter on its list (1.2 MB), and its kline streams are served only
-/// under `/market`: any other path connects and says nothing.
+/// The futures API takes no filter on its list (1.2 MB), and its sockets are served only under
+/// `/market`: any other path connects and says nothing, klines and tickers alike.
 static PERPETUAL: Endpoints = Endpoints {
     listing: Listing::BINANCE_PERPETUAL,
     klines_url: "https://fapi.binance.com/fapi/v1/klines",
     exchange_info_url: "https://fapi.binance.com/fapi/v1/exchangeInfo",
     lists: super::catalog::is_trading_perpetual,
     kline_stream_url: "wss://fstream.binance.com/market/stream",
-    // The futures ticker socket, which the perpetual follow-up opens: no stream is subscribed here
-    // yet (`QuoteStream::carries` is spot only).
-    ticker_stream_url: "wss://fstream.binance.com/stream",
+    ticker_stream_url: "wss://fstream.binance.com/market/stream",
     stream_host: "fstream.binance.com",
     ticker_url: "https://fapi.binance.com/fapi/v1/ticker/24hr",
     ticker_batch: None,
