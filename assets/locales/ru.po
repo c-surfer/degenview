@@ -24073,27 +24073,27 @@ msgstr "До"
 #: src/ui/chart/card/crosshair.rs
 msgctxt "readout label"
 msgid "Vol"
-msgstr "Объём"
+msgstr "Vol"
 
 #: src/ui/chart/card/crosshair.rs
 msgctxt "readout label: close"
 msgid "C"
-msgstr "З"
+msgstr "C"
 
 #: src/ui/chart/card/crosshair.rs
 msgctxt "readout label: high"
 msgid "H"
-msgstr "В"
+msgstr "H"
 
 #: src/ui/chart/card/crosshair.rs
 msgctxt "readout label: low"
 msgid "L"
-msgstr "Н"
+msgstr "L"
 
 #: src/ui/chart/card/crosshair.rs
 msgctxt "readout label: open"
 msgid "O"
-msgstr "О"
+msgstr "O"
 
 #: src/ui/window/update_sheet/mod.rs
 msgctxt "release notes heading"
