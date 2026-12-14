@@ -100,7 +100,8 @@ fn live_binance_ticker_stream_keeps_a_known_pair_ticking_beside_an_unknown_one()
 
     let mut moved = 0;
     let mut last = None;
-    let deadline = Instant::now() + Duration::from_secs(15);
+    // Long enough for one refused connection (8 s) to be retried.
+    let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(500));
         coordinator.set_demand(1 << 57, ids.clone(), true);
@@ -114,11 +115,11 @@ fn live_binance_ticker_stream_keeps_a_known_pair_ticking_beside_an_unknown_one()
     }
 
     let row = book.get(&known).expect("a Bitcoin row");
-    println!("BTCUSDT: {row:?}, moved {moved} times in 15 s");
+    println!("BTCUSDT: {row:?}, moved {moved} times in 30 s");
     assert!(row.last.is_some_and(|price| price > 0.0), "{row:?}");
     assert!(
         moved >= 8,
-        "no tick arrived beside the unknown pair ({moved} changes in 15 s)"
+        "no tick arrived beside the unknown pair ({moved} changes in 30 s)"
     );
     println!("ZZZZUSDT: {:?}", book.get(&unknown));
 }

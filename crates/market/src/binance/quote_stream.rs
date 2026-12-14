@@ -27,8 +27,9 @@ const CARRIED: Market = Market::Spot;
 
 /// How many markets one connection subscribes to. Binance takes 1,024 streams on a connection, but
 /// the subscription frame is a message like any other, so this keeps it to a few kilobytes that
-/// every proxy along the way carries. A sidebar showing more is out of the ordinary: the rest keep
-/// their REST refresh.
+/// every proxy along the way carries. The rest are beyond the socket still: the engine holds them
+/// as streamed, so each gets one REST fill after the fallback delay and then the 30 s refresh of a
+/// quiet market (a follow-up opens several connections a listing).
 const MAX_PRODUCTS: usize = 256;
 
 /// The markets the connection has room for: the first of those asked for.

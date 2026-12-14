@@ -172,9 +172,10 @@ pub struct Engine {
     stream_products: HashMap<DataSource, HashMap<VenueSymbol, String>>,
     /// When each streamed market was first asked for, by instrument key.
     stream_subscribed_at: HashMap<String, i64>,
-    /// The listings whose socket has delivered a tick: one that never has is not working, and
-    /// its markets keep the REST pace a polled source has (`is_polled`).
-    stream_heard: HashSet<Listing>,
+    /// When a listing's socket last delivered a tick: one that has not for `stream_refresh_ms` has
+    /// not proved the socket flows, and its markets keep the REST pace a polled source has
+    /// (`is_polled`). Per connection would be truer, but the transport reports no link down.
+    stream_last_tick: HashMap<Listing, i64>,
     /// The price a day ago the last tick of each streamed market gave, and when: instrument key ->
     /// (price, time).
     stream_references: HashMap<String, (f64, i64)>,
@@ -219,7 +220,7 @@ impl Engine {
             unresolved_chains: HashSet::new(),
             stream_products: HashMap::new(),
             stream_subscribed_at: HashMap::new(),
-            stream_heard: HashSet::new(),
+            stream_last_tick: HashMap::new(),
             stream_references: HashMap::new(),
             polled_states: HashMap::new(),
             polls: HashMap::new(),
@@ -726,11 +727,15 @@ impl Engine {
             // ([`DataSource::polls_beside_its_stream`]).
             Supply::Streamed if instrument.source.polls_beside_its_stream() => true,
             Supply::Streamed => {
-                // A socket that has never delivered a tick of this listing is not working (a
-                // proxy that refuses the upgrade, a blocked region): until one arrives, the
-                // source keeps the REST pace it would have without a socket, instead of the
-                // slower one that only fills gaps in a stream that is known to flow.
-                if !self.stream_heard.contains(&instrument.listing()) {
+                // A socket that has not yet proved it flows (no tick of this listing within the
+                // refresh window: a proxy that refuses the upgrade, a blocked region, a feed that
+                // went quiet and was never reopened) leaves its markets on the source's own REST
+                // pace, not the slower one that only fills gaps in a stream known to flow.
+                let flowing = self
+                    .stream_last_tick
+                    .get(&instrument.listing())
+                    .is_some_and(|at| now - *at <= self.config.stream_refresh_ms);
+                if !flowing {
                     return true;
                 }
                 // The socket supplies prices; REST fills a product it has not answered, and
@@ -1140,9 +1145,9 @@ impl Engine {
             else {
                 continue;
             };
-            // The socket carries this listing's markets, so a tick says the socket works, whether
+            // The socket carries this listing's markets, so a tick says the socket flows, whether
             // or not this one is newer than the last poll.
-            self.stream_heard.insert(product.listing());
+            self.stream_last_tick.insert(product.listing(), now);
             let Some(mut quote) = self.since_poll(tick.source, key, tick.quote, now) else {
                 continue;
             };
@@ -1490,12 +1495,6 @@ mod tests {
 
     impl QuoteProvider for FakeProvider {
         fn supply(&self, listing: Listing) -> Supply {
-            // Binance's spot rows come from its ticker socket (`binance::quote_stream`); the fake
-            // runs no Binance feed, so they are polled like the rest of its table.
-            // `provider::tests` checks the real answer.
-            if listing == Listing::spot(DataSource::Binance) {
-                return Supply::Polled;
-            }
             Supply::of(self.venues.venue(listing.source), listing.market)
         }
 
@@ -2541,10 +2540,11 @@ mod tests {
             round(&engine, &provider, now);
             now += grace / 2;
         }
-        // 1,000 markets passed through; only those of the last grace period remain.
+        // 1,000 markets passed through; only those of the last grace period remain. A streamed
+        // market keeps one entry more than a polled one (`stream_subscribed_at`).
         let remembered = lock(&engine).remembered_markets();
         assert!(
-            remembered < 4 * 150,
+            remembered < 5 * 200,
             "{remembered} entries retained for 1,000 markets"
         );
         lock(&engine).update(1, Vec::new(), true, now);
@@ -2949,6 +2949,89 @@ mod tests {
         // ...until it has been quiet for 30 s, when REST refreshes it.
         round(&engine, &provider, T0 + 46_000);
         assert_eq!(provider.calls().len(), answered + 1);
+    }
+
+    #[test]
+    fn a_stream_that_goes_quiet_falls_back_to_the_sources_pace_until_it_ticks_again() {
+        let (engine, _book, provider) = setup();
+        provider.price("BTC-USD", 100.0);
+        provider.price("ETH-USD", 50.0);
+        let btc = id(DataSource::Coinbase, "BTC-USD");
+        let eth = id(DataSource::Coinbase, "ETH-USD");
+        lock(&engine).update(1, vec![btc, eth], true, T0);
+
+        // Ticks say the socket flows, and the 30 s fill of a quiet market governs meanwhile.
+        lock(&engine).receive_ticks(
+            vec![
+                tick("btc-usd", 105.0, Some(100.0)),
+                tick("eth-usd", 55.0, Some(50.0)),
+            ],
+            T0,
+        );
+        round(&engine, &provider, T0 + 5_000);
+        assert!(
+            provider.calls().is_empty(),
+            "the socket flows: REST waits its 30 s"
+        );
+
+        // Nothing ticks for longer than that window: the stream is no longer known to flow, so its
+        // markets are polled at the source's own pace again.
+        round(&engine, &provider, T0 + 35_000);
+        assert_eq!(provider.calls().len(), 1);
+        round(&engine, &provider, T0 + 40_000);
+        assert_eq!(provider.calls().len(), 2, "every 5 s, as a polled source");
+        round(&engine, &provider, T0 + 45_000);
+        assert_eq!(provider.calls().len(), 3);
+
+        // A tick of either market says the socket flows again: the 30 s fill is back.
+        lock(&engine).receive_ticks(vec![tick("btc-usd", 106.0, Some(100.0))], T0 + 45_500);
+        round(&engine, &provider, T0 + 50_000);
+        assert_eq!(provider.calls().len(), 3, "the socket answered again");
+    }
+
+    #[test]
+    fn a_market_added_to_a_live_socket_is_filled_after_the_fallback_delay() {
+        let (engine, book, provider) = setup();
+        provider.price("BTC-USD", 100.0);
+        provider.price("ETH-USD", 50.0);
+        let btc = id(DataSource::Coinbase, "BTC-USD");
+        let eth = id(DataSource::Coinbase, "ETH-USD");
+        lock(&engine).update(1, vec![btc.clone()], true, T0);
+        lock(&engine).receive_ticks(vec![tick("btc-usd", 105.0, Some(100.0))], T0);
+
+        // A second market joins a socket known to flow: the product it has not answered waits the
+        // fallback delay, and the one it answers keeps the 30 s refresh.
+        lock(&engine).update(1, vec![btc, eth.clone()], true, T0 + 1_000);
+        round(&engine, &provider, T0 + 5_000);
+        assert!(provider.calls().is_empty(), "4 s: not yet");
+        round(&engine, &provider, T0 + 7_000);
+        assert_eq!(provider.calls().len(), 1, "6 s: the fallback fill");
+        assert_eq!(provider.calls()[0].1, vec!["ETH-USD".to_owned()]);
+        assert_eq!(last(&book, &eth), Some(50.0));
+    }
+
+    #[test]
+    fn binance_spot_ticks_feed_the_rows_and_rest_stays_quiet() {
+        let (engine, book, provider) = setup();
+        provider.price("BTCUSDT", 100.0);
+        let btc = id(DataSource::Binance, "BTCUSDT");
+        lock(&engine).update(1, vec![btc.clone()], true, T0);
+        assert_eq!(
+            lock(&engine).supply(Listing::spot(DataSource::Binance)),
+            Supply::Streamed
+        );
+
+        let mut from_binance = tick("BTCUSDT", 105.0, Some(100.0));
+        from_binance.source = DataSource::Binance;
+        lock(&engine).receive_ticks(vec![from_binance], T0 + 1_000);
+        assert_eq!(last(&book, &btc), Some(105.0));
+
+        // The socket answers, so only the 30 s fill of a quiet market asks REST.
+        round(&engine, &provider, T0 + 5_000);
+        round(&engine, &provider, T0 + 20_000);
+        assert!(provider.calls().is_empty());
+        round(&engine, &provider, T0 + 32_000);
+        assert_eq!(provider.calls().len(), 1);
     }
 
     #[test]

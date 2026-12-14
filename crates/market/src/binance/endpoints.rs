@@ -46,6 +46,8 @@ static PERPETUAL: Endpoints = Endpoints {
     exchange_info_url: "https://fapi.binance.com/fapi/v1/exchangeInfo",
     lists: super::catalog::is_trading_perpetual,
     kline_stream_url: "wss://fstream.binance.com/market/stream",
+    // The futures ticker socket, which the perpetual follow-up opens: no stream is subscribed here
+    // yet (`QuoteStream::carries` is spot only).
     ticker_stream_url: "wss://fstream.binance.com/stream",
     stream_host: "fstream.binance.com",
     ticker_url: "https://fapi.binance.com/fapi/v1/ticker/24hr",

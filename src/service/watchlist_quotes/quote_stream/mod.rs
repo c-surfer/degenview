@@ -7,12 +7,21 @@ use degenview_market_core::VenueSymbol;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
+
+/// The least time between two moves of an open connection to another set of markets. Binance takes
+/// five messages a second (a subscribe or an unsubscribe is one), and a symbol picker's highlight
+/// changes the set many times a second: a stale subscription in between only sends ticks the engine
+/// drops.
+const RETARGET_EVERY: Duration = Duration::from_secs(1);
 
 /// A live connection; dropping it closes the socket.
 pub struct QuoteSocket {
     shutdown: Arc<AtomicBool>,
     products: Vec<VenueSymbol>,
     changes: Arc<ws::Changes>,
+    /// When the open connection was last moved to another set of markets.
+    retargeted: Option<Instant>,
 }
 
 impl QuoteSocket {
@@ -48,17 +57,29 @@ impl QuoteSocket {
             shutdown,
             products,
             changes,
+            retargeted: None,
         }
     }
 
     /// Moves the open socket to `products`; `false` for a venue that has to open another.
+    ///
+    /// A venue that keeps its connection is told about a change at most once a second
+    /// (`RETARGET_EVERY`): `true` without moving means "keep this socket, ask again next tick",
+    /// and `products()` still differs, so the caller does.
     pub fn retarget(&mut self, stream: &dyn QuoteStream, products: &[VenueSymbol]) -> bool {
         let Some(messages) = stream.change(&self.products, products) else {
             return false;
         };
+        if self
+            .retargeted
+            .is_some_and(|last| last.elapsed() < RETARGET_EVERY)
+        {
+            return true;
+        }
         self.changes
             .change(stream.open(products).0.subscribe, messages);
         self.products = products.to_vec();
+        self.retargeted = Some(Instant::now());
         true
     }
 
@@ -136,6 +157,48 @@ mod tests {
         assert!(socket.retarget(&venue, &[product("ETH")]));
         assert_eq!(hears.recv_timeout(wait).unwrap(), "+ETH");
         assert_eq!(socket.products(), [product("ETH")]);
+    }
+
+    #[test]
+    fn a_change_right_after_another_waits_a_second() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (heard, hears) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut socket = tungstenite::accept(stream).unwrap();
+            while let Ok(message) = socket.read() {
+                if let tungstenite::Message::Text(text) = message {
+                    let _ = heard.send(text.to_string());
+                }
+            }
+        });
+        let venue = Local(port);
+        let product = |name| VenueSymbol::new(DataSource::Hyperliquid, name);
+        let (sender, _receiver) = std::sync::mpsc::channel();
+        let mut socket = QuoteSocket::connect(&venue, vec![product("BTC")], sender);
+        let wait = std::time::Duration::from_secs(10);
+        assert_eq!(hears.recv_timeout(wait).unwrap(), "BTC");
+
+        // The first change right after the socket opens is told at once...
+        assert!(socket.retarget(&venue, &[product("ETH")]));
+        assert_eq!(hears.recv_timeout(wait).unwrap(), "+ETH");
+
+        // ...a second one straight after is held back: the connection hears at most one a second,
+        // and `products()` still names what it has not been told, so the caller asks again.
+        assert!(socket.retarget(&venue, &[product("XRP")]));
+        assert_eq!(socket.products(), [product("ETH")]);
+        assert!(
+            hears
+                .recv_timeout(std::time::Duration::from_millis(250))
+                .is_err(),
+            "nothing is sent yet"
+        );
+
+        std::thread::sleep(super::RETARGET_EVERY + std::time::Duration::from_millis(50));
+        assert!(socket.retarget(&venue, &[product("XRP")]));
+        assert_eq!(hears.recv_timeout(wait).unwrap(), "+XRP");
+        assert_eq!(socket.products(), [product("XRP")]);
     }
 
     /// Run with `cargo test --lib quote_stream::tests::live_bitvavo -- --ignored --nocapture`.
