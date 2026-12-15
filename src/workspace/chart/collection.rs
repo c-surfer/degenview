@@ -621,6 +621,8 @@ impl ChartWorkspace {
         // Nothing is asked of the provider for it any more: the request still out is dropped.
         let chart = &mut self.charts[index];
         chart.hidden = true;
+        // A hidden chart publishes no series: drop the publication so no alert reads stale bars.
+        chart.series_publisher = None;
         chart.inbox = None;
         chart.older_inbox = None;
         chart.loading = false;

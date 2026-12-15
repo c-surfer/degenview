@@ -575,8 +575,9 @@ impl Chart {
 
     /// Makes the chart's unconstructed bars available to alerts of the same live dataset.
     pub(super) fn publish_series(&mut self, timeframe: Timeframe, now: Instant) {
+        // A hidden chart is not watched: it publishes nothing and holds no publication.
         // A multi-choice chart can substitute another outcome's bars for its base symbol.
-        if !self.is_market() || !self.pm_series.is_empty() {
+        if self.hidden || !self.is_market() || !self.pm_series.is_empty() {
             self.series_publisher = None;
             return;
         }

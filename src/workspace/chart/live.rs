@@ -40,6 +40,10 @@ impl ChartWorkspace {
         self.apply_quote_ticks();
         let now = Instant::now();
         for chart in &mut self.charts {
+            // A hidden chart publishes nothing; `publish_series` clears any publisher it held.
+            if chart.hidden {
+                continue;
+            }
             let timeframe = chart.timeframe_in(shared);
             chart.publish_series(timeframe, now);
         }
@@ -91,7 +95,8 @@ impl ChartWorkspace {
             if !gaps.is_empty() {
                 let shared = self.shared_timeframe;
                 for chart in &mut self.charts {
-                    if chart.source == listing.source
+                    if !chart.hidden
+                        && chart.source == listing.source
                         && chart.venue_symbol().listing() == listing
                         && gaps.contains(&listing.source.id_key(chart.venue_symbol().as_str()))
                         && listing
@@ -231,9 +236,14 @@ impl ChartWorkspace {
         let shared = self.shared_timeframe;
         let now_ms = crate::clock::now_ms();
         for chart in &mut self.charts {
+            // A hidden chart is not drawn or watched: its candles stay as they are.
             // Stocks only: an option's bars count as real time whatever the length (its own quotes
             // carry the delay), and a crypto source with a ticker socket is no stock trade.
-            if !chart.is_market() || chart.is_unlisted() || !chart.source.is_stock(&chart.symbol) {
+            if chart.hidden
+                || !chart.is_market()
+                || chart.is_unlisted()
+                || !chart.source.is_stock(&chart.symbol)
+            {
                 continue;
             }
             let timeframe = chart.timeframe_in(shared);
@@ -1107,6 +1117,130 @@ mod tests {
         // A hidden chart streams no bar at all, so nothing closed on it to be asked about.
         assert!(!workspace.charts[0].confirm_due(crate::clock::now_ms()));
         assert!(!workspace.charts[0].take_confirm());
+    }
+
+    #[test]
+    fn a_hidden_chart_publishes_no_series_and_unhiding_restores_it() {
+        let mut chart = Chart::blank(1, "HIDDENPUB", DataSource::DexScreener);
+        let timeframe = Timeframe::HOUR_1;
+        chart.candles = vec![candle(0, 5.0)];
+        chart.data_timeframe = Some(timeframe);
+        let market = chart.venue_symbol();
+        let now = Instant::now();
+        let mut reader = crate::service::chart_series::Reader::new(&market, timeframe);
+
+        chart.publish_series(timeframe, now);
+        assert!(chart.series_publisher.is_some());
+        assert!(reader.chart(now).is_some(), "a visible chart publishes");
+
+        chart.hidden = true;
+        chart.publish_series(timeframe, now);
+        assert!(
+            chart.series_publisher.is_none(),
+            "a hidden chart holds no publisher"
+        );
+        assert!(
+            reader.chart(now).is_none(),
+            "an independent alert sees no publication from a hidden chart"
+        );
+
+        chart.hidden = false;
+        chart.publish_series(timeframe, now);
+        assert!(chart.series_publisher.is_some());
+        assert!(reader.chart(now).is_some(), "unhiding restores publishing");
+    }
+
+    #[test]
+    fn hiding_a_chart_clears_its_published_series() {
+        let mut workspace = empty_workspace(1);
+        workspace.shared_timeframe = Timeframe::HOUR_1;
+        for (id, symbol) in [(1, "HIDEPAIR"), (2, "KEEPPAIR")] {
+            let mut chart = Chart::blank(id, symbol, DataSource::DexScreener);
+            chart.candles = vec![candle(0, 5.0)];
+            chart.data_timeframe = Some(Timeframe::HOUR_1);
+            workspace.charts.push(chart);
+        }
+        let now = Instant::now();
+        workspace.charts[0].publish_series(Timeframe::HOUR_1, now);
+        let market = workspace.charts[0].venue_symbol();
+        let mut reader = crate::service::chart_series::Reader::new(&market, Timeframe::HOUR_1);
+        assert!(reader.chart(now).is_some());
+
+        workspace.hide_chart(1);
+
+        assert!(workspace.charts[0].hidden);
+        assert!(workspace.charts[0].series_publisher.is_none());
+        assert!(reader.chart(now).is_none());
+    }
+
+    #[test]
+    fn a_hidden_stock_chart_ignores_quote_ticks_until_shown_again() {
+        let mut workspace = empty_workspace(1);
+        let now = stock_chart(&mut workspace, "MSFT", Timeframe::MINUTE_1);
+        let held = workspace.charts[0].candles.clone();
+        workspace.charts[0].hidden = true;
+        let msft = InstrumentId::new(DataSource::Alpaca, "MSFT");
+        workspace
+            .quote_book
+            .apply(HashMap::from([live_tick(msft, 105.0, now)]));
+
+        workspace.apply_quote_ticks();
+        assert_eq!(workspace.charts[0].candles, held);
+        assert_eq!(workspace.charts[0].last_quote_tick_ms, None);
+
+        workspace.charts[0].hidden = false;
+        workspace.apply_quote_ticks();
+        let extended = &workspace.charts[0].candles[0];
+        assert_eq!((extended.high, extended.close), (105.0, 105.0));
+    }
+
+    #[test]
+    fn a_hidden_chart_records_no_gap_from_a_candle_stream() {
+        let mut workspace = empty_workspace(1);
+        workspace.shared_timeframe = Timeframe::HOUR_1;
+        for (id, symbol) in [(1, "BTCUSDT"), (2, "ETHUSDT")] {
+            workspace
+                .charts
+                .push(Chart::blank(id, symbol, DataSource::Okx));
+        }
+        workspace.hide_chart(1);
+        let listing = InstrumentId::new(DataSource::Okx, "ETHUSDT").listing();
+        let wanted = workspace.wanted_feeds(listing);
+        assert_eq!(wanted.len(), 1);
+        let (base, symbols) = wanted[0].clone();
+        let feed = LiveFeed::connect(
+            crate::service::live::idle_stream(),
+            listing,
+            symbols,
+            base,
+            crate::service::notify::Notify::new(|| {}),
+        )
+        .expect("a feed");
+        let broken: Vec<String> = workspace
+            .charts
+            .iter()
+            .map(|chart| chart.venue_symbol().as_str().to_owned())
+            .collect();
+        feed.break_connection_for_test(&broken.iter().map(String::as_str).collect::<Vec<_>>());
+        workspace.live_feeds.insert((listing, base), feed);
+
+        workspace.update_listing_feeds(listing, &egui::Context::default());
+
+        let hidden = workspace
+            .charts
+            .iter()
+            .find(|chart| chart.id == 1)
+            .expect("hidden chart");
+        assert_eq!(hidden.series_gap_since_ms, None);
+        let shown = workspace
+            .charts
+            .iter()
+            .find(|chart| chart.id == 2)
+            .expect("shown chart");
+        assert!(
+            shown.series_gap_since_ms.is_some(),
+            "the visible chart records its gap"
+        );
     }
 
     #[test]
