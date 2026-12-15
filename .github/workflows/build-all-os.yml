@@ -343,12 +343,11 @@ jobs:
           | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.53+ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-linux-x64.flatpak) |
           EOF
 
-          # A release candidate is a prerelease to GitHub, so it is not handed to stable users and
-          # the update check sees the flag its tag already implies.
-          case "$TAG" in
-            *-*) prerelease=--prerelease ;;
-            *) prerelease= ;;
-          esac
+          # The repository page must show this release as "Latest": GitHub gives that badge only
+          # to a release that is not a pre-release, and refuses `make_latest` on one. So the
+          # release is created as a normal one with `--latest`. The app's update check does not
+          # read this flag for its channel — it parses the tag, and `-rc.N` stays ReleaseCandidate
+          # — so a stable channel still never receives a release candidate.
 
           # Releases are immutable: a published release's assets and tag cannot be replaced, added
           # to or re-uploaded, so the old `|| (gh release edit … && gh release upload --clobber)`
@@ -361,4 +360,4 @@ jobs:
 
           gh release create "$TAG" release-assets/* \
             --title "DegenView $TAG (Multi-Chart)" \
-            --notes-file release-notes.md $prerelease
+            --notes-file release-notes.md --latest
