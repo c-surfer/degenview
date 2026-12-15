@@ -25,7 +25,7 @@ fn labels(grid: &Grid, section: Section) -> Vec<String> {
 }
 
 #[test]
-fn the_presets_fill_four_sections_of_one_row_each() {
+fn the_presets_fill_four_sections_sorted_by_duration() {
     let grid = Grid::new(&[], &[], &[]);
     assert_eq!(
         labels(&grid, Section::Minutes),
@@ -35,12 +35,38 @@ fn the_presets_fill_four_sections_of_one_row_each() {
         labels(&grid, Section::DaysAndUp),
         ["1D", "2D", "3D", "1W", "1M", "3M", "1Y"]
     );
-    assert!(
-        grid.sections()
-            .iter()
-            .all(|(_, shown)| shown.len() <= COLUMNS)
-    );
     assert_eq!(title(Section::DaysAndUp), "Days and up");
+}
+
+#[test]
+fn a_section_with_more_than_four_timeframes_wraps_into_rows_of_four() {
+    let grid = Grid::new(&[], &[], &[]);
+    let rows: Vec<usize> = grid
+        .sections()
+        .iter()
+        .flat_map(|(_, timeframes)| timeframes.chunks(COLUMNS))
+        .map(<[_]>::len)
+        .collect();
+    // Seconds 6, Minutes 7, Hours 7, Days and up 7.
+    assert_eq!(rows, [4, 2, 4, 3, 4, 3, 4, 3]);
+    assert_eq!(grid.widest_row(), 7);
+    assert_eq!(columns(&grid), 4);
+
+    let pinned: Vec<Timeframe> = [4, 6, 7, 8, 9, 11]
+        .into_iter()
+        .map(|minute| custom(minute, TimeUnit::Minute))
+        .collect();
+    let grid = Grid::new(&pinned, &[], &[]);
+    let minutes = grid
+        .sections()
+        .iter()
+        .find(|(section, _)| *section == Section::Minutes)
+        .expect("Minutes is listed");
+    let rows: Vec<usize> = minutes.1.chunks(COLUMNS).map(<[_]>::len).collect();
+    // 7 presets + 6 pinned = 13 chips: 4, 4, 4, 1.
+    assert_eq!(rows, [4, 4, 4, 1]);
+    assert_eq!(grid.widest_row(), 13);
+    assert_eq!(columns(&grid), 4);
 }
 
 #[test]
@@ -93,19 +119,29 @@ fn a_removed_preset_is_left_out_unless_it_is_a_favorite_and_so_is_an_empty_secti
 #[test]
 fn up_and_down_keep_the_column_and_clamp_to_the_row() {
     let grid = Grid::new(&[], &[], &[]);
+    // Minutes wraps after 5m, so 5m is the fourth column of its first row and Down clamps to
+    // the last chip of the three-chip row below.
     assert_eq!(
         grid.step(Timeframe::MINUTE_5, Step::Down),
-        Some(Timeframe::HOUR_4)
+        Some(Timeframe::MINUTE_30)
+    );
+    // Up from that fourth column into Seconds' two-chip row clamps to its last.
+    assert_eq!(
+        grid.step(Timeframe::MINUTE_5, Step::Up),
+        Some(Timeframe::SECOND_45)
+    );
+    assert_eq!(
+        grid.step(Timeframe::HOUR_1, Step::Down),
+        Some(Timeframe::HOUR_6)
+    );
+    assert_eq!(
+        grid.step(Timeframe::HOUR_8, Step::Up),
+        Some(Timeframe::HOUR_2)
     );
     assert_eq!(grid.step(Timeframe::YEAR_1, Step::Down), None);
     assert_eq!(
         grid.step(Timeframe::YEAR_1, Step::Up),
-        Some(Timeframe::HOUR_12)
-    );
-    // Seconds has six chips, so the seventh column clamps to its last.
-    assert_eq!(
-        grid.step(Timeframe::MINUTE_30, Step::Up),
-        Some(Timeframe::SECOND_45)
+        Some(Timeframe::DAY_3)
     );
     assert_eq!(grid.step(Timeframe::SECOND_15, Step::Up), None);
 }
@@ -377,7 +413,7 @@ fn the_arrows_move_the_highlight_and_return_charts_it() {
     let input = Harness::input(&[], &[]);
     let mut harness = Harness::new();
     harness.open(&input);
-    // From the current 1h (column 0 of the hours row): Down lands on 1D, Right on 2D.
+    // From the current 1h (column 0 of the hours' first row): Down lands on 6h, Right on 8h.
     assert_eq!(harness.press(Key::ArrowDown, Modifiers::NONE, &input), None);
     assert_eq!(
         harness.press(Key::ArrowRight, Modifiers::NONE, &input),
@@ -385,8 +421,32 @@ fn the_arrows_move_the_highlight_and_return_charts_it() {
     );
     assert_eq!(
         harness.press(Key::Enter, Modifiers::NONE, &input),
-        Some(TimeframePick::Chart(Timeframe::DAY_2))
+        Some(TimeframePick::Chart(Timeframe::HOUR_8))
     );
+}
+
+#[test]
+fn a_section_wraps_its_chips_into_rows_of_four() {
+    let input = Harness::input(&[], &[]);
+    let mut harness = Harness::new();
+    harness.open(&input);
+    let row_y = |shown: &Harness, label: &str| shown.labels[label].center().y;
+    let first = row_y(&harness, "1m");
+    for label in ["1m", "2m", "3m", "5m"] {
+        assert!(
+            (row_y(&harness, label) - first).abs() < 1.0,
+            "{label} is on the first row"
+        );
+    }
+    let second = row_y(&harness, "10m");
+    assert!(second > first, "10m wraps onto the next row");
+    for label in ["10m", "15m", "30m"] {
+        assert!(
+            (row_y(&harness, label) - second).abs() < 1.0,
+            "{label} is on the second row"
+        );
+    }
+    assert!(row_y(&harness, "1h") > second, "the next section is below");
 }
 
 #[test]
@@ -595,7 +655,7 @@ fn the_form_adds_a_favorite_with_return_and_charts_nothing() {
 }
 
 #[test]
-fn removing_timeframes_narrows_the_picker_but_not_below_a_minimum() {
+fn the_picker_stays_four_columns_wide_whatever_timeframes_remain() {
     let right_edge = |hidden: &[Timeframe]| {
         let input = TimeframePickerInput {
             hidden,
@@ -610,18 +670,16 @@ fn removing_timeframes_narrows_the_picker_but_not_below_a_minimum() {
         .into_iter()
         .filter(|timeframe| ![Timeframe::MINUTE_1, Timeframe::HOUR_1].contains(timeframe))
         .collect();
-    let few = right_edge(&most);
     let some: Vec<Timeframe> = Timeframe::PRESETS[..3].to_vec();
-    assert!(few < full, "{few} against {full}");
     assert_eq!(
-        few,
-        right_edge(&most[..most.len() - 1]),
-        "a floor, not a fit"
+        right_edge(&most),
+        full,
+        "removing timeframes leaves the four-column width"
     );
     assert_eq!(
         right_edge(&some),
         full,
-        "the fullest section still has seven"
+        "the fullest section still wraps into four columns"
     );
 }
 

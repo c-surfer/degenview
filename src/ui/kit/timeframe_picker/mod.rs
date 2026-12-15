@@ -39,11 +39,11 @@ const CHIP_HEIGHT: f32 = 28.0;
 /// The narrowest chip: room for the customize mark, the label and the star.
 const CHIP_MIN_WIDTH: f32 = 64.0;
 /// The fewest chips the picker is wide for, however many are left in a section.
-const MIN_COLUMNS: usize = 5;
+const MIN_COLUMNS: usize = 4;
 /// Space either side of a chip's label.
 const CHIP_PADDING: f32 = 20.0;
 /// Between two chips, across and down.
-const CHIP_GAP: f32 = 7.0;
+const CHIP_GAP: f32 = 6.0;
 const ROW_HEIGHT: f32 = 30.0;
 /// A line of caption text (an error, a warning).
 const NOTE_HEIGHT: f32 = 24.0;
@@ -94,9 +94,9 @@ pub fn show(ui: &Ui, button: &Response, input: &TimeframePickerInput) -> Option<
     let grid = Grid::new(input.pinned, input.favorites, hidden);
     // Sized from every chip there could be, so Customize does not resize them.
     let chip = chip_size(ui, &Grid::new(input.pinned, input.favorites, &[]));
-    // As many chips across as the fullest section has (never fewer than a few), so removing
-    // timeframes narrows the picker, but not past what its header and keys need.
-    let columns = grid.widest_row().clamp(MIN_COLUMNS, COLUMNS);
+    // As many chips across as a row holds, so the picker is always wide for four columns
+    // whatever is left in a section.
+    let columns = columns(&grid);
     let row = chip.x * columns as f32 + CHIP_GAP * (columns - 1) as f32 + 2.0 * HEADING_INSET;
     let main = row.max(header::footer_width(ui)).ceil();
     let content = if state.customize {
@@ -132,6 +132,11 @@ pub fn show(ui: &Ui, button: &Response, input: &TimeframePickerInput) -> Option<
         .and_then(|shown| shown.inner);
     ui.data_mut(|data| data.insert_temp(state_id, state));
     pick
+}
+
+/// How many chips wide the picker is for `grid`.
+fn columns(grid: &Grid) -> usize {
+    grid.widest_row().clamp(MIN_COLUMNS, COLUMNS)
 }
 
 /// Every chip as wide as the longest label needs.
