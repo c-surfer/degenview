@@ -890,6 +890,92 @@ fn the_legend_menu_offers_all_charts_only_when_one_can_take_it() {
 }
 
 #[test]
+fn the_pane_menu_adds_its_script_to_every_other_chart() {
+    let mut rig = Rig::new();
+    let source = rig.chart("BTCUSDT", 100.0);
+    let second = rig.chart("ETHUSDT", 50.0);
+    let third = rig.chart("SOLUSDT", 25.0);
+    let instance = rig.chart_mut(source).chart.add_pine_instance(
+        Some("mine".to_owned()),
+        "Mine",
+        "//@version=6\nindicator(\"Mine\")\nplot(close)",
+    );
+    let mut context = rig.open(source, 100.0);
+    context.target = Target::Pane { instance };
+    assert!(menu_items(&rig, &context).contains(&(
+        "Add this indicator to all charts in the window".to_owned(),
+        true
+    )));
+
+    let facts = rig
+        .workspace
+        .context_facts(&rig.ctx, &context, &[])
+        .expect("facts");
+    let command = chart::context::menu(&context, &facts)
+        .into_iter()
+        .find_map(|entry| match entry {
+            chart::context::Entry::Item(item)
+                if item.label == "Add this indicator to all charts in the window" =>
+            {
+                item.command
+            }
+            _ => None,
+        })
+        .expect("the pane menu entry");
+    assert_eq!(
+        command,
+        Command::AddIndicatorToAllCharts(IndicatorKey::Script(instance))
+    );
+
+    rig.run(context, command);
+    let scripts = |rig: &Rig, id: u64| {
+        rig.workspace
+            .charts
+            .iter()
+            .find(|chart| chart.id == id)
+            .unwrap()
+            .chart
+            .pine_instances()
+            .iter()
+            .map(|instance| instance.script_id.clone())
+            .collect::<Vec<_>>()
+    };
+    let expected = [Some("mine".to_owned())];
+    assert_eq!(scripts(&rig, source), expected);
+    assert_eq!(scripts(&rig, second), expected);
+    assert_eq!(scripts(&rig, third), expected);
+}
+
+#[test]
+fn the_pane_menu_offers_all_charts_only_when_one_can_take_it() {
+    let mut rig = Rig::new();
+    let source = rig.chart("BTCUSDT", 100.0);
+    let instance = rig.chart_mut(source).chart.add_pine_instance(
+        Some("mine".to_owned()),
+        "Mine",
+        "//@version=6\nindicator(\"Mine\")\nplot(close)",
+    );
+    let mut context = rig.open(source, 100.0);
+    context.target = Target::Pane { instance };
+    let offered = |rig: &Rig| {
+        menu_items(rig, &context).iter().any(|(label, enabled)| {
+            label == "Add this indicator to all charts in the window" && *enabled
+        })
+    };
+    assert!(!offered(&rig), "there is no other chart");
+
+    let second = rig.chart("ETHUSDT", 50.0);
+    assert!(offered(&rig), "the other chart can take it");
+
+    rig.chart_mut(second).chart.add_pine_instance(
+        Some("mine".to_owned()),
+        "Mine",
+        "//@version=6\nindicator(\"Mine\")\nplot(close)",
+    );
+    assert!(!offered(&rig), "the other chart already has it");
+}
+
+#[test]
 fn alert_lines_are_this_charts_alerts_only() {
     use crate::model::alert::{AlertAsset, AlertCondition};
     let mut rig = Rig::new();

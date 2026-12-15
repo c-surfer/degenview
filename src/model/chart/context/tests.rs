@@ -547,6 +547,42 @@ fn a_script_pane_menu_acts_on_its_instance() {
 }
 
 #[test]
+fn a_script_pane_menu_offers_all_charts_only_when_one_can_take_it() {
+    let mut pane = context(None);
+    pane.target = Target::Pane { instance: 4 };
+    let about = PaneFacts {
+        has_points: false,
+        name: "RSI".to_owned(),
+        visible: true,
+        order: VisualOrder::Script,
+    };
+    let facts = Facts {
+        pane: Some(about.clone()),
+        can_add_to_all_charts: true,
+        ..Facts::default()
+    };
+    let entries = menu(&pane, &facts);
+    let item = find(
+        &entries,
+        &Command::AddIndicatorToAllCharts(IndicatorKey::Script(4)),
+    )
+    .expect("the pane menu offers all charts");
+    assert_eq!(item.label, "Add this indicator to all charts in the window");
+
+    let nowhere = Facts {
+        pane: Some(about),
+        ..Facts::default()
+    };
+    assert!(
+        find(
+            &menu(&pane, &nowhere),
+            &Command::AddIndicatorToAllCharts(IndicatorKey::Script(4))
+        )
+        .is_none()
+    );
+}
+
+#[test]
 fn an_alert_line_menu_reflects_its_state() {
     let mut line = context(Some(5.0));
     line.target = Target::Alert { id: 9 };

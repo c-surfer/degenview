@@ -218,7 +218,7 @@ pub struct Facts {
     pub can_remove: bool,
     /// A tab may hold a second one of this chart (not of a card or a CoinMarketCap gauge).
     pub can_duplicate: bool,
-    /// The legend row's indicator can be added to another visible chart of the tab that takes
+    /// The indicator or pane script can be added to another visible chart of the tab that takes
     /// indicators and does not have it yet.
     pub can_add_to_all_charts: bool,
 }
@@ -1181,8 +1181,16 @@ fn pane(instance: u64, facts: &Facts) -> Vec<Entry> {
     if let Some(reset) = reset {
         script.insert(1, reset);
     }
+    let mut everywhere = Vec::new();
+    if facts.can_add_to_all_charts {
+        everywhere.push(Item::new(
+            Command::AddIndicatorToAllCharts(IndicatorKey::Script(instance)),
+            tr!("Add this indicator to all charts in the window"),
+        ));
+    }
     grouped(vec![
         script,
+        everywhere,
         vec![Item::new(Command::PaneRemove(instance), tr!("Remove from chart")).destructive()],
     ])
 }

@@ -329,6 +329,10 @@ impl ChartWorkspace {
                         visible: instance.visible,
                         order: instance.visual_order,
                     });
+                facts.can_add_to_all_charts = self.can_add_indicator_to_all_charts(
+                    context.chart_id,
+                    IndicatorKey::Script(*instance),
+                );
             }
             chart::context::Target::Indicator { key } => {
                 facts.indicator = self.indicator_facts(context.chart_id, *key);
