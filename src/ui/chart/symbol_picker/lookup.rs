@@ -390,6 +390,7 @@ mod tests {
                 "CoinGecko",
                 "Alpaca",
                 "Yahoo Finance",
+                "Vietcap",
                 "Tiingo",
                 "Oanda",
                 "MOEX",
@@ -402,7 +403,7 @@ mod tests {
         );
         assert_eq!(
             names(&of("btc", Scope::Stocks), Scope::Stocks),
-            ["Alpaca", "Yahoo Finance", "MOEX", "biquote"]
+            ["Alpaca", "Yahoo Finance", "Vietcap", "MOEX", "biquote"]
         );
         assert_eq!(
             names(&of("eur", Scope::Forex), Scope::Forex),

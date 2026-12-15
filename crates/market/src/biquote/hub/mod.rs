@@ -176,6 +176,7 @@ impl CandleStream for Biquote {
         let seen = Mutex::new(HashMap::new());
         Some(CandleSockets {
             sessions: vec![session(symbols)],
+            markets: None,
             parse: Arc::new(move |frame| match frame {
                 crate::venue::socket::Frame::Text(text) => {
                     let mut seen = lock(&seen);

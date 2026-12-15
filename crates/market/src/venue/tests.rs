@@ -13,7 +13,7 @@ use crate::venues::Venues;
 use DataSource::{
     Alpaca, Bcs, Binance, Biquote, Bitget, Bitstamp, Bitvavo, Bybit, CoinGecko, CoinMarketCap,
     Coinbase, CryptoCap, Custom, DexScreener, Formula, Gate, Hyperliquid, Kalshi, Kraken, KuCoin,
-    Mexc, Moex, Oanda, Okx, Polymarket, Tiingo, Yahoo,
+    Mexc, Moex, Oanda, Okx, Polymarket, Tiingo, Vci, Yahoo,
 };
 use degenview_market_core::exchange::{Exchange, ExchangeMarket, Market};
 use degenview_market_core::{DataSource, Listing, Timeframe};
@@ -47,7 +47,7 @@ fn every_source_has_the_venue_that_names_it() {
 }
 
 #[test]
-fn a_time_range_of_candles_is_asked_of_twenty_two_venues() {
+fn a_time_range_of_candles_is_asked_of_twenty_three_venues() {
     assert_eq!(
         having(|venue| venue.candles().serves_ranges()),
         [
@@ -71,6 +71,7 @@ fn a_time_range_of_candles_is_asked_of_twenty_two_venues() {
             Oanda,
             Tiingo,
             Biquote,
+            Vci,
             Formula,
             Custom
         ]
@@ -149,7 +150,7 @@ fn a_chart_takes_its_forming_candle_from_a_socket_on_fourteen_venues_and_eightee
 }
 
 #[test]
-fn watchlist_prices_come_from_a_ticker_socket_on_fourteen_venues() {
+fn watchlist_prices_come_from_a_ticker_socket_on_fifteen_venues() {
     assert_eq!(
         having(|venue| venue.quote_stream().is_some()),
         [
@@ -164,6 +165,7 @@ fn watchlist_prices_come_from_a_ticker_socket_on_fourteen_venues() {
             Bitvavo,
             Bitstamp,
             Hyperliquid,
+            Alpaca,
             Bcs,
             Tiingo,
             Biquote
@@ -212,6 +214,7 @@ fn each_venue_carries_as_many_markets_a_request_as_its_api_takes() {
         (Oanda, Some(100)),
         (Tiingo, Some(100)),
         (Biquote, Some(50)),
+        (Vci, Some(500)),
         (CryptoCap, Some(usize::MAX)),
         (Polymarket, Some(100)),
         (Kalshi, Some(100)),
@@ -248,10 +251,10 @@ fn only_coingecko_ranks_coins_by_market_cap() {
 }
 
 #[test]
-fn kucoin_gate_mexc_bitvavo_and_biquote_name_the_assets_they_list() {
+fn kucoin_gate_mexc_bitvavo_biquote_and_vci_name_the_assets_they_list() {
     assert_eq!(
         having(|venue| venue.asset_names().is_some()),
-        [KuCoin, Gate, Mexc, Bitvavo, Biquote]
+        [KuCoin, Gate, Mexc, Bitvavo, Biquote, Vci]
     );
 }
 

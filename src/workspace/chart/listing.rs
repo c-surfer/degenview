@@ -148,7 +148,7 @@ impl ChartWorkspace {
             if chart.hidden {
                 continue;
             }
-            let listing = (chart.is_market() && chart.source.trades_us_session())
+            let listing = (chart.is_market() && chart.source.lists_stocks())
                 .then(|| {
                     self.listings
                         .get(chart.source, &chart.symbol, Some(ctx.into()))

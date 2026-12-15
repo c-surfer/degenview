@@ -102,6 +102,7 @@ pub fn icon_base_symbol(item: &WatchlistInstrument) -> String {
         // BCS lists the same tickers, but a FORTS code keeps its case (`SiZ6` is not `SIZ6`):
         // the id is already the spelling the venue knows.
         DataSource::Bcs => symbol.clone(),
+        source @ DataSource::Vci => source.display_symbol(symbol),
         DataSource::CoinMarketCap => "CMC".to_owned(),
         source @ DataSource::Formula => source.display_symbol(symbol),
     }

@@ -40,6 +40,7 @@ pub mod symbol;
 #[cfg(test)]
 mod tests;
 mod tiingo;
+pub mod vci;
 mod yahoo;
 
 use crate::DataSource;
@@ -176,6 +177,7 @@ pub fn of(source: DataSource) -> &'static dyn SymbolGrammar {
         DataSource::Okx => &okx::Grammar,
         DataSource::Polymarket => &polymarket::Grammar,
         DataSource::Tiingo => &tiingo::Grammar,
+        DataSource::Vci => &vci::Grammar,
     }
 }
 

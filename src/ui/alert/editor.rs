@@ -10,6 +10,7 @@ use crate::model::alert::{
     AlertAsset, AlertFrequency, AlertSound, AlertSoundRepeat, FxRates, PriceAlert, PriceUnit,
 };
 use crate::model::webhook::WebhookEndpoint;
+use crate::service::sound::{Sounder, SystemSounder};
 use crate::service::watchlist_quotes::WatchlistQuoteBook;
 use crate::ui::icons::{self, Icon};
 use crate::ui::kit::{self, SEMIBOLD, size};
@@ -25,6 +26,8 @@ pub struct PriceAlertEditorState {
     /// Set by the host when an identical alert already exists.
     pub identical: bool,
     focus_value: bool,
+    /// Whether the sound card shows its options.
+    sound_open: bool,
 }
 
 impl PriceAlertEditorState {
@@ -33,6 +36,7 @@ impl PriceAlertEditorState {
             draft: PriceAlertDraft::new(asset, existing),
             identical: false,
             focus_value: true,
+            sound_open: false,
         }
     }
 
@@ -264,7 +268,7 @@ fn form(
     });
     ui.add_space(18.0);
 
-    sound_section(ui, &mut state.draft);
+    sound_section(ui, &mut state.draft, &mut state.sound_open);
     ui.add_space(18.0);
 
     let context = state.draft.example_context(now_ms);
@@ -293,172 +297,80 @@ fn form(
     open_settings
 }
 
-fn sound_section(ui: &mut egui::Ui, draft: &mut PriceAlertDraft) {
-    let id = Id::unique("price-alert-sound");
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 50.0), Sense::hover());
-    let response = ui
-        .interact(rect, id.with("card"), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    let painter = ui.painter();
-    painter.rect_filled(
-        rect,
-        12.0,
-        theme::quaternary(if response.hovered() { 0.45 } else { 0.3 }),
-    );
-    painter.rect_stroke(
-        rect,
-        12.0,
-        Stroke::new(1.0, kit::hairline()),
-        egui::StrokeKind::Inside,
-    );
-    let icon_rect = Rect::from_min_size(
-        Pos2::new(rect.left() + 12.0, rect.center().y - 15.0),
-        Vec2::splat(30.0),
-    );
-    let tint = if draft.sound_enabled {
-        theme::text_primary()
+/// The sound this alert plays: a card with a switch, which folds the sound, a button to hear it
+/// and how often it repeats. Folded, it says what is chosen.
+fn sound_section(ui: &mut egui::Ui, draft: &mut PriceAlertDraft, open: &mut bool) {
+    let detail = if draft.sound_enabled {
+        tr!(
+            "{sound} · {repeat}",
+            sound = draft.picked_sound.sound.label(),
+            repeat = draft.picked_sound.repeat.label()
+        )
     } else {
-        theme::text_secondary()
+        tr!("Play a sound when this alert triggers.").to_string()
     };
-    painter.rect_filled(icon_rect, 8.0, theme::with_alpha(tint, 0.14));
-    icons::paint(
-        painter,
-        Rect::from_center_size(icon_rect.center(), Vec2::splat(13.0)),
+    let mut picked = draft.picked_sound;
+    kit::folding_toggle_card(
+        ui,
+        Id::unique("price-alert-sound"),
         Icon::Waveform,
-        tint,
-    );
-    let left = icon_rect.right() + 12.0;
-    let title = kit::galley(
-        ui,
         tr!("Sound alert"),
-        size::SUBHEADLINE + 1.0,
-        SEMIBOLD,
-        theme::text_primary(),
-        rect.width(),
-    );
-    let detail = kit::galley(
-        ui,
-        tr!("Play a sound when this alert triggers."),
-        size::CAPTION + 0.5,
-        kit::REGULAR,
-        theme::text_secondary(),
-        rect.right() - 60.0 - left,
-    );
-    let top = rect.center().y - (title.size().y + 2.0 + detail.size().y) / 2.0;
-    let title_height = title.size().y;
-    painter.galley(Pos2::new(left, top), title, theme::text_primary());
-    painter.galley(
-        Pos2::new(left, top + title_height + 2.0),
-        detail,
-        theme::text_secondary(),
-    );
-    let switch_rect = Rect::from_min_size(
-        Pos2::new(rect.right() - 12.0 - 32.0, rect.center().y - 9.0),
-        Vec2::new(32.0, 18.0),
-    );
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(switch_rect));
-    let flipped = kit::switch(&mut child, &mut draft.sound_enabled, tr!("Sound alert")).clicked();
-    if response.clicked() && !flipped {
-        draft.sound_enabled = !draft.sound_enabled;
-    }
-
-    if !draft.sound_enabled {
-        return;
-    }
-
-    ui.add_space(10.0);
-    let gap = 8.0;
-    let col_width = ((ui.available_width() - gap) / 2.0).max(80.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = gap;
-        let sound_labels: Vec<&str> = AlertSound::ALL.iter().map(|s| s.label()).collect();
-        let sound_idx = AlertSound::ALL
-            .iter()
-            .position(|s| *s == draft.sound)
-            .unwrap_or(0);
-        if let Some(chosen) =
-            sound_dropdown(ui, col_width, draft.sound.label(), &sound_labels, sound_idx)
-        {
-            draft.sound = AlertSound::ALL[chosen];
-        }
-
-        let repeat_labels: Vec<&str> = AlertSoundRepeat::ALL.iter().map(|r| r.label()).collect();
-        let repeat_idx = AlertSoundRepeat::ALL
-            .iter()
-            .position(|r| *r == draft.sound_repeat)
-            .unwrap_or(0);
-        if let Some(chosen) = sound_dropdown(
-            ui,
-            col_width,
-            draft.sound_repeat.label(),
-            &repeat_labels,
-            repeat_idx,
-        ) {
-            draft.sound_repeat = AlertSoundRepeat::ALL[chosen];
-        }
-    });
-}
-
-fn sound_dropdown(
-    ui: &mut egui::Ui,
-    width: f32,
-    current: &str,
-    labels: &[&str],
-    selected: usize,
-) -> Option<usize> {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 34.0), Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let painter = ui.painter();
-    painter.rect_filled(
-        rect,
-        8.0,
-        theme::quaternary(if response.hovered() { 0.45 } else { 0.3 }),
-    );
-    painter.rect_stroke(
-        rect,
-        8.0,
-        Stroke::new(1.0, kit::hairline()),
-        egui::StrokeKind::Inside,
-    );
-    let text = kit::galley(
-        ui,
-        current,
-        size::BODY - 0.5,
-        kit::REGULAR,
-        theme::text_primary(),
-        (width - 36.0).max(20.0),
-    );
-    painter.galley(
-        Pos2::new(rect.left() + 12.0, rect.center().y - text.size().y / 2.0),
-        text,
-        theme::text_primary(),
-    );
-    icons::paint(
-        painter,
-        Rect::from_center_size(
-            Pos2::new(rect.right() - 14.0, rect.center().y),
-            Vec2::splat(10.0),
-        ),
-        Icon::ChevronUpDown,
-        theme::text_secondary(),
-    );
-    let mut chosen = None;
-    let string_labels: Vec<String> = labels.iter().map(|s| (*s).to_owned()).collect();
-    kit::fitted_menu(
-        ui,
-        &response,
-        egui::RectAlign::BOTTOM_START,
-        &string_labels,
+        &detail,
+        &mut draft.sound_enabled,
+        open,
         |ui| {
-            for (index, label) in string_labels.iter().enumerate() {
-                if kit::menu_item_marked(ui, Icon::Check, label, index == selected) {
-                    chosen = Some(index);
-                    ui.close();
+            option_label(ui, tr!("Sound"));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                // The choices take what the button leaves, so both rows span the card.
+                let play = kit::sheet_button_width(ui, tr!("Play"), false);
+                let sounds: Vec<(AlertSound, &str)> = AlertSound::ALL
+                    .iter()
+                    .map(|sound| (*sound, sound.label()))
+                    .collect();
+                kit::segmented_filling(
+                    ui,
+                    Id::unique("price-alert-sound-pick"),
+                    &sounds,
+                    &mut picked.sound,
+                    ui.available_width() - play - 8.0,
+                );
+                // Hearing it needs no alert to fire; the master switch is for alerts, not for this.
+                if kit::sheet_button_beside_segments(ui, tr!("Play")).clicked() {
+                    SystemSounder.play_alert(picked);
                 }
-            }
+            });
+            ui.add_space(14.0);
+            option_label(ui, tr!("Repeat"));
+            let repeats: Vec<(AlertSoundRepeat, String)> = AlertSoundRepeat::ALL
+                .iter()
+                .map(|repeat| (*repeat, repeat.label()))
+                .collect();
+            let repeats: Vec<(AlertSoundRepeat, &str)> = repeats
+                .iter()
+                .map(|(repeat, label)| (*repeat, label.as_str()))
+                .collect();
+            kit::segmented_filling(
+                ui,
+                Id::unique("price-alert-sound-repeat"),
+                &repeats,
+                &mut picked.repeat,
+                ui.available_width(),
+            );
         },
     );
-    chosen
+    draft.picked_sound = picked;
+}
+
+/// The name of an option, above its control.
+fn option_label(ui: &mut egui::Ui, label: &str) {
+    ui.label(kit::text(
+        label,
+        size::SUBHEADLINE,
+        kit::REGULAR,
+        theme::text_secondary(),
+    ));
+    ui.add_space(4.0);
 }
 
 fn header(ui: &mut egui::Ui, state: &PriceAlertEditorState) {
@@ -813,6 +725,65 @@ mod tests {
     use crate::ui::render_tests::Screen;
     use degenview_market_core::{DataSource, InstrumentId};
 
+    /// The sound card is one place: a click on its header turns it on and opens it, the next folds
+    /// it down to what is chosen, and the one after opens it again.
+    #[test]
+    fn the_sound_card_opens_folds_and_says_what_is_chosen() {
+        use crate::model::alert::{AlertSoundChoice, AlertSoundRepeat};
+        use crate::ui::render_tests::Clicker;
+        let mut draft = PriceAlertDraft::new(
+            AlertAsset::new(
+                degenview_market_core::InstrumentId::new(
+                    degenview_market_core::DataSource::Binance,
+                    "BTCUSDT",
+                ),
+                "BTC",
+                "Bitcoin",
+            ),
+            None,
+        );
+        draft.picked_sound = AlertSoundChoice {
+            sound: AlertSound::Bell,
+            repeat: AlertSoundRepeat::Twice,
+        };
+        let mut open = false;
+        let mut screen = Clicker::new(egui::vec2(480.0, 400.0));
+        let frame = |screen: &mut Clicker, draft: &mut PriceAlertDraft, open: &mut bool| {
+            screen.frame(Vec::new(), &mut |ui| sound_section(ui, draft, open));
+            screen.words()
+        };
+        let words = frame(&mut screen, &mut draft, &mut open);
+        assert!(words.contains(&"Play a sound when this alert triggers.".to_owned()));
+        assert!(!words.contains(&"Play".to_owned()), "off: no options");
+
+        screen.click_text("Sound alert", &mut |ui| {
+            sound_section(ui, &mut draft, &mut open)
+        });
+        assert!(
+            draft.sound_enabled && open,
+            "a click turns it on and opens it"
+        );
+        let words = frame(&mut screen, &mut draft, &mut open);
+        assert!(words.contains(&"Play".to_owned()));
+        assert!(words.contains(&"Repeat".to_owned()));
+
+        screen.click_text("Sound alert", &mut |ui| {
+            sound_section(ui, &mut draft, &mut open)
+        });
+        assert!(draft.sound_enabled && !open, "the next click only folds it");
+        let words = frame(&mut screen, &mut draft, &mut open);
+        assert!(!words.contains(&"Play".to_owned()));
+        assert!(
+            words.contains(&"Bell · 2 times".to_owned()),
+            "folded, it says what is chosen: {words:?}"
+        );
+
+        screen.click_text("Sound alert", &mut |ui| {
+            sound_section(ui, &mut draft, &mut open)
+        });
+        assert!(draft.sound_enabled && open, "and the one after opens it");
+    }
+
     #[test]
     fn a_late_price_is_not_called_live() {
         let late = Some(std::time::Duration::from_secs(900));
@@ -897,5 +868,64 @@ mod tests {
     #[test]
     fn the_condition_row_stays_inside_the_sheet_in_the_pseudo_locale() {
         the_row_fits(Locale::PSEUDO, Cuts::RowMayCut);
+    }
+
+    #[test]
+    #[ignore = "renders sample sheets for visual inspection"]
+    fn gallery_of_the_price_alert_sound() {
+        use crate::model::alert::{AlertSoundChoice, AlertSoundRepeat};
+        use crate::ui::render_tests::{Screen, gallery_dir};
+        use crate::ui::theme::AppTheme;
+        use degenview_market_core::{DataSource, InstrumentId};
+        if gallery_dir().is_none() {
+            return;
+        }
+        let asset = AlertAsset::new(
+            InstrumentId::new(DataSource::Binance, "BTCUSDT"),
+            "BTC",
+            "Bitcoin",
+        );
+        for (name, theme) in [("dark", AppTheme::Dark), ("light", AppTheme::Light)] {
+            for case in ["off", "folded", "open"] {
+                let mut state = PriceAlertEditorState::new(asset.clone(), None);
+                state.draft.sound_enabled = case != "off";
+                state.sound_open = case == "open";
+                state.draft.picked_sound = AlertSoundChoice {
+                    sound: AlertSound::Bell,
+                    repeat: AlertSoundRepeat::Twice,
+                };
+                let mut screen = Screen::new(egui::vec2(640.0, 900.0));
+                egui_extras::install_image_loaders(&screen.ctx);
+                crate::ui::theme::apply(&screen.ctx, theme);
+                let mut last = None;
+                for _ in 0..9 {
+                    crate::ui::theme::sync(&screen.ctx);
+                    last = Some(screen.run(Vec::new(), |ui| {
+                        let _ = show(ui.ctx(), &mut state, &[], 1_000);
+                    }));
+                }
+                screen.save(&format!("price-alert-sound-{case}-{name}"), last.unwrap());
+            }
+            // The card by itself, whole, as the documentation shows it.
+            let mut draft = PriceAlertDraft::new(asset.clone(), None);
+            draft.sound_enabled = true;
+            draft.picked_sound = AlertSoundChoice {
+                sound: AlertSound::Bell,
+                repeat: AlertSoundRepeat::Twice,
+            };
+            let mut open = true;
+            let mut screen = Screen::new(egui::vec2(480.0, 250.0));
+            crate::ui::theme::apply(&screen.ctx, theme);
+            let mut last = None;
+            for _ in 0..9 {
+                crate::ui::theme::sync(&screen.ctx);
+                last = Some(screen.run(Vec::new(), |ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::new().inner_margin(egui::Margin::same(8)))
+                        .show(ui, |ui| sound_section(ui, &mut draft, &mut open));
+                }));
+            }
+            screen.save(&format!("price-alert-sound-card-{name}"), last.unwrap());
+        }
     }
 }

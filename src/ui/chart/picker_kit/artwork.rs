@@ -44,6 +44,7 @@ fn supports_ticker_icon_lookup(source: DataSource) -> bool {
         | DataSource::Yahoo
         // MOEX tickers name shares, funds and indices, not coins with artwork.
         | DataSource::Moex
+        | DataSource::Vci
         // Pairs, metals and indices are drawn as emblems; their coins have artwork, and so do
         // biquote's shares.
         | DataSource::Biquote

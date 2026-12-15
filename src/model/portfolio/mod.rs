@@ -15,7 +15,6 @@ pub mod statistics;
 use crate::i18n::tr;
 use degenview_market_core::InstrumentId;
 use degenview_market_core::exchange::Market;
-use degenview_market_core::market::yahoo_listing;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -197,13 +196,16 @@ pub fn holdable(source: DataSource, symbol: &str) -> bool {
     if source == DataSource::Moex {
         return false;
     }
-    let converts = source != DataSource::Yahoo
-        || yahoo_listing::currency(symbol)
-            .is_none_or(|code| PortfolioCurrency::of_code(code).is_some());
+    // A share is priced in its listing's currency (a Paris fund in euros, a Vietcap share in
+    // dong): one the portfolio cannot convert would be valued as dollars. Crypto quotes keep
+    // their own fallback (`PortfolioCurrency::from_quote_symbol`).
+    let converts = !source.is_stock(symbol)
+        || PortfolioCurrency::of_code(&source.price_currency(symbol)).is_some();
     converts
         && source.has_tradable_price()
         && InstrumentId::new(source, symbol).market() == Market::Spot
         && source.index(symbol).is_none()
+        && !source.is_vci_index(symbol)
         && source.contract(symbol).is_none()
         && source.option(symbol).is_none()
 }
@@ -470,6 +472,16 @@ mod tests {
             "RY.TO", "DLR-U.TO", "ABC.V",
         ] {
             assert!(holdable(DataSource::Yahoo, symbol), "{symbol}");
+        }
+    }
+
+    /// Dong is no `PortfolioCurrency`: a Vietcap share would be valued as dollars (47,700 USD
+    /// for one FPT share), and its indices are numbers, not assets.
+    #[test]
+    fn a_vietcap_market_is_not_an_asset_a_portfolio_holds() {
+        assert!(!holdable(DataSource::Vci, "FPT"));
+        for index in degenview_market_core::market::grammar::vci::INDICES {
+            assert!(!holdable(DataSource::Vci, index), "{index}");
         }
     }
 

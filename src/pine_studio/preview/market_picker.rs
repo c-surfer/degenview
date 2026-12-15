@@ -64,19 +64,21 @@ impl AssetType {
 
 /// Whether a market of `source` is listed under the picker's Stock tab. A stock source trades the
 /// US session; MOEX's shares and indices are no US stocks but are a stock-like market the tab
-/// holds beside them (its hours are Moscow's).
+/// holds beside them (its hours are Moscow's). Vietcap's Vietnamese shares are stocks too
+/// (`DataSource::lists_stocks`).
 fn is_stock_market(source: DataSource) -> bool {
-    source.trades_us_session() || matches!(source, DataSource::Moex | DataSource::Bcs)
+    source.lists_stocks() || matches!(source, DataSource::Moex | DataSource::Bcs)
 }
 
 /// The sources the Stock tab searches, in provider order: the stock sources (Alpaca only with its
-/// keys) and MOEX, whose shares and indices need none.
+/// keys), Vietcap, and MOEX/BCS, whose shares and indices need none.
 pub(super) fn stock_sources() -> Vec<DataSource> {
-    let mut sources = Vec::with_capacity(3);
+    let mut sources = Vec::with_capacity(4);
     if alpaca_configured() {
         sources.push(DataSource::Alpaca);
     }
     sources.push(DataSource::Yahoo);
+    sources.push(DataSource::Vci);
     sources.push(ru_source_looked_up());
     sources
 }

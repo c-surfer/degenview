@@ -3,6 +3,7 @@ pub mod alpaca_sign_in;
 pub mod annotation;
 pub mod archive;
 pub mod cache;
+pub(crate) mod chart_series;
 pub mod custom;
 pub mod depth;
 pub mod discovery;
@@ -90,6 +91,12 @@ pub fn streams_candles(listing: Listing) -> bool {
     for_source(listing.source)
         .candle_stream()
         .is_some_and(|stream| stream.listings().contains(&listing))
+}
+
+/// Whether a chart of `source` may extend its forming candle from the watchlist's prices: its
+/// venue has a ticker socket for watchlists (a chart's own candle stream, where it has one, wins).
+pub fn streams_quotes(source: DataSource) -> bool {
+    for_source(source).quote_stream().is_some()
 }
 
 /// Whether the host of `source`'s provider keeps a schedule of its own for requests (one every few
@@ -278,23 +285,25 @@ pub fn fetch_klines_live(
     limit: u32,
     refresh: Refresh,
 ) -> Result<LiveCandles, ProviderError> {
-    let candles = fetch_candles(
-        &CandleRequest::latest(symbol, timeframe, limit as usize).refreshed(refresh),
-    )?;
-    let bars = symbol
-        .plan(timeframe)
-        .filter(|plan| !plan.is_native() && streams_candles(symbol.listing()))
-        .and_then(|plan| {
-            let base = fetch_candles(&CandleRequest::latest(
-                symbol,
-                plan.base(),
-                plan.per_target(),
-            ))
-            .ok()?;
-            Some(plan.newest_bucket(&base))
-        })
-        .unwrap_or_default();
-    Ok(LiveCandles { candles, bars })
+    chart_series::fetch(symbol, timeframe, limit, || {
+        let candles = fetch_candles(
+            &CandleRequest::latest(symbol, timeframe, limit as usize).refreshed(refresh),
+        )?;
+        let bars = symbol
+            .plan(timeframe)
+            .filter(|plan| !plan.is_native() && streams_candles(symbol.listing()))
+            .and_then(|plan| {
+                let base = fetch_candles(&CandleRequest::latest(
+                    symbol,
+                    plan.base(),
+                    plan.per_target(),
+                ))
+                .ok()?;
+                Some(plan.newest_bucket(&base))
+            })
+            .unwrap_or_default();
+        Ok(LiveCandles { candles, bars })
+    })
 }
 
 /// How many choices of an event are fetched at once.
@@ -342,15 +351,18 @@ pub fn known_matches(source: DataSource, query: &str) -> Vec<SearchResult> {
 }
 
 /// What a stock source lists a stock as, company and exchange, for a chart's header. Alpaca's
-/// reads the asset list searches use, so it may download it; Yahoo's is a search. Never from a
-/// frame.
+/// reads the asset list searches use, so it may download it; Yahoo's is a search and Vietcap's
+/// reads the list its search uses. Never from a frame.
 pub fn stock_listing(
     source: DataSource,
     ticker: &str,
 ) -> Result<Option<StockListing>, ProviderError> {
     match source {
+        DataSource::Alpaca => wiring::venues().alpaca.stock_listing(ticker),
         DataSource::Yahoo => wiring::venues().yahoo.stock_listing(ticker),
-        _ => wiring::venues().alpaca.stock_listing(ticker),
+        DataSource::Vci => wiring::venues().vci.stock_listing(ticker),
+        // No other source lists stocks: nothing is listed under its tickers.
+        _ => Ok(None),
     }
 }
 

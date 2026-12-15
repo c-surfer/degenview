@@ -88,6 +88,7 @@ impl CandleStream for Bitstamp {
         let seen = Mutex::new(HashMap::new());
         Some(CandleSockets {
             sessions: vec![session(symbols)],
+            markets: None,
             parse: Arc::new(move |frame| {
                 let Frame::Text(text) = frame else {
                     return Vec::new();

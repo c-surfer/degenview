@@ -11,6 +11,7 @@ use degenview_market_core::market::custom;
 use degenview_market_core::market::quote::{ExtendedQuote, OwnReading, SourceQuote, VolumeKind};
 use degenview_market_core::market::session::SessionMode;
 use degenview_market_core::market::session::forex;
+use degenview_market_core::market::vietnam_hours;
 use degenview_market_core::market::yahoo_listing;
 
 /// Text for a value the provider did not supply.
@@ -49,6 +50,7 @@ impl ChangeBasis {
             | DataSource::Yahoo
             | DataSource::Moex
             | DataSource::Bcs
+            | DataSource::Vci
             | DataSource::Biquote
             | DataSource::Formula
             | DataSource::Custom => Self::PreviousClose,
@@ -313,6 +315,7 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::Biquote
+        | DataSource::Vci
         // Read from this computer.
         | DataSource::Custom => 5,
         // Every ticker is one request, which weighs 25 of Bitvavo's 1,000 a minute.
@@ -378,7 +381,8 @@ pub fn maximum_age_secs(source: DataSource) -> i64 {
         | DataSource::Yahoo
         | DataSource::Oanda
         | DataSource::Tiingo
-        | DataSource::Biquote => 45,
+        | DataSource::Biquote
+        | DataSource::Vci => 45,
         DataSource::DexScreener | DataSource::Hyperliquid | DataSource::Formula => 60,
         // Refreshed every fifteen seconds: four rounds hold one missed round, and no more.
         DataSource::Bcs => 60,
@@ -468,7 +472,9 @@ pub fn evaluate_freshness(
     };
     // A European ETF trades on its own exchange's hours.
     let exchange_shut = grid == Grid::WeekdayUtc && !yahoo_listing::is_open(symbol, market_ms);
-    if (grid.is_us_session() && !grid.is_open(market_ms)) || shut || exchange_shut {
+    // Vietnam's exchanges keep their own hours, with a lunch break.
+    let vietnam_shut = source == DataSource::Vci && !vietnam_hours::is_open(now_ms);
+    if (grid.is_us_session() && !grid.is_open(market_ms)) || shut || exchange_shut || vietnam_shut {
         return Freshness::MarketClosed;
     }
     Freshness::Live
@@ -1102,6 +1108,21 @@ mod tests {
         let closed = evaluate_freshness(("X", DataSource::Alpaca), sunday, sunday);
         assert_eq!(closed, Freshness::MarketClosed);
         assert!(closed.is_current());
+    }
+
+    #[test]
+    fn a_vietnamese_share_is_shut_outside_its_exchange_hours() {
+        // Monday 2026-12-14 at 10:00 and 12:00 (lunch) and 21:00 on the Ho Chi Minh clock.
+        let at = |hour: i64| 1_797_206_400_000 - 7 * 3_600_000 + hour * 3_600_000;
+        let vci = ("FPT", DataSource::Vci);
+        assert_eq!(evaluate_freshness(vci, at(10), at(10)), Freshness::Live);
+        assert_eq!(
+            evaluate_freshness(vci, at(12), at(12)),
+            Freshness::MarketClosed
+        );
+        let night = evaluate_freshness(vci, at(21), at(21));
+        assert_eq!(night, Freshness::MarketClosed);
+        assert!(night.is_current(), "a closed price is current");
     }
 
     #[test]

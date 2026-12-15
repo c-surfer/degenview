@@ -26,6 +26,7 @@ use degenview_market_core::exchange::Market;
 use degenview_market_core::market::contract::{self, ContractKind};
 use degenview_market_core::market::crypto_cap;
 use degenview_market_core::market::currency::is_dollar_quote;
+use degenview_market_core::market::grammar;
 use degenview_market_core::market::grammar::biquote::Class;
 use degenview_market_core::market::index;
 use degenview_market_core::market::well_known;
@@ -41,7 +42,7 @@ const RELATED_LIMIT: usize = 6;
 
 /// The markets the picker lists, in the order the providers are asked (and so the order exchanges
 /// that list the same market appear in).
-pub const PROVIDERS: [DataSource; 22] = [
+pub const PROVIDERS: [DataSource; 23] = [
     DataSource::Binance,
     DataSource::Coinbase,
     DataSource::Okx,
@@ -62,6 +63,7 @@ pub const PROVIDERS: [DataSource; 22] = [
     DataSource::CoinGecko,
     DataSource::Alpaca,
     DataSource::Yahoo,
+    DataSource::Vci,
     // Tiingo's free plan serves every country; Oanda only the ones it opens accounts in.
     DataSource::Tiingo,
     DataSource::Oanda,
@@ -169,14 +171,15 @@ impl Scope {
             // MOEX's shares and funds are a stock-like market here even though the US-only
             // `DataSource::is_stock` calls none of them one; its indices stay under Indices.
             Self::Stocks => {
-                source.trades_us_session()
+                source.lists_stocks()
                     || (source == DataSource::Moex && russian == DataSource::Moex)
                     || (source == DataSource::Bcs && russian == DataSource::Bcs)
             }
             Self::Etfs => source.trades_us_session(),
-            // BCS lists no indices, so the Indices tab is MOEX's alone.
+            // BCS lists no indices, so the Indices tab is MOEX's and Vietcap's beside Yahoo's.
             Self::Indices => {
                 source == DataSource::Yahoo
+                    || source == DataSource::Vci
                     || source == DataSource::Moex
                     || source.is_forex()
                     || source == DataSource::CryptoCap
@@ -193,7 +196,7 @@ impl Scope {
             // too (an index and a market are different things to a tab, not to a provider).
             Self::Crypto => {
                 PROVIDERS.contains(&source)
-                    && !source.trades_us_session()
+                    && !source.lists_stocks()
                     && !source.is_forex()
                     && source != DataSource::Moex
                     && source != DataSource::Bcs
@@ -288,6 +291,9 @@ impl Scope {
             .into_iter()
             .filter(|tab| match mode {
                 PickMode::Compare => !matches!(tab, Self::Predictions | Self::Dashboards),
+                PickMode::Alert => {
+                    !matches!(tab, Self::Predictions | Self::Dashboards | Self::Watchlists)
+                }
                 PickMode::Watchlist => *tab != Self::Watchlists,
                 PickMode::Chart | PickMode::Add => true,
             })
@@ -363,6 +369,21 @@ pub fn crypto_caps() -> Vec<SearchResult> {
         .collect()
 }
 
+/// The headline Vietnamese indices Vietcap charts, which its listing does not carry: what the
+/// Indices tab lists after the crypto market caps before anything is typed.
+pub fn vietnam_indices() -> Vec<SearchResult> {
+    grammar::vci::HEADLINE_INDICES
+        .iter()
+        .map(|(ticker, name)| {
+            SearchResult::new(
+                DataSource::Vci,
+                format!("{}{NAME_SEPARATOR}{}", ticker, name),
+                *ticker,
+            )
+        })
+        .collect()
+}
+
 /// Every future and currency pair Yahoo charts here: what the Forex and Futures tabs list before
 /// anything is typed and nothing has been picked yet.
 pub fn yahoo_contracts() -> Vec<SearchResult> {
@@ -409,7 +430,11 @@ pub fn popular() -> Vec<SearchResult> {
 /// What kind of market a provider lists, as the list's right-hand column says it.
 pub fn market_kind(source: DataSource) -> &'static str {
     match source {
-        DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex | DataSource::Bcs => tr!("Stock"),
+        DataSource::Alpaca
+        | DataSource::Yahoo
+        | DataSource::Vci
+        | DataSource::Moex
+        | DataSource::Bcs => tr!("Stock"),
         DataSource::Oanda | DataSource::Tiingo | DataSource::Biquote => tr!("Forex"),
         DataSource::Polymarket | DataSource::Kalshi => tr!("Prediction"),
         DataSource::CoinMarketCap | DataSource::CryptoCap => tr!("Index"),
@@ -494,6 +519,7 @@ pub fn venue_group(source: DataSource) -> &'static str {
         | DataSource::Yahoo
         | DataSource::Moex
         | DataSource::Bcs
+        | DataSource::Vci
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::Biquote => tr!("Stocks & forex"),
@@ -533,7 +559,11 @@ pub fn trading_kind(result: &SearchResult) -> &'static str {
         | DataSource::Hyperliquid => tr!("Spot"),
         DataSource::DexScreener => tr!("DEX"),
         DataSource::CoinGecko => tr!("Aggregate"),
-        DataSource::Alpaca | DataSource::Yahoo | DataSource::Moex | DataSource::Bcs => tr!("Stock"),
+        DataSource::Alpaca
+        | DataSource::Yahoo
+        | DataSource::Vci
+        | DataSource::Moex
+        | DataSource::Bcs => tr!("Stock"),
         DataSource::Biquote
             if result.source.biquote_class(&result.full_symbol) == Some(Class::Stock) =>
         {
@@ -799,7 +829,7 @@ impl Related {
             false
         });
         // A share's ticker is often also a coin's (`C`, `F`, `T`), whose markets are not its own.
-        let share = of.source.trades_us_session()
+        let share = of.source.lists_stocks()
             || matches!(of.source, DataSource::Moex | DataSource::Bcs)
             || of.source.biquote_class(&of.full_symbol) == Some(Class::Stock);
         if !PROVIDERS.contains(&of.source) || share || has_free_ticker(of) {
@@ -1103,6 +1133,7 @@ mod tests {
             [
                 DataSource::Alpaca,
                 DataSource::Yahoo,
+                DataSource::Vci,
                 DataSource::Moex,
                 DataSource::Biquote
             ]
@@ -1121,11 +1152,13 @@ mod tests {
                 DataSource::Biquote,
             ]
         );
+        assert!(!Scope::Crypto.venues().contains(&DataSource::Vci));
         assert_eq!(
             Scope::Indices.venues(),
             [
                 DataSource::CryptoCap,
                 DataSource::Yahoo,
+                DataSource::Vci,
                 DataSource::Tiingo,
                 DataSource::Oanda,
                 DataSource::Moex,
@@ -1143,6 +1176,34 @@ mod tests {
         // A watchlist's filter offers both Russian feeds, since a row may hold either.
         assert_eq!(Scope::Watchlists.venues().len(), PROVIDERS.len());
         assert_eq!(Scope::Predictions.venues(), PREDICTION_PROVIDERS);
+    }
+
+    #[test]
+    #[ignore = "needs the network"]
+    fn the_live_picker_lists_a_vietcap_share_for_its_ticker() {
+        let ctx = egui::Context::default();
+        let mut search = SymbolSearch::new(Backend::LIVE);
+        search.edited();
+        let lookup = Lookup::of("fpt", Scope::All, None);
+        let mut listed = Vec::new();
+        for _ in 0..100 {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            listed = search
+                .listing(&ctx, &lookup, Scope::All)
+                .results
+                .into_iter()
+                .map(|hit| (hit.source, hit.full_symbol))
+                .collect::<Vec<_>>();
+            if listed.iter().any(|(source, _)| *source == DataSource::Vci) {
+                break;
+            }
+        }
+        assert!(
+            listed
+                .iter()
+                .any(|(source, symbol)| *source == DataSource::Vci && symbol == "FPT"),
+            "{listed:?}"
+        );
     }
 
     #[test]
@@ -1176,6 +1237,7 @@ mod tests {
             DataSource::DexScreener,
             DataSource::CoinGecko,
             DataSource::Yahoo,
+            DataSource::Vci,
             DataSource::Oanda,
             DataSource::Tiingo,
             DataSource::Moex,

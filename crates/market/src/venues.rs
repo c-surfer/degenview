@@ -27,6 +27,7 @@ use super::okx::Okx;
 use super::polymarket::Polymarket;
 use super::ports::context::MarketContext;
 use super::tiingo::Tiingo;
+use super::vci::Vci;
 use super::venue::Venue;
 use super::venue::exchange::ExchangeVenue;
 use super::yahoo::Yahoo;
@@ -58,6 +59,7 @@ pub struct Venues {
     pub moex: Moex,
     pub oanda: Oanda,
     pub tiingo: Tiingo,
+    pub vci: Vci,
     pub okx: Okx,
     pub polymarket: Polymarket,
     pub yahoo: Yahoo,
@@ -92,6 +94,7 @@ impl Venues {
             moex: Moex::new(context),
             oanda: Oanda::new(context),
             tiingo: Tiingo::new(context),
+            vci: Vci::new(context),
             okx: Okx::new(context),
             polymarket: Polymarket::new(context),
             yahoo: Yahoo::new(context),
@@ -139,6 +142,7 @@ impl Venues {
             DataSource::Moex => &self.moex,
             DataSource::Oanda => &self.oanda,
             DataSource::Tiingo => &self.tiingo,
+            DataSource::Vci => &self.vci,
             DataSource::Okx => &self.okx,
             DataSource::Polymarket => &self.polymarket,
             DataSource::Yahoo => &self.yahoo,

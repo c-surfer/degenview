@@ -47,6 +47,8 @@ pub enum DataSource {
     Oanda,
     Tiingo,
     Biquote,
+    /// Vietcap (VCI): HOSE, HNX and UPCOM listings and the Vietnamese indices, in dong.
+    Vci,
     /// TradingView's `CRYPTOCAP`: the whole crypto market's cap and its dominances.
     CryptoCap,
     Polymarket,
@@ -83,6 +85,7 @@ impl DataSource {
             Self::Oanda => "Oanda",
             Self::Tiingo => "Tiingo",
             Self::Biquote => "biquote",
+            Self::Vci => "Vietcap",
             Self::CryptoCap => "CRYPTOCAP",
             Self::Polymarket => "Polymarket",
             Self::Kalshi => "Kalshi",
@@ -116,6 +119,7 @@ impl DataSource {
             Self::Oanda => "OANDA",
             Self::Tiingo => "TIINGO",
             Self::Biquote => "BIQUOTE",
+            Self::Vci => "VCI",
             Self::CryptoCap => "CRYPTOCAP",
             Self::Polymarket => "POLYMARKET",
             Self::Kalshi => "KALSHI",
@@ -128,7 +132,7 @@ impl DataSource {
     /// Every source, in a fixed order used wherever the app needs to enumerate all of them: the
     /// order the pickers list them. The symbol picker keeps its own order in
     /// `src/ui/chart/symbol_picker/search.rs::PROVIDERS`.
-    pub const ALL: [DataSource; 27] = [
+    pub const ALL: [DataSource; 28] = [
         DataSource::Binance,
         DataSource::Coinbase,
         DataSource::Okx,
@@ -150,6 +154,7 @@ impl DataSource {
         DataSource::Oanda,
         DataSource::Tiingo,
         DataSource::Biquote,
+        DataSource::Vci,
         DataSource::CryptoCap,
         DataSource::Polymarket,
         DataSource::Kalshi,
@@ -195,6 +200,7 @@ impl DataSource {
             | Self::Yahoo
             | Self::Moex
             | Self::Bcs
+            | Self::Vci
             | Self::Oanda
             | Self::Tiingo
             | Self::Biquote
@@ -277,6 +283,9 @@ impl DataSource {
         }
         if self == Self::Custom {
             return custom::find(symbol).and_then(|market| market.decimals);
+        }
+        if self.is_vci_index(symbol) {
+            return Some(2);
         }
         if self.index(symbol).is_some() {
             return Some(index::DECIMALS);
@@ -385,10 +394,17 @@ impl DataSource {
             .is_some_and(|class| class != biquote::Class::Crypto)
     }
 
-    /// Whether `symbol` is an index: one of Yahoo's stock indices, one MOEX lists, one biquote
+    /// Whether `symbol` is one of Vietcap's index boards.
+    pub fn is_vci_index(self, symbol: &str) -> bool {
+        self == Self::Vci && grammar::vci::is_index(symbol)
+    }
+
+    /// Whether `symbol` is an index: one of Yahoo's stock indices, a Vietcap index, one MOEX lists,
+    /// one biquote
     /// quotes, the CFD Oanda or Tiingo quotes on one, or a crypto market-cap index.
     pub fn is_index(self, symbol: &str) -> bool {
         self.index(symbol).is_some()
+            || self.is_vci_index(symbol)
             || self.crypto_cap(symbol).is_some()
             || self.biquote_class(symbol) == Some(biquote::Class::Index)
             || self.is_index_cfd(symbol)
@@ -454,6 +470,7 @@ impl DataSource {
                 | Self::Yahoo
                 | Self::Moex
                 | Self::Bcs
+                | Self::Vci
                 | Self::Oanda
                 | Self::Biquote
                 | Self::Formula
@@ -468,6 +485,14 @@ impl DataSource {
         matches!(self, Self::Alpaca | Self::Yahoo)
     }
 
+    /// Whether this source lists shares (Alpaca, Yahoo and Vietcap): what has a company behind
+    /// it, wherever it trades. Unlike [`Self::trades_us_session`], which also carries the US
+    /// session's meaning (options, extended hours, the US listings book), this carries only
+    /// the kind of market.
+    pub fn lists_stocks(self) -> bool {
+        matches!(self, Self::Alpaca | Self::Yahoo | Self::Vci)
+    }
+
     /// Whether `symbol` is a share or fund listing: what has a company behind it, a logo,
     /// corporate events and a pre and post market, and what a portfolio can hold. An index, a
     /// future, a currency pair or an option of the same source is none.
@@ -478,8 +503,8 @@ impl DataSource {
     /// ledger kept in dollars — and none of that applies to MOEX. The picker classifies its
     /// markets in the app layer.
     pub fn is_stock(self, symbol: &str) -> bool {
-        self.trades_us_session()
-            && self.index(symbol).is_none()
+        self.lists_stocks()
+            && !self.is_index(symbol)
             && self.contract(symbol).is_none()
             && self.option(symbol).is_none()
     }
@@ -494,7 +519,7 @@ impl DataSource {
     /// Whether an order for `symbol` is of whole units: the markets of a stock source, and the
     /// shares biquote lists among its other markets.
     pub fn trades_whole_units(self, symbol: &str) -> bool {
-        self.trades_us_session() || self.biquote_class(symbol) == Some(biquote::Class::Stock)
+        self.lists_stocks() || self.biquote_class(symbol) == Some(biquote::Class::Stock)
     }
 
     /// What a script's `syminfo.type` reads for `symbol`.
@@ -504,6 +529,7 @@ impl DataSource {
         }
         let class = self.biquote_class(symbol);
         if self.index(symbol).is_some()
+            || self.is_vci_index(symbol)
             || self.crypto_cap(symbol).is_some()
             || class == Some(biquote::Class::Index)
         {
@@ -525,11 +551,14 @@ impl DataSource {
                 "stock"
             }
         } else if self.trades_us_session()
+            || self.lists_stocks()
             || self == Self::Moex
             || class == Some(biquote::Class::Stock)
         {
             // MOEX's shares, funds and futures are a stock-like market to Pine. Its hours are
-            // Moscow's, not New York's, which is why `trades_us_session` stays false.
+            // Moscow's, not New York's, which is why `trades_us_session` stays false. Vietcap's
+            // shares share the kind of market with US ones (`lists_stocks`).
+            // (rc.53: `lists_stocks` covers Alpaca, Yahoo and Vietcap.)
             "stock"
         } else if self == Self::Formula {
             "spread"
@@ -597,6 +626,7 @@ impl DataSource {
             | Self::DexScreener
             | Self::Alpaca
             | Self::Yahoo
+            | Self::Vci
             | Self::Oanda
             | Self::Tiingo
             | Self::Biquote
@@ -698,6 +728,9 @@ impl DataSource {
         {
             return currency.to_owned();
         }
+        if self == Self::Vci {
+            return "VND".to_owned();
+        }
         self.quote_asset(symbol).unwrap_or_else(|| "USD".to_owned())
     }
 
@@ -712,6 +745,7 @@ impl DataSource {
             .crypto_cap(symbol)
             .is_some_and(|cap| cap.unit == Unit::Percent);
         (self.index(symbol).is_none()
+            && !self.is_vci_index(symbol)
             && self != Self::Formula
             && self.biquote_class(symbol) != Some(biquote::Class::Index)
             && !percent)
@@ -907,7 +941,7 @@ mod tests {
         // `ALL` is the app's enumeration of every source, not the symbol picker's list: the picker
         // searches `src/ui/chart/symbol_picker/search.rs::PROVIDERS`, which has its own order.
         // Here only MOEX's neighbours in `ALL` are pinned.
-        assert_eq!(DataSource::ALL.len(), 27);
+        assert_eq!(DataSource::ALL.len(), 28);
         let at = DataSource::ALL
             .iter()
             .position(|source| *source == moex)
@@ -1207,12 +1241,37 @@ mod tests {
     }
 
     #[test]
+    fn a_vietcap_index_is_points_not_dong_and_no_stock() {
+        let vci = DataSource::Vci;
+        assert_eq!(vci.written_currency("VNINDEX"), None);
+        assert_eq!(vci.written_currency("FPT").as_deref(), Some("VND"));
+        assert_eq!(vci.quoted_decimals("HNXIndex"), Some(2));
+        assert_eq!(vci.syminfo_kind("vnindex"), "index");
+        assert_eq!(vci.syminfo_kind("FPT"), "stock");
+        assert!(vci.is_index("VN30"));
+        assert!(!vci.is_index("FPT"));
+        assert!(vci.is_stock("FPT"));
+        assert!(!vci.is_stock("VNINDEX"));
+        assert!(vci.lists_stocks());
+        assert!(!vci.trades_us_session());
+    }
+
+    #[test]
     fn the_stock_sources_are_alpaca_and_yahoo() {
         let stocks: Vec<_> = DataSource::ALL
             .into_iter()
             .filter(|source| source.trades_us_session())
             .collect();
         assert_eq!(stocks, [DataSource::Alpaca, DataSource::Yahoo]);
+        // Vietcap lists shares on its own session, which is not the US one.
+        let listed: Vec<_> = DataSource::ALL
+            .into_iter()
+            .filter(|source| source.lists_stocks())
+            .collect();
+        assert_eq!(
+            listed,
+            [DataSource::Alpaca, DataSource::Yahoo, DataSource::Vci]
+        );
         // Their markets share the US session, which is what makes a source a stock's.
         assert!(
             stocks

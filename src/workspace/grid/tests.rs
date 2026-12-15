@@ -436,10 +436,9 @@ fn a_hidden_chart_is_not_streamed_and_runs_no_script() {
     let mut rig = Rig::new(&["BTCUSDT", "ETHUSDT"]);
     rig.workspace.hide_chart(rig.ids[1]);
 
-    assert_eq!(rig.workspace.pine_datasets().len(), 1);
-    assert_eq!(rig.workspace.charts_candles().len(), 1);
+    assert_eq!(rig.workspace.legacy_alert_charts().len(), 1);
     assert_eq!(
-        rig.workspace.pine_datasets()[0].0.chart_id,
+        rig.workspace.legacy_alert_charts()[0].on.chart_id,
         rig.workspace.visible_chart_ids()[0]
     );
 }
