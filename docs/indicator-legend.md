@@ -44,7 +44,8 @@ TradingView. Rows replaced the header's indicator chips
   is greyed out in the menu and on the settings page, keeping its choice.
 - `…`: Visual order (overlay scripts), EMA period, Source code, Reset points…, Pine
   logs, Add this indicator to all charts in the window (when another visible chart can take
-  it), Hide/Show, Remove, Object tree, Settings…. A script pane's own right-click menu offers
+  it or has it hidden, shown again without replacing its settings), Hide/Show, Remove, Object
+  tree, Settings…. A script pane's own right-click menu offers
   that same entry.
 - Rows take the pointer from the plot (no pan, no drawing, the crosshair stays where it was); the
   wheel still zooms. They answer nothing while a point or a bar is being picked, during Select

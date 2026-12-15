@@ -886,7 +886,29 @@ fn the_legend_menu_offers_all_charts_only_when_one_can_take_it() {
 
     rig.workspace
         .apply_indicator_action(second, &Action::Add(BuiltIn::Bollinger));
-    assert!(!offered(&rig), "the other chart already has it");
+    assert!(!offered(&rig), "the other chart already shows it");
+
+    let hidden_chart = rig.chart("SOLUSDT", 25.0);
+    rig.workspace.hide_chart(hidden_chart);
+    assert!(
+        !offered(&rig),
+        "a hidden chart is not a target: every eligible chart shows it"
+    );
+
+    rig.workspace
+        .apply_indicator_action(second, &Action::ToggleVisible(key));
+    assert!(offered(&rig), "a hidden copy can be shown again");
+    rig.run(context.clone(), Command::AddIndicatorToAllCharts(key));
+    assert!(
+        BuiltIn::Bollinger.applied(&rig.chart_mut(second).indicators)
+            && !BuiltIn::Bollinger.hidden(&rig.chart_mut(second).indicators),
+        "the hidden copy is shown again"
+    );
+    assert!(
+        !BuiltIn::Bollinger.applied(&rig.chart_mut(hidden_chart).indicators),
+        "the hidden chart is left alone"
+    );
+    assert!(!offered(&rig), "nowhere left to show it");
 }
 
 #[test]
@@ -967,12 +989,28 @@ fn the_pane_menu_offers_all_charts_only_when_one_can_take_it() {
     let second = rig.chart("ETHUSDT", 50.0);
     assert!(offered(&rig), "the other chart can take it");
 
-    rig.chart_mut(second).chart.add_pine_instance(
+    let second_instance = rig.chart_mut(second).chart.add_pine_instance(
         Some("mine".to_owned()),
         "Mine",
         "//@version=6\nindicator(\"Mine\")\nplot(close)",
     );
-    assert!(!offered(&rig), "the other chart already has it");
+    assert!(!offered(&rig), "the other chart already shows it");
+    rig.chart_mut(second)
+        .chart
+        .set_pine_visible(second_instance, false);
+    assert!(offered(&rig), "a hidden copy can be shown again");
+
+    rig.run(
+        context.clone(),
+        Command::AddIndicatorToAllCharts(IndicatorKey::Script(instance)),
+    );
+    let second_instances = rig.chart_mut(second).chart.pine_instances().to_vec();
+    assert_eq!(second_instances.len(), 1, "no duplicate instance");
+    assert!(
+        second_instances[0].visible,
+        "the hidden copy is shown again"
+    );
+    assert!(!offered(&rig), "nowhere left to show it");
 }
 
 #[test]

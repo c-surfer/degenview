@@ -413,8 +413,11 @@ impl ChartWorkspace {
     }
 
     /// Adds the indicator `key` names, as the chart it sits on holds it, to every other visible
-    /// chart of this tab that takes indicators. A chart that already has it is left alone. Each
-    /// chart is a step of its own, as adding one there is; the source chart is not touched.
+    /// chart of this tab that takes indicators and does not already show it. A chart that lacks it
+    /// gets a copy with the source's settings; one that has it hidden (its eye off) gets it shown
+    /// again, keeping its own settings and place. A chart that already shows it is left alone.
+    /// Each chart is a step of its own, as adding or showing one there is; the source chart is not
+    /// touched.
     fn add_indicator_to_all_charts(&mut self, chart_id: u64, key: IndicatorKey) -> bool {
         match key {
             IndicatorKey::BuiltIn(kind) => self.add_built_in_to_all_charts(chart_id, kind),
@@ -425,7 +428,8 @@ impl ChartWorkspace {
     }
 
     /// Whether the legend row's menu has anywhere to put the indicator: a visible chart of the
-    /// tab that takes indicators and does not have it yet, in any of its copies.
+    /// tab that takes indicators and does not already show it — it lacks it, or has it hidden
+    /// with its eye off.
     pub(in crate::workspace) fn can_add_indicator_to_all_charts(
         &self,
         chart_id: u64,
@@ -435,13 +439,13 @@ impl ChartWorkspace {
         match key {
             IndicatorKey::BuiltIn(kind) => targets
                 .into_iter()
-                .any(|target| !self.chart_has_built_in(target, kind)),
+                .any(|target| !self.chart_shows_built_in(target, kind)),
             IndicatorKey::Script(instance) => {
                 self.script_on_chart(chart_id, instance)
                     .is_some_and(|script| {
                         targets
                             .into_iter()
-                            .any(|target| !self.chart_has_script(target, &script))
+                            .any(|target| !self.chart_shows_script(target, &script))
                     })
             }
         }
@@ -472,16 +476,27 @@ impl ChartWorkspace {
             .collect()
     }
 
-    fn chart_has_built_in(&self, chart_id: u64, kind: BuiltIn) -> bool {
+    /// Whether a chart already shows the built-in indicator: applied and not hidden.
+    fn chart_shows_built_in(&self, chart_id: u64, kind: BuiltIn) -> bool {
         self.charts
             .iter()
             .find(|chart| chart.id == chart_id)
-            .is_some_and(|chart| kind.applied(&chart.indicators))
+            .is_some_and(|chart| kind.applied(&chart.indicators) && !kind.hidden(&chart.indicators))
     }
 
-    /// Whether a chart has the script, or a copy of it is already waiting for its inputs there.
-    fn chart_has_script(&self, chart_id: u64, script: &NewScript) -> bool {
-        let applied = self
+    /// Whether the built-in indicator is on a chart with its eye off.
+    fn chart_has_hidden_built_in(&self, chart_id: u64, kind: BuiltIn) -> bool {
+        self.charts
+            .iter()
+            .find(|chart| chart.id == chart_id)
+            .is_some_and(|chart| kind.applied(&chart.indicators) && kind.hidden(&chart.indicators))
+    }
+
+    /// Whether a chart already shows the script: a matching visible copy, or a copy of it
+    /// already waiting for its inputs there. A hidden copy does not count, so it can be shown
+    /// again.
+    fn chart_shows_script(&self, chart_id: u64, script: &NewScript) -> bool {
+        let visible = self
             .charts
             .iter()
             .find(|chart| chart.id == chart_id)
@@ -490,13 +505,28 @@ impl ChartWorkspace {
                     .chart
                     .pine_instances()
                     .iter()
-                    .any(|instance| same_script(instance, script))
+                    .any(|instance| instance.visible && same_script(instance, script))
             });
-        applied
+        visible
             || self
                 .script_setups
                 .pending_scripts(chart_id)
                 .any(|pending| same_script(pending, script))
+    }
+
+    /// The matching script instance on a chart that is hidden (its eye off), if any.
+    fn hidden_script_copy(&self, chart_id: u64, script: &NewScript) -> Option<u64> {
+        self.charts
+            .iter()
+            .find(|chart| chart.id == chart_id)
+            .and_then(|chart| {
+                chart
+                    .chart
+                    .pine_instances()
+                    .iter()
+                    .find(|instance| !instance.visible && same_script(instance, script))
+                    .map(|instance| instance.id)
+            })
     }
 
     fn add_built_in_to_all_charts(&mut self, chart_id: u64, kind: BuiltIn) -> bool {
@@ -510,11 +540,14 @@ impl ChartWorkspace {
         };
         let mut added = false;
         for target in self.indicator_targets(chart_id) {
-            if self.chart_has_built_in(target, kind) {
+            if self.chart_shows_built_in(target, kind) {
                 continue;
             }
+            let hidden = self.chart_has_hidden_built_in(target, kind);
             if self.edit_built_ins(target, |config| {
-                kind.copy_settings(&settings, config);
+                if !hidden {
+                    kind.copy_settings(&settings, config);
+                }
                 kind.set_applied(config, true);
             }) {
                 added = true;
@@ -529,10 +562,14 @@ impl ChartWorkspace {
     fn add_script_to_all_charts(&mut self, chart_id: u64, script: NewScript) -> bool {
         let mut added = false;
         for target in self.indicator_targets(chart_id) {
-            if self.chart_has_script(target, &script) {
+            if self.chart_shows_script(target, &script) {
                 continue;
             }
-            if self.add_script_beside(target, script.clone()) != AddOutcome::Refused {
+            if let Some(instance) = self.hidden_script_copy(target, &script) {
+                if self.edit_script(target, &ScriptCommand::show(instance, true)) == Some(true) {
+                    added = true;
+                }
+            } else if self.add_script_beside(target, script.clone()) != AddOutcome::Refused {
                 added = true;
             }
         }
@@ -1817,6 +1854,365 @@ mod tests {
             .pine_instances()[0]
             .clone();
         assert!(duplicate.inputs.is_empty(), "the one already there stays");
+    }
+
+    #[test]
+    fn a_hidden_built_in_on_a_target_is_shown_again_and_an_absent_one_gets_a_copy() {
+        use crate::ui::chart::indicator_action::Action;
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(16);
+        let add = |workspace: &mut ChartWorkspace, symbol: &str| {
+            workspace
+                .add_chart_for(&InstrumentId::new(DataSource::Binance, symbol), &ctx)
+                .chart_id
+        };
+        let source = add(&mut workspace, "BTCUSDT");
+        let hidden_target = add(&mut workspace, "ETHUSDT");
+        let shown_target = add(&mut workspace, "SOLUSDT");
+        let absent_target = add(&mut workspace, "BNBUSDT");
+        for chart in [source, hidden_target, shown_target] {
+            workspace.apply_indicator_action(chart, &Action::Add(BuiltIn::Ema));
+        }
+        workspace.apply_indicator_action(source, &Action::EmaPeriod(50));
+        workspace.apply_indicator_action(hidden_target, &Action::EmaPeriod(100));
+        workspace.apply_indicator_action(shown_target, &Action::EmaPeriod(200));
+        workspace.apply_indicator_action(
+            hidden_target,
+            &Action::ToggleVisible(IndicatorKey::BuiltIn(BuiltIn::Ema)),
+        );
+        let config = |workspace: &ChartWorkspace, id: u64| {
+            workspace
+                .charts
+                .iter()
+                .find(|chart| chart.id == id)
+                .unwrap()
+                .indicators
+        };
+        let source_before = config(&workspace, source);
+        let shown_before = config(&workspace, shown_target);
+        let steps = workspace.history.steps();
+
+        assert!(
+            workspace.can_add_indicator_to_all_charts(source, IndicatorKey::BuiltIn(BuiltIn::Ema),)
+        );
+        assert!(workspace.apply_indicator_action(
+            source,
+            &Action::AddToAllCharts(IndicatorKey::BuiltIn(BuiltIn::Ema)),
+        ));
+        assert_eq!(
+            config(&workspace, source),
+            source_before,
+            "source unchanged"
+        );
+        let shown_again = config(&workspace, hidden_target);
+        assert!(BuiltIn::Ema.applied(&shown_again));
+        assert!(
+            !BuiltIn::Ema.hidden(&shown_again),
+            "hidden target shown again"
+        );
+        assert_eq!(shown_again.ema_period, 100, "its own period kept");
+        assert_eq!(
+            config(&workspace, shown_target),
+            shown_before,
+            "visible target skipped"
+        );
+        let copy = config(&workspace, absent_target);
+        assert!(BuiltIn::Ema.applied(&copy));
+        assert!(!BuiltIn::Ema.hidden(&copy), "absent target added shown");
+        assert_eq!(copy.ema_period, 50, "the source's period");
+        assert_eq!(
+            workspace.history.steps(),
+            steps + 2,
+            "one step for the hidden target, one for the absent one"
+        );
+        assert!(
+            !workspace
+                .can_add_indicator_to_all_charts(source, IndicatorKey::BuiltIn(BuiltIn::Ema),)
+        );
+        assert!(!workspace.apply_indicator_action(
+            source,
+            &Action::AddToAllCharts(IndicatorKey::BuiltIn(BuiltIn::Ema)),
+        ));
+
+        workspace.undo(&ctx);
+        assert!(!BuiltIn::Ema.applied(&config(&workspace, absent_target)));
+        assert!(
+            BuiltIn::Ema.applied(&config(&workspace, hidden_target))
+                && !BuiltIn::Ema.hidden(&config(&workspace, hidden_target))
+        );
+        workspace.undo(&ctx);
+        let hidden_again = config(&workspace, hidden_target);
+        assert!(BuiltIn::Ema.applied(&hidden_again) && BuiltIn::Ema.hidden(&hidden_again));
+        assert_eq!(hidden_again.ema_period, 100);
+        assert_eq!(config(&workspace, source), source_before);
+        assert_eq!(config(&workspace, shown_target), shown_before);
+    }
+
+    #[test]
+    fn a_hidden_script_on_a_target_is_shown_again_with_its_own_settings() {
+        use crate::model::pine::instance::VisualOrder;
+        use crate::pine::compiler::program::InputValue;
+        use crate::ui::chart::indicator_action::Action;
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(17);
+        let add = |workspace: &mut ChartWorkspace, symbol: &str| {
+            workspace
+                .add_chart_for(&InstrumentId::new(DataSource::Binance, symbol), &ctx)
+                .chart_id
+        };
+        let source = add(&mut workspace, "BTCUSDT");
+        let hidden_target = add(&mut workspace, "ETHUSDT");
+        let shown_target = add(&mut workspace, "SOLUSDT");
+        let source_code = "//@version=6\nindicator(\"Mine\")\n\
+            len = input.int(14, \"Length\")\nplot(ta.sma(close, len))";
+        let script = || NewScript::new(Some("mine".into()), "Mine", source_code);
+        let source_instance = workspace.insert_script(source, script()).unwrap();
+        let other_instance = workspace
+            .insert_script(
+                hidden_target,
+                NewScript::new(
+                    Some("other".into()),
+                    "Other",
+                    "//@version=6\nindicator(\"Other\")\nplot(close)",
+                ),
+            )
+            .unwrap();
+        let hidden_instance = workspace.insert_script(hidden_target, script()).unwrap();
+        let shown_instance = workspace.insert_script(shown_target, script()).unwrap();
+        let source_inputs = InputValues::from([("len".to_owned(), InputValue::Int(7))]);
+        let hidden_inputs = InputValues::from([("len".to_owned(), InputValue::Int(21))]);
+        let shown_inputs = InputValues::from([("len".to_owned(), InputValue::Int(11))]);
+        let source_style = HashMap::from([("plot.0.color".to_owned(), "#FF8800".to_owned())]);
+        let hidden_style = HashMap::from([("plot.0.color".to_owned(), "#00FF00".to_owned())]);
+        {
+            let chart = &mut workspace
+                .charts
+                .iter_mut()
+                .find(|chart| chart.id == source)
+                .unwrap()
+                .chart;
+            chart.set_pine_instance_inputs(source_instance, &source_inputs);
+            chart.set_pine_instance_style(source_instance, source_style);
+            chart.set_pine_visual_order(source_instance, VisualOrder::Front);
+            chart.set_pine_visible(source_instance, false);
+        }
+        {
+            let chart = &mut workspace
+                .charts
+                .iter_mut()
+                .find(|chart| chart.id == hidden_target)
+                .unwrap()
+                .chart;
+            chart.set_pine_instance_inputs(hidden_instance, &hidden_inputs);
+            chart.set_pine_instance_style(hidden_instance, hidden_style.clone());
+            chart.set_pine_visual_order(hidden_instance, VisualOrder::Behind);
+            chart.set_pine_visible(hidden_instance, false);
+        }
+        {
+            let chart = &mut workspace
+                .charts
+                .iter_mut()
+                .find(|chart| chart.id == shown_target)
+                .unwrap()
+                .chart;
+            chart.set_pine_instance_inputs(shown_instance, &shown_inputs);
+        }
+        let instance_of = |workspace: &ChartWorkspace, chart_id: u64, instance: u64| {
+            workspace
+                .charts
+                .iter()
+                .find(|chart| chart.id == chart_id)
+                .unwrap()
+                .chart
+                .pine_instances()
+                .iter()
+                .find(|candidate| candidate.id == instance)
+                .unwrap()
+                .clone()
+        };
+        let ids = |workspace: &ChartWorkspace, chart_id: u64| -> Vec<u64> {
+            workspace
+                .charts
+                .iter()
+                .find(|chart| chart.id == chart_id)
+                .unwrap()
+                .chart
+                .pine_instances()
+                .iter()
+                .map(|instance| instance.id)
+                .collect()
+        };
+        let source_before = instance_of(&workspace, source, source_instance);
+        let shown_before = instance_of(&workspace, shown_target, shown_instance);
+        let key = IndicatorKey::Script(source_instance);
+        let steps = workspace.history.steps();
+
+        assert!(
+            workspace.can_add_indicator_to_all_charts(source, key),
+            "a hidden copy is a target"
+        );
+        assert!(workspace.apply_indicator_action(source, &Action::AddToAllCharts(key)));
+        assert_eq!(
+            ids(&workspace, hidden_target),
+            [other_instance, hidden_instance],
+            "no duplicate and the order stays"
+        );
+        let shown_script = instance_of(&workspace, hidden_target, hidden_instance);
+        assert!(shown_script.visible);
+        assert_eq!(shown_script.input_values(), hidden_inputs);
+        assert_eq!(shown_script.style_overrides, hidden_style);
+        assert_eq!(shown_script.visual_order, VisualOrder::Behind);
+        assert_eq!(
+            shown_before,
+            instance_of(&workspace, shown_target, shown_instance)
+        );
+        assert_eq!(
+            source_before,
+            instance_of(&workspace, source, source_instance)
+        );
+        assert_eq!(
+            workspace.history.steps(),
+            steps + 1,
+            "one step for the target"
+        );
+        assert!(!workspace.can_add_indicator_to_all_charts(source, key));
+        assert!(!workspace.apply_indicator_action(source, &Action::AddToAllCharts(key)));
+
+        workspace.undo(&ctx);
+        let undone = instance_of(&workspace, hidden_target, hidden_instance);
+        assert!(!undone.visible);
+        assert_eq!(undone.input_values(), hidden_inputs);
+        assert_eq!(undone.style_overrides, hidden_style);
+        assert_eq!(undone.visual_order, VisualOrder::Behind);
+        assert_eq!(
+            source_before,
+            instance_of(&workspace, source, source_instance)
+        );
+        assert_eq!(
+            shown_before,
+            instance_of(&workspace, shown_target, shown_instance)
+        );
+    }
+
+    #[test]
+    fn a_hidden_bundled_indicator_on_a_target_is_shown_again_with_its_own_settings() {
+        use crate::model::pine::instance::VisualOrder;
+        use crate::pine::compiler::program::InputValue;
+        use crate::ui::chart::indicator_action::Action;
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(18);
+        let add = |workspace: &mut ChartWorkspace, symbol: &str| {
+            workspace
+                .add_chart_for(&InstrumentId::new(DataSource::Binance, symbol), &ctx)
+                .chart_id
+        };
+        let source = add(&mut workspace, "BTCUSDT");
+        let hidden_target = add(&mut workspace, "ETHUSDT");
+        let shown_target = add(&mut workspace, "SOLUSDT");
+        let rsi = bundled::find("surfer-rsi").expect("surfer-rsi is bundled");
+        for chart in [source, hidden_target, shown_target] {
+            assert!(workspace.apply_indicator_action(chart, &Action::AddBundled(rsi)));
+        }
+        let instance_on = |workspace: &ChartWorkspace, chart_id: u64| -> u64 {
+            workspace
+                .charts
+                .iter()
+                .find(|chart| chart.id == chart_id)
+                .unwrap()
+                .chart
+                .pine_instances()
+                .iter()
+                .find(|instance| instance.script_id.as_deref() == Some("builtin:surfer-rsi"))
+                .unwrap()
+                .id
+        };
+        let source_instance = instance_on(&workspace, source);
+        let hidden_instance = instance_on(&workspace, hidden_target);
+        let shown_instance = instance_on(&workspace, shown_target);
+        let source_inputs = InputValues::from([("length".to_owned(), InputValue::Int(7))]);
+        let hidden_inputs = InputValues::from([("length".to_owned(), InputValue::Int(21))]);
+        let source_style = HashMap::from([("plot.0.color".to_owned(), "#FF8800".to_owned())]);
+        let hidden_style = HashMap::from([("plot.0.color".to_owned(), "#00FF00".to_owned())]);
+        {
+            let chart = &mut workspace
+                .charts
+                .iter_mut()
+                .find(|chart| chart.id == source)
+                .unwrap()
+                .chart;
+            chart.set_pine_instance_inputs(source_instance, &source_inputs);
+            chart.set_pine_instance_style(source_instance, source_style);
+            chart.set_pine_visual_order(source_instance, VisualOrder::Behind);
+            chart.set_pine_visible(source_instance, false);
+        }
+        {
+            let chart = &mut workspace
+                .charts
+                .iter_mut()
+                .find(|chart| chart.id == hidden_target)
+                .unwrap()
+                .chart;
+            chart.set_pine_instance_inputs(hidden_instance, &hidden_inputs);
+            chart.set_pine_instance_style(hidden_instance, hidden_style.clone());
+            chart.set_pine_visual_order(hidden_instance, VisualOrder::Front);
+            chart.set_pine_visible(hidden_instance, false);
+        }
+        let instance_of = |workspace: &ChartWorkspace, chart_id: u64, instance: u64| {
+            workspace
+                .charts
+                .iter()
+                .find(|chart| chart.id == chart_id)
+                .unwrap()
+                .chart
+                .pine_instances()
+                .iter()
+                .find(|candidate| candidate.id == instance)
+                .unwrap()
+                .clone()
+        };
+        let source_before = instance_of(&workspace, source, source_instance);
+        let shown_before = instance_of(&workspace, shown_target, shown_instance);
+        let key = IndicatorKey::Script(source_instance);
+        let steps = workspace.history.steps();
+
+        assert!(workspace.can_add_indicator_to_all_charts(source, key));
+        assert!(workspace.apply_indicator_action(source, &Action::AddToAllCharts(key)));
+        let hidden_scripts: Vec<_> = workspace
+            .charts
+            .iter()
+            .find(|chart| chart.id == hidden_target)
+            .unwrap()
+            .chart
+            .pine_instances()
+            .to_vec();
+        assert_eq!(hidden_scripts.len(), 1, "no duplicate instance");
+        assert_eq!(hidden_scripts[0].id, hidden_instance);
+        assert!(hidden_scripts[0].visible);
+        assert_eq!(hidden_scripts[0].input_values(), hidden_inputs);
+        assert_eq!(hidden_scripts[0].style_overrides, hidden_style);
+        assert_eq!(hidden_scripts[0].visual_order, VisualOrder::Front);
+        assert_eq!(
+            source_before,
+            instance_of(&workspace, source, source_instance)
+        );
+        assert_eq!(
+            shown_before,
+            instance_of(&workspace, shown_target, shown_instance)
+        );
+        assert_eq!(
+            workspace.history.steps(),
+            steps + 1,
+            "one step for the target"
+        );
+        assert!(!workspace.can_add_indicator_to_all_charts(source, key));
+        assert!(!workspace.apply_indicator_action(source, &Action::AddToAllCharts(key)));
+
+        workspace.undo(&ctx);
+        let undone = instance_of(&workspace, hidden_target, hidden_instance);
+        assert!(!undone.visible);
+        assert_eq!(undone.input_values(), hidden_inputs);
+        assert_eq!(undone.style_overrides, hidden_style);
+        assert_eq!(undone.visual_order, VisualOrder::Front);
     }
 
     #[test]
