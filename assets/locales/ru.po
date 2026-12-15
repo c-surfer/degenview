@@ -26390,7 +26390,7 @@ msgstr "Вернуть удалённые стандартные"
 
 #: src/ui/kit/timeframe_picker/mod.rs
 msgid "Star one to put it on the toolbar"
-msgstr "Отметьте звёздочкой, чтобы вынести на панель"
+msgstr "Звёздочка = вынести на панель"
 
 #: src/ui/kit/timeframe_picker/mod.rs
 msgid "Timeframes"
@@ -26402,7 +26402,7 @@ msgstr "Недели"
 
 #: src/ui/kit/timeframe_picker/mod.rs
 msgid "chart and add"
-msgstr "открыть и добавить"
+msgstr "закрепить"
 
 #: src/model/alert/draft/mod.rs
 msgid "A percentage alert has nothing to count from while the value is zero."
