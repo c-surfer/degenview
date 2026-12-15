@@ -865,6 +865,31 @@ fn the_legend_menu_adds_an_indicator_to_every_other_chart() {
 }
 
 #[test]
+fn the_legend_menu_offers_all_charts_only_when_one_can_take_it() {
+    use crate::ui::chart::indicator_action::Action;
+    let mut rig = Rig::new();
+    let source = rig.chart("BTCUSDT", 100.0);
+    let key = IndicatorKey::BuiltIn(BuiltIn::Bollinger);
+    rig.workspace
+        .apply_indicator_action(source, &Action::Add(BuiltIn::Bollinger));
+    let mut context = rig.open(source, 100.0);
+    context.target = Target::Indicator { key };
+    let offered = |rig: &Rig| {
+        menu_items(rig, &context).iter().any(|(label, enabled)| {
+            label == "Add this indicator to all charts in the window" && *enabled
+        })
+    };
+    assert!(!offered(&rig), "there is no other chart");
+
+    let second = rig.chart("ETHUSDT", 50.0);
+    assert!(offered(&rig), "the other chart can take it");
+
+    rig.workspace
+        .apply_indicator_action(second, &Action::Add(BuiltIn::Bollinger));
+    assert!(!offered(&rig), "the other chart already has it");
+}
+
+#[test]
 fn alert_lines_are_this_charts_alerts_only() {
     use crate::model::alert::{AlertAsset, AlertCondition};
     let mut rig = Rig::new();

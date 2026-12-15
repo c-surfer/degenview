@@ -764,6 +764,8 @@ mod tests {
                     name: "a".into(),
                     source: "plot(close)".into(),
                     inputs: Default::default(),
+                    style_overrides: Default::default(),
+                    visual_order: Default::default(),
                     visible: true,
                 },
             )

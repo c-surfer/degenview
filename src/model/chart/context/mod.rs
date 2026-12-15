@@ -218,6 +218,9 @@ pub struct Facts {
     pub can_remove: bool,
     /// A tab may hold a second one of this chart (not of a card or a CoinMarketCap gauge).
     pub can_duplicate: bool,
+    /// The legend row's indicator can be added to another visible chart of the tab that takes
+    /// indicators and does not have it yet.
+    pub can_add_to_all_charts: bool,
 }
 
 impl Default for Facts {
@@ -256,6 +259,7 @@ impl Default for Facts {
             order: None,
             can_remove: false,
             can_duplicate: true,
+            can_add_to_all_charts: false,
         }
     }
 }
@@ -736,13 +740,17 @@ fn indicator(key: IndicatorKey, facts: &Facts) -> Vec<Entry> {
     if about.has_settings {
         last.push(Item::new(Command::IndicatorSettings(key), tr!("Settings…")));
     }
+    let mut everywhere = Vec::new();
+    if facts.can_add_to_all_charts {
+        everywhere.push(Item::new(
+            Command::AddIndicatorToAllCharts(key),
+            tr!("Add this indicator to all charts in the window"),
+        ));
+    }
     grouped(vec![
         look,
         script,
-        vec![Item::new(
-            Command::AddIndicatorToAllCharts(key),
-            tr!("Add this indicator to all charts in the window"),
-        )],
+        everywhere,
         vec![shown, remove],
         vec![Item::new(Command::ToggleObjectTree, tr!("Object tree"))],
         last,

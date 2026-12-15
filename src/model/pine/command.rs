@@ -12,17 +12,23 @@ pub struct NewScript {
     pub name: String,
     pub source: String,
     pub inputs: InputValues,
+    /// The user's style choices, as an applied instance holds them.
+    pub style_overrides: HashMap<String, String>,
+    /// Where an overlay script's visuals sit against the candles.
+    pub visual_order: VisualOrder,
     pub visible: bool,
 }
 
 impl NewScript {
-    /// The script as a person adds it: shown, at its default inputs.
+    /// The script as a person adds it: shown, at its default inputs and style.
     pub fn new(script_id: Option<String>, name: &str, source: &str) -> Self {
         Self {
             script_id,
             name: name.to_owned(),
             source: source.to_owned(),
             inputs: InputValues::new(),
+            style_overrides: HashMap::new(),
+            visual_order: VisualOrder::Script,
             visible: true,
         }
     }

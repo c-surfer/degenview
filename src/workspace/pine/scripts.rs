@@ -20,6 +20,10 @@ impl ChartWorkspace {
             .chart
             .add_pine_instance(script.script_id, &script.name, &script.source);
         chart.chart.set_pine_instance_inputs(id, &script.inputs);
+        chart
+            .chart
+            .set_pine_instance_style(id, script.style_overrides);
+        chart.chart.set_pine_visual_order(id, script.visual_order);
         chart.chart.set_pine_visible(id, script.visible);
         self.history.record(chart_id, before);
         Some(id)

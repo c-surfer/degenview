@@ -817,6 +817,7 @@ fn a_legend_rows_menu_offers_what_its_indicator_can_do() {
     let labels = |key, about: IndicatorFacts| {
         let facts = Facts {
             indicator: Some(about),
+            can_add_to_all_charts: true,
             ..Facts::default()
         };
         let mut asked = context(None);
@@ -871,6 +872,27 @@ fn a_legend_rows_menu_offers_what_its_indicator_can_do() {
             "Object tree",
             "Settings…"
         ]
+    );
+    // Nowhere to put it: the menu does not offer it.
+    let nowhere = Facts {
+        indicator: Some(ema.clone()),
+        ..Facts::default()
+    };
+    let mut asked = context(None);
+    asked.target = Target::Indicator {
+        key: IndicatorKey::BuiltIn(BuiltIn::Ema),
+    };
+    let rows: Vec<String> = menu(&asked, &nowhere)
+        .into_iter()
+        .filter_map(|entry| match entry {
+            Entry::Item(item) => Some(item.label),
+            Entry::Separator | Entry::Heading(_) => None,
+        })
+        .collect();
+    assert!(
+        !rows
+            .iter()
+            .any(|label| label == "Add this indicator to all charts in the window")
     );
     let waiting = IndicatorFacts {
         pending: true,

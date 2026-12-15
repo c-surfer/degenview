@@ -332,6 +332,8 @@ impl ChartWorkspace {
             }
             chart::context::Target::Indicator { key } => {
                 facts.indicator = self.indicator_facts(context.chart_id, *key);
+                facts.can_add_to_all_charts =
+                    self.can_add_indicator_to_all_charts(context.chart_id, *key);
             }
             chart::context::Target::Alert { id } => {
                 facts.alert = self

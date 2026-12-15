@@ -366,6 +366,8 @@ pub fn add_pine_instance(
         name: script.name.clone(),
         source: script.source.clone(),
         inputs: script.inputs.clone(),
+        style_overrides: Default::default(),
+        visual_order: Default::default(),
         visible,
     };
     let id = workspace.insert_script(chart_id, new).ok_or_else(|| {

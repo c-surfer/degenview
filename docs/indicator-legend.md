@@ -43,8 +43,8 @@ TradingView. Rows replaced the header's indicator chips
   Inputs are nested under titles (`StatusItem::parent`): while titles are off, the inputs switch
   is greyed out in the menu and on the settings page, keeping its choice.
 - `…`: Visual order (overlay scripts), EMA period, Source code, Reset points…, Pine
-  logs, Add this indicator to all charts in the window, Hide/Show, Remove, Object tree,
-  Settings….
+  logs, Add this indicator to all charts in the window (when another visible chart can take
+  it), Hide/Show, Remove, Object tree, Settings….
 - Rows take the pointer from the plot (no pan, no drawing, the crosshair stays where it was); the
   wheel still zooms. They answer nothing while a point or a bar is being picked, during Select
   portion, or during a drag begun on the plot.

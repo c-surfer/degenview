@@ -142,6 +142,20 @@ impl ScriptSetups {
             .is_some_and(|session| session.setup.step() == Step::Confirm)
     }
 
+    /// The scripts waiting for their inputs on `chart_id`, in the order they were asked for.
+    pub(in crate::workspace) fn pending_scripts(
+        &self,
+        chart_id: u64,
+    ) -> impl Iterator<Item = &PineInstance> {
+        self.queue
+            .iter()
+            .filter(move |session| session.chart_id == chart_id)
+            .filter_map(|session| match &session.target {
+                Target::Add(instance) => Some(instance.as_ref()),
+                Target::Repick { .. } => None,
+            })
+    }
+
     pub(in crate::workspace) fn view(&self, chart_id: u64) -> SetupView {
         let pending = self
             .queue
@@ -177,8 +191,22 @@ impl ChartWorkspace {
     /// first, and goes on the chart when they are given. What a person adds is among the
     /// indicator picker's recents; `insert_script`, which the MCP tools use, records nothing.
     pub fn add_script(&mut self, chart_id: u64, script: NewScript) -> AddOutcome {
+        self.add_script_inner(chart_id, script, true)
+    }
+
+    /// Adds a copy for another chart without taking the focus from the chart the copy came
+    /// from. A script that asks for its inputs still waits for them, in its chart's turn.
+    pub(in crate::workspace) fn add_script_beside(
+        &mut self,
+        chart_id: u64,
+        script: NewScript,
+    ) -> AddOutcome {
+        self.add_script_inner(chart_id, script, false)
+    }
+
+    fn add_script_inner(&mut self, chart_id: u64, script: NewScript, focus: bool) -> AddOutcome {
         let used = script.script_id.as_deref().map(EntryKey::of_script_id);
-        let outcome = self.place_script(chart_id, script);
+        let outcome = self.place_script(chart_id, script, focus);
         if outcome != AddOutcome::Refused
             && let Some(used) = used
         {
@@ -187,7 +215,7 @@ impl ChartWorkspace {
         outcome
     }
 
-    fn place_script(&mut self, chart_id: u64, script: NewScript) -> AddOutcome {
+    fn place_script(&mut self, chart_id: u64, script: NewScript, focus: bool) -> AddOutcome {
         let Some(chart) = self
             .charts
             .iter_mut()
@@ -209,17 +237,22 @@ impl ChartWorkspace {
         let id = chart.chart.reserve_instance_id();
         let mut instance = PineInstance::new(id, script.script_id, &script.name, &script.source);
         instance.set_input_values(&script.inputs);
+        instance.style_overrides = script.style_overrides;
+        instance.visual_order = script.visual_order;
         instance.visible = script.visible;
         let market = InstrumentId::new(chart.source, &chart.symbol);
-        self.begin_setup(Session {
-            chart_id,
-            market,
-            name: declaration.title.clone().unwrap_or(script.name),
-            target: Target::Add(Box::new(instance)),
-            declaration,
-            setup,
-            prompt_hidden: false,
-        });
+        self.begin_setup(
+            Session {
+                chart_id,
+                market,
+                name: declaration.title.clone().unwrap_or(script.name),
+                target: Target::Add(Box::new(instance)),
+                declaration,
+                setup,
+                prompt_hidden: false,
+            },
+            focus,
+        );
         AddOutcome::AwaitingInputs(id)
     }
 
@@ -269,11 +302,13 @@ impl ChartWorkspace {
         if let Some(chart) = self.charts.iter_mut().find(|chart| chart.id == chart_id) {
             chart.chart.unfold_pane(instance_id);
         }
-        self.begin_setup(session);
+        self.begin_setup(session, true);
     }
 
     /// Whatever covers or holds the chart gives way, since the next thing wanted is a click on it.
-    fn begin_setup(&mut self, session: Session) {
+    /// A copy added beside another chart queues its session without taking the focus from the
+    /// chart it came from.
+    fn begin_setup(&mut self, session: Session, focus: bool) {
         let chart_id = session.chart_id;
         // A reset is asked at once, being what the user just chose: a script waiting to be added
         // waits behind it. An added script waits its turn.
@@ -286,7 +321,9 @@ impl ChartWorkspace {
         self.overlay_popover = None;
         self.indicator_picker.close();
         self.put_down_tool();
-        self.focus_chart(chart_id);
+        if focus {
+            self.focus_chart(chart_id);
+        }
         if let Some(chart) = self.charts.iter_mut().find(|chart| chart.id == chart_id) {
             chart.chart.restore_panes();
         }

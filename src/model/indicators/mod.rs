@@ -222,6 +222,20 @@ impl BuiltIn {
         }
     }
 
+    /// Copies what configures this indicator from `from` onto `to`, leaving whether either chart
+    /// applies or hides it alone. Bollinger and Trend Flips have no setting of their own.
+    pub fn copy_settings(self, from: &IndicatorConfig, to: &mut IndicatorConfig) {
+        match self {
+            Self::Volume => {
+                to.volume_up = from.volume_up;
+                to.volume_down = from.volume_down;
+                to.volume_by_previous_close = from.volume_by_previous_close;
+            }
+            Self::Ema => to.ema_period = from.ema_period,
+            Self::Bollinger | Self::TrendFlips => {}
+        }
+    }
+
     fn set_hidden(self, config: &mut IndicatorConfig, hidden: bool) {
         match self {
             Self::Volume => config.hide_volume = hidden,
