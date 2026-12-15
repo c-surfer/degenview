@@ -1,0 +1,15 @@
+[
+  {
+    "kind": "new",
+    "rank": 4,
+    "text": {
+      "en": "An indicator can be added to every chart in the window from its menu.",
+      "de": "Ein Indikator lässt sich über sein Menü zu allen Charts im Fenster hinzufügen.",
+      "es": "Un indicador se puede añadir a todos los gráficos de la ventana desde su menú.",
+      "hi": "किसी इंडिकेटर को उसके मेन्यू से विंडो के सभी चार्ट में जोड़ा जा सकता है।",
+      "pl": "Wskaźnik można dodać do wszystkich wykresów w oknie z jego menu.",
+      "ru": "Индикатор можно добавить на все графики в окне из его меню.",
+      "zh": "可以从指标菜单将此指标添加到窗口中的所有图表。"
+    }
+  }
+]

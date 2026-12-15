@@ -1141,6 +1141,10 @@ msgstr ""
 msgid "Add the secret value that {token} stands for."
 msgstr ""
 
+#: src/model/chart/context/mod.rs
+msgid "Add this indicator to all charts in the window"
+msgstr ""
+
 #: src/service/provider_message.rs
 msgid "Add this provider's API key in Settings to see its quotes"
 msgstr ""

@@ -316,6 +316,8 @@ pub enum Command {
     OpenStatusSettings,
     ToggleIndicator(IndicatorKey),
     RemoveIndicator(IndicatorKey),
+    /// Add this chart's indicator to every other chart of the tab that takes indicators.
+    AddIndicatorToAllCharts(IndicatorKey),
     IndicatorSettings(IndicatorKey),
     /// Open the saved script an instance came from in the editor.
     IndicatorSource(u64),
@@ -737,6 +739,10 @@ fn indicator(key: IndicatorKey, facts: &Facts) -> Vec<Entry> {
     grouped(vec![
         look,
         script,
+        vec![Item::new(
+            Command::AddIndicatorToAllCharts(key),
+            tr!("Add this indicator to all charts in the window"),
+        )],
         vec![shown, remove],
         vec![Item::new(Command::ToggleObjectTree, tr!("Object tree"))],
         last,

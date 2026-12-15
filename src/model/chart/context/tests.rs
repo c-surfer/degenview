@@ -840,7 +840,14 @@ fn a_legend_rows_menu_offers_what_its_indicator_can_do() {
     };
     assert_eq!(
         labels(IndicatorKey::BuiltIn(BuiltIn::Ema), ema.clone()),
-        ["EMA period", "Hide", "Remove", "Object tree", "Settings…"]
+        [
+            "EMA period",
+            "Add this indicator to all charts in the window",
+            "Hide",
+            "Remove",
+            "Object tree",
+            "Settings…"
+        ]
     );
     let script = IndicatorFacts {
         visible: false,
@@ -858,6 +865,7 @@ fn a_legend_rows_menu_offers_what_its_indicator_can_do() {
             "Reset points…",
             "Create Alert",
             "Pine logs",
+            "Add this indicator to all charts in the window",
             "Show",
             "Remove",
             "Object tree",

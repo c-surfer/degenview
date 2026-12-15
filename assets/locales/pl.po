@@ -1186,6 +1186,10 @@ msgstr "Dodaj wskaźnik do wykresu."
 msgid "Add the secret value that {token} stands for."
 msgstr "Dodaj tajną wartość, którą {token} reprezentuje."
 
+#: src/model/chart/context/mod.rs
+msgid "Add this indicator to all charts in the window"
+msgstr "Dodaj ten wskaźnik do wszystkich wykresów w oknie"
+
 #: src/service/provider_message.rs
 msgid "Add this provider's API key in Settings to see its quotes"
 msgstr "Dodaj klucz API tego dostawcy w Ustawieniach, aby zobaczyć jego ceny."

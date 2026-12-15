@@ -11,6 +11,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: src/model/chart/context/mod.rs
+msgid "Add this indicator to all charts in the window"
+msgstr "将此指标添加到窗口中的所有图表"
+
 #: src/service/provider_message.rs
 msgid "Add your Tiingo API key in Settings to see Tiingo quotes"
 msgstr "在设置中添加 Tiingo API 密钥，即可查看 Tiingo 报价"

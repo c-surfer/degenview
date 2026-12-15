@@ -1008,6 +1008,10 @@ msgstr "इंडिकेटर को चार्ट पर जोड़े�
 msgid "Add the secret value that {token} stands for."
 msgstr "वह सीक्रेट मान जोड़ें जिसकी जगह {token} लिखा है।"
 
+#: src/model/chart/context/mod.rs
+msgid "Add this indicator to all charts in the window"
+msgstr "इस इंडिकेटर को विंडो के सभी चार्ट में जोड़ें"
+
 #: src/service/provider_message.rs
 msgid "Add this provider's API key in Settings to see its quotes"
 msgstr "इस प्रदाता के भाव देखने के लिए सेटिंग में उसकी API कुंजी जोड़ें"

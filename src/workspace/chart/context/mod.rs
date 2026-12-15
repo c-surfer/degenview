@@ -655,6 +655,9 @@ impl ChartWorkspace {
                 };
                 self.apply_indicator_action(chart_id, &action);
             }
+            Command::AddIndicatorToAllCharts(key) => {
+                self.apply_indicator_action(chart_id, &Action::AddToAllCharts(key));
+            }
             Command::IndicatorSettings(IndicatorKey::Script(instance)) => {
                 // The popover stands beside the menu row that asked for it.
                 let at = ctx.pointer_latest_pos().unwrap_or_default();

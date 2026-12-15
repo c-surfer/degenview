@@ -835,6 +835,36 @@ fn facts_follow_the_clicked_chart_in_a_multi_chart_workspace() {
 }
 
 #[test]
+fn the_legend_menu_adds_an_indicator_to_every_other_chart() {
+    use crate::ui::chart::indicator_action::Action;
+    let mut rig = Rig::new();
+    let source = rig.chart("BTCUSDT", 100.0);
+    let second = rig.chart("ETHUSDT", 50.0);
+    let third = rig.chart("SOLUSDT", 25.0);
+    let key = IndicatorKey::BuiltIn(BuiltIn::Bollinger);
+    rig.workspace
+        .apply_indicator_action(source, &Action::Add(BuiltIn::Bollinger));
+    let mut context = rig.open(source, 100.0);
+    context.target = Target::Indicator { key };
+    assert!(menu_items(&rig, &context).contains(&(
+        "Add this indicator to all charts in the window".to_owned(),
+        true
+    )));
+
+    rig.run(context, Command::AddIndicatorToAllCharts(key));
+    let applied = |rig: &Rig, id: u64| {
+        rig.workspace
+            .charts
+            .iter()
+            .find(|chart| chart.id == id)
+            .unwrap()
+            .indicators
+    };
+    assert!(BuiltIn::Bollinger.applied(&applied(&rig, second)));
+    assert!(BuiltIn::Bollinger.applied(&applied(&rig, third)));
+}
+
+#[test]
 fn alert_lines_are_this_charts_alerts_only() {
     use crate::model::alert::{AlertAsset, AlertCondition};
     let mut rig = Rig::new();

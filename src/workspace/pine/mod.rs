@@ -366,6 +366,7 @@ impl ChartWorkspace {
             Action::AddBundled(indicator) => {
                 self.add_script(chart_id, bundled_script(indicator)) != AddOutcome::Refused
             }
+            Action::AddToAllCharts(key) => self.add_indicator_to_all_charts(chart_id, *key),
             Action::RemoveScript(id) => {
                 self.cancel_pending_script(chart_id, *id)
                     || self
@@ -409,6 +410,81 @@ impl ChartWorkspace {
             }
             Action::OverlayToPane(id) => self.move_overlay_to_pane(chart_id, *id),
         }
+    }
+
+    /// Adds the indicator `key` names, as the chart it sits on holds it, to every other visible
+    /// chart of this tab that takes indicators. A chart that already has it is left alone. Each
+    /// chart is a step of its own, as adding one there is; the source chart is not touched.
+    fn add_indicator_to_all_charts(&mut self, chart_id: u64, key: IndicatorKey) -> bool {
+        match key {
+            IndicatorKey::BuiltIn(kind) => self.add_built_in_to_all_charts(chart_id, kind),
+            IndicatorKey::Script(instance) => {
+                let script = self
+                    .charts
+                    .iter()
+                    .find(|chart| chart.id == chart_id)
+                    .and_then(|chart| {
+                        chart
+                            .chart
+                            .pine_instances()
+                            .iter()
+                            .find(|candidate| candidate.id == instance)
+                    })
+                    .map(shared_script);
+                script.is_some_and(|script| self.add_script_to_all_charts(chart_id, script))
+            }
+        }
+    }
+
+    /// The visible charts of the tab, other than `chart_id`, that take indicators: hidden charts
+    /// and portfolio cards are not drawn, so they are left as they are.
+    fn indicator_targets(&self, chart_id: u64) -> Vec<u64> {
+        self.charts
+            .iter()
+            .filter(|chart| chart.id != chart_id && !chart.hidden && chart.takes_indicators())
+            .map(|chart| chart.id)
+            .collect()
+    }
+
+    fn add_built_in_to_all_charts(&mut self, chart_id: u64, kind: BuiltIn) -> bool {
+        let mut added = false;
+        for target in self.indicator_targets(chart_id) {
+            let already = self
+                .charts
+                .iter()
+                .any(|chart| chart.id == target && kind.applied(&chart.indicators));
+            if already {
+                continue;
+            }
+            if self.edit_built_ins(target, |config| kind.set_applied(config, true)) {
+                added = true;
+            }
+        }
+        if added {
+            self.used_indicator(&EntryKey::Native(kind));
+        }
+        added
+    }
+
+    fn add_script_to_all_charts(&mut self, chart_id: u64, script: NewScript) -> bool {
+        let mut added = false;
+        for target in self.indicator_targets(chart_id) {
+            let already = self.charts.iter().any(|chart| {
+                chart.id == target
+                    && chart
+                        .chart
+                        .pine_instances()
+                        .iter()
+                        .any(|instance| same_script(instance, &script))
+            });
+            if already {
+                continue;
+            }
+            if self.add_script(target, script.clone()) != AddOutcome::Refused {
+                added = true;
+            }
+        }
+        added
     }
 
     /// Asks for the editor on the saved script an instance came from.
@@ -658,6 +734,31 @@ fn bundled_script(indicator: &BundledIndicator) -> NewScript {
         indicator.name.text(),
         &indicator.effective_source(),
     )
+}
+
+/// The script an applied instance stands for when it is added to another chart: a bundled
+/// indicator as the app ships it now, else the saved script's identity, name and source as this
+/// chart holds them. Its inputs are the defaults, as a normal add gives them.
+fn shared_script(instance: &crate::model::pine::instance::PineInstance) -> NewScript {
+    let bundled = instance
+        .script_id
+        .as_deref()
+        .and_then(|id| id.strip_prefix(bundled::SCRIPT_ID_PREFIX))
+        .and_then(bundled::find);
+    match bundled {
+        Some(indicator) => bundled_script(indicator),
+        None => NewScript::new(instance.script_id.clone(), &instance.name, &instance.source),
+    }
+}
+
+/// Whether a chart already has the script `script` names. Scripts are told apart by their saved
+/// or bundled id; one put on a chart without an id is told apart by its name and source.
+fn same_script(instance: &crate::model::pine::instance::PineInstance, script: &NewScript) -> bool {
+    match (&instance.script_id, &script.script_id) {
+        (Some(on), Some(wanted)) => on == wanted,
+        (None, None) => instance.name == script.name && instance.source.as_ref() == script.source,
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -1304,6 +1405,207 @@ mod tests {
                 .iter()
                 .any(|c| c.id == line && c.indicators.show_bollinger)
         );
+    }
+
+    #[test]
+    fn adding_an_indicator_to_all_charts_skips_hidden_charts_and_non_market_cards() {
+        use crate::model::portfolio::card::{CardKind, PortfolioCard};
+        use crate::ui::chart::indicator_action::Action;
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(10);
+        let add = |workspace: &mut ChartWorkspace, symbol: &str| {
+            workspace
+                .add_chart_for(&InstrumentId::new(DataSource::Binance, symbol), &ctx)
+                .chart_id
+        };
+        let source = add(&mut workspace, "BTCUSDT");
+        let second = add(&mut workspace, "ETHUSDT");
+        let third = add(&mut workspace, "SOLUSDT");
+        let hidden = add(&mut workspace, "BNBUSDT");
+        let card = workspace
+            .add_card(PortfolioCard::new(CardKind::Value, None))
+            .chart_id;
+        workspace.hide_chart(hidden);
+        let indicators = |workspace: &ChartWorkspace, id: u64| {
+            workspace
+                .charts
+                .iter()
+                .find(|chart| chart.id == id)
+                .unwrap()
+                .indicators
+        };
+
+        assert!(workspace.apply_indicator_action(source, &Action::Add(BuiltIn::Bollinger)));
+        let source_before = indicators(&workspace, source);
+        assert!(workspace.apply_indicator_action(
+            source,
+            &Action::AddToAllCharts(IndicatorKey::BuiltIn(BuiltIn::Bollinger)),
+        ));
+        assert!(BuiltIn::Bollinger.applied(&indicators(&workspace, second)));
+        assert!(BuiltIn::Bollinger.applied(&indicators(&workspace, third)));
+        assert!(!BuiltIn::Bollinger.applied(&indicators(&workspace, hidden)));
+        assert!(!BuiltIn::Bollinger.applied(&indicators(&workspace, card)));
+        assert_eq!(indicators(&workspace, source), source_before);
+        // Every target already has it: nothing left to do.
+        assert!(!workspace.apply_indicator_action(
+            source,
+            &Action::AddToAllCharts(IndicatorKey::BuiltIn(BuiltIn::Bollinger)),
+        ));
+
+        // Each target's add is an undo step of its own, as adding it there would be.
+        workspace.undo(&ctx);
+        assert!(!BuiltIn::Bollinger.applied(&indicators(&workspace, third)));
+        workspace.undo(&ctx);
+        assert!(!BuiltIn::Bollinger.applied(&indicators(&workspace, second)));
+        assert!(BuiltIn::Bollinger.applied(&indicators(&workspace, source)));
+    }
+
+    #[test]
+    fn adding_an_indicator_to_all_charts_leaves_a_chart_that_already_has_it_alone() {
+        use crate::ui::chart::indicator_action::Action;
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(11);
+        let btc = InstrumentId::new(DataSource::Binance, "BTCUSDT");
+        let source = workspace.add_chart_for(&btc, &ctx).chart_id;
+        let second = workspace
+            .add_chart_for(&InstrumentId::new(DataSource::Binance, "ETHUSDT"), &ctx)
+            .chart_id;
+        let third = workspace
+            .add_chart_for(&InstrumentId::new(DataSource::Binance, "SOLUSDT"), &ctx)
+            .chart_id;
+        for chart in [source, second] {
+            workspace.apply_indicator_action(chart, &Action::Add(BuiltIn::Ema));
+        }
+        workspace.apply_indicator_action(source, &Action::EmaPeriod(50));
+        workspace.apply_indicator_action(second, &Action::EmaPeriod(100));
+        let second_before = workspace
+            .charts
+            .iter()
+            .find(|chart| chart.id == second)
+            .unwrap()
+            .indicators;
+        let steps = workspace.history.steps();
+
+        assert!(workspace.apply_indicator_action(
+            source,
+            &Action::AddToAllCharts(IndicatorKey::BuiltIn(BuiltIn::Ema)),
+        ));
+        let chart = |workspace: &ChartWorkspace, id: u64| {
+            workspace
+                .charts
+                .iter()
+                .find(|chart| chart.id == id)
+                .unwrap()
+                .indicators
+        };
+        assert_eq!(chart(&workspace, second), second_before, "not reset");
+        assert_eq!(chart(&workspace, source).ema_period, 50, "source unchanged");
+        assert_eq!(
+            chart(&workspace, third).ema_period,
+            IndicatorConfig::default().ema_period,
+            "a normal add's default"
+        );
+        assert!(BuiltIn::Ema.applied(&chart(&workspace, third)));
+        assert_eq!(workspace.history.steps(), steps + 1, "only the third chart");
+    }
+
+    #[test]
+    fn a_saved_script_is_added_to_every_capable_chart_once() {
+        use crate::model::portfolio::card::{CardKind, PortfolioCard};
+        use crate::ui::chart::indicator_action::Action;
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(12);
+        let add = |workspace: &mut ChartWorkspace, symbol: &str| {
+            workspace
+                .add_chart_for(&InstrumentId::new(DataSource::Binance, symbol), &ctx)
+                .chart_id
+        };
+        let source = add(&mut workspace, "BTCUSDT");
+        let second = add(&mut workspace, "ETHUSDT");
+        let third = add(&mut workspace, "SOLUSDT");
+        let hidden = add(&mut workspace, "BNBUSDT");
+        let card = workspace
+            .add_card(PortfolioCard::new(CardKind::Value, None))
+            .chart_id;
+        workspace.hide_chart(hidden);
+        let source_code = "//@version=6\nindicator(\"Mine\")\nplot(close)";
+        let script = || NewScript::new(Some("mine".into()), "Mine", source_code);
+        let instance = workspace.insert_script(source, script()).unwrap();
+        workspace.insert_script(second, script()).unwrap();
+        let scripts = |workspace: &ChartWorkspace, id: u64| -> Vec<Option<String>> {
+            workspace
+                .charts
+                .iter()
+                .find(|chart| chart.id == id)
+                .unwrap()
+                .chart
+                .pine_instances()
+                .iter()
+                .map(|instance| instance.script_id.clone())
+                .collect()
+        };
+
+        assert!(workspace.apply_indicator_action(
+            source,
+            &Action::AddToAllCharts(IndicatorKey::Script(instance)),
+        ));
+        assert_eq!(scripts(&workspace, source), [Some("mine".to_owned())]);
+        assert_eq!(scripts(&workspace, second), [Some("mine".to_owned())]);
+        assert_eq!(scripts(&workspace, third), [Some("mine".to_owned())]);
+        assert!(scripts(&workspace, hidden).is_empty());
+        assert!(scripts(&workspace, card).is_empty());
+        // Running it again adds nothing.
+        assert!(!workspace.apply_indicator_action(
+            source,
+            &Action::AddToAllCharts(IndicatorKey::Script(instance)),
+        ));
+    }
+
+    #[test]
+    fn a_bundled_indicator_is_added_to_every_capable_chart_once() {
+        use crate::ui::chart::indicator_action::Action;
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(13);
+        let add = |workspace: &mut ChartWorkspace, symbol: &str| {
+            workspace
+                .add_chart_for(&InstrumentId::new(DataSource::Binance, symbol), &ctx)
+                .chart_id
+        };
+        let source = add(&mut workspace, "BTCUSDT");
+        let second = add(&mut workspace, "ETHUSDT");
+        let third = add(&mut workspace, "SOLUSDT");
+        let rsi = bundled::find("rsi").unwrap();
+        assert!(workspace.apply_indicator_action(source, &Action::AddBundled(rsi)));
+        assert!(workspace.apply_indicator_action(second, &Action::AddBundled(rsi)));
+        let source_instance = workspace
+            .charts
+            .iter()
+            .find(|chart| chart.id == source)
+            .unwrap()
+            .chart
+            .pine_instances()[0]
+            .id;
+        let scripts = |workspace: &ChartWorkspace, id: u64| -> Vec<Option<String>> {
+            workspace
+                .charts
+                .iter()
+                .find(|chart| chart.id == id)
+                .unwrap()
+                .chart
+                .pine_instances()
+                .iter()
+                .map(|instance| instance.script_id.clone())
+                .collect()
+        };
+
+        assert!(workspace.apply_indicator_action(
+            source,
+            &Action::AddToAllCharts(IndicatorKey::Script(source_instance)),
+        ));
+        let bundled = [Some("builtin:rsi".to_owned())];
+        assert_eq!(scripts(&workspace, source), bundled);
+        assert_eq!(scripts(&workspace, second), bundled);
+        assert_eq!(scripts(&workspace, third), bundled);
     }
 
     #[test]
