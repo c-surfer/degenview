@@ -15,7 +15,7 @@ permissions:
 
 env:
   RUST_TOOLCHAIN: "1.100.0"
-  TAG: "v0.6.0-rc.51+ru"
+  TAG: "v0.6.0-rc.53+ru"
 
 jobs:
   guard:
@@ -266,7 +266,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/flatpak.yml
     with:
-      bundle-prefix: DegenView-v0.6.0-rc.51+ru-linux
+      bundle-prefix: DegenView-v0.6.0-rc.53+ru-linux
       branch: beta
       arm64: false
 
@@ -314,27 +314,33 @@ jobs:
         run: |
           cat << 'EOF' > release-notes.md
           ## Что нового и исправлено / Custom Improvements
-          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.51`.
-          * **Свои данные в графике**: добавьте в Настройки ▸ Источники данных файл CSV, JSON или Parquet, веб-API, живой поток, запрос SQLite или PostgreSQL или данные из своих программ — и используйте их как любой символ.
-          * **Рисунки как в TradingView**: выбор и перемещение ближе к линиям и по нажатию; Ctrl/⌘-щелчок выбирает несколько фигур, Ctrl/⌘-перетаскивание двигает копию; у длинной и короткой позиции маркеры цели, стопа и входа слева, а маркер ширины — справа.
-          * **Новый макет**: актив, открытый в новой вкладке, загружается в последний использованный макет, а в меню макетов появился пункт «Новый макет» для чистого старта.
-          * **«Символ на панели»**: другой символ на отдельной панели под графиком — добавьте индикатор «Символ на панели» или перенесите туда сравниваемый рынок из его меню.
-          * **Списки наблюдения**: можно показывать только тикеры вместо названий компаний (пункт «Отображение символов»), а иконки сессий у символа показывают, торгуется ли рынок.
-          * **Windows**: импорт и экспорт файлов открывают системные диалоги выбора файла.
-          * **Исправления**: сразу после закрытия цена акции Alpaca больше не показывает сделку после закрытия как цену закрытия.
+          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.53`.
+          * **Независимые оповещения Pine**: выберите условие в скрипте и управляйте оповещением в окне оповещений — оно продолжает работать, даже если закрыть график или удалить индикатор.
+          * **Звуки оповещений**: перезвон, колокол или тик — один, два, три или пять раз, со своей очередью воспроизведения.
+          * **Индикаторы и линии скриптов позади свечей**: наведите указатель, чтобы вывести их на передний план, или щёлкните, чтобы оставить там.
+          * **Вьетнамские акции и индексы VN**: котировки через Vietcap (VCI) с поиском по тикеру или названию компании.
+          * **OKX spot**: экспериментальный брокер — подключение в Настройки ▸ Брокеры.
+          * **Alpaca**: выбранная в списке наблюдения акция обновляется потиково, в списке и на внутридневном графике.
+          * **Загрузка графика**: медленно загружающийся график показывает, что идёт загрузка, вместо пустого экрана.
+          * **Yahoo Finance**: графики 1h, 2h и 4h акций, фьючерсов и валютных пар теперь уходят примерно на два года назад.
+          * **Подписи цен рисунков**: больше не закрывают текущую цену на шкале — подписи отступают и от неё, и друг от друга.
+          * **Binance и Bybit в списках наблюдения**: котировки спот и бессрочных рынков приходят из живого потока, как на графике.
+          * **Цена в списке наблюдения**: строка показывает цену открытого графика того же рынка.
+          * **Меню таймфреймов**: снова 4 кнопки в ряду (секции складываются в два ряда), компактнее по ширине и с короткими подсказками.
+          * **Скрытая карточка графика**: больше не публикует данные и не мешает независимым оповещениям.
 
           ### Downloads
 
           | Platform | Arch | Link |
           | --- | --- | --- |
-          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.51+ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-macos-arm64.dmg) |
-          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.51+ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-macos-x64.dmg) |
-          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.51+ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-macos-arm64.zip) |
-          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.51+ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-macos-x64.zip) |
-          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.51+ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-windows-x64-setup.exe) |
-          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.51+ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-windows-x64.zip) |
-          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.51+ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-linux-x64.tar.gz) |
-          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.51+ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.51+ru/DegenView-v0.6.0-rc.51+ru-linux-x64.flatpak) |
+          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.53+ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-macos-arm64.dmg) |
+          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.53+ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-macos-x64.dmg) |
+          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.53+ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-macos-arm64.zip) |
+          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.53+ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-macos-x64.zip) |
+          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.53+ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-windows-x64-setup.exe) |
+          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.53+ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-windows-x64.zip) |
+          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.53+ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-linux-x64.tar.gz) |
+          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.53+ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-linux-x64.flatpak) |
           EOF
 
           # A release candidate is a prerelease to GitHub, so it is not handed to stable users and

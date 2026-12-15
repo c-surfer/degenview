@@ -32,6 +32,32 @@
         },
         {
           "kind": "new",
+          "rank": 7,
+          "text": {
+            "en": "MOEX shares stream in real time through a BCS Trade API token, and FORTS futures can be charted too; without a token shares stay on the fifteen-minute MOEX feed.",
+            "de": "MOEX-Aktien laufen mit einem BCS-Trade-API-Token in Echtzeit, und FORTS-Futures lassen sich ebenfalls im Chart anzeigen; ohne Token bleiben Aktien beim 15 Minuten verzögerten MOEX-Feed.",
+            "es": "Las acciones de MOEX llegan en tiempo real con un token de BCS Trade API, y los futuros FORTS también se pueden ver en gráficos; sin token, las acciones siguen en la fuente de MOEX con 15 minutos de retraso.",
+            "ru": "Акции Мосбиржи идут в реальном времени через токен BCS Trade API, а фьючерсы FORTS можно строить на графиках; без токена акции остаются на ленте MOEX с задержкой 15 минут.",
+            "zh": "MOEX 股票通过 BCS Trade API 令牌实时传输，FORTS 期货也可绘制图表；没有令牌时，股票仍使用延迟 15 分钟的 MOEX 数据源。",
+            "hi": "BCS Trade API टोकन के साथ MOEX के शेयर रीयल टाइम में आते हैं, और FORTS फ़्यूचर्स के चार्ट भी बनाए जा सकते हैं; टोकन के बिना शेयर MOEX की 15 मिनट देर से आने वाली फ़ीड पर ही रहते हैं।",
+            "pl": "Akcje MOEX są przesyłane w czasie rzeczywistym dzięki tokenowi BCS Trade API, a kontrakty terminowe FORTS można też wyświetlać na wykresach; bez tokenu akcje pozostają na 15-minutowym kanale MOEX."
+          }
+        },
+        {
+          "kind": "fixed",
+          "rank": 7,
+          "text": {
+            "en": "Watchlist prices for Binance and Bybit markets, spot and perpetuals alike, now arrive from the live feed, as fast as the chart, instead of once every five seconds.",
+            "de": "Watchlist-Kurse für Binance- und Bybit-Märkte, Spot wie Perpetual, kommen jetzt live und damit so schnell wie im Chart statt nur alle fünf Sekunden.",
+            "es": "Los precios de las listas de seguimiento de los mercados de Binance y Bybit, tanto al contado como perpetuos, ahora llegan en vivo, tan rápido como el gráfico, en lugar de cada cinco segundos.",
+            "ru": "Котировки рынков Binance и Bybit в списках отслеживания — и спотовых, и бессрочных — теперь приходят из живого потока, так же быстро, как на графике, а не раз в пять секунд.",
+            "zh": "币安和 Bybit 的现货与永续合约市场在自选列表中的价格现在来自实时行情，与图表一样快，而不再每五秒更新一次。",
+            "hi": "बाइनेंस और Bybit के स्पॉट तथा पर्पेचुअल बाज़ारों की वॉचलिस्ट कीमतें अब चार्ट की तरह सीधे लाइव फ़ीड से आती हैं, हर पाँच सेकंड में एक बार नहीं।",
+            "pl": "Ceny rynków Binance i Bybit na listach obserwowanych — zarówno spot, jak i perpetual — przychodzą teraz z bieżącego strumienia, tak szybko jak na wykresie, a nie raz na pięć sekund."
+          }
+        },
+        {
+          "kind": "new",
           "rank": 6,
           "text": {
             "en": "With Alpaca keys, the stock you select in a watchlist updates tick by tick, in the list and on its intraday chart.",
@@ -96,6 +122,45 @@
           }
         },
         {
+          "kind": "new",
+          "rank": 6,
+          "text": {
+            "en": "Moscow Exchange shares, funds and indices can be searched, charted and added to watchlists; share and fund prices arrive 15 minutes late, index levels are current.",
+            "de": "Aktien, Fonds und Indizes der Moskauer Börse lassen sich suchen, im Chart anzeigen und in Watchlists aufnehmen; Kurse von Aktien und Fonds kommen mit 15 Minuten Verzögerung, Indexstände sind aktuell.",
+            "es": "Las acciones, los fondos y los índices de la Bolsa de Moscú se pueden buscar, ver en gráficos y añadir a listas de seguimiento; los precios de acciones y fondos llegan con 15 minutos de retraso, los niveles de los índices son actuales.",
+            "ru": "Акции, фонды и индексы Московской биржи можно искать, открывать на графиках и добавлять в списки отслеживания; котировки акций и фондов приходят с задержкой 15 минут, значения индексов — текущие.",
+            "zh": "莫斯科交易所的股票、基金和指数可以搜索、绘制图表并加入自选列表；股票和基金价格延迟 15 分钟，指数点位为实时。",
+            "hi": "मॉस्को एक्सचेंज के शेयर, फंड और सूचकांक खोजे जा सकते हैं, चार्ट पर दिखाए जा सकते हैं और वॉचलिस्ट में जोड़े जा सकते हैं; शेयर और फंड की कीमतें 15 मिनट देर से आती हैं, सूचकांक के स्तर ताज़ा होते हैं।",
+            "pl": "Akcje, fundusze i indeksy Moskiewskiej Giełdy można wyszukiwać, wyświetlać na wykresach i dodawać do list obserwowanych; ceny akcji i funduszy przychodzą z 15-minutowym opóźnieniem, a poziomy indeksów są bieżące."
+          }
+        },
+        {
+          "kind": "new",
+          "rank": 5,
+          "text": {
+            "en": "Right-click the price scale for two new switches: Auto follows the bars on screen again instead of holding a hand-placed range, and Ignore indicator scale keeps indicator levels from squeezing the candles by fitting the price alone.",
+            "de": "Im Kontextmenü der Preisskala gibt es zwei neue Schalter: „Auto (passt Daten an den Bildschirm an)“ folgt wieder den Balken auf dem Bildschirm, statt einen manuell gesetzten Bereich zu halten, und „Indikatorskala ignorieren“ verhindert, dass Indikatorlinien die Kerzen stauchen, indem nur der Preis skaliert wird.",
+            "es": "El menú contextual de la escala de precios tiene dos interruptores nuevos: «Auto (ajusta los datos a la pantalla)» vuelve a seguir las barras en pantalla en lugar de mantener un rango puesto a mano, e «Ignorar la escala de los indicadores» evita que los niveles de los indicadores compriman las velas al ajustar solo el precio.",
+            "ru": "В контекстном меню ценовой шкалы два новых переключателя: «Авто (диапазон подстраивается под данные)» снова подстраивает диапазон под бары на экране вместо удержания ручного, а «Игнорировать шкалу индикаторов» не даёт уровням индикаторов сжимать свечи, подгоняя диапазон только по цене.",
+            "zh": "价格轴右键菜单新增两个开关：“自动（数据适应屏幕）”让价格区间重新跟随屏幕上的数据，而不是保持手动设定的区间；“忽略指标刻度”只按价格计算区间，避免指标水平压扁蜡烛。",
+            "hi": "मूल्य स्केल के कॉन्टेक्स्ट मेन्यू में दो नए स्विच हैं: “ऑटो (डेटा स्क्रीन में फ़िट होता है)” मैन्युअल रेंज रखने के बजाय फिर से स्क्रीन के बार के अनुसार रेंज बनाता है, और “संकेतक स्केल अनदेखा करें” सिर्फ़ कीमत के अनुसार स्केल करके संकेतक स्तरों को कैंडल दबाने से रोकता है।",
+            "pl": "Kliknij prawym przyciskiem myszy skalę cen, aby przełączyć dwie nowe opcje: Auto ponownie podąża za słupkami na ekranie zamiast trzymać ręcznie ustawiony zakres, a Ignoruj skalę wskaźników nie pozwala poziomom wskaźników ściskać świec przez dopasowanie samej ceny."
+          }
+        },
+        {
+          "kind": "fixed",
+          "rank": 5,
+          "text": {
+            "en": "A symbol's row in a watchlist now shows the price of its chart while that chart is open, so one market never shows two prices seconds apart.",
+            "de": "Die Zeile eines Symbols in der Watchlist zeigt jetzt den Preis seines offenen Charts, sodass derselbe Markt nie zwei Preise mit Sekundenabstand zeigt.",
+            "es": "La fila de un símbolo en la lista de seguimiento muestra ahora el precio de su gráfico mientras está abierto, así que un mismo mercado nunca enseña dos precios con segundos de diferencia.",
+            "ru": "Строка символа в списке наблюдения теперь показывает цену его открытого графика, поэтому один и тот же рынок не показывает две цены с разницей в секунды.",
+            "zh": "自选列表中的品种行在其图表打开时显示图表上的价格，同一市场不会再出现相差几秒的两个价格。",
+            "hi": "वॉचलिस्ट में किसी सिंबल की पंक्ति अब उसके खुले चार्ट वाली कीमत दिखाती है, ताकि एक ही बाज़ार कभी सेकंडों के अंतर वाली दो कीमतें न दिखाए।",
+            "pl": "Wiersz symbolu na liście obserwowanych pokazuje teraz cenę jego otwartego wykresu, więc jeden rynek nigdy nie wyświetla dwóch cen oddalonych o kilka sekund."
+          }
+        },
+        {
           "kind": "fixed",
           "rank": 4,
           "text": {
@@ -145,6 +210,19 @@
             "pl": "Wykresy 1h, 2h i 4h akcji, kontraktów futures i par walutowych z Yahoo Finance sięgają teraz około dwóch lat wstecz zamiast dwóch miesięcy. Wykresy akcji z handlem w godzinach rozszerzonych nadal sięgają dwóch miesięcy.",
             "ru": "Графики 1h, 2h и 4h акций, фьючерсов и валютных пар из Yahoo Finance теперь уходят примерно на два года назад вместо двух месяцев. Графики акций с расширенными часами торгов по-прежнему уходят на два месяца.",
             "zh": "Yahoo Finance 股票、期货和货币对的 1h、2h 和 4h 图表现在可回溯约两年，而不是两个月。包含盘前盘后时段的股票图表仍可回溯两个月。"
+          }
+        },
+        {
+          "kind": "fixed",
+          "rank": 4,
+          "text": {
+            "en": "A drawing's price label no longer hides the current price on the price scale: labels of drawings step aside from it, and from each other.",
+            "de": "Das Preis-Etikett einer Zeichnung verdeckt nicht mehr den aktuellen Kurs auf der Preisskala: Die Etiketten der Zeichnungen weichen ihm und einander aus.",
+            "es": "La etiqueta de precio de un dibujo ya no tapa el precio actual en la escala de precios: las etiquetas de los dibujos se apartan de ella y entre sí.",
+            "ru": "Подпись цены рисунка больше не закрывает текущую цену на ценовой шкале: подписи рисунков отступают и от неё, и друг от друга.",
+            "zh": "绘图的价格标签不再遮住价格轴上的当前价格：绘图标签会避开它，也会彼此错开。",
+            "hi": "किसी ड्रॉइंग का मूल्य लेबल अब मूल्य स्केल पर मौजूदा कीमत को नहीं ढकता: ड्रॉइंग के लेबल उससे और एक-दूसरे से हट जाते हैं।",
+            "pl": "Etykieta ceny rysunku nie zasłania już bieżącej ceny na skali cen: etykiety rysunków ustępują jej i sobie nawzajem."
           }
         },
         {
