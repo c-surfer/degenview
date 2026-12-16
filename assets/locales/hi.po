@@ -25197,10 +25197,6 @@ msgstr "एक UUID, डैश के साथ 36 अक्षर"
 msgid "The one you chose when you created the key"
 msgstr "वही जो आपने कुंजी बनाते समय चुना था"
 
-#: src/model/chart/context/mod.rs
-msgid "Add this indicator to all charts in the window"
-msgstr "Добавить этот индикатор на все графики в окне"
-
 #: src/service/provider_message.rs
 msgid ""
 "Add your BCS Trade API token in Settings to chart MOEX markets in real time."
@@ -25431,6 +25427,14 @@ msgstr ""
 #: src/model/pine/bundled/mod.rs
 msgid "[s]RSI"
 msgstr "[s]RSI"
+
+#: src/model/chart/context/mod.rs
+msgid "Add to these charts"
+msgstr "इन चार्ट में जोड़ें"
+
+#: src/model/chart/context/mod.rs
+msgid "Add to all charts"
+msgstr "सभी चार्ट में जोड़ें"
 
 #~ #: src/ui/workspace/toolbar.rs
 #~ msgid "Chart grid"

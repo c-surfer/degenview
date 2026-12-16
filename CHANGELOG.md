@@ -14,7 +14,7 @@ sections between your version and the one on offer before it updates.
 - Saudi Exchange (Tadawul) shares can be searched, charted and watched through Yahoo Finance, in riyals, on the exchange's own Sunday-to-Thursday week. Type 2222.SR or TADAWUL:2222.
 - Price alerts can watch for a crossing in either direction: one alert fires when the price passes its level going up and when it passes going down.
 - AI agents connected over MCP can now read CoinMarketCap's Crypto Fear & Greed Index: the current value, how it compares with yesterday, last week and last month, and up to a year of daily readings.
-- An indicator can be added to every chart in the window from its menu.
+- An indicator can be added to every chart in the current tab from its menu, or to every chart in every open tab, hidden cards included.
 - A button at the bottom right of the chart scrolls back to the most recent bar once you have scrolled away from it, as on TradingView; Alt+Shift+→ (⌥⇧→) does the same.
 
 ### Fixed

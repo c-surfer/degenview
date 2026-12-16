@@ -24886,10 +24886,6 @@ msgstr "UUID，36 个字符，带连字符"
 msgid "The one you chose when you created the key"
 msgstr "创建密钥时您设置的那个"
 
-#: src/model/chart/context/mod.rs
-msgid "Add this indicator to all charts in the window"
-msgstr "Добавить этот индикатор на все графики в окне"
-
 #: src/service/provider_message.rs
 msgid ""
 "Add your BCS Trade API token in Settings to chart MOEX markets in real time."
@@ -25120,6 +25116,14 @@ msgstr ""
 #: src/model/pine/bundled/mod.rs
 msgid "[s]RSI"
 msgstr "[s]RSI"
+
+#: src/model/chart/context/mod.rs
+msgid "Add to these charts"
+msgstr "添加到这些图表"
+
+#: src/model/chart/context/mod.rs
+msgid "Add to all charts"
+msgstr "添加到所有图表"
 
 #~ #: src/ui/workspace/toolbar.rs
 #~ msgid "Chart grid"

@@ -220,6 +220,9 @@ pub struct Facts {
     pub can_duplicate: bool,
     /// The indicator or pane script can be added to another visible chart of the tab that takes
     /// indicators and does not have it yet.
+    pub can_add_to_these_charts: bool,
+    /// The indicator or pane script can be added to every other chart that takes indicators:
+    /// every open chart tab, hidden cards included.
     pub can_add_to_all_charts: bool,
 }
 
@@ -259,6 +262,7 @@ impl Default for Facts {
             order: None,
             can_remove: false,
             can_duplicate: true,
+            can_add_to_these_charts: false,
             can_add_to_all_charts: false,
         }
     }
@@ -320,7 +324,9 @@ pub enum Command {
     OpenStatusSettings,
     ToggleIndicator(IndicatorKey),
     RemoveIndicator(IndicatorKey),
-    /// Add this chart's indicator to every other chart of the tab that takes indicators.
+    /// Add this chart's indicator to every other visible chart of the tab that takes indicators.
+    AddIndicatorToTheseCharts(IndicatorKey),
+    /// Add this chart's indicator to every other chart that takes indicators, in every tab.
     AddIndicatorToAllCharts(IndicatorKey),
     IndicatorSettings(IndicatorKey),
     /// Open the saved script an instance came from in the editor.
@@ -741,10 +747,16 @@ fn indicator(key: IndicatorKey, facts: &Facts) -> Vec<Entry> {
         last.push(Item::new(Command::IndicatorSettings(key), tr!("Settings…")));
     }
     let mut everywhere = Vec::new();
+    if facts.can_add_to_these_charts {
+        everywhere.push(Item::new(
+            Command::AddIndicatorToTheseCharts(key),
+            tr!("Add to these charts"),
+        ));
+    }
     if facts.can_add_to_all_charts {
         everywhere.push(Item::new(
             Command::AddIndicatorToAllCharts(key),
-            tr!("Add this indicator to all charts in the window"),
+            tr!("Add to all charts"),
         ));
     }
     grouped(vec![
@@ -1182,10 +1194,16 @@ fn pane(instance: u64, facts: &Facts) -> Vec<Entry> {
         script.insert(1, reset);
     }
     let mut everywhere = Vec::new();
+    if facts.can_add_to_these_charts {
+        everywhere.push(Item::new(
+            Command::AddIndicatorToTheseCharts(IndicatorKey::Script(instance)),
+            tr!("Add to these charts"),
+        ));
+    }
     if facts.can_add_to_all_charts {
         everywhere.push(Item::new(
             Command::AddIndicatorToAllCharts(IndicatorKey::Script(instance)),
-            tr!("Add this indicator to all charts in the window"),
+            tr!("Add to all charts"),
         ));
     }
     grouped(vec![

@@ -99,13 +99,13 @@
           "kind": "new",
           "rank": 4,
           "text": {
-            "en": "An indicator can be added to every chart in the window from its menu.",
-            "de": "Ein Indikator lässt sich über sein Menü zu allen Charts im Fenster hinzufügen.",
-            "es": "Un indicador se puede añadir a todos los gráficos de la ventana desde su menú.",
-            "hi": "किसी इंडिकेटर को उसके मेन्यू से विंडो के सभी चार्ट में जोड़ा जा सकता है।",
-            "pl": "Wskaźnik można dodać do wszystkich wykresów w oknie z jego menu.",
-            "ru": "Индикатор можно добавить на все графики в окне из его меню.",
-            "zh": "可以从指标菜单将此指标添加到窗口中的所有图表。"
+            "en": "An indicator can be added to every chart in the current tab from its menu, or to every chart in every open tab, hidden cards included.",
+            "de": "Ein Indikator lässt sich über sein Menü zu allen Charts der aktuellen Registerkarte oder zu allen Charts in allen geöffneten Registerkarten hinzufügen, ausgeblendete Karten eingeschlossen.",
+            "es": "Un indicador se puede añadir a todos los gráficos de la pestaña actual desde su menú, o a todos los gráficos de todas las pestañas abiertas, incluidas las ocultas.",
+            "hi": "किसी इंडिकेटर को उसके मेन्यू से वर्तमान टैब के सभी चार्ट में, या सभी खुले टैब के सभी चार्ट में जोड़ा जा सकता है, छिपे कार्ड सहित।",
+            "pl": "Wskaźnik można dodać z jego menu do wszystkich wykresów bieżącej karty lub do wszystkich wykresów we wszystkich otwartych kartach, łącznie z ukrytymi.",
+            "ru": "Индикатор можно добавить из его меню на все графики текущей вкладки или на все графики во всех открытых вкладках, включая скрытые.",
+            "zh": "可以从指标菜单将此指标添加到当前标签页的所有图表，或所有已打开标签页的所有图表（包括隐藏的卡片）。"
           }
         },
         {

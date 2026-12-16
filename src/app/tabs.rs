@@ -136,6 +136,13 @@ pub(super) fn show_tab(
                         appearance,
                         scope,
                     },
+                    WorkspaceAction::AddIndicatorToAllTabs {
+                        source_tab_id,
+                        indicator,
+                    } => AppAction::AddIndicatorToAllTabs {
+                        source_tab_id,
+                        indicator,
+                    },
                     WorkspaceAction::OpenAlpacaSettings => AppAction::OpenAlpacaSettings,
                     WorkspaceAction::OpenSecSettings => AppAction::OpenSecSettings,
                     WorkspaceAction::OpenOandaSettings => AppAction::OpenOandaSettings,

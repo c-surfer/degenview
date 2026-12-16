@@ -329,15 +329,18 @@ impl ChartWorkspace {
                         visible: instance.visible,
                         order: instance.visual_order,
                     });
-                facts.can_add_to_all_charts = self.can_add_indicator_to_all_charts(
+                facts.can_add_to_these_charts = self.can_add_indicator_to_these_charts(
                     context.chart_id,
                     IndicatorKey::Script(*instance),
                 );
+                facts.can_add_to_all_charts =
+                    self.can_share_indicator(context.chart_id, IndicatorKey::Script(*instance));
             }
             chart::context::Target::Indicator { key } => {
                 facts.indicator = self.indicator_facts(context.chart_id, *key);
-                facts.can_add_to_all_charts =
-                    self.can_add_indicator_to_all_charts(context.chart_id, *key);
+                facts.can_add_to_these_charts =
+                    self.can_add_indicator_to_these_charts(context.chart_id, *key);
+                facts.can_add_to_all_charts = self.can_share_indicator(context.chart_id, *key);
             }
             chart::context::Target::Alert { id } => {
                 facts.alert = self
@@ -661,8 +664,17 @@ impl ChartWorkspace {
                 };
                 self.apply_indicator_action(chart_id, &action);
             }
+            Command::AddIndicatorToTheseCharts(key) => {
+                self.apply_indicator_action(chart_id, &Action::AddToTheseCharts(key));
+            }
             Command::AddIndicatorToAllCharts(key) => {
-                self.apply_indicator_action(chart_id, &Action::AddToAllCharts(key));
+                if let Some(indicator) = self.shared_indicator(chart_id, key) {
+                    self.add_shared_indicator(&indicator, Some(chart_id));
+                    actions.push(WorkspaceAction::AddIndicatorToAllTabs {
+                        source_tab_id: self.id,
+                        indicator,
+                    });
+                }
             }
             Command::IndicatorSettings(IndicatorKey::Script(instance)) => {
                 // The popover stands beside the menu row that asked for it.

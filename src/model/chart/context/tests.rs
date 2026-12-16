@@ -547,7 +547,7 @@ fn a_script_pane_menu_acts_on_its_instance() {
 }
 
 #[test]
-fn a_script_pane_menu_offers_all_charts_only_when_one_can_take_it() {
+fn a_script_pane_menu_offers_each_chart_scope_when_it_can() {
     let mut pane = context(None);
     pane.target = Target::Pane { instance: 4 };
     let about = PaneFacts {
@@ -558,24 +558,66 @@ fn a_script_pane_menu_offers_all_charts_only_when_one_can_take_it() {
     };
     let facts = Facts {
         pane: Some(about.clone()),
+        can_add_to_these_charts: true,
         can_add_to_all_charts: true,
         ..Facts::default()
     };
     let entries = menu(&pane, &facts);
-    let item = find(
-        &entries,
-        &Command::AddIndicatorToAllCharts(IndicatorKey::Script(4)),
-    )
-    .expect("the pane menu offers all charts");
-    assert_eq!(item.label, "Add this indicator to all charts in the window");
+    assert_eq!(
+        find(
+            &entries,
+            &Command::AddIndicatorToTheseCharts(IndicatorKey::Script(4)),
+        )
+        .expect("the pane menu offers these charts")
+        .label,
+        "Add to these charts"
+    );
+    assert_eq!(
+        find(
+            &entries,
+            &Command::AddIndicatorToAllCharts(IndicatorKey::Script(4)),
+        )
+        .expect("the pane menu offers all charts")
+        .label,
+        "Add to all charts"
+    );
+
+    let only_all = Facts {
+        pane: Some(about.clone()),
+        can_add_to_all_charts: true,
+        ..Facts::default()
+    };
+    let entries = menu(&pane, &only_all);
+    assert!(
+        find(
+            &entries,
+            &Command::AddIndicatorToTheseCharts(IndicatorKey::Script(4))
+        )
+        .is_none()
+    );
+    assert!(
+        find(
+            &entries,
+            &Command::AddIndicatorToAllCharts(IndicatorKey::Script(4))
+        )
+        .is_some()
+    );
 
     let nowhere = Facts {
         pane: Some(about),
         ..Facts::default()
     };
+    let entries = menu(&pane, &nowhere);
     assert!(
         find(
-            &menu(&pane, &nowhere),
+            &entries,
+            &Command::AddIndicatorToTheseCharts(IndicatorKey::Script(4))
+        )
+        .is_none()
+    );
+    assert!(
+        find(
+            &entries,
             &Command::AddIndicatorToAllCharts(IndicatorKey::Script(4))
         )
         .is_none()
@@ -853,6 +895,7 @@ fn a_legend_rows_menu_offers_what_its_indicator_can_do() {
     let labels = |key, about: IndicatorFacts| {
         let facts = Facts {
             indicator: Some(about),
+            can_add_to_these_charts: true,
             can_add_to_all_charts: true,
             ..Facts::default()
         };
@@ -879,7 +922,8 @@ fn a_legend_rows_menu_offers_what_its_indicator_can_do() {
         labels(IndicatorKey::BuiltIn(BuiltIn::Ema), ema.clone()),
         [
             "EMA period",
-            "Add this indicator to all charts in the window",
+            "Add to these charts",
+            "Add to all charts",
             "Hide",
             "Remove",
             "Object tree",
@@ -902,7 +946,8 @@ fn a_legend_rows_menu_offers_what_its_indicator_can_do() {
             "Reset points…",
             "Create Alert",
             "Pine logs",
-            "Add this indicator to all charts in the window",
+            "Add to these charts",
+            "Add to all charts",
             "Show",
             "Remove",
             "Object tree",
@@ -928,8 +973,23 @@ fn a_legend_rows_menu_offers_what_its_indicator_can_do() {
     assert!(
         !rows
             .iter()
-            .any(|label| label == "Add this indicator to all charts in the window")
+            .any(|label| label == "Add to these charts" || label == "Add to all charts")
     );
+    // No visible target here, but other tabs (or hidden charts) may still take it.
+    let elsewhere = Facts {
+        indicator: Some(ema.clone()),
+        can_add_to_all_charts: true,
+        ..Facts::default()
+    };
+    let rows: Vec<String> = menu(&asked, &elsewhere)
+        .into_iter()
+        .filter_map(|entry| match entry {
+            Entry::Item(item) => Some(item.label),
+            Entry::Separator | Entry::Heading(_) => None,
+        })
+        .collect();
+    assert!(rows.iter().any(|label| label == "Add to all charts"));
+    assert!(!rows.iter().any(|label| label == "Add to these charts"));
     let waiting = IndicatorFacts {
         pending: true,
         ..ema

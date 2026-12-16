@@ -221,6 +221,20 @@ impl DegenViewApp {
                     }
                     self.tabs.repaint_windows(ctx);
                 }
+                AppAction::AddIndicatorToAllTabs {
+                    source_tab_id,
+                    indicator,
+                } => {
+                    for tab in self.tabs.slots() {
+                        if let Ok(mut content) = tab.content.lock()
+                            && content.id() != source_tab_id
+                            && let TabContent::Chart(workspace) = &mut *content
+                        {
+                            workspace.add_shared_indicator(&indicator, None);
+                        }
+                    }
+                    self.tabs.repaint_windows(ctx);
+                }
                 AppAction::AddPineScript {
                     script_id,
                     name,

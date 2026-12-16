@@ -15,8 +15,9 @@ pub enum Action {
     AddScript(Arc<LocalScript>),
     /// Apply an indicator bundled with the app to the chart, after the ones already there.
     AddBundled(&'static BundledIndicator),
-    /// Apply this chart's indicator to every other chart of the tab that takes indicators.
-    AddToAllCharts(IndicatorKey),
+    /// Apply this chart's indicator to every other visible chart of the tab that takes
+    /// indicators.
+    AddToTheseCharts(IndicatorKey),
     ToggleVisible(IndicatorKey),
     Remove(BuiltIn),
     /// Take a script off the chart (undoable; the saved script stays).

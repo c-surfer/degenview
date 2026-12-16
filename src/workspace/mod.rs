@@ -76,6 +76,7 @@ pub use chart::collection::{ChartSummary, ChartTypeError};
 pub use chart::snapshot::CaptureError;
 pub use pine::{
     IndicatorError, IndicatorOutcome, PineChartTarget, PineInstanceView, RemoveOutcome,
+    SharedIndicator,
 };
 // Named only by the MCP host's tests; it is the type of `PineInstanceView::run`.
 #[cfg(test)]
@@ -139,6 +140,12 @@ pub enum WorkspaceAction {
         source_tab_id: u64,
         appearance: Box<crate::model::ChartAppearance>,
         scope: crate::model::chart::template::ApplyScope,
+    },
+    /// Put one chart's indicator on every chart of every other open chart tab that takes
+    /// indicators (hidden cards included). The source tab's own charts were already handled.
+    AddIndicatorToAllTabs {
+        source_tab_id: u64,
+        indicator: SharedIndicator,
     },
     /// An import added Pine scripts to the library, which iCloud Sync should look at.
     ScriptsImported,

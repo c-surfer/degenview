@@ -133,6 +133,11 @@ enum AppAction {
         appearance: Box<crate::model::ChartAppearance>,
         scope: crate::model::chart::template::ApplyScope,
     },
+    /// Add one chart's indicator to every chart of every other open chart tab.
+    AddIndicatorToAllTabs {
+        source_tab_id: u64,
+        indicator: crate::workspace::SharedIndicator,
+    },
     /// Add a Pine script to the focused chart (the Pine Studio's "Add to Chart").
     AddPineScript {
         script_id: Option<String>,

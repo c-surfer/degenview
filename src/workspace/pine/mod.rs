@@ -27,6 +27,17 @@ use degenview_market_core::{InstrumentId, Timeframe};
 use eframe::egui;
 use std::collections::HashMap;
 
+/// The indicator `key` names, as the chart it sits on holds it, ready to be put on another chart.
+/// Built-ins carry the source chart's settings; scripts carry their inputs, style and visual order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SharedIndicator {
+    BuiltIn {
+        kind: BuiltIn,
+        settings: IndicatorConfig,
+    },
+    Script(NewScript),
+}
+
 /// What a script alert watches on `chart`: its market, over the hours it shows. An alert armed on
 /// extended hours does not run on the regular session, as one armed on 5m does not on 1h.
 pub(super) fn alert_key(chart: &Chart) -> String {
@@ -366,7 +377,7 @@ impl ChartWorkspace {
             Action::AddBundled(indicator) => {
                 self.add_script(chart_id, bundled_script(indicator)) != AddOutcome::Refused
             }
-            Action::AddToAllCharts(key) => self.add_indicator_to_all_charts(chart_id, *key),
+            Action::AddToTheseCharts(key) => self.add_indicator_to_these_charts(chart_id, *key),
             Action::RemoveScript(id) => {
                 self.cancel_pending_script(chart_id, *id)
                     || self
@@ -418,7 +429,7 @@ impl ChartWorkspace {
     /// again, keeping its own settings and place. A chart that already shows it is left alone.
     /// Each chart is a step of its own, as adding or showing one there is; the source chart is not
     /// touched.
-    fn add_indicator_to_all_charts(&mut self, chart_id: u64, key: IndicatorKey) -> bool {
+    fn add_indicator_to_these_charts(&mut self, chart_id: u64, key: IndicatorKey) -> bool {
         match key {
             IndicatorKey::BuiltIn(kind) => self.add_built_in_to_all_charts(chart_id, kind),
             IndicatorKey::Script(instance) => self
@@ -427,15 +438,75 @@ impl ChartWorkspace {
         }
     }
 
-    /// Whether the legend row's menu has anywhere to put the indicator: a visible chart of the
-    /// tab that takes indicators and does not already show it — it lacks it, or has it hidden
-    /// with its eye off.
-    pub(in crate::workspace) fn can_add_indicator_to_all_charts(
+    /// The indicator `key` names on `chart_id`, as another chart would get it: a built-in carries
+    /// the chart's settings; a script its inputs, style and visual order.
+    pub(crate) fn shared_indicator(
+        &self,
+        chart_id: u64,
+        key: IndicatorKey,
+    ) -> Option<SharedIndicator> {
+        let chart = self
+            .charts
+            .iter()
+            .find(|chart| chart.id == chart_id && chart.takes_indicators())?;
+        match key {
+            IndicatorKey::BuiltIn(kind) => {
+                kind.applied(&chart.indicators)
+                    .then_some(SharedIndicator::BuiltIn {
+                        kind,
+                        settings: chart.indicators,
+                    })
+            }
+            IndicatorKey::Script(instance) => chart
+                .chart
+                .pine_instances()
+                .iter()
+                .find(|candidate| candidate.id == instance)
+                .map(|instance| SharedIndicator::Script(shared_script(instance))),
+        }
+    }
+
+    /// Whether `chart_id` carries the indicator `key` names and it can therefore be shared with
+    /// every other chart (including hidden cards and every other open chart tab).
+    pub(in crate::workspace) fn can_share_indicator(
         &self,
         chart_id: u64,
         key: IndicatorKey,
     ) -> bool {
-        let targets = self.indicator_targets(chart_id);
+        self.shared_indicator(chart_id, key).is_some()
+    }
+
+    /// Adds an indicator shared from another chart (or this tab's own) to every other chart of
+    /// this workspace that takes indicators, hidden cards included. `exclude` is the source
+    /// chart, which is left as it is. Every target gets its own undo step.
+    pub(crate) fn add_shared_indicator(
+        &mut self,
+        indicator: &SharedIndicator,
+        exclude: Option<u64>,
+    ) -> bool {
+        let targets: Vec<u64> = self
+            .charts
+            .iter()
+            .filter(|chart| Some(chart.id) != exclude && chart.takes_indicators())
+            .map(|chart| chart.id)
+            .collect();
+        match indicator {
+            SharedIndicator::BuiltIn { kind, settings } => {
+                self.add_built_in_to_targets(*kind, settings, targets)
+            }
+            SharedIndicator::Script(script) => self.add_script_to_targets(script.clone(), targets),
+        }
+    }
+
+    /// Whether the legend row's menu has anywhere to put the indicator among this tab's visible
+    /// charts: a visible chart that takes indicators and does not already show it — it lacks it,
+    /// or has it hidden with its eye off.
+    pub(in crate::workspace) fn can_add_indicator_to_these_charts(
+        &self,
+        chart_id: u64,
+        key: IndicatorKey,
+    ) -> bool {
+        let targets = self.visible_indicator_targets(chart_id);
         match key {
             IndicatorKey::BuiltIn(kind) => targets
                 .into_iter()
@@ -467,8 +538,8 @@ impl ChartWorkspace {
     }
 
     /// The visible charts of the tab, other than `chart_id`, that take indicators: hidden charts
-    /// and portfolio cards are not drawn, so they are left as they are.
-    fn indicator_targets(&self, chart_id: u64) -> Vec<u64> {
+    /// and portfolio cards are not drawn, so the "these charts" action leaves them as they are.
+    fn visible_indicator_targets(&self, chart_id: u64) -> Vec<u64> {
         self.charts
             .iter()
             .filter(|chart| chart.id != chart_id && !chart.hidden && chart.takes_indicators())
@@ -538,15 +609,25 @@ impl ChartWorkspace {
         else {
             return false;
         };
+        let targets = self.visible_indicator_targets(chart_id);
+        self.add_built_in_to_targets(kind, &settings, targets)
+    }
+
+    fn add_built_in_to_targets(
+        &mut self,
+        kind: BuiltIn,
+        settings: &IndicatorConfig,
+        targets: Vec<u64>,
+    ) -> bool {
         let mut added = false;
-        for target in self.indicator_targets(chart_id) {
+        for target in targets {
             if self.chart_shows_built_in(target, kind) {
                 continue;
             }
             let hidden = self.chart_has_hidden_built_in(target, kind);
             if self.edit_built_ins(target, |config| {
                 if !hidden {
-                    kind.copy_settings(&settings, config);
+                    kind.copy_settings(settings, config);
                 }
                 kind.set_applied(config, true);
             }) {
@@ -560,8 +641,13 @@ impl ChartWorkspace {
     }
 
     fn add_script_to_all_charts(&mut self, chart_id: u64, script: NewScript) -> bool {
+        let targets = self.visible_indicator_targets(chart_id);
+        self.add_script_to_targets(script, targets)
+    }
+
+    fn add_script_to_targets(&mut self, script: NewScript, targets: Vec<u64>) -> bool {
         let mut added = false;
-        for target in self.indicator_targets(chart_id) {
+        for target in targets {
             if self.chart_shows_script(target, &script) {
                 continue;
             }
@@ -1533,7 +1619,7 @@ mod tests {
         let source_before = indicators(&workspace, source);
         assert!(workspace.apply_indicator_action(
             source,
-            &Action::AddToAllCharts(IndicatorKey::BuiltIn(BuiltIn::Bollinger)),
+            &Action::AddToTheseCharts(IndicatorKey::BuiltIn(BuiltIn::Bollinger)),
         ));
         assert!(BuiltIn::Bollinger.applied(&indicators(&workspace, second)));
         assert!(BuiltIn::Bollinger.applied(&indicators(&workspace, third)));
@@ -1543,7 +1629,7 @@ mod tests {
         // Every target already has it: nothing left to do.
         assert!(!workspace.apply_indicator_action(
             source,
-            &Action::AddToAllCharts(IndicatorKey::BuiltIn(BuiltIn::Bollinger)),
+            &Action::AddToTheseCharts(IndicatorKey::BuiltIn(BuiltIn::Bollinger)),
         ));
 
         // Each target's add is an undo step of its own, as adding it there would be.
@@ -1601,7 +1687,7 @@ mod tests {
 
         assert!(workspace.apply_indicator_action(
             source,
-            &Action::AddToAllCharts(IndicatorKey::BuiltIn(BuiltIn::Ema)),
+            &Action::AddToTheseCharts(IndicatorKey::BuiltIn(BuiltIn::Ema)),
         ));
         assert_eq!(chart(&workspace, source), source_before, "source unchanged");
         assert_eq!(chart(&workspace, second), second_before, "not reset");
@@ -1663,7 +1749,7 @@ mod tests {
 
         assert!(workspace.apply_indicator_action(
             source,
-            &Action::AddToAllCharts(IndicatorKey::BuiltIn(BuiltIn::Volume)),
+            &Action::AddToTheseCharts(IndicatorKey::BuiltIn(BuiltIn::Volume)),
         ));
         assert_eq!(chart(&workspace, source), source_before, "source unchanged");
         assert_eq!(chart(&workspace, second), second_before, "not reset");
@@ -1732,7 +1818,7 @@ mod tests {
 
         assert!(workspace.apply_indicator_action(
             source,
-            &Action::AddToAllCharts(IndicatorKey::Script(instance)),
+            &Action::AddToTheseCharts(IndicatorKey::Script(instance)),
         ));
         assert_eq!(scripts(&workspace, source), [Some("mine".to_owned())]);
         assert_eq!(scripts(&workspace, second), [Some("mine".to_owned())]);
@@ -1765,7 +1851,7 @@ mod tests {
         // Running it again adds nothing.
         assert!(!workspace.apply_indicator_action(
             source,
-            &Action::AddToAllCharts(IndicatorKey::Script(instance)),
+            &Action::AddToTheseCharts(IndicatorKey::Script(instance)),
         ));
     }
 
@@ -1827,7 +1913,7 @@ mod tests {
 
         assert!(workspace.apply_indicator_action(
             source,
-            &Action::AddToAllCharts(IndicatorKey::Script(source_instance)),
+            &Action::AddToTheseCharts(IndicatorKey::Script(source_instance)),
         ));
         let bundled = [Some("builtin:rsi".to_owned())];
         assert_eq!(scripts(&workspace, source), bundled);
@@ -1893,11 +1979,12 @@ mod tests {
         let steps = workspace.history.steps();
 
         assert!(
-            workspace.can_add_indicator_to_all_charts(source, IndicatorKey::BuiltIn(BuiltIn::Ema),)
+            workspace
+                .can_add_indicator_to_these_charts(source, IndicatorKey::BuiltIn(BuiltIn::Ema),)
         );
         assert!(workspace.apply_indicator_action(
             source,
-            &Action::AddToAllCharts(IndicatorKey::BuiltIn(BuiltIn::Ema)),
+            &Action::AddToTheseCharts(IndicatorKey::BuiltIn(BuiltIn::Ema)),
         ));
         assert_eq!(
             config(&workspace, source),
@@ -1927,11 +2014,11 @@ mod tests {
         );
         assert!(
             !workspace
-                .can_add_indicator_to_all_charts(source, IndicatorKey::BuiltIn(BuiltIn::Ema),)
+                .can_add_indicator_to_these_charts(source, IndicatorKey::BuiltIn(BuiltIn::Ema),)
         );
         assert!(!workspace.apply_indicator_action(
             source,
-            &Action::AddToAllCharts(IndicatorKey::BuiltIn(BuiltIn::Ema)),
+            &Action::AddToTheseCharts(IndicatorKey::BuiltIn(BuiltIn::Ema)),
         ));
 
         workspace.undo(&ctx);
@@ -2048,10 +2135,10 @@ mod tests {
         let steps = workspace.history.steps();
 
         assert!(
-            workspace.can_add_indicator_to_all_charts(source, key),
+            workspace.can_add_indicator_to_these_charts(source, key),
             "a hidden copy is a target"
         );
-        assert!(workspace.apply_indicator_action(source, &Action::AddToAllCharts(key)));
+        assert!(workspace.apply_indicator_action(source, &Action::AddToTheseCharts(key)));
         assert_eq!(
             ids(&workspace, hidden_target),
             [other_instance, hidden_instance],
@@ -2075,8 +2162,8 @@ mod tests {
             steps + 1,
             "one step for the target"
         );
-        assert!(!workspace.can_add_indicator_to_all_charts(source, key));
-        assert!(!workspace.apply_indicator_action(source, &Action::AddToAllCharts(key)));
+        assert!(!workspace.can_add_indicator_to_these_charts(source, key));
+        assert!(!workspace.apply_indicator_action(source, &Action::AddToTheseCharts(key)));
 
         workspace.undo(&ctx);
         let undone = instance_of(&workspace, hidden_target, hidden_instance);
@@ -2175,8 +2262,8 @@ mod tests {
         let key = IndicatorKey::Script(source_instance);
         let steps = workspace.history.steps();
 
-        assert!(workspace.can_add_indicator_to_all_charts(source, key));
-        assert!(workspace.apply_indicator_action(source, &Action::AddToAllCharts(key)));
+        assert!(workspace.can_add_indicator_to_these_charts(source, key));
+        assert!(workspace.apply_indicator_action(source, &Action::AddToTheseCharts(key)));
         let hidden_scripts: Vec<_> = workspace
             .charts
             .iter()
@@ -2204,8 +2291,8 @@ mod tests {
             steps + 1,
             "one step for the target"
         );
-        assert!(!workspace.can_add_indicator_to_all_charts(source, key));
-        assert!(!workspace.apply_indicator_action(source, &Action::AddToAllCharts(key)));
+        assert!(!workspace.can_add_indicator_to_these_charts(source, key));
+        assert!(!workspace.apply_indicator_action(source, &Action::AddToTheseCharts(key)));
 
         workspace.undo(&ctx);
         let undone = instance_of(&workspace, hidden_target, hidden_instance);
@@ -2213,6 +2300,120 @@ mod tests {
         assert_eq!(undone.input_values(), hidden_inputs);
         assert_eq!(undone.style_overrides, hidden_style);
         assert_eq!(undone.visual_order, VisualOrder::Front);
+    }
+
+    #[test]
+    fn a_shared_indicator_reaches_hidden_charts_and_every_chart_of_another_workspace() {
+        use crate::model::pine::instance::VisualOrder;
+        use crate::pine::compiler::program::InputValue;
+        use crate::ui::chart::indicator_action::Action;
+        let ctx = egui::Context::default();
+        let mut source = empty_workspace(20);
+        let mut target = empty_workspace(21);
+        let add = |workspace: &mut ChartWorkspace, symbol: &str| {
+            workspace
+                .add_chart_for(&InstrumentId::new(DataSource::Binance, symbol), &ctx)
+                .chart_id
+        };
+        let source_chart = add(&mut source, "BTCUSDT");
+        let hidden_in_source = add(&mut source, "ETHUSDT");
+        source.hide_chart(hidden_in_source);
+        let target_visible = add(&mut target, "SOLUSDT");
+        let target_hidden = add(&mut target, "BNBUSDT");
+        target.hide_chart(target_hidden);
+
+        // A built-in carries the source's settings to the current tab's hidden chart and to
+        // every chart of the other workspace.
+        source.apply_indicator_action(source_chart, &Action::Add(BuiltIn::Ema));
+        source.apply_indicator_action(source_chart, &Action::EmaPeriod(50));
+        let key = IndicatorKey::BuiltIn(BuiltIn::Ema);
+        let shared = source
+            .shared_indicator(source_chart, key)
+            .expect("built-in");
+        assert_eq!(
+            shared,
+            SharedIndicator::BuiltIn {
+                kind: BuiltIn::Ema,
+                settings: source
+                    .charts
+                    .iter()
+                    .find(|c| c.id == source_chart)
+                    .unwrap()
+                    .indicators,
+            }
+        );
+        assert!(source.add_shared_indicator(&shared, Some(source_chart)));
+        assert!(
+            BuiltIn::Ema.applied(
+                &source
+                    .charts
+                    .iter()
+                    .find(|c| c.id == hidden_in_source)
+                    .unwrap()
+                    .indicators
+            )
+        );
+        let target_steps = target.history.steps();
+        assert!(target.add_shared_indicator(&shared, None));
+        for id in [target_visible, target_hidden] {
+            let config = target
+                .charts
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap()
+                .indicators;
+            assert!(BuiltIn::Ema.applied(&config));
+            assert!(!BuiltIn::Ema.hidden(&config));
+            assert_eq!(config.ema_period, 50);
+        }
+        assert_eq!(target.history.steps(), target_steps + 2);
+
+        // A script carries its inputs, style and visual order.
+        let code = "//@version=6\nindicator(\"Mine\")\n\
+            len = input.int(14, \"Length\")\nplot(ta.sma(close, len))";
+        let instance = source
+            .insert_script(
+                source_chart,
+                NewScript::new(Some("mine".into()), "Mine", code),
+            )
+            .unwrap();
+        let inputs = InputValues::from([("len".to_owned(), InputValue::Int(7))]);
+        let style = HashMap::from([("plot.0.color".to_owned(), "#FF8800".to_owned())]);
+        {
+            let chart = &mut source
+                .charts
+                .iter_mut()
+                .find(|c| c.id == source_chart)
+                .unwrap()
+                .chart;
+            chart.set_pine_instance_inputs(instance, &inputs);
+            chart.set_pine_instance_style(instance, style.clone());
+            chart.set_pine_visual_order(instance, VisualOrder::Front);
+            chart.set_pine_visible(instance, false);
+        }
+        let key = IndicatorKey::Script(instance);
+        let shared = source.shared_indicator(source_chart, key).expect("script");
+        assert!(target.add_shared_indicator(&shared, None));
+        for id in [target_visible, target_hidden] {
+            let copy = target
+                .charts
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap()
+                .chart
+                .pine_instances()
+                .first()
+                .cloned()
+                .expect("copy");
+            assert_eq!(copy.input_values(), inputs);
+            assert_eq!(copy.style_overrides, style);
+            assert_eq!(copy.visual_order, VisualOrder::Front);
+            assert!(
+                copy.visible,
+                "a copy is shown even when the source's eye was off"
+            );
+        }
+        assert!(!target.add_shared_indicator(&shared, None), "no duplicates");
     }
 
     #[test]
@@ -2258,7 +2459,7 @@ mod tests {
 
         assert!(workspace.apply_indicator_action(
             source,
-            &Action::AddToAllCharts(IndicatorKey::Script(instance)),
+            &Action::AddToTheseCharts(IndicatorKey::Script(instance)),
         ));
         assert_eq!(
             workspace.script_setups.pending_scripts(second).count(),

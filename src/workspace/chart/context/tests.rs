@@ -846,12 +846,9 @@ fn the_legend_menu_adds_an_indicator_to_every_other_chart() {
         .apply_indicator_action(source, &Action::Add(BuiltIn::Bollinger));
     let mut context = rig.open(source, 100.0);
     context.target = Target::Indicator { key };
-    assert!(menu_items(&rig, &context).contains(&(
-        "Add this indicator to all charts in the window".to_owned(),
-        true
-    )));
+    assert!(menu_items(&rig, &context).contains(&("Add to these charts".to_owned(), true)));
 
-    rig.run(context, Command::AddIndicatorToAllCharts(key));
+    rig.run(context, Command::AddIndicatorToTheseCharts(key));
     let applied = |rig: &Rig, id: u64| {
         rig.workspace
             .charts
@@ -865,7 +862,7 @@ fn the_legend_menu_adds_an_indicator_to_every_other_chart() {
 }
 
 #[test]
-fn the_legend_menu_offers_all_charts_only_when_one_can_take_it() {
+fn the_legend_menu_offers_these_charts_only_when_one_can_take_it() {
     use crate::ui::chart::indicator_action::Action;
     let mut rig = Rig::new();
     let source = rig.chart("BTCUSDT", 100.0);
@@ -875,9 +872,9 @@ fn the_legend_menu_offers_all_charts_only_when_one_can_take_it() {
     let mut context = rig.open(source, 100.0);
     context.target = Target::Indicator { key };
     let offered = |rig: &Rig| {
-        menu_items(rig, &context).iter().any(|(label, enabled)| {
-            label == "Add this indicator to all charts in the window" && *enabled
-        })
+        menu_items(rig, &context)
+            .iter()
+            .any(|(label, enabled)| label == "Add to these charts" && *enabled)
     };
     assert!(!offered(&rig), "there is no other chart");
 
@@ -898,7 +895,7 @@ fn the_legend_menu_offers_all_charts_only_when_one_can_take_it() {
     rig.workspace
         .apply_indicator_action(second, &Action::ToggleVisible(key));
     assert!(offered(&rig), "a hidden copy can be shown again");
-    rig.run(context.clone(), Command::AddIndicatorToAllCharts(key));
+    rig.run(context.clone(), Command::AddIndicatorToTheseCharts(key));
     assert!(
         BuiltIn::Bollinger.applied(&rig.chart_mut(second).indicators)
             && !BuiltIn::Bollinger.hidden(&rig.chart_mut(second).indicators),
@@ -909,6 +906,65 @@ fn the_legend_menu_offers_all_charts_only_when_one_can_take_it() {
         "the hidden chart is left alone"
     );
     assert!(!offered(&rig), "nowhere left to show it");
+}
+
+#[test]
+fn the_all_charts_entry_adds_to_hidden_charts_and_asks_the_other_tabs() {
+    use crate::ui::chart::indicator_action::Action;
+    let mut rig = Rig::new();
+    let source = rig.chart("BTCUSDT", 100.0);
+    let hidden = rig.chart("ETHUSDT", 50.0);
+    rig.workspace.hide_chart(hidden);
+    let key = IndicatorKey::BuiltIn(BuiltIn::Ema);
+    rig.workspace
+        .apply_indicator_action(source, &Action::Add(BuiltIn::Ema));
+    rig.workspace
+        .apply_indicator_action(source, &Action::EmaPeriod(50));
+    let mut context = rig.open(source, 100.0);
+    context.target = Target::Indicator { key };
+    let items = menu_items(&rig, &context);
+    assert!(
+        !items
+            .iter()
+            .any(|(label, _)| label == "Add to these charts"),
+        "there is no visible target in this tab"
+    );
+    assert!(
+        items
+            .iter()
+            .any(|(label, enabled)| label == "Add to all charts" && *enabled),
+        "hidden charts and other tabs can still take it"
+    );
+
+    let actions = rig.run(context, Command::AddIndicatorToAllCharts(key));
+    assert_eq!(actions.len(), 1);
+    match &actions[0] {
+        WorkspaceAction::AddIndicatorToAllTabs {
+            source_tab_id,
+            indicator,
+        } => {
+            assert_eq!(*source_tab_id, rig.workspace.id());
+            assert!(matches!(
+                indicator,
+                crate::workspace::SharedIndicator::BuiltIn {
+                    kind: BuiltIn::Ema,
+                    settings,
+                } if settings.ema_period == 50
+            ));
+        }
+        other => panic!("unexpected action: {other:?}"),
+    }
+    let hidden_config = rig.chart_mut(hidden).indicators;
+    assert!(BuiltIn::Ema.applied(&hidden_config));
+    assert_eq!(hidden_config.ema_period, 50);
+    let source_config = rig
+        .workspace
+        .charts
+        .iter()
+        .find(|chart| chart.id == source)
+        .unwrap()
+        .indicators;
+    assert_eq!(source_config.ema_period, 50);
 }
 
 #[test]
@@ -924,10 +980,7 @@ fn the_pane_menu_adds_its_script_to_every_other_chart() {
     );
     let mut context = rig.open(source, 100.0);
     context.target = Target::Pane { instance };
-    assert!(menu_items(&rig, &context).contains(&(
-        "Add this indicator to all charts in the window".to_owned(),
-        true
-    )));
+    assert!(menu_items(&rig, &context).contains(&("Add to these charts".to_owned(), true)));
 
     let facts = rig
         .workspace
@@ -936,9 +989,7 @@ fn the_pane_menu_adds_its_script_to_every_other_chart() {
     let command = chart::context::menu(&context, &facts)
         .into_iter()
         .find_map(|entry| match entry {
-            chart::context::Entry::Item(item)
-                if item.label == "Add this indicator to all charts in the window" =>
-            {
+            chart::context::Entry::Item(item) if item.label == "Add to these charts" => {
                 item.command
             }
             _ => None,
@@ -946,7 +997,7 @@ fn the_pane_menu_adds_its_script_to_every_other_chart() {
         .expect("the pane menu entry");
     assert_eq!(
         command,
-        Command::AddIndicatorToAllCharts(IndicatorKey::Script(instance))
+        Command::AddIndicatorToTheseCharts(IndicatorKey::Script(instance))
     );
 
     rig.run(context, command);
@@ -969,7 +1020,7 @@ fn the_pane_menu_adds_its_script_to_every_other_chart() {
 }
 
 #[test]
-fn the_pane_menu_offers_all_charts_only_when_one_can_take_it() {
+fn the_pane_menu_offers_these_charts_only_when_one_can_take_it() {
     let mut rig = Rig::new();
     let source = rig.chart("BTCUSDT", 100.0);
     let instance = rig.chart_mut(source).chart.add_pine_instance(
@@ -980,9 +1031,9 @@ fn the_pane_menu_offers_all_charts_only_when_one_can_take_it() {
     let mut context = rig.open(source, 100.0);
     context.target = Target::Pane { instance };
     let offered = |rig: &Rig| {
-        menu_items(rig, &context).iter().any(|(label, enabled)| {
-            label == "Add this indicator to all charts in the window" && *enabled
-        })
+        menu_items(rig, &context)
+            .iter()
+            .any(|(label, enabled)| label == "Add to these charts" && *enabled)
     };
     assert!(!offered(&rig), "there is no other chart");
 
@@ -1002,7 +1053,7 @@ fn the_pane_menu_offers_all_charts_only_when_one_can_take_it() {
 
     rig.run(
         context.clone(),
-        Command::AddIndicatorToAllCharts(IndicatorKey::Script(instance)),
+        Command::AddIndicatorToTheseCharts(IndicatorKey::Script(instance)),
     );
     let second_instances = rig.chart_mut(second).chart.pine_instances().to_vec();
     assert_eq!(second_instances.len(), 1, "no duplicate instance");
