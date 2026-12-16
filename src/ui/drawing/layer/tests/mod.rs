@@ -5,7 +5,7 @@
 use super::*;
 use crate::model::{CursorMode, DrawingStyle, Visibility, VisibilityRow};
 use degenview_market_core::Kline;
-use eframe::egui::{Event, Key, Modifiers, RawInput, Sense, pos2, vec2};
+use eframe::egui::{Event, Key, Modifiers, RawInput, Sense, Vec2, pos2, vec2};
 use menu::Action;
 
 mod card_tests;
@@ -503,6 +503,371 @@ fn box_handles_resize_one_edge_and_flip_past_the_opposite_one() {
     let (a4, b4) = edit::resize_box(a, b, BoxHandle::BottomRight, anchor(60, 40.0));
     assert_eq!((a4.time_ms, b4.time_ms), (100, 60));
     assert_eq!((a4.price, b4.price), (20.0, 40.0));
+}
+
+fn bars_pattern_fixture() -> Drawing {
+    use crate::model::pattern::bars::BarsPattern;
+    // Ten bars of 90..110 closing at 105: three copied bars reach -15..+5 around the anchor.
+    let pattern = BarsPattern::capture(&candles(), 1, 3, anchor(300_000, 100.0)).unwrap();
+    Drawing::from_geometry(
+        7,
+        Geometry::Bars(pattern),
+        Tool::BarsPattern.default_style(),
+    )
+    .unwrap()
+}
+
+fn bars_pattern_of(drawing: &Drawing) -> crate::model::pattern::bars::BarsPattern {
+    match drawing.geometry() {
+        Some(Geometry::Bars(pattern)) => pattern.clone(),
+        _ => panic!("a bars pattern"),
+    }
+}
+
+fn resize_pattern(
+    original: &Drawing,
+    handle: BoxHandle,
+    press: Pos2,
+    delta: Vec2,
+    proj: &Projection,
+) -> Drawing {
+    edit::edited(
+        original,
+        Part::Box(handle),
+        press,
+        press + delta,
+        anchor(0, 0.0),
+        proj,
+        false,
+    )
+}
+
+#[test]
+fn dragging_a_bars_patterns_edges_scales_time_or_price_about_the_opposite_edge() {
+    let data = candles();
+    let scale = scale(false);
+    let proj = projection(&data, &scale);
+    let original = bars_pattern_fixture();
+    let before = bars_pattern_of(&original);
+    let rect = forecast_shapes::bars_box(&before, &proj).expect("box");
+    assert!((rect.left() - 500.0).abs() < 0.05 && (rect.right() - 800.0).abs() < 0.05);
+    assert!((rect.top() - 150.0).abs() < 0.05 && (rect.bottom() - 350.0).abs() < 0.05);
+    // Right edge out: the left edge stays at bar 5's left and the time scale grows.
+    let right = resize_pattern(
+        &original,
+        BoxHandle::Right,
+        pos2(800.0, 250.0),
+        vec2(100.0, -30.0),
+        &proj,
+    );
+    let after = bars_pattern_of(&right);
+    assert!(
+        (after.time_scale - 4.0 / 3.0).abs() < 1e-4,
+        "{:?}",
+        after.time_scale
+    );
+    assert_eq!(after.price_scale, 1.0, "a right handle is horizontal only");
+    assert_eq!(after.at.price, 100.0);
+    assert!(
+        (after.at.time_ms - 310_000).abs() <= 1,
+        "{}",
+        after.at.time_ms
+    );
+    let boxed = forecast_shapes::bars_box(&after, &proj).unwrap();
+    assert!((boxed.left() - 500.0).abs() < 0.05, "left edge fixed");
+    assert!((boxed.right() - 900.0).abs() < 0.05);
+    assert!(
+        (boxed.top() - rect.top()).abs() < 0.05 && (boxed.bottom() - rect.bottom()).abs() < 0.05
+    );
+
+    // Left edge in: the right edge stays and the anchor moves left.
+    let left = resize_pattern(
+        &original,
+        BoxHandle::Left,
+        pos2(500.0, 250.0),
+        vec2(-100.0, 30.0),
+        &proj,
+    );
+    let after = bars_pattern_of(&left);
+    assert!((after.time_scale - 4.0 / 3.0).abs() < 1e-4);
+    assert_eq!(after.price_scale, 1.0);
+    assert_eq!(after.at.price, 100.0);
+    assert!(
+        (after.at.time_ms - 250_000).abs() <= 1,
+        "{}",
+        after.at.time_ms
+    );
+    let boxed = forecast_shapes::bars_box(&after, &proj).unwrap();
+    assert!((boxed.left() - 400.0).abs() < 0.05);
+    assert!((boxed.right() - 800.0).abs() < 0.05, "right edge fixed");
+
+    // Top edge up: the bottom price stays and the amplitude grows.
+    let top = resize_pattern(
+        &original,
+        BoxHandle::Top,
+        pos2(650.0, 150.0),
+        vec2(40.0, -50.0),
+        &proj,
+    );
+    let after = bars_pattern_of(&top);
+    assert_eq!(after.time_scale, 1.0, "a top handle is vertical only");
+    assert_eq!(after.at.time_ms, before.at.time_ms);
+    assert!(
+        (after.price_scale - 1.25).abs() < 1e-4,
+        "{}",
+        after.price_scale
+    );
+    assert!((after.at.price - 103.75).abs() < 1e-4, "{}", after.at.price);
+    let boxed = forecast_shapes::bars_box(&after, &proj).unwrap();
+    assert!((boxed.left() - 500.0).abs() < 0.05 && (boxed.right() - 800.0).abs() < 0.05);
+    assert!((boxed.top() - 100.0).abs() < 0.05);
+    assert!((boxed.bottom() - 350.0).abs() < 0.05, "bottom price fixed");
+
+    // Bottom edge down: the top price stays.
+    let bottom = resize_pattern(
+        &original,
+        BoxHandle::Bottom,
+        pos2(650.0, 350.0),
+        vec2(-40.0, 50.0),
+        &proj,
+    );
+    let after = bars_pattern_of(&bottom);
+    assert_eq!(after.time_scale, 1.0);
+    assert_eq!(after.at.time_ms, before.at.time_ms);
+    assert!((after.price_scale - 1.25).abs() < 1e-4);
+    assert!((after.at.price - 98.75).abs() < 1e-4, "{}", after.at.price);
+    let boxed = forecast_shapes::bars_box(&after, &proj).unwrap();
+    assert!((boxed.top() - 150.0).abs() < 0.05, "top price fixed");
+    assert!((boxed.bottom() - 400.0).abs() < 0.05);
+
+    // A corner moves both edges, leaving the opposite corner in place.
+    let corner = resize_pattern(
+        &original,
+        BoxHandle::TopRight,
+        pos2(800.0, 150.0),
+        vec2(80.0, -60.0),
+        &proj,
+    );
+    let after = bars_pattern_of(&corner);
+    assert!(
+        (after.time_scale - 3.8 / 3.0).abs() < 1e-4,
+        "{}",
+        after.time_scale
+    );
+    assert!(
+        (after.price_scale - 1.3).abs() < 1e-4,
+        "{}",
+        after.price_scale
+    );
+    assert!((after.at.price - 104.5).abs() < 1e-4, "{}", after.at.price);
+    assert!(
+        (after.at.time_ms - 308_000).abs() <= 1,
+        "{}",
+        after.at.time_ms
+    );
+    let boxed = forecast_shapes::bars_box(&after, &proj).unwrap();
+    assert!((boxed.left() - 500.0).abs() < 0.05, "left edge fixed");
+    assert!((boxed.bottom() - 350.0).abs() < 0.05, "bottom price fixed");
+    assert!((boxed.right() - 880.0).abs() < 0.05);
+    assert!((boxed.top() - 90.0).abs() < 0.05);
+}
+
+#[test]
+fn a_bars_pattern_resized_without_moving_is_exactly_as_it_was() {
+    let data = candles();
+    let scale = scale(false);
+    let proj = projection(&data, &scale);
+    let original = bars_pattern_fixture();
+    for handle in BoxHandle::ALL {
+        let rect = forecast_shapes::bars_box(&bars_pattern_of(&original), &proj).unwrap();
+        let at = handle.position(rect);
+        let same = resize_pattern(&original, handle, at, vec2(0.0, 0.0), &proj);
+        assert_eq!(same, original, "{handle:?}");
+        let direct = edit::resize_bars_pattern(&bars_pattern_of(&original), handle, at, at, &proj);
+        assert_eq!(direct, bars_pattern_of(&original), "{handle:?}");
+    }
+}
+
+#[test]
+fn bars_pattern_scales_clamp_while_the_opposite_edge_stays_put() {
+    let data = candles();
+    let scale = scale(false);
+    let proj = projection(&data, &scale);
+    let original = bars_pattern_fixture();
+    // Right handle left off the plot: the time scale stops at its smallest and the left edge
+    // stays where it was.
+    let tiny = resize_pattern(
+        &original,
+        BoxHandle::Right,
+        pos2(800.0, 250.0),
+        vec2(-100_800.0, 0.0),
+        &proj,
+    );
+    let after = bars_pattern_of(&tiny);
+    assert_eq!(
+        after.time_scale,
+        crate::model::pattern::bars::MIN_TIME_SCALE
+    );
+    let boxed = forecast_shapes::bars_box(&after, &proj).unwrap();
+    assert!((boxed.left() - 500.0).abs() < 0.05, "{boxed:?}");
+    assert!((boxed.right() - 515.0).abs() < 0.05, "{boxed:?}");
+    // Right handle far out: the largest time scale, the same left edge.
+    let huge = resize_pattern(
+        &original,
+        BoxHandle::Right,
+        pos2(800.0, 250.0),
+        vec2(100_000.0, 0.0),
+        &proj,
+    );
+    let after = bars_pattern_of(&huge);
+    assert_eq!(
+        after.time_scale,
+        crate::model::pattern::bars::MAX_TIME_SCALE
+    );
+    let boxed = forecast_shapes::bars_box(&after, &proj).unwrap();
+    assert!((boxed.left() - 500.0).abs() < 0.05);
+    assert!((boxed.right() - 6500.0).abs() < 0.05, "{boxed:?}");
+    // Top handle far up and far down: the bottom price (85, y = 350) never moves.
+    for (delta_y, expected) in [
+        (-10_000.0, crate::model::pattern::bars::MAX_PRICE_SCALE),
+        (10_000.0, crate::model::pattern::bars::MIN_PRICE_SCALE),
+    ] {
+        let resized = resize_pattern(
+            &original,
+            BoxHandle::Top,
+            pos2(650.0, 150.0),
+            vec2(0.0, delta_y),
+            &proj,
+        );
+        let after = bars_pattern_of(&resized);
+        assert_eq!(after.price_scale, expected);
+        let fixed_price = after.at.price + (-15.0) * after.price_scale;
+        assert!((fixed_price - 85.0).abs() < 1e-3, "{fixed_price}");
+        let boxed = forecast_shapes::bars_box(&after, &proj).unwrap();
+        assert!((boxed.bottom() - 350.0).abs() < 0.05, "{boxed:?}");
+    }
+}
+
+#[test]
+fn a_flat_bars_pattern_cannot_be_stretched_in_price() {
+    let data = candles();
+    let scale = scale(false);
+    let proj = projection(&data, &scale);
+    let mut pattern = bars_pattern_of(&bars_pattern_fixture());
+    pattern.bars = vec![[0.0; 4]; 3];
+    let original = Drawing::from_geometry(
+        7,
+        Geometry::Bars(pattern.clone()),
+        Tool::BarsPattern.default_style(),
+    )
+    .unwrap();
+    let resized = resize_pattern(
+        &original,
+        BoxHandle::Top,
+        pos2(650.0, 200.0),
+        vec2(0.0, -80.0),
+        &proj,
+    );
+    let after = bars_pattern_of(&resized);
+    assert_eq!(after.price_scale, 1.0);
+    assert_eq!(after.at.price, pattern.at.price);
+    // Sideways it still stretches.
+    let wider = resize_pattern(
+        &original,
+        BoxHandle::Right,
+        pos2(800.0, 200.0),
+        vec2(100.0, 0.0),
+        &proj,
+    );
+    assert!(bars_pattern_of(&wider).time_scale > 1.0);
+}
+
+#[test]
+fn an_inverted_price_scale_drags_the_handle_at_the_top_or_bottom_not_the_price_sign() {
+    let data = candles();
+    let inverted_scale = PriceScale {
+        inverted: true,
+        ..scale(false)
+    };
+    let proj = projection(&data, &inverted_scale);
+    let original = bars_pattern_fixture();
+    let rect = forecast_shapes::bars_box(&bars_pattern_of(&original), &proj).unwrap();
+    // Inverted, low prices (85) sit at the top and high prices (105) at the bottom.
+    assert!((rect.top() - 50.0).abs() < 0.05 && (rect.bottom() - 250.0).abs() < 0.05);
+
+    // Dragging the top handle moves the lowest raw offset; the high price (105) stays put.
+    let top = resize_pattern(
+        &original,
+        BoxHandle::Top,
+        pos2(650.0, 50.0),
+        vec2(0.0, 20.0),
+        &proj,
+    );
+    let after = bars_pattern_of(&top);
+    assert!(
+        (after.price_scale - 0.9).abs() < 1e-4,
+        "{}",
+        after.price_scale
+    );
+    assert!((after.at.price - 100.5).abs() < 1e-4, "{}", after.at.price);
+    let fixed = after.at.price + 5.0 * after.price_scale;
+    assert!((fixed - 105.0).abs() < 1e-4, "high price fixed: {fixed}");
+    let dragged = after.at.price + (-15.0) * after.price_scale;
+    assert!(
+        (dragged - 87.0).abs() < 1e-4,
+        "dragged to y = 70: {dragged}"
+    );
+    let boxed = forecast_shapes::bars_box(&after, &proj).unwrap();
+    assert!((boxed.top() - 70.0).abs() < 0.05 && (boxed.bottom() - 250.0).abs() < 0.05);
+
+    // Dragging the bottom handle moves the highest raw offset; the low price (85) stays put.
+    let bottom = resize_pattern(
+        &original,
+        BoxHandle::Bottom,
+        pos2(650.0, 250.0),
+        vec2(0.0, -20.0),
+        &proj,
+    );
+    let after = bars_pattern_of(&bottom);
+    assert!((after.price_scale - 0.9).abs() < 1e-4);
+    assert!((after.at.price - 98.5).abs() < 1e-4, "{}", after.at.price);
+    let fixed = after.at.price + (-15.0) * after.price_scale;
+    assert!((fixed - 85.0).abs() < 1e-4, "low price fixed: {fixed}");
+    let dragged = after.at.price + 5.0 * after.price_scale;
+    assert!(
+        (dragged - 103.0).abs() < 1e-4,
+        "dragged to y = 230: {dragged}"
+    );
+    let boxed = forecast_shapes::bars_box(&after, &proj).unwrap();
+    assert!((boxed.top() - 50.0).abs() < 0.05 && (boxed.bottom() - 230.0).abs() < 0.05);
+}
+
+#[test]
+fn a_logarithmic_price_scale_keeps_the_opposite_edge_of_a_bars_pattern() {
+    let data = candles();
+    let log_scale = PriceScale {
+        logarithmic: true,
+        ..scale(false)
+    };
+    let proj = projection(&data, &log_scale);
+    let original = bars_pattern_fixture();
+    let rect = forecast_shapes::bars_box(&bars_pattern_of(&original), &proj).unwrap();
+    let top = resize_pattern(
+        &original,
+        BoxHandle::Top,
+        pos2(650.0, rect.top()),
+        vec2(0.0, -30.0),
+        &proj,
+    );
+    let after = bars_pattern_of(&top);
+    let fixed = after.at.price + (-15.0) * after.price_scale;
+    assert!((fixed - 85.0).abs() < 1e-4, "bottom price fixed: {fixed}");
+    let dragged = after.at.price + 5.0 * after.price_scale;
+    let target = log_scale.price(rect.top() - 30.0);
+    assert!((dragged - target).abs() < 1e-4, "{dragged} vs {target}");
+    let boxed = forecast_shapes::bars_box(&after, &proj).unwrap();
+    assert!((boxed.top() - (rect.top() - 30.0)).abs() < 0.05);
+    assert!((boxed.bottom() - rect.bottom()).abs() < 0.05);
 }
 
 #[test]

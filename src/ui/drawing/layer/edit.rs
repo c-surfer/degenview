@@ -6,6 +6,9 @@ use super::Projection;
 use crate::model::fib;
 use crate::model::fib::gann::GannKind;
 use crate::model::forecast::position::Side;
+use crate::model::pattern::bars::{
+    BarsPattern, MAX_PRICE_SCALE, MAX_TIME_SCALE, MIN_PRICE_SCALE, MIN_TIME_SCALE,
+};
 use crate::model::{Anchor, Drawing, Geometry, MagnetMode, Tool};
 use crate::ui::drawing::geometry::line as lines;
 use crate::ui::drawing::render::{self, RulerCorner};
@@ -68,7 +71,7 @@ impl BoxHandle {
 
     /// `Some(true)` for a handle on the left edge, `Some(false)` on the right, `None` when it
     /// does not move the horizontal extent.
-    fn horizontal(self) -> Option<bool> {
+    pub(super) fn horizontal(self) -> Option<bool> {
         match self {
             Self::TopLeft | Self::BottomLeft | Self::Left => Some(true),
             Self::TopRight | Self::BottomRight | Self::Right => Some(false),
@@ -77,7 +80,7 @@ impl BoxHandle {
     }
 
     /// `Some(true)` for a handle on the top edge, `Some(false)` on the bottom.
-    fn vertical(self) -> Option<bool> {
+    pub(super) fn vertical(self) -> Option<bool> {
         match self {
             Self::TopLeft | Self::TopRight | Self::Top => Some(true),
             Self::BottomLeft | Self::BottomRight | Self::Bottom => Some(false),
@@ -271,6 +274,16 @@ pub(super) fn edited(
                 table.scale_to(width + delta.x, height + delta.y);
             }
         }
+        Part::Box(handle) if let Some(Geometry::Bars(pattern)) = original.geometry() => {
+            let resized = resize_bars_pattern(pattern, handle, press, now, proj);
+            if let Drawing::Shape {
+                geometry: Geometry::Bars(pattern),
+                ..
+            } = &mut result
+            {
+                *pattern = resized;
+            }
+        }
         Part::Box(handle) => match &mut result {
             Drawing::Shape {
                 geometry: Geometry::Rectangle { a, b } | Geometry::Ellipse { a, b },
@@ -321,6 +334,95 @@ pub(super) fn edited(
         edited.constrain(before);
     }
     result
+}
+
+/// The bars pattern `original` after dragging `handle` from `press` to `now`: a vertical edge
+/// stretches or squeezes its time scale about the opposite edge (moving `at.time_ms`), a
+/// horizontal edge its price scale about the opposite price (moving `at.price`), a corner both.
+/// The arithmetic is in stored units; screen pixels only measure the drag, so a logarithmic,
+/// inverted or linear price scale keeps the fixed edge where it was.
+pub(super) fn resize_bars_pattern(
+    original: &BarsPattern,
+    handle: BoxHandle,
+    press: Pos2,
+    now: Pos2,
+    proj: &Projection,
+) -> BarsPattern {
+    if press == now {
+        return original.clone();
+    }
+    let Some(rect) = super::forecast_shapes::bars_box(original, proj) else {
+        return original.clone();
+    };
+    let delta = now - press;
+    let mut out = original.clone();
+    if let Some(is_left) = handle.horizontal() {
+        let first = proj.times.index_of(original.at.time_ms);
+        let n = original.bars.len() as f64;
+        if n > 0.0 && first.is_finite() && original.time_scale.is_finite() && proj.times.len() > 0 {
+            let time_scale = original.time_scale;
+            let left = first - time_scale / 2.0;
+            let right = first + (n - 0.5) * time_scale;
+            let edge_x = if is_left { rect.left() } else { rect.right() };
+            let new_edge_x = edge_x + delta.x;
+            if new_edge_x.is_finite() {
+                let new_edge_index = proj.index_at(new_edge_x);
+                let total_slots = if is_left {
+                    right - new_edge_index
+                } else {
+                    new_edge_index - left
+                };
+                if total_slots.is_finite() {
+                    let new_scale = (total_slots / n).clamp(MIN_TIME_SCALE, MAX_TIME_SCALE);
+                    let new_first = if is_left {
+                        right - (n - 0.5) * new_scale
+                    } else {
+                        left + new_scale / 2.0
+                    };
+                    if new_scale.is_finite() && new_first.is_finite() && new_first.abs() <= 1e12 {
+                        out.time_scale = new_scale;
+                        out.at.time_ms = proj.times.time_at(new_first);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(is_top) = handle.vertical()
+        && let Some((raw_min, raw_max)) = original.offset_extent()
+        && (raw_max - raw_min).abs() > 1e-12
+    {
+        let inverted = proj.scale.inverted;
+        // Upright, the screen's top is the highest raw offset and its bottom the lowest; inverted,
+        // they swap.
+        let (drag_raw, fixed_raw) = match (is_top, inverted) {
+            (true, false) => (raw_max, raw_min),
+            (false, false) => (raw_min, raw_max),
+            (true, true) => (raw_min, raw_max),
+            (false, true) => (raw_max, raw_min),
+        };
+        let edge_y = if is_top { rect.top() } else { rect.bottom() };
+        let target_y = edge_y + delta.y;
+        let target_price = proj.scale.price(target_y);
+        let fixed_price = original.at.price + fixed_raw * original.price_scale;
+        let denom = drag_raw - fixed_raw;
+        if target_y.is_finite()
+            && target_price.is_finite()
+            && fixed_price.is_finite()
+            && denom.is_finite()
+            && denom.abs() > 1e-12
+        {
+            let candidate = (target_price - fixed_price) / denom;
+            if candidate.is_finite() {
+                let new_scale = candidate.clamp(MIN_PRICE_SCALE, MAX_PRICE_SCALE);
+                let new_price = fixed_price - fixed_raw * new_scale;
+                if new_scale.is_finite() && new_price.is_finite() {
+                    out.price_scale = new_scale;
+                    out.at.price = new_price;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The outer width a text box has after its right edge is dragged from `press` to `now`: its

@@ -158,7 +158,7 @@ pub(super) fn versioned(drawing: &Drawing) -> Result<Value, serde_json::Error> {
     let mut value = serde_json::to_value(drawing)?;
     if let Some(body) = body(&mut value) {
         let filed = drawing.filing().is_some_and(|filing| filing.is_filed());
-        let since = if filed { FILED_FORMAT } else { MARKET_FORMAT };
+        let since = if filed { FILED_FORMAT } else { MARKET_FORMAT }.max(drawing.required_format());
         body.insert("since".into(), since.into());
     }
     Ok(value)
@@ -305,6 +305,88 @@ mod tests {
         let back: MarketDrawings = serde_json::from_value(json!([unknown.clone()])).unwrap();
         assert_eq!(back.get("OKX:BTC-USDT").len(), 1);
         assert_eq!(stored(&back), [unknown]);
+    }
+
+    #[test]
+    fn a_scaled_bars_pattern_is_marked_with_the_newer_format_and_reads_back() {
+        use crate::model::drawings::SCALED_BARS_FORMAT;
+
+        let plain = bars_pattern(1);
+        let mut scaled = bars_pattern(2);
+        if let Some(crate::model::Geometry::Bars(pattern)) = scaled.geometry_mut() {
+            pattern.time_scale = 0.5;
+            pattern.price_scale = 2.0;
+        }
+        let mut drawings = MarketDrawings::default();
+        drawings.put(
+            "BINANCE:BTCUSDT",
+            vec![plain.clone(), scaled.clone(), line(3)],
+        );
+        let values = stored(&drawings);
+        let since: Vec<u64> = values
+            .iter()
+            .map(|value| {
+                value.as_object().unwrap().values().next().unwrap()["since"]
+                    .as_u64()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(
+            since,
+            [
+                u64::from(MARKET_FORMAT),
+                u64::from(SCALED_BARS_FORMAT),
+                u64::from(MARKET_FORMAT),
+            ]
+        );
+        let back: MarketDrawings =
+            serde_json::from_value(serde_json::to_value(&drawings).unwrap()).unwrap();
+        assert_eq!(back, drawings);
+        // The unscaled pattern comes back as it was.
+        assert_eq!(back.get("BINANCE:BTCUSDT")[0].geometry(), plain.geometry());
+        // A filed unscaled pattern is still 3; a filed scaled one is 4.
+        let mut filed = MarketDrawings::default();
+        let mut named = plain;
+        named.filing_mut().unwrap().name = "Weekly".into();
+        filed.put("BINANCE:BTCUSDT", vec![named]);
+        assert_eq!(stored(&filed)[0]["Shape"]["since"], FILED_FORMAT);
+        let mut filed_scaled = MarketDrawings::default();
+        let mut named_scaled = scaled;
+        named_scaled.filing_mut().unwrap().name = "Weekly".into();
+        filed_scaled.put("BINANCE:BTCUSDT", vec![named_scaled]);
+        assert_eq!(
+            stored(&filed_scaled)[0]["Shape"]["since"],
+            SCALED_BARS_FORMAT
+        );
+    }
+
+    fn bars_pattern(id: u64) -> Drawing {
+        use crate::model::pattern::bars::BarsPattern;
+        use crate::model::{Anchor, Geometry};
+        let pattern = BarsPattern::capture(
+            &[degenview_market_core::Kline {
+                open_time: 0,
+                close_time: 59_999,
+                open: 100.0,
+                high: 101.0,
+                low: 99.0,
+                close: 100.0,
+                volume: 1.0,
+            }],
+            0,
+            0,
+            Anchor {
+                time_ms: 0,
+                price: 100.0,
+            },
+        )
+        .unwrap();
+        Drawing::from_geometry(
+            id,
+            Geometry::Bars(pattern),
+            crate::model::Tool::BarsPattern.default_style(),
+        )
+        .unwrap()
     }
 
     #[test]

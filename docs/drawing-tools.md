@@ -322,11 +322,12 @@ after egui's 6 pt rather than TradingView's 5 pt (across plus down); touch has t
 Handle pointers
 there, mirrored: the plain arrow on most points, resize arrows on a rectangle's box, on a position's
 target, stop and width ([handles](forecast-tools.md)), on a parallel channel's width and, turned
-with its tilt, on a rotated rectangle's width.
+with its tilt, on a rotated rectangle's width. A bars pattern's box handles stretch it in time and
+price with the same resize arrows.
 
-Each shape has the handles its geometry needs (eight on a rectangle or ellipse, a radius handle on
-a circle, three on a rotated rectangle with the width handle on the far edge, vertices on paths,
-hollow control points on curves).
+Each shape has the handles its geometry needs (eight on a rectangle or ellipse, a bars pattern's
+resize box, a radius handle on a circle, three on a rotated rectangle with the width handle on the far
+edge, vertices on paths, hollow control points on curves).
 
 ## Favorites
 

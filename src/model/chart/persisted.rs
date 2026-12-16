@@ -383,6 +383,58 @@ mod tests {
     }
 
     #[test]
+    fn a_scaled_bars_pattern_keeps_its_size_and_a_default_one_leaves_the_keys_out() {
+        use crate::model::drawings::{MARKET_FORMAT, SCALED_BARS_FORMAT};
+        use crate::model::{Drawing, Geometry, Tool};
+        let anchors = anchors();
+        let plain = Drawing::sample(
+            Tool::BarsPattern,
+            1,
+            &anchors[..3],
+            Tool::BarsPattern.default_style(),
+        )
+        .expect("builds");
+        let mut scaled = plain.clone().with_id(2);
+        let Some(Geometry::Bars(pattern)) = scaled.geometry_mut() else {
+            panic!("a bars pattern");
+        };
+        pattern.time_scale = 0.5;
+        pattern.price_scale = 2.0;
+
+        let mut saved = chart();
+        saved.drawings.put(BTC, vec![plain.clone(), scaled.clone()]);
+        let json = serde_json::to_value(&saved).unwrap();
+        let drawings = json["drawings"].as_array().unwrap();
+        assert_eq!(drawings.len(), 2);
+        assert_eq!(drawings[0]["Shape"]["since"], MARKET_FORMAT);
+        assert!(
+            drawings[0]["Shape"]["geometry"]["bars"]
+                .get("time_scale")
+                .is_none(),
+            "a default-sized pattern writes no scale"
+        );
+        assert!(
+            drawings[0]["Shape"]["geometry"]["bars"]
+                .get("price_scale")
+                .is_none()
+        );
+        assert_eq!(drawings[1]["Shape"]["since"], SCALED_BARS_FORMAT);
+        assert_eq!(drawings[1]["Shape"]["geometry"]["bars"]["time_scale"], 0.5);
+        assert_eq!(drawings[1]["Shape"]["geometry"]["bars"]["price_scale"], 2.0);
+
+        let restored: PersistedChart =
+            serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(restored, saved);
+        let drawings = restored.drawings.get(BTC);
+        assert_eq!(drawings[0], plain);
+        assert_eq!(drawings[1], scaled);
+        let Some(Geometry::Bars(pattern)) = drawings[1].geometry() else {
+            panic!("a bars pattern");
+        };
+        assert_eq!((pattern.time_scale, pattern.price_scale), (0.5, 2.0));
+    }
+
+    #[test]
     fn a_row_saved_by_a_version_without_drawing_styles_still_opens() {
         // The exact drawings the previous version wrote, in a chart row.
         let mut row = serde_json::to_value(chart()).unwrap();

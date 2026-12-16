@@ -392,6 +392,30 @@ fn every_forecast_volume_and_measurement_tool_snapshots_as_it_draws() {
 }
 
 #[test]
+fn a_scaled_bars_pattern_snapshots_as_it_draws() {
+    use crate::model::pattern::bars::BarsPattern;
+    use crate::model::{Anchor, Geometry};
+    let at = |bar: i64, price: f64| Anchor {
+        time_ms: bar * HOUR,
+        price,
+    };
+    let candles = super::canvas_tests::series(300);
+    let mut pattern = BarsPattern::capture(&candles, 200, 236, at(255, 232.0)).expect("a pattern");
+    pattern.time_scale = 0.5;
+    pattern.price_scale = 2.0;
+    let mut harness = Harness::new(ChartCanvas::default());
+    harness.drawings = vec![
+        Drawing::from_geometry(
+            1,
+            Geometry::Bars(pattern),
+            Tool::BarsPattern.default_style(),
+        )
+        .expect("a drawing"),
+    ];
+    same_as_live(&mut harness, false);
+}
+
+#[test]
 fn hidden_drawings_stay_hidden_and_visible_ones_are_drawn() {
     let mut harness = Harness::new(ChartCanvas::default());
     settled(&mut harness);

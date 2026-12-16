@@ -15,6 +15,20 @@ use serde::{Deserialize, Serialize};
 
 /// The most bars one pattern keeps: a longer selection keeps its first `MAX_BARS`.
 pub const MAX_BARS: usize = 500;
+/// The narrowest and widest a pattern may be squeezed in time, in chart bar slots per copied bar.
+pub const MIN_TIME_SCALE: f64 = 0.05;
+pub const MAX_TIME_SCALE: f64 = 20.0;
+/// The smallest and largest a pattern's price offsets may be scaled.
+pub const MIN_PRICE_SCALE: f64 = 0.01;
+pub const MAX_PRICE_SCALE: f64 = 20.0;
+
+fn unit_scale() -> f64 {
+    1.0
+}
+
+fn is_unit_scale(value: &f64) -> bool {
+    *value == 1.0
+}
 
 /// How the bars are shown.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -88,6 +102,12 @@ pub struct BarsPattern {
     /// Reflected horizontally: run backwards in time.
     #[serde(default)]
     pub flipped: bool,
+    /// Chart bar slots per copied bar: 1.0 sets one copied bar in each chart slot.
+    #[serde(default = "unit_scale", skip_serializing_if = "is_unit_scale")]
+    pub time_scale: f64,
+    /// Multiplier on the price offsets from `at.price`.
+    #[serde(default = "unit_scale", skip_serializing_if = "is_unit_scale")]
+    pub price_scale: f64,
 }
 
 impl BarsPattern {
@@ -118,31 +138,46 @@ impl BarsPattern {
             from_ms: kept[0].open_time,
             to_ms: kept[kept.len() - 1].open_time,
             bars,
-            mode: BarsMode::default(),
+            mode: BarsMode::Candles,
             mirrored: false,
             flipped: false,
+            time_scale: 1.0,
+            price_scale: 1.0,
         };
         pattern.is_valid().then_some(pattern)
     }
 
     /// Whether the pattern could have been captured: at least one bar, at most [`MAX_BARS`], every
-    /// number a number.
+    /// number a number, scales in their bounds and the scaled prices finite.
     pub fn is_valid(&self) -> bool {
-        (1..=MAX_BARS).contains(&self.bars.len())
-            && self.at.is_finite()
-            && self
+        let scales_in_bounds = self.time_scale.is_finite()
+            && self.price_scale.is_finite()
+            && (MIN_TIME_SCALE..=MAX_TIME_SCALE).contains(&self.time_scale)
+            && (MIN_PRICE_SCALE..=MAX_PRICE_SCALE).contains(&self.price_scale);
+        if !scales_in_bounds
+            || !(1..=MAX_BARS).contains(&self.bars.len())
+            || !self.at.is_finite()
+            || !self
                 .bars
                 .iter()
                 .all(|bar| bar.iter().all(|value| value.is_finite()))
+        {
+            return false;
+        }
+        self.shown().iter().all(|bar| {
+            bar.iter()
+                .all(|offset| offset.is_finite() && (self.at.price + offset).is_finite())
+        })
     }
 
-    /// The bars as they are shown: each `[open, high, low, close]` as an offset from the price the
-    /// pattern is set down at, with the reflections applied.
-    ///
-    /// Reflected vertically, every price is negated (and a bar's high and low swap). Reflected
-    /// horizontally, the bars run in the opposite order and each bar's open and close swap, as
-    /// time running backwards would make them. Either way the first bar shown closes on the anchor.
-    pub fn shown(&self) -> Vec<[f64; 4]> {
+    /// Whether the pattern has been stretched or squeezed away from its copied size.
+    pub fn is_scaled(&self) -> bool {
+        self.time_scale != 1.0 || self.price_scale != 1.0
+    }
+
+    /// The bars as they are shown, with the reflections applied and the first shown close on the
+    /// anchor, before any scaling.
+    fn shown_base(&self) -> Vec<[f64; 4]> {
         let mut bars = self.bars.clone();
         if self.mirrored {
             for bar in &mut bars {
@@ -167,6 +202,44 @@ impl BarsPattern {
             }
         }
         bars
+    }
+
+    /// The bars as they are shown: each `[open, high, low, close]` as an offset from the price the
+    /// pattern is set down at, with the reflections and the price scale applied.
+    ///
+    /// Reflected vertically, every price is negated (and a bar's high and low swap). Reflected
+    /// horizontally, the bars run in the opposite order and each bar's open and close swap, as
+    /// time running backwards would make them. Either way the first bar shown closes on the anchor.
+    pub fn shown(&self) -> Vec<[f64; 4]> {
+        let scale = self.price_scale;
+        self.shown_base()
+            .into_iter()
+            .map(|bar| bar.map(|value| value * scale))
+            .collect()
+    }
+
+    /// The smallest and largest visible offset from `at.price` before [`Self::price_scale`], for
+    /// the current mode: the lowest low and highest high of whole bars, or the range of the line
+    /// in a line mode. `None` when there are no bars or a value is not a number.
+    pub fn offset_extent(&self) -> Option<(f64, f64)> {
+        let bars = self.shown_base();
+        if bars.is_empty() {
+            return None;
+        }
+        let mut low = f64::INFINITY;
+        let mut high = f64::NEG_INFINITY;
+        for bar in &bars {
+            let (bar_low, bar_high) = match self.mode.line_price(bar) {
+                Some(price) => (price, price),
+                None => (bar[2], bar[1]),
+            };
+            if !bar_low.is_finite() || !bar_high.is_finite() {
+                return None;
+            }
+            low = low.min(bar_low);
+            high = high.max(bar_high);
+        }
+        (low.is_finite() && high.is_finite()).then_some((low, high))
     }
 }
 
@@ -212,6 +285,9 @@ mod tests {
         assert_eq!(pattern.bars[2], [5.0, 7.0, 1.0, 2.0]);
         assert_eq!((pattern.from_ms, pattern.to_ms), (0, 120));
         assert_eq!(pattern.at, at());
+        assert_eq!(pattern.mode, BarsMode::Candles);
+        assert_eq!((pattern.time_scale, pattern.price_scale), (1.0, 1.0));
+        assert!(!pattern.is_scaled());
         assert!(pattern.is_valid());
     }
 
@@ -363,13 +439,75 @@ mod tests {
         let mut pattern = BarsPattern::capture(&source(), 0, 3, at()).unwrap();
         pattern.mode = BarsMode::LineHl2;
         pattern.mirrored = true;
+        pattern.time_scale = 0.5;
+        pattern.price_scale = 2.0;
         let json = serde_json::to_string(&pattern).unwrap();
+        assert!(json.contains("\"time_scale\":0.5"), "{json}");
+        assert!(json.contains("\"price_scale\":2.0"), "{json}");
         assert_eq!(serde_json::from_str::<BarsPattern>(&json).unwrap(), pattern);
         let bare =
             r#"{"at":{"time_ms":1,"price":2.0},"from_ms":0,"to_ms":1,"bars":[[0.0,1.0,-1.0,0.5]]}"#;
         let decoded: BarsPattern = serde_json::from_str(bare).unwrap();
         assert_eq!(decoded.mode, BarsMode::Bars);
         assert!(!decoded.mirrored && !decoded.flipped);
+        assert_eq!((decoded.time_scale, decoded.price_scale), (1.0, 1.0));
+        // Scales at their defaults are left out of the stored drawing.
+        let plain = BarsPattern::capture(&source(), 0, 3, at()).unwrap();
+        let value = serde_json::to_value(&plain).unwrap();
+        assert!(value.get("time_scale").is_none());
+        assert!(value.get("price_scale").is_none());
+    }
+
+    #[test]
+    fn price_scale_scales_every_shown_price_and_commutes_with_both_reflections() {
+        for (mirrored, flipped) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut base = BarsPattern::capture(&source(), 0, 3, at()).unwrap();
+            base.mirrored = mirrored;
+            base.flipped = flipped;
+            let unscaled = base.shown();
+            let mut scaled = base.clone();
+            scaled.price_scale = 2.5;
+            let shown = scaled.shown();
+            assert_eq!(shown.len(), unscaled.len());
+            for (bar, plain) in shown.iter().zip(&unscaled) {
+                for (value, raw) in bar.iter().zip(plain) {
+                    assert!((value - raw * 2.5).abs() < 1e-9, "{value} vs {raw}");
+                }
+            }
+            assert_eq!(scaled.offset_extent(), base.offset_extent());
+            assert!(scaled.is_scaled() && !base.is_scaled());
+        }
+    }
+
+    #[test]
+    fn the_offset_extent_is_the_visible_low_and_high_or_the_line_range() {
+        let mut pattern = BarsPattern::capture(&source(), 0, 2, at()).unwrap();
+        for mode in [BarsMode::Bars, BarsMode::Candles] {
+            pattern.mode = mode;
+            assert_eq!(pattern.offset_extent(), Some((-2.0, 7.0)), "{mode:?}");
+        }
+        let extents = [
+            (BarsMode::LineClose, Some((0.0, 5.0))),
+            (BarsMode::LineOpen, Some((-1.0, 5.0))),
+            (BarsMode::LineHigh, Some((2.0, 7.0))),
+            (BarsMode::LineLow, Some((-2.0, 1.0))),
+            (BarsMode::LineHl2, Some((0.0, 4.0))),
+        ];
+        for (mode, expected) in extents {
+            pattern.mode = mode;
+            assert_eq!(pattern.offset_extent(), expected, "{mode:?}");
+        }
+        // Reflected, the same range hangs the other way round.
+        pattern.mode = BarsMode::Bars;
+        pattern.mirrored = true;
+        assert_eq!(pattern.offset_extent(), Some((-7.0, 2.0)));
+        // No bars or a broken number says nothing.
+        let mut empty = pattern.clone();
+        empty.bars.clear();
+        assert_eq!(empty.offset_extent(), None);
+        let mut broken = pattern;
+        broken.bars[1][1] = f64::NAN;
+        assert_eq!(broken.offset_extent(), None);
     }
 
     #[test]
@@ -383,5 +521,54 @@ mod tests {
         let mut huge = BarsPattern::capture(&source(), 0, 2, at()).unwrap();
         huge.bars = vec![[0.0; 4]; MAX_BARS + 1];
         assert!(!huge.is_valid());
+    }
+
+    #[test]
+    fn scales_must_be_finite_positive_and_in_bounds() {
+        let good = BarsPattern::capture(&source(), 0, 2, at()).unwrap();
+        for scale in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            0.0,
+            -1.0,
+            MIN_TIME_SCALE / 2.0,
+            MAX_TIME_SCALE * 2.0,
+        ] {
+            let mut pattern = good.clone();
+            pattern.time_scale = scale;
+            assert!(!pattern.is_valid(), "time {scale}");
+        }
+        for scale in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            0.0,
+            -1.0,
+            MIN_PRICE_SCALE / 2.0,
+            MAX_PRICE_SCALE * 2.0,
+        ] {
+            let mut pattern = good.clone();
+            pattern.price_scale = scale;
+            assert!(!pattern.is_valid(), "price {scale}");
+        }
+        for (time, price) in [
+            (MIN_TIME_SCALE, MIN_PRICE_SCALE),
+            (MAX_TIME_SCALE, MAX_PRICE_SCALE),
+        ] {
+            let mut pattern = good.clone();
+            pattern.time_scale = time;
+            pattern.price_scale = price;
+            assert!(pattern.is_valid(), "{time} {price}");
+        }
+        // A scale that overflows the shown price is not valid either.
+        let mut overflow = good.clone();
+        overflow.bars[0][1] = 1e308;
+        overflow.price_scale = 2.0;
+        assert!(!overflow.is_valid());
+        let mut off_anchor = good;
+        off_anchor.at.price = f64::MAX;
+        off_anchor.bars = vec![[0.0, f64::MAX, 0.0, 0.0]];
+        assert!(!off_anchor.is_valid());
     }
 }

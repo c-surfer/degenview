@@ -575,6 +575,17 @@ fn pattern(mode: BarsMode) -> Screen {
     shape::build(&drawing, &projection(&data, &scale)).expect("projected")
 }
 
+fn pattern_screen(pattern: BarsPattern, data: &[Kline], logarithmic: bool) -> Screen {
+    let drawing = Drawing::from_geometry(
+        1,
+        Geometry::Bars(pattern),
+        Tool::BarsPattern.default_style(),
+    )
+    .unwrap();
+    let scale = scale(logarithmic);
+    shape::build(&drawing, &projection(data, &scale)).expect("projected")
+}
+
 #[test]
 fn a_bars_pattern_sets_the_copied_bars_down_from_its_anchor() {
     let screen = pattern(BarsMode::Bars);
@@ -587,11 +598,196 @@ fn a_bars_pattern_sets_the_copied_bars_down_from_its_anchor() {
         assert!((candle.open - 200.0).abs() < 0.05 && (candle.close - 200.0).abs() < 0.05);
         assert!(matches!(candle.look, CandleLook::Stick { .. }));
     }
-    assert_eq!(screen.handles.len(), 1);
-    assert!(near(screen.handles[0].pos, pos2(550.0, 200.0)));
+    // The box around the three bars: x 500..800 (half a slot around the first and last),
+    // y 190..210 (101 to 99). Its eight handles sit on that box.
+    assert_eq!(screen.handles.len(), 8);
+    let expected = [
+        (edit::BoxHandle::TopLeft, pos2(500.0, 190.0)),
+        (edit::BoxHandle::Top, pos2(650.0, 190.0)),
+        (edit::BoxHandle::TopRight, pos2(800.0, 190.0)),
+        (edit::BoxHandle::Right, pos2(800.0, 200.0)),
+        (edit::BoxHandle::BottomRight, pos2(800.0, 210.0)),
+        (edit::BoxHandle::Bottom, pos2(650.0, 210.0)),
+        (edit::BoxHandle::BottomLeft, pos2(500.0, 210.0)),
+        (edit::BoxHandle::Left, pos2(500.0, 200.0)),
+    ];
+    for (handle, (part, at)) in screen.handles.iter().zip(expected) {
+        assert_eq!(handle.part, Part::Box(part));
+        assert!(near(handle.pos, at), "{part:?}: {:?} vs {at:?}", handle.pos);
+    }
+    assert_eq!(screen.guides.len(), 4, "the selection box");
     // Each bar can be picked.
     assert_eq!(screen.hit.len(), 3);
     assert!(screen.hits_body(pos2(650.0, 200.0), 4.0, false, false));
+}
+
+#[test]
+fn a_new_bars_pattern_is_candles_by_default() {
+    let data = flat();
+    let copy = BarsPattern::capture(&data, 0, 2, at(5, 100.0)).unwrap();
+    assert_eq!(copy.mode, BarsMode::Candles);
+    let screen = pattern_screen(copy, &data, false);
+    assert_eq!(screen.candles.len(), 3);
+    assert!(
+        screen
+            .candles
+            .iter()
+            .all(|candle| matches!(candle.look, CandleLook::Body { .. }))
+    );
+    // The old look is still available when chosen.
+    let sticks = pattern(BarsMode::Bars);
+    assert!(
+        sticks
+            .candles
+            .iter()
+            .all(|candle| matches!(candle.look, CandleLook::Stick { .. }))
+    );
+}
+
+#[test]
+fn a_bars_pattern_stretches_and_squeezes_in_time() {
+    let data = flat();
+    for (time_scale, centres, spacing, left, right) in [
+        (0.5, [550.0, 600.0, 650.0], 50.0, 525.0, 675.0),
+        (1.0, [550.0, 650.0, 750.0], 100.0, 500.0, 800.0),
+        (2.0, [550.0, 750.0, 950.0], 200.0, 450.0, 1050.0),
+    ] {
+        let mut copy = BarsPattern::capture(&data, 0, 2, at(5, 100.0)).unwrap();
+        copy.time_scale = time_scale;
+        let scale = scale(false);
+        let proj = projection(&data, &scale);
+        let rect = forecast_shapes::bars_box(&copy, &proj).expect("box");
+        assert!((rect.left() - left).abs() < 0.05, "{time_scale}: {rect:?}");
+        assert!(
+            (rect.right() - right).abs() < 0.05,
+            "{time_scale}: {rect:?}"
+        );
+        assert!((rect.top() - 190.0).abs() < 0.05 && (rect.bottom() - 210.0).abs() < 0.05);
+        for handle in [
+            edit::BoxHandle::Left,
+            edit::BoxHandle::Top,
+            edit::BoxHandle::Right,
+            edit::BoxHandle::Bottom,
+        ] {
+            let at = handle.position(rect);
+            assert!(at.is_finite());
+        }
+        let screen = pattern_screen(copy, &data, false);
+        assert_eq!(screen.candles.len(), 3);
+        let half = crate::ui::chart::series::candle_half_width(spacing);
+        for (candle, x) in screen.candles.iter().zip(centres) {
+            assert!((candle.x - x).abs() < 0.05, "{time_scale}: {x}");
+            assert!((candle.slot - spacing).abs() < 0.05);
+            assert!((candle.half - half).abs() < 0.05);
+        }
+    }
+}
+
+#[test]
+fn a_bars_pattern_scales_its_price_amplitude() {
+    let data = flat();
+    for (price_scale, high_y, low_y) in [(0.5, 195.0, 205.0), (2.0, 180.0, 220.0)] {
+        let mut copy = BarsPattern::capture(&data, 0, 2, at(5, 100.0)).unwrap();
+        copy.price_scale = price_scale;
+        let screen = pattern_screen(copy.clone(), &data, false);
+        assert_eq!(screen.candles.len(), 3);
+        for candle in &screen.candles {
+            assert!((candle.high - high_y).abs() < 0.05, "{price_scale}");
+            assert!((candle.low - low_y).abs() < 0.05, "{price_scale}");
+            assert!((candle.open - 200.0).abs() < 0.05);
+        }
+        let scale = scale(false);
+        let proj = projection(&data, &scale);
+        let rect = forecast_shapes::bars_box(&copy, &proj).expect("box");
+        assert!((rect.left() - 500.0).abs() < 0.05 && (rect.right() - 800.0).abs() < 0.05);
+        assert!((rect.top() - high_y).abs() < 0.05, "{rect:?}");
+        assert!((rect.bottom() - low_y).abs() < 0.05, "{rect:?}");
+    }
+}
+
+#[test]
+fn a_bars_pattern_box_follows_logarithmic_mirrored_and_flipped_options() {
+    let data = bars(&[100.0, 104.0, 97.0, 101.0, 100.0, 100.0]);
+    for mirrored in [false, true] {
+        for flipped in [false, true] {
+            let mut copy = BarsPattern::capture(&data, 0, 2, at(4, 100.0)).unwrap();
+            copy.mode = BarsMode::Bars;
+            copy.mirrored = mirrored;
+            copy.flipped = flipped;
+            copy.price_scale = 1.5;
+            let extent = copy.offset_extent().expect("extent");
+            for logarithmic in [false, true] {
+                let scale = scale(logarithmic);
+                let proj = projection(&data, &scale);
+                let rect = forecast_shapes::bars_box(&copy, &proj).expect("box");
+                let y_lo = scale.y(copy.at.price + extent.0 * copy.price_scale);
+                let y_hi = scale.y(copy.at.price + extent.1 * copy.price_scale);
+                assert!((rect.left() - 400.0).abs() < 0.05);
+                assert!((rect.right() - 700.0).abs() < 0.05);
+                assert!((rect.top() - y_lo.min(y_hi)).abs() < 0.05, "{rect:?}");
+                assert!((rect.bottom() - y_lo.max(y_hi)).abs() < 0.05, "{rect:?}");
+                let screen = pattern_screen(copy.clone(), &data, logarithmic);
+                assert_eq!(screen.candles.len(), 3);
+                let shown = copy.shown();
+                for (index, candle) in screen.candles.iter().enumerate() {
+                    let y = |offset: f64| scale.y(copy.at.price + offset);
+                    assert!((candle.high - y(shown[index][1])).abs() < 0.05);
+                    assert!((candle.low - y(shown[index][2])).abs() < 0.05);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bars_pattern_with_one_bar_or_no_range_still_projects() {
+    let data = flat();
+    let mut one = BarsPattern::capture(&data, 0, 2, at(5, 100.0)).unwrap();
+    one.bars.truncate(1);
+    let screen = pattern_screen(one, &data, false);
+    assert_eq!(screen.candles.len(), 1);
+    assert_eq!(screen.handles.len(), 8);
+    assert!(screen.handles.iter().all(|handle| handle.pos.is_finite()));
+
+    let mut flat_pattern = BarsPattern::capture(&data, 0, 2, at(5, 100.0)).unwrap();
+    flat_pattern.bars = vec![[0.0; 4]; 3];
+    flat_pattern.mode = BarsMode::Bars;
+    let scale = scale(false);
+    let proj = projection(&data, &scale);
+    let rect = forecast_shapes::bars_box(&flat_pattern, &proj).expect("box");
+    assert!((rect.top() - rect.bottom()).abs() < 1e-4, "{rect:?}");
+    let screen = pattern_screen(flat_pattern, &data, false);
+    assert_eq!(screen.candles.len(), 3);
+    assert_eq!(screen.handles.len(), 8);
+    assert!(screen.handles.iter().all(|handle| handle.pos.is_finite()));
+    let bounds = screen.bounds;
+    assert!(
+        [bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y]
+            .into_iter()
+            .all(f32::is_finite)
+    );
+}
+
+#[test]
+fn off_plot_bars_are_skipped_but_the_box_keeps_every_bar() {
+    let data = flat();
+    let copy = BarsPattern::capture(&data, 0, 4, at(8, 100.0)).unwrap();
+    let scale = scale(false);
+    let proj = projection(&data, &scale);
+    let rect = forecast_shapes::bars_box(&copy, &proj).expect("box");
+    // Bars 8 to 12: the box runs from 800 to 1300 though only bars 8 and 9 are on the plot.
+    assert!((rect.left() - 800.0).abs() < 0.05, "{rect:?}");
+    assert!((rect.right() - 1300.0).abs() < 0.05, "{rect:?}");
+    let screen = pattern_screen(copy, &data, false);
+    assert_eq!(screen.candles.len(), 2);
+    assert_eq!(screen.handles.len(), 8);
+    assert!(screen.handles.iter().all(|handle| handle.pos.is_finite()));
+    let bounds = screen.bounds;
+    assert!(
+        [bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y]
+            .into_iter()
+            .all(f32::is_finite)
+    );
 }
 
 #[test]

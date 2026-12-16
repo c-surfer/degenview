@@ -757,6 +757,20 @@ impl Geometry {
             (Self::VerticalLine { at }, Self::VerticalLine { at: before }) => {
                 at.price = before.price;
             }
+            (Self::Bars(after), Self::Bars(before)) => {
+                after.time_scale = repair_scale(
+                    after.time_scale,
+                    before.time_scale,
+                    crate::model::pattern::bars::MIN_TIME_SCALE,
+                    crate::model::pattern::bars::MAX_TIME_SCALE,
+                );
+                after.price_scale = repair_scale(
+                    after.price_scale,
+                    before.price_scale,
+                    crate::model::pattern::bars::MIN_PRICE_SCALE,
+                    crate::model::pattern::bars::MAX_PRICE_SCALE,
+                );
+            }
             _ => {}
         }
         self.align_followers();
@@ -1377,9 +1391,11 @@ impl Drawing {
                 from_ms: anchors[0].time_ms,
                 to_ms: anchors[0].time_ms + 4 * 60_000,
                 bars,
-                mode: Default::default(),
+                mode: crate::model::pattern::bars::BarsMode::Candles,
                 mirrored: false,
                 flipped: false,
+                time_scale: 1.0,
+                price_scale: 1.0,
             };
             return Self::from_geometry(id, Geometry::Bars(pattern), style);
         }
@@ -1675,6 +1691,15 @@ impl Drawing {
         }
     }
 
+    /// The newest drawing format this drawing needs, so an older build that would drop a new
+    /// field keeps the row whole instead. Zero for a drawing the market format already holds.
+    pub(crate) fn required_format(&self) -> u32 {
+        match self.geometry() {
+            Some(Geometry::Bars(pattern)) if pattern.is_scaled() => SCALED_BARS_FORMAT,
+            _ => 0,
+        }
+    }
+
     /// Moves anchor `index` to `anchor`, keeping the drawing what its tool can be (see
     /// [`Geometry::constrain`]). An index the drawing does not have changes nothing.
     pub fn set_anchor(&mut self, index: usize, anchor: Anchor) {
@@ -1916,6 +1941,22 @@ fn replace_list(drawings: &mut Vec<Drawing>, next: Option<Vec<Drawing>>) -> bool
     }
 }
 
+/// A bars pattern scale after an edit: finite and in bounds; a finite scale out of bounds is
+/// clamped; a non-finite one falls back to the value it had before when that is valid, else the
+/// unit scale.
+fn repair_scale(after: f64, before: f64, min: f64, max: f64) -> f64 {
+    let valid = |value: f64| value.is_finite() && (min..=max).contains(&value);
+    if valid(after) {
+        after
+    } else if after.is_finite() {
+        after.clamp(min, max)
+    } else if valid(before) {
+        before
+    } else {
+        1.0
+    }
+}
+
 /// The newest drawing format this build reads.
 ///
 /// A new tool needs nothing here: it is a new `Geometry` variant, which an older build cannot
@@ -1929,7 +1970,11 @@ fn replace_list(drawings: &mut Vec<Drawing>, next: Option<Vec<Drawing>>) -> bool
 /// 2: every drawing carries the market it was drawn on ([`market::MarketDrawings`]).
 /// 3: a drawing may carry a name and the groups it is in ([`filing::Filing`]); only one that
 /// does says so, so the others stay readable to older builds.
-pub const DRAWING_FORMAT: u32 = FILED_FORMAT;
+/// 4: a bars pattern may be resized in time and price ([`BarsPattern::time_scale`],
+/// [`BarsPattern::price_scale`]); only a scaled one says so.
+pub const DRAWING_FORMAT: u32 = SCALED_BARS_FORMAT;
+/// What a resized bars pattern is written as.
+pub const SCALED_BARS_FORMAT: u32 = 4;
 /// What a drawing with a name or a group is written as.
 pub const FILED_FORMAT: u32 = 3;
 /// What every other drawing is written as.
@@ -2015,6 +2060,7 @@ pub mod lenient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::pattern::bars::BarsMode;
 
     fn anchor(time_ms: i64, price: f64) -> Anchor {
         Anchor { time_ms, price }
@@ -2612,7 +2658,178 @@ mod tests {
         let stored = format!(r#"{{"drawings":[{good},{empty}]}}"#);
         let holder: Holder = serde_json::from_str(&stored).unwrap();
         assert_eq!(holder.drawings[0].tool(), Some(Tool::BarsPattern));
+        // The old bare row decodes as Bars mode with unit scales.
+        let Geometry::Bars(pattern) = holder.drawings[0].geometry().unwrap() else {
+            panic!("a bars pattern");
+        };
+        assert_eq!(pattern.mode, BarsMode::Bars);
+        assert_eq!((pattern.time_scale, pattern.price_scale), (1.0, 1.0));
         assert!(matches!(holder.drawings[1], Drawing::Unreadable(_)));
+    }
+
+    #[test]
+    fn a_sample_bars_pattern_is_candles_unscaled_and_the_new_capture_defaults_to_it() {
+        use crate::model::pattern::bars::BarsPattern;
+        let anchors = [anchor(0, 1.0), anchor(60_000, 1.0), anchor(60_000, 3.0)];
+        let sample = Drawing::sample(Tool::BarsPattern, 1, &anchors, DrawingStyle::default())
+            .expect("a pattern");
+        let Geometry::Bars(pattern) = sample.geometry().unwrap() else {
+            panic!("a bars pattern");
+        };
+        assert_eq!(pattern.mode, BarsMode::Candles);
+        assert_eq!((pattern.time_scale, pattern.price_scale), (1.0, 1.0));
+        assert_eq!(sample.required_format(), 0);
+        assert!(!pattern.is_scaled());
+
+        let kline = degenview_market_core::Kline {
+            open_time: 0,
+            close_time: 59_999,
+            open: 100.0,
+            high: 101.0,
+            low: 99.0,
+            close: 100.0,
+            volume: 1.0,
+        };
+        let captured = BarsPattern::capture(&[kline], 0, 0, anchor(0, 100.0)).unwrap();
+        assert_eq!(captured.mode, BarsMode::Candles);
+        assert_eq!((captured.time_scale, captured.price_scale), (1.0, 1.0));
+    }
+
+    #[test]
+    fn a_scaled_bars_pattern_round_trips_and_needs_the_scaled_format() {
+        assert_eq!(SCALED_BARS_FORMAT, 4);
+        assert_eq!(DRAWING_FORMAT, SCALED_BARS_FORMAT);
+        assert_eq!((FILED_FORMAT, MARKET_FORMAT), (3, 2));
+        let anchors = [anchor(0, 1.0), anchor(60_000, 1.0), anchor(60_000, 3.0)];
+        let mut drawing =
+            Drawing::sample(Tool::BarsPattern, 9, &anchors, DrawingStyle::default()).unwrap();
+        let Some(Geometry::Bars(pattern)) = drawing.geometry_mut() else {
+            panic!("a bars pattern");
+        };
+        pattern.time_scale = 0.5;
+        pattern.price_scale = 2.0;
+        assert!(pattern.is_scaled());
+        assert_eq!(drawing.required_format(), SCALED_BARS_FORMAT);
+        let value = serde_json::to_value(&drawing).unwrap();
+        assert_eq!(value["Shape"]["geometry"]["bars"]["time_scale"], 0.5);
+        assert_eq!(value["Shape"]["geometry"]["bars"]["price_scale"], 2.0);
+        // Read directly and through the lenient stored-row reader.
+        let back: Drawing = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(back, drawing);
+        let holder: Holder =
+            serde_json::from_value(serde_json::json!({"drawings": [value]})).unwrap();
+        assert_eq!(holder.drawings[0], drawing);
+        // A row written for a newer format than this build still stays whole.
+        let newer = stored_trend_line(3, serde_json::json!({"since": DRAWING_FORMAT + 1}));
+        let holder: Holder =
+            serde_json::from_value(serde_json::json!({"drawings": [newer]})).unwrap();
+        assert!(matches!(holder.drawings[0], Drawing::Unreadable(_)));
+    }
+
+    #[test]
+    fn a_bars_pattern_with_invalid_scales_is_refused_and_unreadable() {
+        let anchors = [anchor(0, 1.0), anchor(60_000, 1.0), anchor(60_000, 3.0)];
+        for (field, scale) in [
+            ("time_scale", 0.0),
+            ("time_scale", -1.0),
+            ("time_scale", 100.0),
+            ("price_scale", 0.0),
+            ("price_scale", -0.5),
+            ("price_scale", 100.0),
+        ] {
+            let mut drawing =
+                Drawing::sample(Tool::BarsPattern, 1, &anchors, DrawingStyle::default()).unwrap();
+            let Some(Geometry::Bars(pattern)) = drawing.geometry_mut() else {
+                panic!("a bars pattern");
+            };
+            match field {
+                "time_scale" => pattern.time_scale = scale,
+                _ => pattern.price_scale = scale,
+            }
+            let value = serde_json::to_value(&drawing).unwrap();
+            let holder: Holder =
+                serde_json::from_value(serde_json::json!({"drawings": [value]})).unwrap();
+            assert!(
+                matches!(holder.drawings[0], Drawing::Unreadable(_)),
+                "{field} = {scale}"
+            );
+            let Geometry::Bars(bad) = drawing.geometry().unwrap().clone() else {
+                panic!("a bars pattern");
+            };
+            assert!(
+                Drawing::from_geometry(1, Geometry::Bars(bad), DrawingStyle::default()).is_none(),
+                "{field} = {scale}"
+            );
+        }
+    }
+
+    #[test]
+    fn constrain_repairs_a_bars_patterns_scales_without_restoring_its_anchor() {
+        use crate::model::pattern::bars::{MAX_PRICE_SCALE, MAX_TIME_SCALE, MIN_PRICE_SCALE};
+        let anchors = [anchor(0, 1.0), anchor(60_000, 1.0), anchor(60_000, 3.0)];
+        let before =
+            Drawing::sample(Tool::BarsPattern, 1, &anchors, DrawingStyle::default()).unwrap();
+        let Some(Geometry::Bars(before_pattern)) = before.geometry() else {
+            panic!("a bars pattern");
+        };
+        let mut before_scaled = before_pattern.clone();
+        before_scaled.time_scale = 1.5;
+        before_scaled.price_scale = 2.5;
+        let original = Geometry::Bars(before_scaled.clone());
+
+        // A legitimate resize keeps its scales and moves its anchor.
+        let mut moved = before_scaled.clone();
+        moved.time_scale = 0.5;
+        moved.price_scale = 0.25;
+        moved.at.price = 77.0;
+        let mut geometry = Geometry::Bars(moved.clone());
+        geometry.constrain(&original);
+        let Geometry::Bars(after) = geometry else {
+            panic!("a bars pattern");
+        };
+        assert_eq!((after.time_scale, after.price_scale), (0.5, 0.25));
+        assert_eq!(after.at.price, 77.0);
+
+        // Non-finite scales fall back to what the pattern had before.
+        let mut broken = before_scaled.clone();
+        broken.time_scale = f64::NAN;
+        broken.price_scale = f64::INFINITY;
+        let mut geometry = Geometry::Bars(broken);
+        geometry.constrain(&original);
+        let Geometry::Bars(after) = geometry else {
+            panic!("a bars pattern");
+        };
+        assert_eq!((after.time_scale, after.price_scale), (1.5, 2.5));
+
+        // A finite out-of-range scale is clamped to the allowed bounds.
+        let mut wild = before_scaled.clone();
+        wild.time_scale = 500.0;
+        wild.price_scale = 0.0;
+        wild.at.time_ms = 999_000;
+        let mut geometry = Geometry::Bars(wild);
+        geometry.constrain(&original);
+        let Geometry::Bars(after) = geometry else {
+            panic!("a bars pattern");
+        };
+        assert_eq!(
+            (after.time_scale, after.price_scale),
+            (MAX_TIME_SCALE, MIN_PRICE_SCALE)
+        );
+        assert_eq!(after.at.time_ms, 999_000);
+        let mut far = before_scaled;
+        far.time_scale = 0.0;
+        far.price_scale = 1000.0;
+        let mut geometry = Geometry::Bars(far);
+        geometry.constrain(&Geometry::Bars(before_pattern.clone()));
+        let Geometry::Bars(after) = geometry else {
+            panic!("a bars pattern");
+        };
+        // Zero is finite, so it is clamped to the minimum, not kept from before.
+        assert_eq!(
+            after.time_scale,
+            crate::model::pattern::bars::MIN_TIME_SCALE
+        );
+        assert_eq!(after.price_scale, MAX_PRICE_SCALE);
     }
 
     #[test]

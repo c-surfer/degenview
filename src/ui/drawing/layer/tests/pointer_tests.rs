@@ -274,6 +274,167 @@ fn a_positions_handles_each_change_one_thing() {
     }
 }
 
+fn bars_pattern_rig() -> (Rig, u64) {
+    use crate::model::pattern::bars::BarsPattern;
+    let mut rig = Rig::new();
+    let data = rig.data.clone();
+    let pattern = BarsPattern::capture(&data, 1, 3, anchor(300_000, 100.0)).unwrap();
+    let drawing = Drawing::from_geometry(
+        1,
+        Geometry::Bars(pattern),
+        Tool::BarsPattern.default_style(),
+    )
+    .unwrap();
+    let id = drawing.id();
+    rig.drawings = vec![drawing];
+    rig.next_id = id + 1;
+    rig.selected.clear();
+    rig.settle();
+    (rig, id)
+}
+
+fn bars_pattern_of(drawing: &Drawing) -> crate::model::pattern::bars::BarsPattern {
+    match drawing.geometry() {
+        Some(Geometry::Bars(pattern)) => pattern.clone(),
+        _ => panic!("a bars pattern"),
+    }
+}
+
+#[test]
+fn a_bars_patterns_eight_handles_show_resize_cursors_and_drag_to_resize() {
+    for (handle, icon) in [
+        (edit::BoxHandle::TopLeft, CursorIcon::ResizeNwSe),
+        (edit::BoxHandle::Top, CursorIcon::ResizeVertical),
+        (edit::BoxHandle::TopRight, CursorIcon::ResizeNeSw),
+        (edit::BoxHandle::Right, CursorIcon::ResizeHorizontal),
+        (edit::BoxHandle::BottomRight, CursorIcon::ResizeNwSe),
+        (edit::BoxHandle::Bottom, CursorIcon::ResizeVertical),
+        (edit::BoxHandle::BottomLeft, CursorIcon::ResizeNeSw),
+        (edit::BoxHandle::Left, CursorIcon::ResizeHorizontal),
+    ] {
+        let (mut rig, id) = bars_pattern_rig();
+        rig.selected = vec![id];
+        rig.settle();
+        let at = rig
+            .screen_of(id)
+            .handles
+            .iter()
+            .find(|spot| spot.part == Part::Box(handle))
+            .unwrap_or_else(|| panic!("{handle:?} handle"))
+            .pos;
+        rig.move_to(at);
+        rig.settle();
+        assert_eq!(rig.icon, icon, "{handle:?}");
+        let before = bars_pattern_of(rig.last());
+        let steps = rig.undo_steps;
+        let delta = match handle {
+            edit::BoxHandle::Right => vec2(80.0, -30.0),
+            edit::BoxHandle::Left => vec2(-80.0, 30.0),
+            edit::BoxHandle::Top => vec2(60.0, -40.0),
+            edit::BoxHandle::Bottom => vec2(-60.0, 40.0),
+            _ => vec2(70.0, -30.0),
+        };
+        rig.drag(at, at + delta);
+        assert_eq!(rig.undo_steps, steps + 1, "{handle:?} is one step");
+        assert_eq!(rig.selected, vec![id], "{handle:?}");
+        let after = bars_pattern_of(rig.last());
+        let horizontal = handle.horizontal().is_some();
+        let vertical = handle.vertical().is_some();
+        assert_eq!(after.time_scale != 1.0, horizontal, "{handle:?}");
+        assert_eq!(after.price_scale != 1.0, vertical, "{handle:?}");
+        assert!(
+            after.at.time_ms != before.at.time_ms || !horizontal,
+            "{handle:?} moved its time"
+        );
+        assert!(
+            after.at.price != before.at.price || !vertical,
+            "{handle:?} moved its price"
+        );
+        assert_eq!(after.mode, before.mode);
+        assert_eq!(after.bars, before.bars);
+    }
+}
+
+#[test]
+fn a_bars_pattern_handle_drag_without_prior_selection_selects_only_it() {
+    let (mut rig, id) = bars_pattern_rig();
+    let other = Drawing::build(
+        Tool::Rectangle,
+        2,
+        &[anchor(60_000, 90.0), anchor(120_000, 110.0)],
+        Tool::Rectangle.default_style(),
+    )
+    .unwrap();
+    rig.drawings.push(other);
+    rig.next_id = 3;
+    rig.selected = vec![2];
+    rig.settle();
+    let at = rig
+        .screen_of(id)
+        .handles
+        .iter()
+        .find(|spot| spot.part == Part::Box(edit::BoxHandle::Right))
+        .unwrap()
+        .pos;
+    let other_before = rig.drawings[1].clone();
+    let before = bars_pattern_of(&rig.drawings[0]);
+    rig.drag(at, at + vec2(60.0, 0.0));
+    assert_eq!(rig.selected, vec![id]);
+    assert_ne!(
+        bars_pattern_of(&rig.drawings[0]).time_scale,
+        before.time_scale
+    );
+    assert_eq!(rig.drawings[1], other_before);
+    assert_eq!(rig.undo_steps, 1);
+}
+
+#[test]
+fn a_locked_bars_pattern_does_not_offer_or_drag_its_handles() {
+    let (mut rig, id) = bars_pattern_rig();
+    let mut locked = rig.last().clone();
+    locked.set_locked(true);
+    rig.drawings[0] = locked;
+    rig.selected = vec![id];
+    rig.settle();
+    let before = rig.last().clone();
+    let at = rig
+        .screen_of(id)
+        .handles
+        .iter()
+        .find(|spot| spot.part == Part::Box(edit::BoxHandle::TopLeft))
+        .unwrap()
+        .pos;
+    rig.move_to(at);
+    rig.settle();
+    assert_ne!(rig.icon, CursorIcon::ResizeNwSe);
+    rig.drag(at, at + vec2(80.0, 40.0));
+    assert_eq!(rig.drawings[0], before);
+    assert_eq!(rig.undo_steps, 0);
+}
+
+#[test]
+fn dragging_a_bars_patterns_body_moves_it_and_keeps_its_scales() {
+    let (mut rig, id) = bars_pattern_rig();
+    let mut scaled = rig.last().clone();
+    if let Some(Geometry::Bars(pattern)) = scaled.geometry_mut() {
+        pattern.time_scale = 0.5;
+        pattern.price_scale = 2.0;
+    }
+    rig.drawings[0] = scaled;
+    rig.selected = vec![id];
+    rig.settle();
+    let before = bars_pattern_of(rig.last());
+    let at = rig.body(id);
+    rig.drag(at, at + vec2(100.0, 0.0));
+    let after = bars_pattern_of(rig.last());
+    assert_eq!(after.time_scale, before.time_scale);
+    assert_eq!(after.price_scale, before.price_scale);
+    assert_eq!(after.at.time_ms, before.at.time_ms + 60_000);
+    assert_eq!(after.at.price, before.at.price);
+    assert_eq!(rig.selected, vec![id]);
+    assert_eq!(rig.undo_steps, 1);
+}
+
 #[test]
 fn a_rotated_rectangles_width_arrow_follows_its_tilt() {
     // The axis on screen, and the arrow square to it.

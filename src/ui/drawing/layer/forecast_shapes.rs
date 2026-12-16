@@ -11,7 +11,7 @@ use super::Part;
 use super::Projection;
 use super::shape::{
     Candle, CandleLook, ColorBox, LabelLook, LabelPlace, PivotLabel, Screen, Styled, Tag,
-    vertex_handles, with_heads,
+    box_handles, vertex_handles, with_heads,
 };
 use crate::format::group_thousands;
 use crate::i18n::tr;
@@ -555,22 +555,76 @@ fn off_plot(proj: &Projection, x: f32, half: f32) -> bool {
 
 // MARK: Bars pattern
 
+/// The bounding box of the bars `pattern` shows, over every bar it holds (even one off the plot):
+/// the first slot's left edge to the last slot's right edge, and the lowest to the highest price
+/// it reaches in its current mode on the chart's price scale. `None` when it shows nothing or the
+/// box is not a number.
+pub(super) fn bars_box(pattern: &BarsPattern, proj: &Projection) -> Option<Rect> {
+    let n = pattern.bars.len() as f64;
+    if n == 0.0
+        || !n.is_finite()
+        || !pattern.at.is_finite()
+        || !pattern.time_scale.is_finite()
+        || !pattern.price_scale.is_finite()
+    {
+        return None;
+    }
+    let first = proj.times.index_of(pattern.at.time_ms);
+    let time_scale = pattern.time_scale;
+    let left = proj.x_at_index(first - time_scale / 2.0);
+    let right = proj.x_at_index(first + (n - 0.5) * time_scale);
+    let (raw_min, raw_max) = pattern.offset_extent()?;
+    let p_lo = pattern.at.price + raw_min * pattern.price_scale;
+    let p_hi = pattern.at.price + raw_max * pattern.price_scale;
+    if !p_lo.is_finite() || !p_hi.is_finite() {
+        return None;
+    }
+    let y1 = proj.scale.y(p_lo);
+    let y2 = proj.scale.y(p_hi);
+    if ![left, right, y1, y2].into_iter().all(f32::is_finite) {
+        return None;
+    }
+    Some(Rect::from_min_max(
+        pos2(left.min(right), y1.min(y2)),
+        pos2(left.max(right), y1.max(y2)),
+    ))
+}
+
 fn bars_pattern(
     pattern: &BarsPattern,
     style: &DrawingStyle,
     proj: &Projection,
-    points: &[Pos2],
+    _points: &[Pos2],
 ) -> Option<Screen> {
     let mut screen = Screen::empty();
-    screen.handles = vertex_handles(points);
+    if let Some(rect) = bars_box(pattern, proj) {
+        screen.handles = box_handles(rect);
+        // A faint box while selected, as on a TradingView box drawing.
+        let corners = [
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+        ];
+        for index in 0..4 {
+            screen
+                .guides
+                .push([corners[index], corners[(index + 1) % 4]]);
+        }
+    }
     let first = proj.times.index_of(pattern.at.time_ms);
+    let time_scale = pattern.time_scale;
     let color = style.stroke.color;
+    let shown = pattern.shown();
     let mut path: Vec<Pos2> = Vec::new();
-    for (index, bar) in pattern.shown().iter().enumerate() {
-        let x = proj.x_at_index(first + index as f64);
-        let slot = proj.width_at(first + index as f64);
+    for (index, bar) in shown.iter().enumerate() {
+        let center = first + index as f64 * time_scale;
+        let x = proj.x_at_index(center);
+        let left_x = proj.x_at_index(center - time_scale / 2.0);
+        let right_x = proj.x_at_index(center + time_scale / 2.0);
+        let slot = (right_x - left_x).abs();
         let half = series::candle_half_width(slot);
-        if off_plot(proj, x, half) {
+        if !x.is_finite() || !slot.is_finite() || off_plot(proj, x, half) {
             continue;
         }
         let y = |offset: f64| proj.scale.y(pattern.at.price + offset);

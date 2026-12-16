@@ -212,6 +212,60 @@ mod tests {
     }
 
     #[test]
+    fn a_scaled_bars_pattern_survives_the_database_with_its_scales_and_since() {
+        use crate::model::drawings::market::MarketDrawings;
+        use crate::model::drawings::{MARKET_FORMAT, SCALED_BARS_FORMAT};
+        use crate::model::{Anchor, Drawing, Geometry, Tool};
+        let anchors: Vec<Anchor> = (0..3)
+            .map(|index| Anchor {
+                time_ms: 1_700_000_000_000 + index * 3_600_000,
+                price: 100.0 + index as f64 * 7.5,
+            })
+            .collect();
+        let plain = Drawing::sample(
+            Tool::BarsPattern,
+            1,
+            &anchors,
+            Tool::BarsPattern.default_style(),
+        )
+        .unwrap();
+        let mut scaled = plain.clone().with_id(2);
+        let Some(Geometry::Bars(pattern)) = scaled.geometry_mut() else {
+            panic!("a bars pattern");
+        };
+        pattern.time_scale = 0.5;
+        pattern.price_scale = 2.0;
+        let mut stored_market = MarketDrawings::default();
+        stored_market.put(MARKET, vec![plain.clone(), scaled.clone()]);
+        let stored = match serde_json::to_value(&stored_market).unwrap() {
+            serde_json::Value::Array(values) => values,
+            other => panic!("{other}"),
+        };
+        assert_eq!(stored.len(), 2);
+        assert_eq!(stored[0]["Shape"]["since"], MARKET_FORMAT);
+        assert!(
+            stored[0]["Shape"]["geometry"]["bars"]
+                .get("time_scale")
+                .is_none()
+        );
+        assert_eq!(stored[1]["Shape"]["since"], SCALED_BARS_FORMAT);
+        assert_eq!(stored[1]["Shape"]["geometry"]["bars"]["time_scale"], 0.5);
+        assert_eq!(stored[1]["Shape"]["geometry"]["bars"]["price_scale"], 2.0);
+
+        let store = Store::open_in_memory().expect("open");
+        store
+            .replace_saved_views(&[view_with(stored.clone())])
+            .expect("write");
+        let loaded = store.saved_views();
+        let drawings = loaded[0].charts[0].drawings.get(MARKET);
+        assert_eq!(drawings, [plain, scaled]);
+        store.replace_saved_views(&loaded).expect("rewrite");
+        let again = store.saved_views();
+        let back = serde_json::to_value(&again[0].charts[0].drawings).unwrap();
+        assert_eq!(back, serde_json::Value::Array(stored));
+    }
+
+    #[test]
     fn every_pattern_wave_and_cycle_survives_the_database_exactly() {
         use crate::model::pattern::elliott::Degree;
         use crate::model::{Anchor, Drawing, Placement, Tool};

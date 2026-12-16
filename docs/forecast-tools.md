@@ -41,7 +41,7 @@ first two, a click for each more; Backspace takes the last back, Esc or a right-
 | Long position | one click (**doc**: "a click at the entry point") | a green zone above the entry and a red one below, the entry, target and stop levels across them, stats tags, the three prices on the axis | 1 px `#808080` lines; zones `rgba(8,153,129,.2)` and `rgba(242,54,69,.2)`; white 12 px stats |
 | Short position | one click | the same turned over: profit below, stop above | as Long |
 | Position forecast | 2: source, target (**doc**: Price 1 the source, Price 2 the target) | an arrow from source to target, the source's price, the target's move and time, and Success or Failure once the bars say | `#2962FF` 2 px; success `#4CAF50`, failure `#F23645` |
-| Bars pattern | 3 (**inferred**): the first and last bar to copy, then where to set it down | the copied bars as bars, candles or a line, from the anchor | `#2962FF`, mode Bars, not mirrored or flipped |
+| Bars pattern | 3 (**inferred**): the first and last bar to copy, then where to set it down | the copied bars as candles by default, bars or a line, from the anchor; an eight-handle box stretches it in time and price | `#2962FF`, mode Candles, not mirrored or flipped |
 | Ghost feed | 2: start, end (**doc**: "click anywhere ... set the starting point") | hypothetical candles on the bars between them | up `#ACE5DC`, down `#FAA1A4` at 50 %, borders `#089981` / `#F23645`, wick `#808080` |
 | Sector | 3 (**doc**: an origin, a point "to the right in the future", a point "at an estimated price") | a wedge of a circle: border and background | not in the library: `#2962FF`, background 20 % (**inferred**) |
 | Anchored VWAP | one click (**doc**) | the VWAP from that bar to the latest, with bands | `#1E88E5` 1 px, source HLC3, bands at 1, 2 and 3 deviations (only the first on, **inferred**) |
@@ -131,11 +131,21 @@ is **inferred**: TradingView's help for the tool does not give placement.)
   again would change when older history pages in, when the chart type changes, and on another Mac that
   does not hold those bars. It is a few kilobytes: well inside a sync record.
 - It is set down with the first bar's close on the anchor, one bar to a slot, rightwards. Price offsets are
-  absolute, not scaled.
-- **Mode** (bars, candles, or a line through close, open, high, low or HL/2), **Mirrored** (reflected
-  vertically) and **Flipped** (run backwards in time, each bar's open and close swapped) are settings
-  of the drawing; the help says only that "Mirrored/Flipped" reflect "vertically or horizontally", which
-  is which is **inferred**, and that the mode is bars or a line on different price sources.
+  absolute until the pattern is stretched: `time_scale` (chart bar slots per copied bar) and `price_scale`
+  (a multiplier on the offsets) start at 1 and belong to the drawing's geometry, not its style.
+- **Resizing on the chart:** while selected (or hovered) the pattern shows an eight-handle box around its
+  slots and the price extent its current mode draws. Dragging the left or right edge stretches or squeezes
+  the spacing in time, the top or bottom edge changes the price amplitude, and a corner changes both; the
+  opposite edge stays fixed while the anchor moves with it. Both scales are continuous and clamped to sane
+  bounds, work on a linear, logarithmic or inverted price scale, and ignore the bar and magnet snap so the
+  grabbed handle does not jump. Dragging the body still moves the whole pattern without changing its size.
+  (The box semantics are **inferred**: TradingView stretches a bars pattern by dragging its handles.)
+- **Mode** (candles are the default for a new copy, or bars, or a line through close, open, high, low or
+  HL/2), **Mirrored** (reflected vertically) and **Flipped** (run backwards in time, each bar's open and
+  close swapped) are settings of the drawing; the help says only that "Mirrored/Flipped" reflect "vertically
+  or horizontally", which is which is **inferred**, and that the mode is bars or a line on different price
+  sources. The resize box follows the visible extent of the mode (the line's points, or the bars' high-low
+  range).
 
 ## Ghost feed
 
@@ -230,7 +240,7 @@ The Inputs tab of each tool holds what is specific to it (the account and risk, 
 reflections, the candle size and colours, the source and bands, the rows and value area, what a measurer prints); every
 control is one the drawing honours. The floating toolbar offers a position's compact and always-on stats, a VWAP's
 source, a profile's volume mode and a bars pattern's mode and reflections. All of them are part of the drawing's style
-(or, for a bars pattern's reflections and a ghost feed's seed, its geometry): undone, saved and synced with it,
+(or, for a bars pattern's reflections, size and a ghost feed's seed, its geometry): undone, saved and synced with it,
 and kept in a template.
 
 ## Storage and sync
@@ -238,7 +248,9 @@ and kept in a template.
 Each tool is a `Geometry` variant (`Position`, `Forecast`, `Bars`, `Ghost`, `Sector`, `Vwap`, `FixedProfile`,
 `AnchoredProfile`, `Measure`); a position keeps its entry, target and stop as three anchors; the VWAP and the
 profiles read only the *time* of their anchors (`Geometry::reads`), so the Coordinates tab does not offer the price
-the handle was left at. The options are left out of a stored drawing while they hold their defaults. A bars pattern with
+the handle was left at. The options are left out of a stored drawing while they hold their defaults. A bars pattern's
+`time_scale` and `price_scale` are omitted while they are 1; a resized pattern writes `"since": 4` and raises
+`DRAWING_FORMAT` to 4, so an older build keeps it whole as unreadable instead of stripping its size. A bars pattern with
 no bars or a number that is not a number is a damaged row: it is kept as `Drawing::Unreadable`, never drawn. Drawings sync
 as part of saved layouts, one record each: nothing in the sync engine changed, and an older build keeps one as unreadable and
 syncs it back untouched ([newer versions](icloud-sync.md#newer-versions)). Mocked-sync tests run all twelve across two Macs,
@@ -250,7 +262,7 @@ move a position's stop and draw another ghost run (each uploads one record), and
 
 - **Beyond the position outcome rules above, nothing was compared with TradingView**; every visual (label plates, zone and candle colours, arrow heads, the profile's
   look) is chosen here or taken from the Charting Library's defaults.
-- **Inferred**: the Bars pattern's placement clicks and its mirror and flip; the Ghost feed's candle model; the Sector's construction;
+- **Inferred**: the Bars pattern's placement clicks, resize box and mirror and flip; the Ghost feed's candle model; the Sector's construction;
   the Position forecast's success rule; how a new position is sized; a double-hit bar counting as the stop; the value area
   and point of control methods; the profile's width, placement and colours; the VWAP not resetting and its default bands;
   ticks as the chart's last printed place.
@@ -274,7 +286,7 @@ the wrong side, nothing NaN whatever the inputs, the first level reached and the
 the bars it is given; a VWAP and its deviation from a table of prices, no volume, a bad bar; a profile's spread, its up and
 down split, the point of control and its tie-break, a value area grown pair by pair, the row sizes, the volume conserved
 for every row count; the ghost run pinned at both ends, deterministic, never a candle that is not one; a bars pattern's
-copy, its cap, its two reflections and that they commute. `ui/drawing/layer/forecast_tests.rs` projects every tool on the
+copy, its cap, its two reflections and that they commute, its two resize scales, extent by mode and valid bounds. `ui/drawing/layer/forecast_tests.rs` projects every tool on the
 100 px a bar, 10 px a price plot of the line tests and checks each position, label text and colour by hand, including the
 same texts on a logarithmic scale, a position's zones as its hit area, a profile's bar and the gap beside it, a range that
 starts before the loaded bars, and that a live volume change rebuilds the cached shape. The every-tool loops of the drawing
@@ -293,7 +305,8 @@ renderer; it is not a comparison with TradingView.
 | A position placed with one click, then dragged by its target, its stop, its entry and its width | Long position |
 | Open, target-reached and stop-reached middles | a position over a volatile chart |
 | Source, target and result labels; Success and Failure | Position forecast |
-| The copy following the pointer after the second click; mode, mirrored, flipped | Bars pattern |
+| The copy following the pointer after the second click, now candles by default; mode, mirrored, flipped | Bars pattern |
+| Drag each edge and corner of the selected box: horizontal and vertical stretch, fixed opposite edge, no jump, log/inverted scale, body drag keeps size | Bars pattern |
 | Candle size at several zoom levels; another run; drawn from the right | Ghost feed |
 | Bands on and off, the fill, a source change; a chart with no volume | Anchored VWAP |
 | Rows, up/down/delta, left and right, the point of control extended; a range before the loaded bars; scrolling back | profiles |

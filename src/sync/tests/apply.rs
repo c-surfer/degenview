@@ -1700,6 +1700,104 @@ fn every_forecast_volume_and_measurement_tool_reaches_the_other_mac_exactly_as_d
     assert_eq!(cloud.save_attempts(), before + 1);
 }
 
+#[test]
+fn a_resized_bars_pattern_reaches_the_other_mac_with_its_scales_and_format() {
+    use crate::model::drawings::SCALED_BARS_FORMAT;
+    use crate::model::drawings::market::MarketDrawings;
+    use crate::model::pattern::bars::BarsPattern;
+    use crate::model::{Anchor, Drawing, Geometry, Tool};
+    let pattern_at = |time_scale: f64, price_scale: f64| {
+        let klines: Vec<degenview_market_core::Kline> = (0..4)
+            .map(|index| degenview_market_core::Kline {
+                open_time: 1_700_000_000_000 + index * 3_600_000,
+                close_time: 1_700_000_000_000 + index * 3_600_000 + 3_599_999,
+                open: 100.0 + index as f64,
+                high: 101.0 + index as f64,
+                low: 99.0 + index as f64,
+                close: 100.5 + index as f64,
+                volume: 1.0,
+            })
+            .collect();
+        let mut pattern = BarsPattern::capture(
+            &klines,
+            0,
+            3,
+            Anchor {
+                time_ms: 1_700_100_000_000,
+                price: 100.0,
+            },
+        )
+        .expect("captures");
+        pattern.time_scale = time_scale;
+        pattern.price_scale = price_scale;
+        Drawing::from_geometry(
+            1,
+            Geometry::Bars(pattern),
+            Tool::BarsPattern.default_style(),
+        )
+        .expect("a drawing")
+    };
+    let stored_layout = |drawing: &Drawing| {
+        let mut market = MarketDrawings::default();
+        market.put("BINANCE:BTCUSDT", vec![drawing.clone()]);
+        let stored = match serde_json::to_value(&market).unwrap() {
+            Value::Array(values) => values,
+            other => panic!("{other}"),
+        };
+        let mut row = layout(10, "Bars", &[(1, "BTC", &[])]).0;
+        row["charts"][0]["drawings"] = Value::Array(stored);
+        assert!(
+            crate::store::sync::row_decodes("saved_view", &row.to_string()),
+            "the layout decodes"
+        );
+        Raw(row)
+    };
+    let drawing = pattern_at(0.5, 2.0);
+    let row = stored_layout(&drawing);
+    assert_eq!(
+        row.0["charts"][0]["drawings"][0]["Shape"]["since"],
+        SCALED_BARS_FORMAT
+    );
+    assert_eq!(
+        row.0["charts"][0]["drawings"][0]["Shape"]["geometry"]["bars"]["time_scale"],
+        0.5
+    );
+    assert_eq!(
+        row.0["charts"][0]["drawings"][0]["Shape"]["geometry"]["bars"]["price_scale"],
+        2.0
+    );
+
+    let (cloud, mut a, mut b) = pair();
+    a.core.start();
+    b.core.start();
+    put_layouts(&a, &[row]);
+    settle(&mut a, &mut b);
+    assert_eq!(cloud.names(), ["layout.10", "layoutdrawing.10.1.1"]);
+    let on_b = rows(&b, "saved_view");
+    let received: Vec<Value> = on_b[0]["charts"][0]["drawings"].as_array().unwrap().clone();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0]["Shape"]["since"], SCALED_BARS_FORMAT);
+    assert_eq!(received[0]["Shape"]["geometry"]["bars"]["time_scale"], 0.5);
+    assert_eq!(received[0]["Shape"]["geometry"]["bars"]["price_scale"], 2.0);
+    let back: crate::model::SavedView = serde_json::from_value(on_b[0].clone()).unwrap();
+    let drawings = back.charts[0].drawings.get("BINANCE:BTCUSDT");
+    assert_eq!(drawings.len(), 1);
+    assert_eq!(drawings[0], drawing, "the scaled pattern is not unreadable");
+
+    // Resizing further uploads only that drawing and arrives with its new size too.
+    let before = cloud.save_attempts();
+    let resized = pattern_at(1.5, 0.75);
+    put_layouts(&a, &[stored_layout(&resized)]);
+    settle(&mut a, &mut b);
+    assert_eq!(cloud.save_attempts(), before + 1);
+    let on_b = rows(&b, "saved_view");
+    let received = &on_b[0]["charts"][0]["drawings"][0];
+    assert_eq!(received["Shape"]["since"], SCALED_BARS_FORMAT);
+    assert_eq!(received["Shape"]["geometry"]["bars"]["time_scale"], 1.5);
+    assert_eq!(received["Shape"]["geometry"]["bars"]["price_scale"], 0.75);
+    assert_eq!(outbox_len(&a) + outbox_len(&b), 0);
+}
+
 /// One drawing of every Fibonacci and Gann tool, with levels and switches that are not the
 /// defaults.
 fn every_fib_tool() -> Vec<crate::model::Drawing> {

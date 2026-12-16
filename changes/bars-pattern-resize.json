@@ -1,0 +1,15 @@
+[
+  {
+    "kind": "new",
+    "rank": 5,
+    "text": {
+      "en": "The Bars pattern drawing can be resized right on the chart: drag its edges or corners to stretch or squeeze it in time and price, and a copied pattern now uses candlesticks by default.",
+      "de": "Die Zeichnung Balkenmuster lässt sich direkt im Chart skalieren: Ziehe die Kanten oder Ecken, um sie in Zeit und Preis zu strecken oder zu stauchen; kopierte Muster werden jetzt standardmäßig als Kerzen dargestellt.",
+      "es": "El dibujo Patrón de barras se puede redimensionar directamente en el gráfico: arrastra sus bordes o esquinas para estirarlo o comprimirlo en tiempo y precio; ahora los patrones copiados usan velas por defecto.",
+      "hi": "बार्स पैटर्न ड्रॉइंग को सीधे चार्ट पर आकार बदला जा सकता है: इसे समय और कीमत में खींचने या दबाने के लिए इसके किनारों या कोनों को खींचें; अब कॉपी किए गए पैटर्न डिफ़ॉल्ट रूप से कैंडलस्टिक्स में दिखते हैं।",
+      "pl": "Rysunek wzór słupków można zmieniać rozmiar bezpośrednio na wykresie: przeciągnij jego krawędzie lub narożniki, aby rozciągnąć lub ścisnąć go w czasie i cenie; skopiowany wzór jest teraz domyślnie rysowany jako świece.",
+      "ru": "Рисунок «Шаблон баров» теперь можно растягивать прямо на графике: тяните его края или углы, чтобы менять масштаб по времени и цене; скопированный шаблон по умолчанию отображается свечами.",
+      "zh": "“K线形态”绘图工具现在可直接在图表上调整大小：拖动其边缘或角点即可在时间和价格方向上拉伸或压缩；复制的形态默认以蜡烛图显示。"
+    }
+  }
+]
