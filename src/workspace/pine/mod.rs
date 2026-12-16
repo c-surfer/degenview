@@ -466,14 +466,31 @@ impl ChartWorkspace {
         }
     }
 
-    /// Whether `chart_id` carries the indicator `key` names and it can therefore be shared with
-    /// every other chart (including hidden cards and every other open chart tab).
-    pub(in crate::workspace) fn can_share_indicator(
+    /// How the menu marks the two "Add ... charts" entries for `key` on `chart_id`: `None` when
+    /// the chart carries no shareable copy; otherwise `(these, all)`, where `these` is true when
+    /// every other visible chart of this tab already shows it and `all` when every other chart of
+    /// this tab that takes indicators, hidden cards included, already shows it. A scope with no
+    /// target charts is not marked.
+    pub(in crate::workspace) fn indicator_sharing_state(
         &self,
         chart_id: u64,
         key: IndicatorKey,
-    ) -> bool {
-        self.shared_indicator(chart_id, key).is_some()
+    ) -> Option<(bool, bool)> {
+        let shared = self.shared_indicator(chart_id, key)?;
+        let visible = self.visible_indicator_targets(chart_id);
+        let these = !visible.is_empty() && !self.can_add_indicator_to_these_charts(chart_id, key);
+        let all: Vec<u64> = self
+            .charts
+            .iter()
+            .filter(|chart| chart.id != chart_id && chart.takes_indicators())
+            .map(|chart| chart.id)
+            .collect();
+        let all_checked = !all.is_empty()
+            && all.iter().all(|&target| match &shared {
+                SharedIndicator::BuiltIn { kind, .. } => self.chart_shows_built_in(target, *kind),
+                SharedIndicator::Script(script) => self.chart_shows_script(target, script),
+            });
+        Some((these, all_checked))
     }
 
     /// Adds an indicator shared from another chart (or this tab's own) to every other chart of

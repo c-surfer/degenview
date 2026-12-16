@@ -218,12 +218,14 @@ pub struct Facts {
     pub can_remove: bool,
     /// A tab may hold a second one of this chart (not of a card or a CoinMarketCap gauge).
     pub can_duplicate: bool,
-    /// The indicator or pane script can be added to another visible chart of the tab that takes
-    /// indicators and does not have it yet.
-    pub can_add_to_these_charts: bool,
-    /// The indicator or pane script can be added to every other chart that takes indicators:
-    /// every open chart tab, hidden cards included.
-    pub can_add_to_all_charts: bool,
+    /// `Some(checked)` when the chart carries an indicator that can be shared with the other
+    /// charts: `checked` when every other visible chart of this tab that takes indicators
+    /// already shows it. `None` when there is nothing to share (e.g. a pending script).
+    pub add_to_these_charts: Option<bool>,
+    /// `Some(checked)` when the chart carries an indicator that can be shared with every other
+    /// chart of this tab that takes indicators, hidden cards included: `checked` when all of
+    /// them already show it. `None` when there is nothing to share.
+    pub add_to_all_charts: Option<bool>,
 }
 
 impl Default for Facts {
@@ -262,8 +264,8 @@ impl Default for Facts {
             order: None,
             can_remove: false,
             can_duplicate: true,
-            can_add_to_these_charts: false,
-            can_add_to_all_charts: false,
+            add_to_these_charts: None,
+            add_to_all_charts: None,
         }
     }
 }
@@ -747,17 +749,23 @@ fn indicator(key: IndicatorKey, facts: &Facts) -> Vec<Entry> {
         last.push(Item::new(Command::IndicatorSettings(key), tr!("Settings…")));
     }
     let mut everywhere = Vec::new();
-    if facts.can_add_to_these_charts {
-        everywhere.push(Item::new(
-            Command::AddIndicatorToTheseCharts(key),
-            tr!("Add to these charts"),
-        ));
+    if let Some(checked) = facts.add_to_these_charts {
+        everywhere.push(
+            Item::new(
+                Command::AddIndicatorToTheseCharts(key),
+                tr!("Add to these charts"),
+            )
+            .checked(checked),
+        );
     }
-    if facts.can_add_to_all_charts {
-        everywhere.push(Item::new(
-            Command::AddIndicatorToAllCharts(key),
-            tr!("Add to all charts"),
-        ));
+    if let Some(checked) = facts.add_to_all_charts {
+        everywhere.push(
+            Item::new(
+                Command::AddIndicatorToAllCharts(key),
+                tr!("Add to all charts"),
+            )
+            .checked(checked),
+        );
     }
     grouped(vec![
         look,
@@ -1194,17 +1202,23 @@ fn pane(instance: u64, facts: &Facts) -> Vec<Entry> {
         script.insert(1, reset);
     }
     let mut everywhere = Vec::new();
-    if facts.can_add_to_these_charts {
-        everywhere.push(Item::new(
-            Command::AddIndicatorToTheseCharts(IndicatorKey::Script(instance)),
-            tr!("Add to these charts"),
-        ));
+    if let Some(checked) = facts.add_to_these_charts {
+        everywhere.push(
+            Item::new(
+                Command::AddIndicatorToTheseCharts(IndicatorKey::Script(instance)),
+                tr!("Add to these charts"),
+            )
+            .checked(checked),
+        );
     }
-    if facts.can_add_to_all_charts {
-        everywhere.push(Item::new(
-            Command::AddIndicatorToAllCharts(IndicatorKey::Script(instance)),
-            tr!("Add to all charts"),
-        ));
+    if let Some(checked) = facts.add_to_all_charts {
+        everywhere.push(
+            Item::new(
+                Command::AddIndicatorToAllCharts(IndicatorKey::Script(instance)),
+                tr!("Add to all charts"),
+            )
+            .checked(checked),
+        );
     }
     grouped(vec![
         script,

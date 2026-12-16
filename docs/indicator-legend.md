@@ -46,7 +46,9 @@ TradingView. Rows replaced the header's indicator chips
   logs, Add to these charts (every other visible chart of this tab, shown again when it has
   the indicator hidden without replacing its settings), Add to all charts (every chart that
   takes indicators in every open chart tab, hidden cards included), Hide/Show, Remove, Object
-  tree, Settings…. A script pane's own right-click menu offers those same entries.
+  tree, Settings…. A script pane's own right-click menu offers those same entries. Both add
+  entries stay in the menu; each carries a checkmark once every chart in its scope already shows
+  the indicator (a scope with no target charts stays unchecked).
 - Rows take the pointer from the plot (no pan, no drawing, the crosshair stays where it was); the
   wheel still zooms. They answer nothing while a point or a bar is being picked, during Select
   portion, or during a drag begun on the plot.

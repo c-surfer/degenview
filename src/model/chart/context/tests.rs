@@ -558,49 +558,48 @@ fn a_script_pane_menu_offers_each_chart_scope_when_it_can() {
     };
     let facts = Facts {
         pane: Some(about.clone()),
-        can_add_to_these_charts: true,
-        can_add_to_all_charts: true,
+        add_to_these_charts: Some(false),
+        add_to_all_charts: Some(false),
         ..Facts::default()
     };
     let entries = menu(&pane, &facts);
-    assert_eq!(
+    let these = find(
+        &entries,
+        &Command::AddIndicatorToTheseCharts(IndicatorKey::Script(4)),
+    )
+    .expect("the pane menu offers these charts");
+    assert_eq!(these.label, "Add to these charts");
+    assert!(!these.checked);
+    let all = find(
+        &entries,
+        &Command::AddIndicatorToAllCharts(IndicatorKey::Script(4)),
+    )
+    .expect("the pane menu offers all charts");
+    assert_eq!(all.label, "Add to all charts");
+    assert!(!all.checked);
+
+    let checked = Facts {
+        pane: Some(about.clone()),
+        add_to_these_charts: Some(true),
+        add_to_all_charts: Some(true),
+        ..Facts::default()
+    };
+    let entries = menu(&pane, &checked);
+    assert!(
         find(
             &entries,
             &Command::AddIndicatorToTheseCharts(IndicatorKey::Script(4)),
         )
         .expect("the pane menu offers these charts")
-        .label,
-        "Add to these charts"
+        .checked
     );
-    assert_eq!(
+    assert!(
         find(
             &entries,
             &Command::AddIndicatorToAllCharts(IndicatorKey::Script(4)),
         )
         .expect("the pane menu offers all charts")
-        .label,
-        "Add to all charts"
-    );
-
-    let only_all = Facts {
-        pane: Some(about.clone()),
-        can_add_to_all_charts: true,
-        ..Facts::default()
-    };
-    let entries = menu(&pane, &only_all);
-    assert!(
-        find(
-            &entries,
-            &Command::AddIndicatorToTheseCharts(IndicatorKey::Script(4))
-        )
-        .is_none()
-    );
-    assert!(
-        find(
-            &entries,
-            &Command::AddIndicatorToAllCharts(IndicatorKey::Script(4))
-        )
-        .is_some()
+        .checked
     );
 
     let nowhere = Facts {
@@ -895,8 +894,8 @@ fn a_legend_rows_menu_offers_what_its_indicator_can_do() {
     let labels = |key, about: IndicatorFacts| {
         let facts = Facts {
             indicator: Some(about),
-            can_add_to_these_charts: true,
-            can_add_to_all_charts: true,
+            add_to_these_charts: Some(true),
+            add_to_all_charts: Some(true),
             ..Facts::default()
         };
         let mut asked = context(None);
@@ -975,21 +974,38 @@ fn a_legend_rows_menu_offers_what_its_indicator_can_do() {
             .iter()
             .any(|label| label == "Add to these charts" || label == "Add to all charts")
     );
-    // No visible target here, but other tabs (or hidden charts) may still take it.
+    // A shareable indicator with targets left unchecked shows both entries unchecked; only a
+    // pending or absent indicator hides them.
     let elsewhere = Facts {
         indicator: Some(ema.clone()),
-        can_add_to_all_charts: true,
+        add_to_these_charts: Some(false),
+        add_to_all_charts: Some(false),
         ..Facts::default()
     };
-    let rows: Vec<String> = menu(&asked, &elsewhere)
+    let rows: Vec<(String, bool)> = menu(&asked, &elsewhere)
         .into_iter()
         .filter_map(|entry| match entry {
-            Entry::Item(item) => Some(item.label),
+            Entry::Item(item) => Some((item.label, item.checked)),
             Entry::Separator | Entry::Heading(_) => None,
         })
         .collect();
-    assert!(rows.iter().any(|label| label == "Add to all charts"));
-    assert!(!rows.iter().any(|label| label == "Add to these charts"));
+    assert!(rows.contains(&("Add to these charts".to_owned(), false)));
+    assert!(rows.contains(&("Add to all charts".to_owned(), false)));
+    let checked = Facts {
+        indicator: Some(ema.clone()),
+        add_to_these_charts: Some(true),
+        add_to_all_charts: Some(true),
+        ..Facts::default()
+    };
+    let rows: Vec<(String, bool)> = menu(&asked, &checked)
+        .into_iter()
+        .filter_map(|entry| match entry {
+            Entry::Item(item) => Some((item.label, item.checked)),
+            Entry::Separator | Entry::Heading(_) => None,
+        })
+        .collect();
+    assert!(rows.contains(&("Add to these charts".to_owned(), true)));
+    assert!(rows.contains(&("Add to all charts".to_owned(), true)));
     let waiting = IndicatorFacts {
         pending: true,
         ..ema

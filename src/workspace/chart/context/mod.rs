@@ -329,18 +329,19 @@ impl ChartWorkspace {
                         visible: instance.visible,
                         order: instance.visual_order,
                     });
-                facts.can_add_to_these_charts = self.can_add_indicator_to_these_charts(
-                    context.chart_id,
-                    IndicatorKey::Script(*instance),
-                );
-                facts.can_add_to_all_charts =
-                    self.can_share_indicator(context.chart_id, IndicatorKey::Script(*instance));
+                if let Some((these, all)) =
+                    self.indicator_sharing_state(context.chart_id, IndicatorKey::Script(*instance))
+                {
+                    facts.add_to_these_charts = Some(these);
+                    facts.add_to_all_charts = Some(all);
+                }
             }
             chart::context::Target::Indicator { key } => {
                 facts.indicator = self.indicator_facts(context.chart_id, *key);
-                facts.can_add_to_these_charts =
-                    self.can_add_indicator_to_these_charts(context.chart_id, *key);
-                facts.can_add_to_all_charts = self.can_share_indicator(context.chart_id, *key);
+                if let Some((these, all)) = self.indicator_sharing_state(context.chart_id, *key) {
+                    facts.add_to_these_charts = Some(these);
+                    facts.add_to_all_charts = Some(all);
+                }
             }
             chart::context::Target::Alert { id } => {
                 facts.alert = self

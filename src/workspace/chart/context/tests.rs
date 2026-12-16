@@ -847,8 +847,16 @@ fn the_legend_menu_adds_an_indicator_to_every_other_chart() {
     let mut context = rig.open(source, 100.0);
     context.target = Target::Indicator { key };
     assert!(menu_items(&rig, &context).contains(&("Add to these charts".to_owned(), true)));
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(false)
+    );
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(false)
+    );
 
-    rig.run(context, Command::AddIndicatorToTheseCharts(key));
+    rig.run(context.clone(), Command::AddIndicatorToTheseCharts(key));
     let applied = |rig: &Rig, id: u64| {
         rig.workspace
             .charts
@@ -859,10 +867,21 @@ fn the_legend_menu_adds_an_indicator_to_every_other_chart() {
     };
     assert!(BuiltIn::Bollinger.applied(&applied(&rig, second)));
     assert!(BuiltIn::Bollinger.applied(&applied(&rig, third)));
+    // The entries stay in the menu and are checked now that every target shows it.
+    let items = menu_items(&rig, &context);
+    assert!(items.contains(&("Add to these charts".to_owned(), true)));
+    assert!(items.contains(&("Add to all charts".to_owned(), true)));
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(true)
+    );
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(true)
+    );
 }
-
 #[test]
-fn the_legend_menu_offers_these_charts_only_when_one_can_take_it() {
+fn the_legend_menu_keeps_both_add_entries_and_checks_them_when_applied() {
     use crate::ui::chart::indicator_action::Action;
     let mut rig = Rig::new();
     let source = rig.chart("BTCUSDT", 100.0);
@@ -871,30 +890,60 @@ fn the_legend_menu_offers_these_charts_only_when_one_can_take_it() {
         .apply_indicator_action(source, &Action::Add(BuiltIn::Bollinger));
     let mut context = rig.open(source, 100.0);
     context.target = Target::Indicator { key };
-    let offered = |rig: &Rig| {
-        menu_items(rig, &context)
-            .iter()
-            .any(|(label, enabled)| label == "Add to these charts" && *enabled)
+    let present = |rig: &Rig| {
+        let items = menu_items(rig, &context);
+        items.contains(&("Add to these charts".to_owned(), true))
+            && items.contains(&("Add to all charts".to_owned(), true))
     };
-    assert!(!offered(&rig), "there is no other chart");
+    assert!(present(&rig), "there is no other chart, entries still stay");
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(false)
+    );
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(false)
+    );
 
     let second = rig.chart("ETHUSDT", 50.0);
-    assert!(offered(&rig), "the other chart can take it");
-
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(false)
+    );
     rig.workspace
         .apply_indicator_action(second, &Action::Add(BuiltIn::Bollinger));
-    assert!(!offered(&rig), "the other chart already shows it");
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(true)
+    );
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(true)
+    );
 
+    // A hidden card missing it is not one of "these" charts, but is one of "all charts".
     let hidden_chart = rig.chart("SOLUSDT", 25.0);
     rig.workspace.hide_chart(hidden_chart);
-    assert!(
-        !offered(&rig),
-        "a hidden chart is not a target: every eligible chart shows it"
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(true)
+    );
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(false)
     );
 
     rig.workspace
         .apply_indicator_action(second, &Action::ToggleVisible(key));
-    assert!(offered(&rig), "a hidden copy can be shown again");
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(false)
+    );
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(false)
+    );
+
     rig.run(context.clone(), Command::AddIndicatorToTheseCharts(key));
     assert!(
         BuiltIn::Bollinger.applied(&rig.chart_mut(second).indicators)
@@ -905,9 +954,23 @@ fn the_legend_menu_offers_these_charts_only_when_one_can_take_it() {
         !BuiltIn::Bollinger.applied(&rig.chart_mut(hidden_chart).indicators),
         "the hidden chart is left alone"
     );
-    assert!(!offered(&rig), "nowhere left to show it");
-}
+    assert!(present(&rig), "both entries stay after applying");
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(true)
+    );
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(false)
+    );
 
+    rig.run(context.clone(), Command::AddIndicatorToAllCharts(key));
+    assert!(BuiltIn::Bollinger.applied(&rig.chart_mut(hidden_chart).indicators));
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(true)
+    );
+}
 #[test]
 fn the_all_charts_entry_adds_to_hidden_charts_and_asks_the_other_tabs() {
     use crate::ui::chart::indicator_action::Action;
@@ -923,20 +986,18 @@ fn the_all_charts_entry_adds_to_hidden_charts_and_asks_the_other_tabs() {
     let mut context = rig.open(source, 100.0);
     context.target = Target::Indicator { key };
     let items = menu_items(&rig, &context);
-    assert!(
-        !items
-            .iter()
-            .any(|(label, _)| label == "Add to these charts"),
-        "there is no visible target in this tab"
+    assert!(items.contains(&("Add to these charts".to_owned(), true)));
+    assert!(items.contains(&("Add to all charts".to_owned(), true)));
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(false)
     );
-    assert!(
-        items
-            .iter()
-            .any(|(label, enabled)| label == "Add to all charts" && *enabled),
-        "hidden charts and other tabs can still take it"
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(false)
     );
 
-    let actions = rig.run(context, Command::AddIndicatorToAllCharts(key));
+    let actions = rig.run(context.clone(), Command::AddIndicatorToAllCharts(key));
     assert_eq!(actions.len(), 1);
     match &actions[0] {
         WorkspaceAction::AddIndicatorToAllTabs {
@@ -965,8 +1026,12 @@ fn the_all_charts_entry_adds_to_hidden_charts_and_asks_the_other_tabs() {
         .unwrap()
         .indicators;
     assert_eq!(source_config.ema_period, 50);
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(true)
+    );
+    assert!(menu_items(&rig, &context).contains(&("Add to all charts".to_owned(), true)));
 }
-
 #[test]
 fn the_pane_menu_adds_its_script_to_every_other_chart() {
     let mut rig = Rig::new();
@@ -981,6 +1046,10 @@ fn the_pane_menu_adds_its_script_to_every_other_chart() {
     let mut context = rig.open(source, 100.0);
     context.target = Target::Pane { instance };
     assert!(menu_items(&rig, &context).contains(&("Add to these charts".to_owned(), true)));
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(false)
+    );
 
     let facts = rig
         .workspace
@@ -1000,7 +1069,7 @@ fn the_pane_menu_adds_its_script_to_every_other_chart() {
         Command::AddIndicatorToTheseCharts(IndicatorKey::Script(instance))
     );
 
-    rig.run(context, command);
+    rig.run(context.clone(), command);
     let scripts = |rig: &Rig, id: u64| {
         rig.workspace
             .charts
@@ -1017,10 +1086,17 @@ fn the_pane_menu_adds_its_script_to_every_other_chart() {
     assert_eq!(scripts(&rig, source), expected);
     assert_eq!(scripts(&rig, second), expected);
     assert_eq!(scripts(&rig, third), expected);
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(true)
+    );
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(true)
+    );
 }
-
 #[test]
-fn the_pane_menu_offers_these_charts_only_when_one_can_take_it() {
+fn the_pane_menu_keeps_both_add_entries_and_checks_them_when_applied() {
     let mut rig = Rig::new();
     let source = rig.chart("BTCUSDT", 100.0);
     let instance = rig.chart_mut(source).chart.add_pine_instance(
@@ -1030,26 +1106,51 @@ fn the_pane_menu_offers_these_charts_only_when_one_can_take_it() {
     );
     let mut context = rig.open(source, 100.0);
     context.target = Target::Pane { instance };
-    let offered = |rig: &Rig| {
-        menu_items(rig, &context)
-            .iter()
-            .any(|(label, enabled)| label == "Add to these charts" && *enabled)
+    let present = |rig: &Rig| {
+        let items = menu_items(rig, &context);
+        items.contains(&("Add to these charts".to_owned(), true))
+            && items.contains(&("Add to all charts".to_owned(), true))
     };
-    assert!(!offered(&rig), "there is no other chart");
+    assert!(present(&rig));
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(false)
+    );
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(false)
+    );
 
     let second = rig.chart("ETHUSDT", 50.0);
-    assert!(offered(&rig), "the other chart can take it");
-
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(false)
+    );
     let second_instance = rig.chart_mut(second).chart.add_pine_instance(
         Some("mine".to_owned()),
         "Mine",
         "//@version=6\nindicator(\"Mine\")\nplot(close)",
     );
-    assert!(!offered(&rig), "the other chart already shows it");
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(true)
+    );
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(true)
+    );
+
     rig.chart_mut(second)
         .chart
         .set_pine_visible(second_instance, false);
-    assert!(offered(&rig), "a hidden copy can be shown again");
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(false)
+    );
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(false)
+    );
 
     rig.run(
         context.clone(),
@@ -1061,9 +1162,16 @@ fn the_pane_menu_offers_these_charts_only_when_one_can_take_it() {
         second_instances[0].visible,
         "the hidden copy is shown again"
     );
-    assert!(!offered(&rig), "nowhere left to show it");
+    assert!(present(&rig), "both entries stay after applying");
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to these charts"),
+        Some(true)
+    );
+    assert_eq!(
+        menu_checked(&rig, &context, "Add to all charts"),
+        Some(true)
+    );
 }
-
 #[test]
 fn alert_lines_are_this_charts_alerts_only() {
     use crate::model::alert::{AlertAsset, AlertCondition};
@@ -1922,6 +2030,20 @@ fn menu_items(rig: &Rig, context: &ChartContext) -> Vec<(String, bool)> {
             chart::context::Entry::Separator | chart::context::Entry::Heading(_) => None,
         })
         .collect()
+}
+
+/// Whether the menu entry `label` is checked; `None` when it is not offered.
+fn menu_checked(rig: &Rig, context: &ChartContext, label: &str) -> Option<bool> {
+    let facts = rig
+        .workspace
+        .context_facts(&rig.ctx, context, &[])
+        .expect("facts");
+    chart::context::menu(context, &facts)
+        .into_iter()
+        .find_map(|entry| match entry {
+            chart::context::Entry::Item(item) if item.label == label => Some(item.checked),
+            _ => None,
+        })
 }
 
 #[test]
