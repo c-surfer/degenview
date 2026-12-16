@@ -11,10 +11,6 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-#: src/model/chart/context/mod.rs
-msgid "Add this indicator to all charts in the window"
-msgstr "将此指标添加到窗口中的所有图表"
-
 #: src/service/provider_message.rs
 msgid "Add your Tiingo API key in Settings to see Tiingo quotes"
 msgstr "在设置中添加 Tiingo API 密钥，即可查看 Tiingo 报价"
@@ -102,6 +98,7 @@ msgstr "越南指数"
 #: src/model/watchlist/text.rs
 msgid "VCI markets are written like FPT or VNINDEX"
 msgstr "VCI 市场的写法如 FPT 或 VNINDEX"
+
 
 #: src/ui/setup/words.rs
 msgid "A few free keys unlock more markets and features. Every step is optional."
@@ -604,6 +601,12 @@ msgid ""
 "A day is a UTC date: this exchange trades from 09:00 to 17:30 in Central "
 "European time."
 msgstr "一天即一个 UTC 日期：该交易所在中欧时间 09:00 至 17:30 交易。"
+
+#: src/ui/chart/session_stats_view/result.rs
+msgid ""
+"A day is a UTC date: the Saudi Exchange trades from 10:00 to 15:00 in "
+"Riyadh."
+msgstr "一天即一个 UTC 日期：沙特交易所在利雅得时间 10:00 至 15:00 交易。"
 
 #: src/ui/chart/session_stats_view/result.rs
 msgid "A day is a UTC date: this market trades round the clock."
@@ -4827,6 +4830,10 @@ msgid "Crossed below"
 msgstr "已下穿"
 
 #: src/ui/alert/center.rs
+msgid "Crosses a level"
+msgstr "穿越水平"
+
+#: src/ui/alert/center.rs
 msgid "Crosses above"
 msgstr "上穿"
 
@@ -4837,6 +4844,10 @@ msgstr "下穿"
 #: src/model/drawings/tool.rs src/ui/chart/settings/canvas.rs
 msgid "Crosshair"
 msgstr "十字光标"
+
+#: src/model/alert/draft/mod.rs
+msgid "Crossing"
+msgstr "穿越"
 
 #: src/model/drawings/tool.rs
 msgid "Crossline"
@@ -10891,6 +10902,10 @@ msgid "Notify me when the price climbs by a percentage from now."
 msgstr "价格较当前上涨一定百分比时通知我。"
 
 #: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses a level in either direction."
+msgstr "价格向上或向下穿越某一水平时通知我。"
+
+#: src/model/alert/draft/mod.rs
 msgid "Notify me when the price crosses above a level."
 msgstr "价格上穿某个价位时通知我。"
 
@@ -14067,6 +14082,10 @@ msgstr "滚动到最新消息"
 #: src/ui/chart/buttons.rs
 msgid "Scroll to the left"
 msgstr "向左滚动"
+
+#: src/ui/chart/buttons.rs
+msgid "Scroll to the most recent bar"
+msgstr "滚动到最新K线"
 
 #: src/ui/chart/buttons.rs
 msgid "Scroll to the right"
@@ -17995,6 +18014,10 @@ msgid "Exchange days"
 msgstr "交易所交易日"
 
 #: src/model/session_stats/mod.rs
+msgid "Saudi exchange days"
+msgstr "沙特交易所交易日"
+
+#: src/model/session_stats/mod.rs
 msgid "UTC days"
 msgstr "UTC 日"
 
@@ -21272,6 +21295,10 @@ msgstr "{symbol} 提醒 {price}"
 msgid "{symbol} alert: {condition} {target}, {status}"
 msgstr "{symbol} 提醒：{condition} {target}，{status}"
 
+#: src/host/mcp/confirmation.rs
+msgid "{symbol} crosses {price}"
+msgstr "{symbol} 穿越 {price}"
+
 #: src/host/mcp/confirmation.rs src/mcp/alert/mod.rs
 msgid "{symbol} crosses above {price}"
 msgstr "{symbol} 上穿 {price}"
@@ -21319,6 +21346,10 @@ msgstr "{theme} 主题"
 #: src/ui/portfolio/asset_detail.rs
 msgid "{ticker} Transactions"
 msgstr "{ticker} 交易记录"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses {price}"
+msgstr "{ticker} 穿越 {price}"
 
 #: src/model/alert/draft/mod.rs
 msgid "{ticker} crosses above {price}"
@@ -24801,8 +24832,23 @@ msgid_plural "In {count} days"
 msgstr[0] "{count} 天后"
 
 #: src/ui/settings/broker_words.rs
-msgid "Sign in to okx.com and open Profile > API (Trading > API). Only accounts registered on the global okx.com work; accounts registered in the US or the EEA use other servers and are not supported."
-msgstr "登录 okx.com，打开“Profile > API”（Trading > API）。仅支持在全球站 okx.com 注册的账户；在美国或欧洲经济区注册的账户使用其他服务器，不受支持。"
+msgid "Sign in to OKX on the site your account was registered with (okx.com, app.okx.com for the US and Australia, or my.okx.com for the EEA) and open Profile > API (Trading > API). Choose the same region below: OKX runs a separate service for each, and a key works only on its own."
+msgstr "在账户注册所在的 OKX 站点登录（okx.com；美国和澳大利亚为 app.okx.com；欧洲经济区为 my.okx.com），然后打开“Profile > API”（Trading > API）。请在下方选择相同的区域：OKX 为每个区域运行独立的服务，密钥只能在其所属的服务上使用。"
+
+msgid "Account region"
+msgstr "账户区域"
+
+msgid "Where the account was registered"
+msgstr "账户注册所在的区域"
+
+msgid "Global (okx.com)"
+msgstr "全球站（okx.com）"
+
+msgid "United States and Australia (app.okx.com)"
+msgstr "美国和澳大利亚（app.okx.com）"
+
+msgid "European Economic Area (my.okx.com)"
+msgstr "欧洲经济区（my.okx.com）"
 
 #: src/ui/settings/broker_words.rs
 msgid "Create an API key for trading (not a demo key). Choose a passphrase and keep it: OKX asks for it with every request and cannot show it again."
@@ -24840,37 +24886,48 @@ msgstr "UUID，36 个字符，带连字符"
 msgid "The one you chose when you created the key"
 msgstr "创建密钥时您设置的那个"
 
+#: src/model/chart/context/mod.rs
+msgid "Add this indicator to all charts in the window"
+msgstr "Добавить этот индикатор на все графики в окне"
+
 #: src/service/provider_message.rs
 msgid ""
 "Add your BCS Trade API token in Settings to chart MOEX markets in real time."
-msgstr "在设置中添加 BCS Trade API 令牌，即可实时查看 MOEX 市场图表。"
+msgstr ""
+"Добавьте токен BCS Trade API в настройках, чтобы получать рынки Мосбиржи в "
+"реальном времени."
 
 #: src/service/provider_message.rs
 msgid ""
 "Add your BCS Trade API token in Settings to see MOEX quotes in real time."
-msgstr "在设置中添加 BCS Trade API 令牌，即可实时查看 MOEX 报价。"
+msgstr ""
+"Добавьте токен BCS Trade API в настройках, чтобы видеть котировки Мосбиржи в "
+"реальном времени."
 
 #: src/ui/chart/symbol_picker/notice.rs
 msgid "Add your BCS Trade API token to chart Moscow Exchange futures."
-msgstr "添加 BCS Trade API 令牌，即可查看莫斯科交易所期货图表。"
+msgstr ""
+"Добавьте токен BCS Trade API, чтобы строить графики фьючерсов Мосбиржи."
 
 #: src/model/chart/context/mod.rs
 msgid "Auto (fits data to screen)"
-msgstr "自动（数据适应屏幕）"
+msgstr "Авто (диапазон подстраивается под данные)"
 
 #: src/service/provider_message.rs
 msgid ""
 "BCS refused your API token. Issue a new one in your BCS account and paste it "
 "in Settings."
-msgstr "BCS 拒绝了你的 API 令牌。请在 BCS 账户中重新签发一个，并在设置中粘贴。"
+msgstr ""
+"БКС отклонил ваш API-токен. Выпустите новый в личном кабинете БКС и вставьте "
+"его в настройках."
 
 #: src/model/watchlist/text.rs
 msgid "BCS tickers are written like SBER or SiZ6."
-msgstr "BCS 代码的写法如 SBER 或 SiZ6。"
+msgstr "Тикеры БКС пишутся как SBER или SiZ6."
 
 #: src/ui/setup/words.rs
 msgid "Chart MOEX markets in real time with your BCS token."
-msgstr "用 BCS 令牌实时查看 MOEX 市场"
+msgstr "Рынки Мосбиржи в реальном времени по токену БКС."
 
 #: src/ui/settings/window.rs
 msgid ""
@@ -24878,160 +24935,153 @@ msgid ""
 "Without a token shares come from MOEX ISS, fifteen minutes late; futures "
 "need a BCS token."
 msgstr ""
-"通过 BCS Trade API 实时查看 MOEX 股票和 FORTS 期货。没有令牌时，股票数据来自 "
-"MOEX ISS，延迟 15 分钟；期货需要 BCS 令牌。"
+"Акции Мосбиржи и фьючерсы FORTS в реальном времени через BCS Trade API. Без "
+"токена акции идут из MOEX ISS с задержкой 15 минут, а для фьючерсов нужен "
+"токен БКС."
 
 #: src/model/pine/bundled/mod.rs
 msgid ""
 "Combines RSI, Stochastic, ATR Stop-Loss, and Pro multi-timeframe background, "
 "cloud ranges, and divergence detection."
 msgstr ""
-"结合 RSI、Stochastic、ATR 止损，以及 Pro 的多周期背景、云区间与背离检测。"
+"Объединяет RSI, Stochastic, ATR Stop-Loss и Pro-функции: мультитаймфреймовый "
+"фон, облачные диапазоны и поиск дивергенций."
 
 #: src/ui/setup/words.rs
 msgid "Connect BCS Trade API"
-msgstr "连接 BCS Trade API"
+msgstr "Подключить BCS Trade API"
 
 #: src/ui/surfer/mod.rs
 msgid "Could not remove the license: {error}"
-msgstr "无法移除许可证：{error}"
+msgstr "Не удалось удалить лицензию: {error}"
 
 #: src/ui/settings/api_keys.rs
 msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
-msgstr "在 broker.ru（BCS Mir Investitsiy）创建免费账户。"
-
-#: src/ui/alert/center.rs
-msgid "Crosses a level"
-msgstr "穿越水平"
-
-#: src/model/alert/draft/mod.rs
-msgid "Crossing"
-msgstr "穿越"
+msgstr "Создайте бесплатный счёт в БКС Мир инвестиций (broker.ru)."
 
 #: src/ui/settings/appearance.rs
 msgid "Icon style"
-msgstr "图标样式"
+msgstr "Стиль иконок"
 
 #: src/model/chart/context/mod.rs
 msgid "Ignore indicator scale"
-msgstr "忽略指标刻度"
+msgstr "Игнорировать шкалу индикаторов"
 
 #: src/ui/settings/api_keys.rs
 msgid ""
 "In your account, open Profile → Accounts and tariffs → the account → API "
 "tokens and issue a token with the trade-api-read scope."
 msgstr ""
-"在账户中依次打开 个人资料 → 账户与资费 → 账户 → API 令牌，签发一个具有 trade-"
-"api-read 权限的令牌。"
+"В личном кабинете откройте Профиль → Счета и тарифы → счёт → Токены API и "
+"выпустите токен с правом trade-api-read."
 
 #: src/ui/surfer/mod.rs
 msgid "Inactive"
-msgstr "未激活"
+msgstr "Не активна"
 
 #: src/ui/surfer/mod.rs
 msgid "License Key"
-msgstr "许可证密钥"
+msgstr "Лицензионный ключ"
 
 #: src/ui/surfer/mod.rs
 msgid "License active until {end_date} (User: {nickname})"
-msgstr "许可证有效期至 {end_date}（用户：{nickname}）"
+msgstr "Лицензия активна до {end_date} (Пользователь: {nickname})"
 
 #: src/ui/surfer/mod.rs
 msgid "License of the Surfer PRO indicator"
-msgstr "Surfer PRO 指标许可证"
+msgstr "Лицензия индикатора Surfer PRO"
 
 #: src/ui/surfer/mod.rs
 msgid "License removed. Basic RSI mode is active."
-msgstr "许可证已移除。当前为 RSI 基础模式。"
+msgstr "Лицензия удалена. Включён базовый режим RSI."
 
 #: src/ui/surfer/mod.rs
 msgid "License verification failed"
-msgstr "许可证验证失败"
+msgstr "Ошибка проверки лицензии"
 
 #: src/ui/setup/words.rs
 msgid "MOEX shares and FORTS futures in real time"
-msgstr "实时查看 MOEX 股票和 FORTS 期货"
+msgstr "Акции Мосбиржи и фьючерсы FORTS в реальном времени"
 
 #: src/ui/setup/words.rs
 msgid ""
 "MOEX shares come from BCS in real time once its token is saved. Without one "
 "they come from MOEX ISS, fifteen minutes late; FORTS futures need the token."
 msgstr ""
-"保存令牌后，MOEX 股票数据将实时来自 BCS。没有令牌时，数据来自 MOEX ISS，延迟 "
-"15 分钟；FORTS 期货需要令牌。"
+"Акции Мосбиржи идут из БКС в реальном времени после сохранения токена. Без "
+"него они идут из MOEX ISS с задержкой 15 минут; для фьючерсов FORTS нужен "
+"токен."
 
 #: src/model/watchlist/text.rs
 msgid "MOEX tickers are written like SBER or IMOEX"
-msgstr "MOEX 代码的写法如 SBER 或 IMOEX"
+msgstr "Тикеры MOEX записываются, например, как SBER или IMOEX"
 
 #: src/ui/replay/date_sheet.rs
 msgid "Next month"
-msgstr "下个月"
-
-#: src/model/alert/draft/mod.rs
-msgid "Notify me when the price crosses a level in either direction."
-msgstr "价格向上或向下穿越某一水平时通知我。"
+msgstr "Следующий месяц"
 
 #: src/ui/settings/api_keys.rs
 msgid "Open BCS API tokens"
-msgstr "打开 BCS API 令牌页面"
+msgstr "Открыть страницу токенов БКС"
 
 #: src/ui/settings/api_keys.rs
 msgid "Paste the refresh token here."
-msgstr "在此粘贴刷新令牌。"
+msgstr "Вставьте refresh-токен сюда."
 
 #: src/ui/replay/date_sheet.rs
 msgid "Previous month"
-msgstr "上个月"
+msgstr "Предыдущий месяц"
 
 #: src/model/pine/bundled/mod.rs
 msgid ""
 "RSI oscillator with Stochastic, ATR Stop-Loss, and Pro Clouds & Divergences."
-msgstr "RSI 振荡指标，含 Stochastic、ATR 止损以及 Pro 云与背离。"
+msgstr ""
+"Осциллятор RSI со Stochastic, ATR Stop-Loss и Pro-облаками и дивергенциями."
 
 #: src/ui/settings/api_keys.rs
 msgid "Real time instead of the fifteen-minute delay"
-msgstr "实时行情，不再延迟 15 分钟"
+msgstr "Реальное время вместо задержки 15 минут"
 
 #: src/ui/settings/api_keys.rs
 msgid "Refresh token"
-msgstr "刷新令牌"
+msgstr "Refresh-токен"
 
 #: src/ui/surfer/mod.rs
 msgid "Remove License"
-msgstr "移除许可证"
+msgstr "Удалить лицензию"
 
 #: src/service/system/sandbox.rs
 msgid ""
 "Run flatpak update if you installed from the csurfer Flatpak remote, or "
 "download the new .flatpak from the release page."
 msgstr ""
-"如果你是从 csurfer Flatpak 软件源安装的，运行 flatpak update；也可以从发布页"
-"面下载新的 .flatpak。"
+"Выполните flatpak update, если устанавливали из Flatpak-репозитория csurfer, "
+"или скачайте новый .flatpak со страницы релизов."
 
 #: src/ui/workspace/toolbar.rs
 msgid "Select grid layout"
-msgstr "选择网格布局"
+msgstr "Выбрать сетку графиков"
 
 #: src/ui/chart/symbol_picker/notice.rs
 msgid "Set up BCS in Settings to chart MOEX markets in real time."
-msgstr "在设置中配置 BCS，即可实时查看 MOEX 市场图表。"
+msgstr ""
+"Настройте БКС в настройках, чтобы получать рынки Мосбиржи в реальном времени."
 
 #: src/ui/chart/symbol_picker/notice.rs
 msgid "Set up BCS to chart FORTS futures"
-msgstr "配置 BCS 以查看 FORTS 期货图表"
+msgstr "Настройте БКС для графиков фьючерсов FORTS"
 
 #: src/ui/chart/symbol_picker/notice.rs
 msgid "Set up BCS to chart MOEX markets"
-msgstr "配置 BCS 以查看 MOEX 市场图表"
+msgstr "Настройте БКС, чтобы получать рынки Мосбиржи"
 
 #: src/ui/settings/appearance.rs
 msgid "Size and spacing of the left drawing toolbar."
-msgstr "左侧绘图工具栏的大小与间距。"
+msgstr "Размер и отступы левой панели инструментов рисования."
 
 #: src/ui/window/tab_bar/mod.rs
 msgid "Support this project"
-msgstr "支持这个项目"
+msgstr "Поддержать проект"
 
 #: src/ui/surfer/mod.rs
 msgid "Surfer PRO"
@@ -25039,7 +25089,7 @@ msgstr "Surfer PRO"
 
 #: src/ui/window/tab_bar/mod.rs
 msgid "Surfer PRO licence"
-msgstr "Surfer PRO 许可证"
+msgstr "Лицензия Surfer PRO"
 
 #: src/native_bridge.rs
 msgid "Surfer…"
@@ -25047,12 +25097,13 @@ msgstr "Surfer…"
 
 #: src/ui/setup/words.rs
 msgid "The public MOEX ISS feed stays the fallback without a token"
-msgstr "没有令牌时仍使用 MOEX ISS 公开数据源"
+msgstr "Без токена остаётся публичная лента MOEX ISS"
 
 #: src/trading/paper/backend.rs
 msgid ""
 "This exchange's sessions are not modelled yet, so paper trading skips it."
-msgstr "该交易所的交易时段尚未建模，模拟交易会跳过它。"
+msgstr ""
+"Сессии этой биржи пока не смоделированы, поэтому демо-торговля её пропускает."
 
 #: src/ui/settings/api_keys.rs
 msgid ""
@@ -25061,25 +25112,27 @@ msgid ""
 "come from MOEX ISS, fifteen minutes late, and futures are not available. "
 "Indices stay on MOEX ISS. DegenView does not trade or count commissions."
 msgstr ""
-"使用令牌后，MOEX 股票和 FORTS 期货的报价与 K 线实时来自 BCS，不再向 MOEX ISS "
-"请求这些数据。没有令牌时，股票数据来自 MOEX ISS，延迟 15 分钟，期货不可用。指"
-"数仍来自 MOEX ISS。DegenView 不进行交易，也不计算佣金。"
+"С токеном котировки и свечи акций Мосбиржи и фьючерсов FORTS идут из БКС в "
+"реальном времени, а MOEX ISS для них не опрашивается. Без токена акции идут "
+"из MOEX ISS с задержкой 15 минут, а фьючерсы недоступны. Индексы остаются на "
+"MOEX ISS. DegenView не торгует и не считает комиссии."
 
 #: src/model/pine/bundled/mod.rs
 msgid "[s]RSI"
 msgstr "[s]RSI"
 
-#: src/host/mcp/confirmation.rs
-msgid "{symbol} crosses {price}"
-msgstr "{symbol} 穿越 {price}"
-
-#: src/model/alert/draft/mod.rs
-msgid "{ticker} crosses {price}"
-msgstr "{ticker} 穿越 {price}"
+#~ #: src/ui/workspace/toolbar.rs
+#~ msgid "Chart grid"
+#~ msgstr "图表网格"
 
 #~ #: src/native_bridge.rs
 #~ msgid "DegenView on GitHub"
 #~ msgstr "GitHub 上的 DegenView"
+
+#~ #: src/workspace/grid/preset.rs
+#~ msgid "Remove {count} chart?"
+#~ msgid_plural "Remove {count} charts?"
+#~ msgstr[0] "移除 {count} 个图表？"
 
 #~ #: src/service/system/sandbox.rs
 #~ msgid "Run flatpak update if you installed from the DegenView repository, or download the new .flatpak from the release page."
@@ -25089,6 +25142,10 @@ msgstr "{ticker} 穿越 {price}"
 #~ msgid "Support this project by buying me a coffee"
 #~ msgstr "请我喝杯咖啡，支持这个项目"
 
+#~ #: src/workspace/grid/preset.rs
+#~ msgid "These leave this tab: {charts}. You can add them again from the symbol search."
+#~ msgstr "以下图表将从此标签页移除：{charts}。你可以通过标的搜索重新添加。"
+
 #~ #: src/ui/chart/symbol_picker/mod.rs
 #~ msgid "US indices"
 #~ msgstr "美国股指"
@@ -25096,183 +25153,3 @@ msgstr "{ticker} 穿越 {price}"
 #~ #: src/ui/window/tab_bar/mod.rs
 #~ msgid "View project on GitHub"
 #~ msgstr "在 GitHub 上查看项目"
-
-#~ #: src/ui/workspace/toolbar.rs
-#~ msgid "Chart grid"
-#~ msgstr "图表网格"
-
-#~ #: src/workspace/grid/preset.rs
-#~ msgid "These leave this tab: {charts}. You can add them again from the symbol search."
-#~ msgstr "以下图表将从此标签页移除：{charts}。你可以通过标的搜索重新添加。"
-
-#~ #: src/workspace/grid/preset.rs
-#~ msgid "Remove {count} chart?"
-#~ msgid_plural "Remove {count} charts?"
-#~ msgstr[0] "移除 {count} 个图表？"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Add its script to the chart to re-arm it"
-#~ msgstr "将其脚本添加到图表即可重新激活"
-
-#~ #: src/pine_studio/commands.rs
-#~ msgid "Add this script to the focused chart before creating an alert."
-#~ msgstr "创建提醒前，先把这个脚本添加到当前图表。"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Alert Webhooks"
-#~ msgstr "提醒 Webhook"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Alerts in this script"
-#~ msgstr "此脚本中的提醒"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Already armed"
-#~ msgstr "已启用"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Applied on {chart} · {timeframe}"
-#~ msgstr "应用于 {chart} · {timeframe}"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Apply a script with alert() calls, then create an alert from it."
-#~ msgstr "应用一个包含 alert() 调用的脚本，然后从中创建提醒。"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Can't arm"
-#~ msgstr "无法激活"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Chart not open"
-#~ msgstr "图表未打开"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Fires on live bars of {chart} · {timeframe}"
-#~ msgstr "在 {chart} · {timeframe} 的实时K线上触发"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Fires only while this chart shows this symbol and timeframe and its live feed is running. Taking the indicator off the chart stops the alert until you add its script again and re-arm it."
-#~ msgstr "仅当此图表显示该标的和周期，且实时数据正在运行时才会触发。从图表中移除指标后，提醒会停止，直到你重新添加其脚本并重新激活。"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Indicator removed"
-#~ msgstr "指标已移除"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Its script is on the chart more than once. Remove the extra copies to re-arm it."
-#~ msgstr "图表上有多个其脚本的副本。移除多余的副本即可重新激活。"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Looking for its alert calls."
-#~ msgstr "正在查找其中的 alert 调用。"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Message set by the script"
-#~ msgstr "消息由脚本设定"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "No alerts in this script"
-#~ msgstr "此脚本没有提醒"
-
-#~ #: src/ui/alert/center.rs
-#~ msgid "No price alerts yet"
-#~ msgstr "还没有价格提醒"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Nothing to arm yet."
-#~ msgstr "还没有可激活的内容。"
-
-#~ #: src/pine_studio/commands.rs
-#~ msgid "Open a chart first: a script alert watches one chart's market and timeframe."
-#~ msgstr "先打开一个图表：脚本提醒监控的是某个图表的市场和周期。"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Open its chart on the same market to re-arm it"
-#~ msgstr "在同一市场上打开它的图表即可重新激活"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Other symbol on chart"
-#~ msgstr "图表上是其他标的"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Re-arm"
-#~ msgstr "重新激活"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Reading the script…"
-#~ msgstr "正在读取脚本…"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Script alerts are created from alert() calls in your scripts."
-#~ msgstr "脚本提醒由你脚本中的 alert() 调用创建。"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Script changed — re-arm"
-#~ msgstr "脚本已更改，需重新激活"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Script not loaded"
-#~ msgstr "脚本未加载"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Set by script"
-#~ msgstr "由脚本设定"
-
-#~ #: src/ui/settings/network/dns.rs
-#~ msgid "Live trading requests still use your system's DNS."
-#~ msgstr "实盘交易请求仍使用系统的 DNS。"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Switch its chart to the {session} session to re-arm it"
-#~ msgstr "将它的图表切换到“{session}”交易时段即可重新激活"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "The alert's message is posted as is. Frequency and re-arming work exactly as they do for notifications."
-#~ msgstr "提醒消息会原样发送。触发频率和重新激活的方式与通知完全相同。"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "The indicator's script hasn't loaded yet. Try again in a moment."
-#~ msgstr "该指标的脚本尚未加载，稍后再试。"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "This indicator already has an active alert on this chart."
-#~ msgstr "此指标在该图表上已有一个生效的提醒。"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "This indicator is no longer applied to the chart."
-#~ msgstr "此指标已不再应用于该图表。"
-
-#~ #: src/pine_studio/commands.rs
-#~ msgid "This script is applied more than once. Remove the duplicate instance or arm it from the chart instance you want to watch."
-#~ msgstr "这个脚本被重复应用了多次。移除多余的实例，或从你想监控的图表实例上启用提醒。"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Untitled script"
-#~ msgstr "未命名脚本"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Webhooks…"
-#~ msgstr "Webhook…"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Write and manage the scripts whose alert() calls appear here"
-#~ msgstr "编写和管理在此显示 alert() 调用的脚本"
-
-#~ msgid "Other session on chart"
-#~ msgstr "图表上是其他交易时段"
-
-#~ #: src/model/alert/mod.rs
-#~ msgid "1 time"
-#~ msgstr "1 次"
-
-#~ #: src/model/alert/mod.rs
-#~ msgid "2 times"
-#~ msgstr "2 次"
-
-#~ #: src/model/alert/mod.rs
-#~ msgid "3 times"
-#~ msgstr "3 次"
-
-#~ #: src/model/alert/mod.rs
-#~ msgid "5 times"
-#~ msgstr "5 次"

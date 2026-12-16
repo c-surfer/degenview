@@ -2,8 +2,8 @@
 //! The ticker carries the last trade plus the 24h open and volume, which is all a row needs.
 
 use crate::service::net::ws;
-use degenview_market::venue::streams::{QuoteStream, StreamTick};
-use degenview_market_core::{Listing, VenueSymbol};
+use degenview_market::venue::streams::{QuoteStream, StreamRefusal, StreamTick};
+use degenview_market_core::{DataSource, Listing, VenueSymbol};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -15,9 +15,43 @@ use std::time::{Duration, Instant};
 /// drops.
 const RETARGET_EVERY: Duration = Duration::from_secs(1);
 
+/// Who hears a socket: its ticks, what its venue refuses, and when it is up or down.
+pub trait Listener: Send + Sync + 'static {
+    /// A tick arrived; `false` when nobody listens any more.
+    fn tick(&self, tick: StreamTick) -> bool;
+
+    /// The venue turned the connection or a subscription down.
+    fn refused(&self, _refusal: StreamRefusal) {}
+
+    /// The socket is up (`true`, connected and subscription sent: the venue has not necessarily
+    /// accepted either) or down again (`false`).
+    fn link(&self, _up: bool) {}
+
+    /// The venue says which markets the connection carries now, all of them
+    /// (`QuoteStream::acknowledgements`).
+    fn acknowledged(&self, _markets: Vec<String>) {}
+}
+
+impl Listener for Sender<StreamTick> {
+    fn tick(&self, tick: StreamTick) -> bool {
+        self.send(tick).is_ok()
+    }
+}
+
+/// Marks a socket's thread as ended when it is dropped, a panic included.
+struct Ended(Arc<AtomicBool>);
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 /// A live feed; dropping it closes its sockets.
 pub struct QuoteSocket {
     shutdown: Arc<AtomicBool>,
+    /// Set when the socket's thread has ended, however it did.
+    ended: Arc<AtomicBool>,
     listing: Listing,
     products: Vec<VenueSymbol>,
     changes: Arc<ws::Changes>,
@@ -30,46 +64,119 @@ pub struct QuoteSocket {
 impl QuoteSocket {
     /// Opens the tickers of `products`, all of `listing`'s market, on `stream`: one connection, or
     /// several where the venue serves a listing in parts (Bybit's linear and inverse perpetuals).
+    /// Its ticks are sent to `sender`.
     pub fn connect(
         stream: &dyn QuoteStream,
         listing: Listing,
         products: Vec<VenueSymbol>,
         sender: Sender<StreamTick>,
     ) -> Self {
+        Self::listened_on(stream, listing, products, Arc::new(sender))
+    }
+
+    /// Opens the ticker of `products` on `stream`, reporting to `listener`. For a venue whose
+    /// socket prices one listing (`named_only`, Alpaca's): its shared trade socket dials with no
+    /// listing of its own.
+    pub fn listened(
+        stream: &dyn QuoteStream,
+        products: Vec<VenueSymbol>,
+        listener: Arc<dyn Listener>,
+    ) -> Self {
+        let source = products
+            .first()
+            .map(VenueSymbol::source)
+            .unwrap_or(DataSource::Alpaca);
+        Self::listened_on(stream, Listing::spot(source), products, listener)
+    }
+
+    /// Opens the tickers of `products`, all of `listing`'s market, reporting to `listener`.
+    pub fn listened_on(
+        stream: &dyn QuoteStream,
+        listing: Listing,
+        products: Vec<VenueSymbol>,
+        listener: Arc<dyn Listener>,
+    ) -> Self {
         let sockets = stream.open(listing.market, &products);
         let finish = stream.finisher();
         let in_place = sockets.sessions.len() == 1 && stream.change(&products, &products).is_some();
         let shutdown = Arc::new(AtomicBool::new(false));
         let changes = Arc::new(ws::Changes::default());
+        let refusals = stream.refusals();
+        let acknowledgements = stream.acknowledgements();
+        let ended = Arc::new(AtomicBool::new(false));
+        let parse = sockets.parse;
         for session in sockets.sessions {
-            let parse = sockets.parse;
             let finish = finish.clone();
-            let (shutdown, changes, sender) =
-                (Arc::clone(&shutdown), Arc::clone(&changes), sender.clone());
+            let listener = Arc::clone(&listener);
+            let thread_shutdown = Arc::clone(&shutdown);
+            let thread_changes = Arc::clone(&changes);
+            let thread_ended = Arc::clone(&ended);
             std::thread::spawn(move || {
+                let _ended = Ended(thread_ended);
                 let on_text = |text: &str| {
+                    if let Some(refusal) = refusals.and_then(|read| read(text)) {
+                        listener.refused(refusal);
+                    }
+                    if let Some(markets) = acknowledgements.and_then(|read| read(text)) {
+                        listener.acknowledged(markets);
+                    }
                     parse(text).into_iter().all(|mut tick| {
                         if let Some(finish) = &finish {
                             finish(&mut tick);
                         }
-                        sender.send(tick).is_ok()
+                        listener.tick(tick)
                     })
                 };
                 if in_place {
-                    ws::run_changing(&session, &changes, &shutdown, on_text);
+                    ws::run_changing(
+                        &session,
+                        &thread_changes,
+                        &thread_shutdown,
+                        |up| {
+                            // A socket that was told to stop is no break.
+                            if up || !thread_shutdown.load(Ordering::Acquire) {
+                                listener.link(up);
+                            }
+                        },
+                        on_text,
+                    );
                 } else {
-                    ws::run(&session, &shutdown, on_text);
+                    ws::run(&session, &thread_shutdown, on_text);
                 }
             });
         }
         Self {
             shutdown,
+            ended,
             listing,
             products,
             changes,
             retargeted: None,
             in_place,
         }
+    }
+
+    /// Tells the socket to stop; it ends at its next read timeout or backoff step, not at once
+    /// ([`Self::ended`] says when). Never blocks.
+    pub fn begin_close(&self) {
+        self.shutdown.store(true, Ordering::Release);
+    }
+
+    /// Whether the socket's thread has ended and its connection is closed: a venue that allows one
+    /// connection refuses the next while this one is open.
+    pub fn ended(&self) -> bool {
+        self.ended.load(Ordering::Acquire)
+    }
+
+    /// Asks the open connection for `products` again, without changing what a new one asks for: a
+    /// subscription the venue did not acknowledge. `false` for a venue that cannot say it in
+    /// place.
+    pub fn resubscribe(&self, stream: &dyn QuoteStream, products: &[VenueSymbol]) -> bool {
+        let Some(messages) = stream.change(&[], products) else {
+            return false;
+        };
+        self.changes.send(messages);
+        true
     }
 
     /// Moves the open socket to `products`; `false` for a venue that has to open another.
@@ -84,9 +191,10 @@ impl QuoteSocket {
         let Some(messages) = stream.change(&self.products, products) else {
             return false;
         };
-        if self
-            .retargeted
-            .is_some_and(|last| last.elapsed() < RETARGET_EVERY)
+        if !stream.named_only()
+            && self
+                .retargeted
+                .is_some_and(|last| last.elapsed() < RETARGET_EVERY)
         {
             return true;
         }
@@ -123,6 +231,7 @@ mod tests {
     use degenview_market_core::DataSource;
     use degenview_market_core::exchange::Market;
     use degenview_market_core::market::quote::SourceQuote;
+    use std::time::{Duration, Instant};
 
     fn connect(source: DataSource, products: &[&str], sender: Sender<StreamTick>) -> QuoteSocket {
         connect_listing(source, Market::Spot, products, sender)
@@ -242,6 +351,37 @@ mod tests {
         assert!(socket.retarget(&venue, &[product("XRP")]));
         assert_eq!(hears.recv_timeout(wait).unwrap(), "+XRP");
         assert_eq!(socket.products(), [product("XRP")]);
+    }
+
+    #[test]
+    fn a_socket_told_to_stop_says_when_its_thread_has_ended() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (heard, hears) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut socket = tungstenite::accept(stream).unwrap();
+            while let Ok(message) = socket.read() {
+                if let tungstenite::Message::Text(text) = message {
+                    let _ = heard.send(text.to_string());
+                }
+            }
+        });
+        let (sender, _receiver) = std::sync::mpsc::channel();
+        let socket = QuoteSocket::connect(
+            &Local(port),
+            Listing::new(DataSource::Hyperliquid, Market::Spot),
+            vec![VenueSymbol::new(DataSource::Hyperliquid, "BTC")],
+            sender,
+        );
+        hears.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(!socket.ended(), "it is connected");
+        socket.begin_close();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !socket.ended() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(socket.ended(), "the thread ends once it was told to stop");
     }
 
     /// A venue of one listing split over two connections, as Bybit's linear and inverse

@@ -1153,6 +1153,7 @@ mod tests {
             ]
         );
         assert!(!Scope::Crypto.venues().contains(&DataSource::Vci));
+        assert!(!Scope::Crypto.venues().contains(&DataSource::Moex));
         assert_eq!(
             Scope::Indices.venues(),
             [
@@ -1238,6 +1239,7 @@ mod tests {
             DataSource::CoinGecko,
             DataSource::Yahoo,
             DataSource::Vci,
+            DataSource::Moex,
             DataSource::Oanda,
             DataSource::Tiingo,
             DataSource::Moex,

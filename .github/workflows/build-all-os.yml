@@ -15,7 +15,7 @@ permissions:
 
 env:
   RUST_TOOLCHAIN: "1.100.0"
-  TAG: "v0.6.0-rc.53+ru"
+  TAG: "v0.6.0-rc.54+ru"
 
 jobs:
   guard:
@@ -266,7 +266,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/flatpak.yml
     with:
-      bundle-prefix: DegenView-v0.6.0-rc.53+ru-linux
+      bundle-prefix: DegenView-v0.6.0-rc.54+ru-linux
       branch: beta
       arm64: false
 
@@ -314,33 +314,30 @@ jobs:
         run: |
           cat << 'EOF' > release-notes.md
           ## Что нового и исправлено / Custom Improvements
-          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.53`.
-          * **Независимые оповещения Pine**: выберите условие в скрипте и управляйте оповещением в окне оповещений — оно продолжает работать, даже если закрыть график или удалить индикатор.
-          * **Звуки оповещений**: перезвон, колокол или тик — один, два, три или пять раз, со своей очередью воспроизведения.
-          * **Индикаторы и линии скриптов позади свечей**: наведите указатель, чтобы вывести их на передний план, или щёлкните, чтобы оставить там.
-          * **Вьетнамские акции и индексы VN**: котировки через Vietcap (VCI) с поиском по тикеру или названию компании.
-          * **OKX spot**: экспериментальный брокер — подключение в Настройки ▸ Брокеры.
-          * **Alpaca**: выбранная в списке наблюдения акция обновляется потиково, в списке и на внутридневном графике.
-          * **Загрузка графика**: медленно загружающийся график показывает, что идёт загрузка, вместо пустого экрана.
-          * **Yahoo Finance**: графики 1h, 2h и 4h акций, фьючерсов и валютных пар теперь уходят примерно на два года назад.
-          * **Подписи цен рисунков**: больше не закрывают текущую цену на шкале — подписи отступают и от неё, и друг от друга.
-          * **Binance и Bybit в списках наблюдения**: котировки спот и бессрочных рынков приходят из живого потока, как на графике.
-          * **Цена в списке наблюдения**: строка показывает цену открытого графика того же рынка.
-          * **Меню таймфреймов**: снова 4 кнопки в ряду (секции складываются в два ряда), компактнее по ширине и с короткими подсказками.
-          * **Скрытая карточка графика**: больше не публикует данные и не мешает независимым оповещениям.
+          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.54`.
+          * **Alpaca**: с ключами Alpaca акции обновляются потиково на внутридневных графиках и в выбранной строке списка наблюдения; графики стримятся независимо от того, есть ли акция в списке.
+          * **MOEX**: российские акции и фонды Московской биржи доступны для поиска, графиков и списка наблюдения; бесплатные данные приходят с задержкой 15 минут, а с токеном BCS Trade API акции и фьючерсы FORTS идут в реальном времени.
+          * **OKX**: можно подключить аккаунты, зарегистрированные в США, Австралии или ЕЭЗ, — регион выбирается в Настройки ▸ Брокеры.
+          * **Tadawul**: акции Саудовской биржи через Yahoo Finance — в риялах и с торговой неделей с воскресенья по четверг (например, 2222.SR или TADAWUL:2222).
+          * **Ценовые оповещения**: новый тип «Пересечение» срабатывает при проходе уровня в любую сторону.
+          * **MCP**: ИИ-агенты могут читать индекс страха и жадности CoinMarketCap (Crypto Fear & Greed).
+          * **К последнему бару**: кнопка в правом нижнем углу графика возвращает к самому новому бару, как в TradingView; то же делает Alt+Shift+→.
+          * **Индикатор на все графики окна**: пункт меню индикатора добавляет его с текущими настройками на остальные графики вкладки.
+          * **Исправления**: текст на трендовых и горизонтальных линиях, а также на уровнях Фибоначчи, не перечёркивается при выравнивании по центру; подписи уровней Фибоначчи вынесены за уровни; шкала Fear & Greed считает периоды от сегодняшнего дня; рынок Nano на Kraken находится по XNO и из TradingView.
+          * **Из прошлой тестовой ветки**: независимые Pine-оповещения, звуки оповещений, индикаторы и линии скриптов позади свечей, Vietcap (VCI), OKX spot, подписи цен рисунков не перекрывают last price, сокеты Binance и Bybit для списка наблюдения, цена открытого графика в строке списка, сетка пикера таймфреймов 4-в-ряду, скрытая карточка графика не публикует данные.
 
           ### Downloads
 
           | Platform | Arch | Link |
           | --- | --- | --- |
-          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.53+ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-macos-arm64.dmg) |
-          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.53+ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-macos-x64.dmg) |
-          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.53+ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-macos-arm64.zip) |
-          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.53+ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-macos-x64.zip) |
-          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.53+ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-windows-x64-setup.exe) |
-          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.53+ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-windows-x64.zip) |
-          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.53+ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-linux-x64.tar.gz) |
-          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.53+ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.53+ru/DegenView-v0.6.0-rc.53+ru-linux-x64.flatpak) |
+          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.54+ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.54+ru/DegenView-v0.6.0-rc.54+ru-macos-arm64.dmg) |
+          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.54+ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.54+ru/DegenView-v0.6.0-rc.54+ru-macos-x64.dmg) |
+          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.54+ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.54+ru/DegenView-v0.6.0-rc.54+ru-macos-arm64.zip) |
+          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.54+ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.54+ru/DegenView-v0.6.0-rc.54+ru-macos-x64.zip) |
+          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.54+ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.54+ru/DegenView-v0.6.0-rc.54+ru-windows-x64-setup.exe) |
+          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.54+ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.54+ru/DegenView-v0.6.0-rc.54+ru-windows-x64.zip) |
+          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.54+ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.54+ru/DegenView-v0.6.0-rc.54+ru-linux-x64.tar.gz) |
+          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.54+ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.54+ru/DegenView-v0.6.0-rc.54+ru-linux-x64.flatpak) |
           EOF
 
           # The repository page must show this release as "Latest": GitHub gives that badge only

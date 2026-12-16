@@ -251,10 +251,10 @@ fn only_coingecko_ranks_coins_by_market_cap() {
 }
 
 #[test]
-fn kucoin_gate_mexc_bitvavo_biquote_and_vci_name_the_assets_they_list() {
+fn kucoin_gate_mexc_bitvavo_biquote_vci_and_moex_name_the_assets_they_list() {
     assert_eq!(
         having(|venue| venue.asset_names().is_some()),
-        [KuCoin, Gate, Mexc, Bitvavo, Biquote, Vci]
+        [KuCoin, Gate, Mexc, Bitvavo, Moex, Biquote, Vci]
     );
 }
 

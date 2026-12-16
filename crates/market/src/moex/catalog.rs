@@ -29,7 +29,9 @@ use super::wire::{ISS, LIST_STATUSES, table};
 use crate::catalog::search::HITS;
 use crate::error::{ErrorKind, ProviderError};
 use crate::ports::http::Request;
-use crate::venue::search::{Cut, Found, NAME_SEPARATOR, SearchResult, SymbolSearch};
+use crate::venue::search::{
+    Cut, Found, NAME_SEPARATOR, NamedAssets, SearchResult, StockListing, SymbolSearch,
+};
 use degenview_market_core::DataSource;
 use degenview_market_core::market::search_text::normalize;
 use serde::{Deserialize, Serialize};
@@ -38,6 +40,9 @@ use std::collections::HashSet;
 /// A board's `securities` list is a few hundred rows (TQBR's 511 are 158 KB); 8 MB is far more
 /// than it has ever been.
 const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
+
+/// The exchange's name for the listing a stock's chart shows it on.
+const EXCHANGE: &str = "MOEX";
 
 impl SymbolSearch for Moex {
     fn search_tickers(&self, query: &str) -> Result<Found, ProviderError> {
@@ -148,7 +153,38 @@ impl Board {
     }
 }
 
+impl NamedAssets for Moex {
+    fn fetch_asset_names(&self) -> Vec<(String, String)> {
+        self.catalog
+            .get(|| self.download())
+            .map(|assets| {
+                assets
+                    .iter()
+                    .filter(|asset| asset.kind == Kind::Share && !asset.name.is_empty())
+                    .map(|asset| (asset.secid.to_uppercase(), asset.name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
 impl Moex {
+    /// What the exchange lists `ticker` as, for a chart's header and a watchlist row saved by its
+    /// ticker alone: the name from the same boards search reads. `None` for a ticker no share
+    /// board lists; a list that cannot be had is an error, so the lookup is asked again.
+    pub fn stock_listing(&self, ticker: &str) -> Result<Option<StockListing>, ProviderError> {
+        let ticker = ticker.trim();
+        let listed = self.catalog.get(|| self.download())?;
+        Ok(listed
+            .iter()
+            .find(|asset| asset.kind == Kind::Share && asset.secid.eq_ignore_ascii_case(ticker))
+            .filter(|asset| !asset.name.is_empty())
+            .map(|asset| StockListing {
+                company: asset.name.clone(),
+                exchange: Some(EXCHANGE.to_owned()),
+            }))
+    }
+
     /// The market a SECID is, from the list search keeps.
     ///
     /// The indices the app names (`degenview_market_core::market::index`) are an index whether the

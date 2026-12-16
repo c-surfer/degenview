@@ -3,7 +3,9 @@
 //! Sidebars say which markets they need and whether they are on screen
 //! (`set_demand`); the coordinator merges those needs by market, polls each source
 //! once per round in a background thread, and feeds one shared ticker socket per streamed
-//! listing (or per source, for a venue whose socket prices every market). Quotes
+//! listing (or per source, for a venue whose socket prices every market). A source whose account
+//! allows one connection (Alpaca's) is on the shared trade hub instead: the engine only says
+//! which rows are selected, `service::live::trades`. Quotes
 //! land in a `WatchlistQuoteBook` the UI reads; a repaint callback fires when any
 //! quote changes. Nothing here touches the database or the egui types.
 
@@ -13,7 +15,7 @@ mod engine;
 mod live_tests;
 mod login;
 pub(in crate::service) mod provider;
-mod quote_stream;
+pub(in crate::service) mod quote_stream;
 
 pub use book::WatchlistQuoteBook;
 use degenview_market_core::lock::lock;
@@ -26,6 +28,8 @@ pub use provider::Supply;
 
 use crate::clock::now_ms;
 use crate::model::alert::AlertProviderHealth;
+use crate::service::live::trades::{self, TradeFeed, Want};
+use crate::service::notify::Notify;
 use crate::service::venues;
 use degenview_market::venue::streams::{QuoteStream, StreamTick};
 use degenview_market_core::exchange::Market;
@@ -44,9 +48,10 @@ use std::time::Duration;
 /// product.
 const TICK: Duration = Duration::from_millis(250);
 
-/// How often it does while a socket that follows one row (`QuoteStream::focused_only`) is open: one
-/// stock's trades show as they come, up to twenty book and repaint updates a second. Every other
-/// feed keeps the slower pace, so a watchlist of coins costs no more than it did.
+/// How often it does while the watchlist has a row on a shared trade socket
+/// (`QuoteStream::named_only`): a stock's trades show as they come, up to twenty book and repaint
+/// updates a second. Every other feed keeps the slower pace, so a watchlist of coins costs no more
+/// than it did.
 const FOCUSED_TICK: Duration = Duration::from_millis(50);
 
 #[derive(Clone)]
@@ -106,8 +111,9 @@ impl WatchlistQuoteCoordinator {
         lock(&self.inner.engine).update_leased(owner, instruments, visible, now_ms());
     }
 
-    /// The market `owner`'s sidebar has selected: the only one a socket that follows the focused
-    /// row streams (Alpaca's), and `None` for no selection.
+    /// The market `owner`'s sidebar has selected: the only row of a source on the shared trade
+    /// socket (Alpaca's) that is streamed for the watchlist, and `None` for no selection. Charts
+    /// ask the same socket for their own markets.
     pub fn set_sidebar_focus(&self, owner: u64, focus: Option<InstrumentId>) {
         lock(&self.inner.engine).set_focus(owner, focus, now_ms());
     }
@@ -142,6 +148,9 @@ fn run(
 ) {
     let (sender, receiver): (_, Receiver<StreamTick>) = mpsc::channel();
     let mut sockets: HashMap<Listing, QuoteSocket> = HashMap::new();
+    // The rows on the shared trade sockets (`QuoteStream::named_only`): the one connection of such a
+    // source belongs to the trade hub, which also carries the open charts' markets.
+    let mut rows: HashMap<DataSource, TradeFeed> = HashMap::new();
     let mut last_round = i64::MIN / 2;
     // A token saved while the app runs turns BCS from polled to streamed; a removed one turns it
     // back. The venues are cheap to ask (a saved-key flag), so each tick looks again.
@@ -157,25 +166,24 @@ fn run(
         let streamed: Vec<(DataSource, &dyn QuoteStream)> = venues()
             .filter_map(|venue| Some((venue.info().id, venue.quote_stream()?)))
             .collect();
-        let focused_open = streamed.iter().any(|&(source, stream)| {
-            stream.focused_only() && sockets.keys().any(|listing| listing.source == source)
-        });
-        std::thread::sleep(if focused_open { FOCUSED_TICK } else { TICK });
+        let rows_streamed = rows.values().any(TradeFeed::wants_any);
+        std::thread::sleep(if rows_streamed { FOCUSED_TICK } else { TICK });
         let now = now_ms();
         let changed = logins.changed(&streamed);
         if !changed.is_empty() {
             lock(engine).refresh_supplies(provider.as_ref(), now);
             // A replaced key is used by a new connection; removing the open one makes the next
-            // pass open it with the keys now saved.
+            // pass open it with the keys now saved. The trade hub reads the same stamp itself.
             sockets.retain(|listing, _| !changed.contains(&listing.source));
         }
-        let (wanted, interval, active, renew) = {
+        let (wanted, row_wanted, interval, active, renew) = {
             let mut guard = lock(engine);
             guard.refresh_supplies(provider.as_ref(), now);
             guard.expire_leases(now);
             guard.set_daily_change(crate::model::watchlist::daily_change::active(), now);
             (
                 wanted(&guard, &streamed),
+                rows_wanted(&guard, &streamed),
                 guard.poll_interval_ms(),
                 guard.has_subscriptions(),
                 guard.lease_aging(now),
@@ -204,7 +212,21 @@ fn run(
             );
         }
 
-        let ticks: Vec<StreamTick> = receiver.try_iter().collect();
+        // The rows on the shared trade sockets (`QuoteStream::named_only`).
+        for (source, products) in row_wanted {
+            let row = |symbol| (Want::Row, symbol);
+            if let Some(feed) = rows.get(&source) {
+                feed.want(products.into_iter().map(row).collect());
+            } else if !products.is_empty()
+                && let Some(feed) = trades::feed(source, Notify::new(|| {}))
+            {
+                feed.want(products.into_iter().map(row).collect());
+                rows.insert(source, feed);
+            }
+        }
+
+        let mut ticks: Vec<StreamTick> = receiver.try_iter().collect();
+        ticks.extend(rows.values().flat_map(TradeFeed::drain));
         if !ticks.is_empty() {
             lock(engine).receive_ticks(ticks, now);
         }
@@ -254,6 +276,9 @@ fn wanted<'a>(
 ) -> Vec<(Listing, &'a dyn QuoteStream, Vec<VenueSymbol>)> {
     let mut wanted: Vec<(Listing, &dyn QuoteStream, Vec<VenueSymbol>)> = Vec::new();
     for &(source, stream) in streamed {
+        if stream.named_only() {
+            continue;
+        }
         for market in [Market::Spot, Market::Perpetual] {
             let listing = Listing::new(source, market);
             let products = engine.stream_products(listing);
@@ -272,4 +297,24 @@ fn wanted<'a>(
         }
     }
     wanted
+}
+
+/// The products the selected rows of the shared trade socket (`QuoteStream::named_only`) of each
+/// source should carry, for every streamed source whose socket is a shared one.
+fn rows_wanted(
+    engine: &Engine,
+    streamed: &[(DataSource, &dyn QuoteStream)],
+) -> Vec<(DataSource, Vec<VenueSymbol>)> {
+    let mut rows = Vec::new();
+    for &(source, stream) in streamed {
+        if !stream.named_only() {
+            continue;
+        }
+        let mut products = Vec::new();
+        for market in [Market::Spot, Market::Perpetual] {
+            products.extend(engine.stream_products(Listing::new(source, market)));
+        }
+        rows.push((source, products));
+    }
+    rows
 }

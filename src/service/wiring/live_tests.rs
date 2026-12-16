@@ -2469,6 +2469,87 @@ fn live_vci_serves_candles_search_and_quotes() {
     assert!(old.is_empty());
 }
 
+/// The Moscow Exchange's ISS service is certified by the Russian root (`service::net::tls`), so
+/// this goes through the app's transport, which trusts it for that host.
+#[test]
+#[ignore = "needs the network"]
+fn live_moex_serves_candles_search_and_quotes() {
+    use degenview_market::venue::quotes::{QuoteRequest, QuoteSource};
+    use degenview_market_core::exchange::Market;
+    let moex = &venues().moex;
+    for typed in ["sber", "сбербанк", "gazprom"] {
+        let hits = search(moex, typed).expect(typed);
+        assert!(!hits.is_empty(), "{typed}");
+    }
+    let hits = search(moex, "sber").expect("sber");
+    assert!(hits.iter().any(|hit| hit.full_symbol == "SBER"), "{hits:?}");
+    let etfs = search(moex, "tmos").expect("tmos");
+    assert!(
+        etfs.iter().any(|hit| hit.full_symbol == "TMOS"),
+        "the board's fund is found by its ticker: {etfs:?}"
+    );
+    let market = symbol(DataSource::Moex, "SBER");
+    for length in ["1m", "10m", "30m", "1h", "4h", "1d", "1W", "1M", "3M"] {
+        let candles = moex
+            .fetch_candles(&CandleRequest::latest(
+                &market,
+                Timeframe::parse(length).unwrap(),
+                100,
+            ))
+            .expect(length);
+        assert!(candles.len() >= 50, "{length}: {}", candles.len());
+        assert!(
+            candles
+                .windows(2)
+                .all(|pair| pair[0].open_time < pair[1].open_time),
+            "{length}"
+        );
+    }
+    // Older pages: a cursor three weeks back, in minutes.
+    let cursor = crate::clock::now_ms() - 21 * 86_400_000;
+    let older = moex
+        .fetch_candles(&CandleRequest::between(
+            &market,
+            Timeframe::MINUTE_1,
+            0,
+            cursor,
+            300,
+        ))
+        .expect("older minutes");
+    assert_eq!(older.len(), 300);
+    assert!(older.iter().all(|candle| candle.open_time < cursor));
+    // A window before the listing answers empty, not an error.
+    let old = moex
+        .fetch_candles(&CandleRequest::between(
+            &market,
+            Timeframe::DAY_1,
+            0,
+            946_684_800_000,
+            10,
+        ))
+        .expect("old range");
+    assert!(old.is_empty());
+    let unknown = symbol(DataSource::Moex, "NOSUCHSHARE");
+    let error = moex
+        .fetch_candles(&CandleRequest::latest(&unknown, Timeframe::HOUR_1, 10))
+        .expect_err("unknown");
+    assert_eq!(
+        error.kind,
+        degenview_market::error::ErrorKind::UnknownSymbol
+    );
+    let asked: Vec<_> = ["SBER", "GAZP", "NOSUCHSHARE"]
+        .map(|id| QuoteRequest::plain(DataSource::Moex, id))
+        .into();
+    let fetched = moex.fetch_quotes(Market::Spot, &asked).expect("quotes");
+    assert_eq!(fetched.outcome.quotes.len(), 2);
+    assert!(fetched.outcome.rejected.contains("NOSUCHSHARE"));
+    assert!(fetched.outcome.quotes["SBER"].previous_day_price.is_some());
+    assert!(
+        moex.stock_listing("SBER").expect("listing").is_some(),
+        "the listing names SBER"
+    );
+}
+
 #[test]
 #[ignore = "needs the network"]
 fn live_bitstamp_serves_candles_pairs_quotes_and_every_native() {
@@ -2751,4 +2832,86 @@ fn live_polymarket_serves_a_price_line_from_the_data_api() {
             "{timeframe}"
         );
     }
+}
+
+/// Tadawul through Yahoo (`2222.SR`): measured 2026-12-15, exchange `SAU`, riyals, Sunday to
+/// Thursday from 10:00 to 15:00 in Riyadh, a flat zero-volume row stamped at the close.
+#[test]
+#[ignore = "needs the network"]
+fn live_yahoo_serves_saudi_listings() {
+    use degenview_market::venue::quotes::{QuoteRequest, QuoteSource};
+    use degenview_market_core::exchange::Market;
+    const HOUR: i64 = 3_600_000;
+    const DAY: i64 = 86_400_000;
+    let yahoo = &venues().yahoo;
+    for (query, wanted) in [
+        ("2222", "2222.SR"),
+        ("aramco", "2222.SR"),
+        ("Al Rajhi", "1120.SR"),
+    ] {
+        let hits = search(yahoo, query).expect("search");
+        assert!(
+            hits.iter().any(|hit| hit.full_symbol == wanted),
+            "{query}: {hits:?}"
+        );
+    }
+    let listing = crate::service::stock_listing(DataSource::Yahoo, "2222.SR")
+        .expect("search")
+        .expect("listed");
+    assert_eq!(listing.exchange.as_deref(), Some("TADAWUL"), "{listing:?}");
+    // The Riyadh clock: the day, its weekday counted from Monday, and the time into it.
+    let local = |time: i64| time + 3 * HOUR;
+    let weekday = |time: i64| (local(time).div_euclid(DAY) + 3).rem_euclid(7);
+    for native in DataSource::Yahoo.natives() {
+        let candles = fetch_klines(DataSource::Yahoo, "2222.SR", *native, 200).expect("candles");
+        assert!(!candles.is_empty(), "{native}");
+        assert!(
+            candles
+                .iter()
+                .all(|bar| !matches!(weekday(bar.open_time), 4 | 5)),
+            "{native}: a Friday or Saturday bar"
+        );
+        if native.is_intraday() {
+            assert!(
+                candles
+                    .iter()
+                    .all(|bar| (10 * HOUR..15 * HOUR)
+                        .contains(&local(bar.open_time).rem_euclid(DAY))),
+                "{native}: a bar outside 10:00 to 15:00"
+            );
+        }
+    }
+    let days = fetch_klines(DataSource::Yahoo, "2222.SR", Timeframe::DAY_1, 30).expect("1D");
+    assert!(
+        days.iter()
+            .all(|bar| local(bar.open_time).rem_euclid(DAY) == 0),
+        "days open at midnight in Riyadh"
+    );
+    let hours = fetch_klines(DataSource::Yahoo, "2222.SR", Timeframe::HOUR_1, 100).expect("1h");
+    assert!(
+        hours
+            .iter()
+            .all(|bar| local(bar.open_time).rem_euclid(HOUR) == 0)
+    );
+    let weeks = fetch_klines(DataSource::Yahoo, "2222.SR", Timeframe::WEEK_1, 10).expect("1W");
+    assert!(
+        weeks.iter().all(|bar| weekday(bar.open_time) == 6),
+        "weeks open on Sunday"
+    );
+    // A week is the sum of its days: TradingView's weekly volume of the week of 2026-12-13 is
+    // Sunday's, Monday's and Tuesday's.
+    let week = weeks.last().expect("a week");
+    let sum: f64 = days
+        .iter()
+        .filter(|bar| bar.open_time >= week.open_time)
+        .map(|bar| bar.volume)
+        .sum();
+    assert_eq!(week.volume, sum);
+    let requests: Vec<_> = ["2222.SR", "1120.SR"]
+        .iter()
+        .map(|text| QuoteRequest::plain(DataSource::Yahoo, text))
+        .collect();
+    let quotes = yahoo.fetch_quotes(Market::Spot, &requests).expect("quotes");
+    println!("{:?}", quotes.outcome.quotes);
+    assert_eq!(quotes.outcome.quotes.len(), 2);
 }

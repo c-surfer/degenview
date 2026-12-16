@@ -191,7 +191,7 @@ menu offers them: not for a market already on the chart, nor for an add that Ret
     contract symbol (`AAPL261218C00200000`) typed on All also finds it.
 - **Typed `VENUE:SYMBOL`** (`lookup.rs`, in every mode): `BINANCE:BTCUSDT`, `nasdaq: aapl`. The prefix
   is read by `degenview_market_core::market::venue`, the same parser the watchlist import uses (a provider's
-  watchlist slug, `TSX` or `TSXV` (Yahoo Finance's `.TO` and `.V`), or a US exchange, which is
+  watchlist slug, `TSX`, `TSXV` or `TADAWUL` (Yahoo Finance's `.TO`, `.V` and `.SR`), or a US exchange, which is
   Alpaca's with keys saved and else Yahoo Finance's,
   `api_keys::stock_source`), in any case and with spaces. The symbol is the
   query and the prefix's provider the venue filter, over whatever the pull-down says (the pull-down
@@ -203,7 +203,7 @@ menu offers them: not for a market already on the chart, nor for an add that Ret
     symbol is searched on every venue of the tab (a venue picked in the pull-down does not narrow it,
     as the prefix overrides it) and listed under "POLONIEX isn't supported · matches from
     other venues", and with no match the card reads "POLONIEX isn't supported. Searched: Binance,
-    Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Vietcap, Tiingo, Oanda, MOEX and biquote." A plain miss reads
+    Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Vietcap, Tiingo, Oanda, MOEX, and biquote." A plain miss reads
     "Nothing matches “zzz”. Searched:
     …" with the venues asked (the pull-down's one, or the tab's). Return on no result does nothing.
   - **A builder's dex is not a venue.** Hyperliquid writes the markets of a third party's dex
@@ -300,7 +300,7 @@ store the pair and the provider's names. Searching "bitcoin" does not find excha
 its matches unordered and says what it looked for and how many to keep) and across all of them (`merge_ranked`). A query is normalised to letters and digits, so `btc/usd`, `BTC-USD` and `BTC USD`
 are one query, and Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo and Bitstamp match it against their own lists the same way
 (`BTC-USDT` finds Binance's `BTCUSDT`, Coinbase's `BTC-USDT` and OKX's `BTC-USDT`; Kraken's legacy `XBT`
-is read as `BTC`, so `xbtusd` finds its `BTC/USD` and ranks it as `btcusd` does). Tiers:
+is read as `BTC`, so `xbtusd` finds its `BTC/USD` and ranks it as `btcusd` does, and `XNO` as its `NANO`). Tiers:
 
 0. the exact market, or the asset in a dollar quote (USD, USDT, USDC, USDS, FDUSD, BUSD, TUSD, USDP,
    DAI) on every exchange, or in the exchange's own main quote (EUR on Bitvavo, so its `BTC-EUR`

@@ -7,7 +7,7 @@ use crate::i18n::{tr, tr_n};
 use crate::model::alert::message::AlertMessageContext;
 use crate::model::alert::{
     AlertAsset, AlertCondition, AlertFrequency, AlertSoundChoice, AlertState, FxRates, PriceAlert,
-    PriceUnit,
+    PriceUnit, Way,
 };
 use crate::model::labels;
 use crate::model::watchlist::quote::{Freshness, WatchlistQuote, maximum_age_secs};
@@ -32,6 +32,15 @@ impl Direction {
         Self::Rises,
         Self::Falls,
     ];
+
+    /// The choice of the sheet that fires the way a condition does.
+    pub fn watching(way: Way) -> Self {
+        match way {
+            Way::Both => Self::Crossing,
+            Way::Up => Self::Above,
+            Way::Down => Self::Below,
+        }
+    }
 
     pub fn title(self) -> &'static str {
         match self {
@@ -236,21 +245,21 @@ impl PriceAlertDraft {
         Self::parse_number(&self.percent).filter(|value| value.is_finite() && *value > 0.0)
     }
 
-    /// Targets a few percent away from the current price, on the side the alert watches.
+    /// Targets a few percent away from the current price, on the side the alert watches: both
+    /// sides for a crossing, which watches neither.
     pub fn offset_options(&self) -> Vec<TargetOffset> {
         // A percentage of zero is nowhere.
         let Some(price) = self.current_price.filter(|price| *price != 0.0) else {
             return Vec::new();
         };
-        let sign = if self.direction == Direction::Below {
-            -1
-        } else {
-            1
+        let steps: [i32; 4] = match self.direction {
+            Direction::Crossing => [-5, -1, 1, 5],
+            Direction::Below => [-1, -2, -5, -10],
+            _ => [1, 2, 5, 10],
         };
-        [1, 2, 5, 10]
+        steps
             .into_iter()
-            .filter_map(|step| {
-                let percent = step * sign;
+            .filter_map(|percent| {
                 let level = price + price.abs() * f64::from(percent) / 100.0;
                 // Only levels an alert can have.
                 self.asset.accepts_level(level).then(|| TargetOffset {
@@ -348,12 +357,14 @@ impl PriceAlertDraft {
 
     /// Why the sheet cannot be saved yet.
     pub fn missing(&self) -> &'static str {
-        let level_typed = matches!(self.direction, Direction::Above | Direction::Below)
-            && self
-                .target
-                .trim()
-                .parse::<f64>()
-                .is_ok_and(|level| level.is_finite() && !self.asset.accepts_level(level));
+        let level_typed = matches!(
+            self.direction,
+            Direction::Crossing | Direction::Above | Direction::Below
+        ) && self
+            .target
+            .trim()
+            .parse::<f64>()
+            .is_ok_and(|level| level.is_finite() && !self.asset.accepts_level(level));
         if level_typed {
             labels::alert_level_above_zero()
         } else {

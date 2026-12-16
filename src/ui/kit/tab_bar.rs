@@ -134,16 +134,36 @@ fn fill_widths(natural: &[f32], available: f32) -> Vec<f32> {
 /// [`fill_widths`] for a row that may not run out of its well at all: when even the natural
 /// widths do not fit, they are shrunk proportionally (a title then ellipsizes). Only the tight
 /// bar asks for this; the other filling bars keep their historical widths.
-fn fill_widths_tight(natural: &[f32], available: f32) -> Vec<f32> {
+///
+/// `floor` is the least a segment can be and still hold its own chrome (padding, glyph and gap):
+/// a segment taken below it would paint its title into its neighbour, so the shortfall is shared
+/// by the slack above that floor instead of being taken evenly across the row.
+fn fill_widths_tight(natural: &[f32], available: f32, floor: f32) -> Vec<f32> {
     let available = available.max(0.0);
-    let mut widths = fill_widths(natural, available);
+    let floor = floor.max(0.0);
+    let wanted: Vec<f32> = natural.iter().map(|width| width.max(floor)).collect();
+    let mut widths = fill_widths(&wanted, available);
     let total: f32 = widths.iter().sum();
     if total > available {
-        let scale = if total > 0.0 { available / total } else { 0.0 };
-        for width in &mut widths {
-            *width *= scale;
+        let reserved = floor * widths.len() as f32;
+        if reserved < available {
+            let room = available - reserved;
+            let slack: f32 = widths.iter().map(|width| (width - floor).max(0.0)).sum();
+            if slack > 0.0 {
+                for width in &mut widths {
+                    *width = floor + (*width - floor).max(0.0) * room / slack;
+                }
+            } else {
+                widths.fill(floor);
+            }
+        } else if reserved > 0.0 {
+            // The well cannot hold even the chrome: keep the segments inside it anyway.
+            let scale = available / reserved;
+            widths.fill(floor * scale);
+        } else {
+            widths.fill(0.0);
         }
-        // Take the rounding of the scale off the last segment, so the sum is never over.
+        // Take the rounding of the share off the last segment, so the sum is never over.
         let total: f32 = widths.iter().sum();
         if let Some(last) = widths.last_mut() {
             *last = (*last - (total - available)).max(0.0);
@@ -216,7 +236,11 @@ fn tab_bar_with<T: Copy + PartialEq>(
     let segment_widths = if fills {
         let room = track.width() - 6.0 - 2.0 * (items.len() - 1) as f32;
         if density == Density::Tight {
-            fill_widths_tight(&widths, room)
+            fill_widths_tight(
+                &widths,
+                room,
+                density.pad() + density.glyph() + density.gap(),
+            )
         } else {
             fill_widths(&widths, room)
         }
@@ -342,19 +366,37 @@ mod tests {
     #[test]
     fn only_the_tight_bar_shrinks_into_its_well() {
         // The same row that overflows above is scaled down here, never past `available`.
-        let widths = fill_widths_tight(&[60.0, 120.0], 100.0);
+        let widths = fill_widths_tight(&[60.0, 120.0], 100.0, 0.0);
         assert!((widths.iter().sum::<f32>() - 100.0).abs() < 1e-3);
         assert!((widths[0] - 33.333).abs() < 0.01 && (widths[1] - 66.666).abs() < 0.01);
         assert!(widths.iter().sum::<f32>() <= 100.0 + 1e-3);
         // Where the natural widths fit, both agree exactly.
         for natural in [[60.0, 70.0, 80.0], [60.0, 120.0, 80.0]] {
             assert_eq!(
-                fill_widths_tight(&natural, 300.0),
+                fill_widths_tight(&natural, 300.0, 0.0),
                 fill_widths(&natural, 300.0)
             );
         }
-        assert!(fill_widths_tight(&[], 100.0).is_empty());
-        assert!(fill_widths_tight(&[10.0], 0.0).iter().all(|w| *w <= 0.0));
+        assert!(fill_widths_tight(&[], 100.0, 0.0).is_empty());
+        assert!(
+            fill_widths_tight(&[10.0], 0.0, 0.0)
+                .iter()
+                .all(|w| *w <= 0.0)
+        );
+    }
+
+    #[test]
+    fn a_tight_segment_never_shrinks_past_its_own_chrome() {
+        let floor = Density::Tight.pad() + Density::Tight.glyph() + Density::Tight.gap();
+        // A short segment keeps its chrome and the long one gives up the room, instead of both
+        // being scaled under the floor (which would paint the title into its neighbour).
+        let widths = fill_widths_tight(&[10.0, 300.0], 100.0, floor);
+        assert!((widths[0] - floor).abs() < 0.01, "{widths:?}");
+        assert!((widths[1] - (100.0 - floor)).abs() < 0.01, "{widths:?}");
+        assert!((widths.iter().sum::<f32>() - 100.0).abs() < 1e-3);
+        // A well too narrow for the chrome still stays inside it.
+        let widths = fill_widths_tight(&[10.0, 10.0], 20.0, floor);
+        assert!(widths.iter().sum::<f32>() <= 20.0 + 1e-3, "{widths:?}");
     }
 
     #[test]
@@ -382,7 +424,8 @@ mod tests {
                 .collect();
         });
         assert_eq!(widths.len(), 5);
-        let found = fill_widths_tight(&widths, available);
+        let floor = Density::Tight.pad() + Density::Tight.glyph() + Density::Tight.gap();
+        let found = fill_widths_tight(&widths, available, floor);
         assert!(
             found.iter().sum::<f32>() <= available + 1e-3,
             "{found:?} overflows {available}"

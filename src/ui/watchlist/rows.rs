@@ -93,16 +93,15 @@ pub fn icon_base_symbol(item: &WatchlistInstrument) -> String {
             .display_name
             .clone()
             .unwrap_or_else(|| item.name.clone()),
-        // A MOEX market is one SECID (`SBER`, `IMOEX`), never a pair.
-        DataSource::Alpaca
-        | DataSource::Yahoo
-        | DataSource::Moex
-        | DataSource::CryptoCap
-        | DataSource::Custom => symbol.to_uppercase(),
+        DataSource::Alpaca | DataSource::Yahoo | DataSource::CryptoCap | DataSource::Custom => {
+            symbol.to_uppercase()
+        }
+        // A MOEX market is one SECID (`SBER`, `IMOEX`), never a pair; `display_symbol` uppercases
+        // it and trims whitespace (VCI's own grammar does the same).
+        source @ (DataSource::Vci | DataSource::Moex) => source.display_symbol(symbol),
         // BCS lists the same tickers, but a FORTS code keeps its case (`SiZ6` is not `SIZ6`):
         // the id is already the spelling the venue knows.
         DataSource::Bcs => symbol.clone(),
-        source @ DataSource::Vci => source.display_symbol(symbol),
         DataSource::CoinMarketCap => "CMC".to_owned(),
         source @ DataSource::Formula => source.display_symbol(symbol),
     }

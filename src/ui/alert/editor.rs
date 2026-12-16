@@ -72,7 +72,7 @@ const MAX_FORM_HEIGHT: f32 = 620.0;
 
 fn direction_icon(direction: Direction) -> Icon {
     match direction {
-        Direction::Crossing => Icon::ArrowLeftRight,
+        Direction::Crossing => Icon::ArrowUpDown,
         Direction::Above => Icon::ArrowUpRight,
         Direction::Below => Icon::ArrowDownRight,
         Direction::Rises => Icon::ArrowUp,
@@ -834,11 +834,16 @@ mod tests {
                     "{locale:?}: {title:?} is not on screen"
                 );
             }
-            // The modal is centred in the 560 pt screen, so it starts at 40 pt.
-            let last = Screen::position_of(&output, titles[4]).expect("the fifth title drew");
+            // The modal is centred in the 560 pt screen, so it starts at 40 pt. The title's own
+            // right edge is what may hang past the sheet: its left edge alone would pass even
+            // with the title painted 24 pt out into the backdrop.
+            let sheet_right = (560.0 - WIDTH) / 2.0 + WIDTH;
+            let form_right = sheet_right - INSET;
+            let last = Screen::rect_of(&output, titles[4]).expect("the fifth title drew");
             assert!(
-                last.x < (560.0 - WIDTH) / 2.0 + WIDTH,
-                "{locale:?}: the fifth segment at {last:?} is outside the sheet"
+                last.right() <= form_right + 0.5,
+                "{locale:?}: the fifth title ends at {}, past the sheet's {form_right}",
+                last.right()
             );
             let truncated = Screen::truncated_text(&output);
             match cuts {
@@ -859,10 +864,11 @@ mod tests {
     #[test]
     fn all_five_condition_types_fit_one_row() {
         the_row_fits(Locale::ENGLISH, Cuts::Nothing);
-        the_row_fits(
-            Locale::from_tag("ru").expect("Russian is offered"),
-            Cuts::NotInTheRow,
-        );
+        // Polish is the measured worst case (252 pt of titles against a 432 pt form), and any
+        // longer pl/de/zh/hi translation must fail here rather than start to ellipsize.
+        for locale in Locale::all().filter(|locale| locale.is_natural()) {
+            the_row_fits(locale, Cuts::NotInTheRow);
+        }
     }
 
     #[test]

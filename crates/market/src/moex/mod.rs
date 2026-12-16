@@ -31,7 +31,7 @@ use super::venue::Venue;
 use super::venue::candles::Candles;
 use super::venue::info::{Caching, VenueInfo};
 use super::venue::quotes::QuoteSource;
-use super::venue::search::SymbolSearch;
+use super::venue::search::{NamedAssets, SymbolSearch};
 use degenview_market_core::{DataSource, Listing};
 use std::sync::Arc;
 use std::time::Duration;
@@ -85,6 +85,10 @@ impl Venue for Moex {
 
     fn search(&self) -> &dyn SymbolSearch {
         self
+    }
+
+    fn asset_names(&self) -> Option<&dyn NamedAssets> {
+        Some(self)
     }
 
     fn quotes(&self) -> Option<&dyn QuoteSource> {

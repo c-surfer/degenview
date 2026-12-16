@@ -11,10 +11,6 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: src/model/chart/context/mod.rs
-msgid "Add this indicator to all charts in the window"
-msgstr "Diesen Indikator zu allen Charts im Fenster hinzufügen"
-
 #: src/service/provider_message.rs
 msgid "Add your Tiingo API key in Settings to see Tiingo quotes"
 msgstr "Hinterlege deinen Tiingo-API-Schlüssel in den Einstellungen, um Tiingo-Kurse zu sehen"
@@ -102,6 +98,7 @@ msgstr "Vietnam-Indizes"
 #: src/model/watchlist/text.rs
 msgid "VCI markets are written like FPT or VNINDEX"
 msgstr "VCI-Märkte werden zum Beispiel als FPT oder VNINDEX geschrieben"
+
 
 #: src/ui/setup/words.rs
 msgid "A few free keys unlock more markets and features. Every step is optional."
@@ -607,6 +604,12 @@ msgid ""
 "A day is a UTC date: this exchange trades from 09:00 to 17:30 in Central "
 "European time."
 msgstr "Ein Tag ist ein UTC-Datum: Diese Börse handelt von 09:00 bis 17:30 Uhr mitteleuropäischer Zeit."
+
+#: src/ui/chart/session_stats_view/result.rs
+msgid ""
+"A day is a UTC date: the Saudi Exchange trades from 10:00 to 15:00 in "
+"Riyadh."
+msgstr "Ein Tag ist ein UTC-Datum: Die Saudi-Börse handelt von 10:00 bis 15:00 Uhr Ortszeit in Riad."
 
 #: src/ui/chart/session_stats_view/result.rs
 msgid "A day is a UTC date: this market trades round the clock."
@@ -4858,6 +4861,10 @@ msgid "Crossed below"
 msgstr "Unterschritten"
 
 #: src/ui/alert/center.rs
+msgid "Crosses a level"
+msgstr "Kreuzt eine Marke"
+
+#: src/ui/alert/center.rs
 msgid "Crosses above"
 msgstr "Überschreitet"
 
@@ -4868,6 +4875,10 @@ msgstr "Unterschreitet"
 #: src/model/drawings/tool.rs src/ui/chart/settings/canvas.rs
 msgid "Crosshair"
 msgstr "Fadenkreuz"
+
+#: src/model/alert/draft/mod.rs
+msgid "Crossing"
+msgstr "Kreuzung"
 
 #: src/model/drawings/tool.rs
 msgid "Crossline"
@@ -10933,6 +10944,12 @@ msgid "Notify me when the price climbs by a percentage from now."
 msgstr "Benachrichtige mich, wenn der Preis ab jetzt um einen Prozentsatz steigt."
 
 #: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses a level in either direction."
+msgstr ""
+"Benachrichtigen, wenn der Preis eine Marke in eine der beiden Richtungen "
+"kreuzt."
+
+#: src/model/alert/draft/mod.rs
 msgid "Notify me when the price crosses above a level."
 msgstr "Benachrichtige mich, wenn der Preis ein Niveau nach oben kreuzt."
 
@@ -14120,6 +14137,10 @@ msgstr "Zur neuesten Meldung scrollen"
 #: src/ui/chart/buttons.rs
 msgid "Scroll to the left"
 msgstr "Nach links scrollen"
+
+#: src/ui/chart/buttons.rs
+msgid "Scroll to the most recent bar"
+msgstr "Zum neuesten Balken scrollen"
 
 #: src/ui/chart/buttons.rs
 msgid "Scroll to the right"
@@ -18048,6 +18069,10 @@ msgid "Exchange days"
 msgstr "Börsentage"
 
 #: src/model/session_stats/mod.rs
+msgid "Saudi exchange days"
+msgstr "Saudische Börsentage"
+
+#: src/model/session_stats/mod.rs
 msgid "UTC days"
 msgstr "UTC-Tage"
 
@@ -21447,6 +21472,10 @@ msgstr "{symbol}-Alarm {price}"
 msgid "{symbol} alert: {condition} {target}, {status}"
 msgstr "{symbol}-Alarm: {condition} {target}, {status}"
 
+#: src/host/mcp/confirmation.rs
+msgid "{symbol} crosses {price}"
+msgstr "{symbol} kreuzt {price}"
+
 #: src/host/mcp/confirmation.rs src/mcp/alert/mod.rs
 msgid "{symbol} crosses above {price}"
 msgstr "{symbol} kreuzt {price} nach oben"
@@ -21494,6 +21523,10 @@ msgstr "Theme „{theme}“"
 #: src/ui/portfolio/asset_detail.rs
 msgid "{ticker} Transactions"
 msgstr "{ticker}-Transaktionen"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses {price}"
+msgstr "{ticker} kreuzt {price}"
 
 #: src/model/alert/draft/mod.rs
 msgid "{ticker} crosses above {price}"
@@ -25084,8 +25117,23 @@ msgid "{name} · line {line}:{column}"
 msgstr "{name} · Zeile {line}:{column}"
 
 #: src/ui/settings/broker_words.rs
-msgid "Sign in to okx.com and open Profile > API (Trading > API). Only accounts registered on the global okx.com work; accounts registered in the US or the EEA use other servers and are not supported."
-msgstr "Melde dich auf okx.com an und öffne Profil > API (Handel > API). Nur Konten, die auf dem globalen okx.com registriert sind, funktionieren; in den USA oder im EWR registrierte Konten nutzen andere Server und werden nicht unterstützt."
+msgid "Sign in to OKX on the site your account was registered with (okx.com, app.okx.com for the US and Australia, or my.okx.com for the EEA) and open Profile > API (Trading > API). Choose the same region below: OKX runs a separate service for each, and a key works only on its own."
+msgstr "Melde dich bei OKX auf der Seite an, bei der dein Konto registriert wurde (okx.com, app.okx.com für die USA und Australien oder my.okx.com für den EWR), und öffne Profil > API (Handel > API). Wähle unten dieselbe Region: OKX betreibt für jede einen eigenen Dienst, und ein Schlüssel funktioniert nur in seinem eigenen."
+
+msgid "Account region"
+msgstr "Kontoregion"
+
+msgid "Where the account was registered"
+msgstr "Wo das Konto registriert wurde"
+
+msgid "Global (okx.com)"
+msgstr "Global (okx.com)"
+
+msgid "United States and Australia (app.okx.com)"
+msgstr "USA und Australien (app.okx.com)"
+
+msgid "European Economic Area (my.okx.com)"
+msgstr "Europäischer Wirtschaftsraum (my.okx.com)"
 
 #: src/ui/settings/broker_words.rs
 msgid "Create an API key for trading (not a demo key). Choose a passphrase and keep it: OKX asks for it with every request and cannot show it again."
@@ -25123,45 +25171,48 @@ msgstr "Eine UUID, 36 Zeichen mit Bindestrichen"
 msgid "The one you chose when you created the key"
 msgstr "Die, die du beim Erstellen des Schlüssels gewählt hast"
 
+#: src/model/chart/context/mod.rs
+msgid "Add this indicator to all charts in the window"
+msgstr "Добавить этот индикатор на все графики в окне"
+
 #: src/service/provider_message.rs
 msgid ""
 "Add your BCS Trade API token in Settings to chart MOEX markets in real time."
 msgstr ""
-"Hinterlege deinen BCS Trade API-Token in den Einstellungen, um MOEX-Märkte "
-"in Echtzeit im Chart anzuzeigen."
+"Добавьте токен BCS Trade API в настройках, чтобы получать рынки Мосбиржи в "
+"реальном времени."
 
 #: src/service/provider_message.rs
 msgid ""
 "Add your BCS Trade API token in Settings to see MOEX quotes in real time."
 msgstr ""
-"Hinterlege deinen BCS Trade API-Token in den Einstellungen, um MOEX-Kurse in "
-"Echtzeit zu sehen."
+"Добавьте токен BCS Trade API в настройках, чтобы видеть котировки Мосбиржи в "
+"реальном времени."
 
 #: src/ui/chart/symbol_picker/notice.rs
 msgid "Add your BCS Trade API token to chart Moscow Exchange futures."
 msgstr ""
-"Hinterlege deinen BCS Trade API-Token, um Futures der Moskauer Börse als "
-"Chart anzuzeigen."
+"Добавьте токен BCS Trade API, чтобы строить графики фьючерсов Мосбиржи."
 
 #: src/model/chart/context/mod.rs
 msgid "Auto (fits data to screen)"
-msgstr "Auto (passt Daten an den Bildschirm an)"
+msgstr "Авто (диапазон подстраивается под данные)"
 
 #: src/service/provider_message.rs
 msgid ""
 "BCS refused your API token. Issue a new one in your BCS account and paste it "
 "in Settings."
 msgstr ""
-"BCS hat deinen API-Token abgelehnt. Stelle in deinem BCS-Konto einen neuen "
-"aus und füge ihn in den Einstellungen ein."
+"БКС отклонил ваш API-токен. Выпустите новый в личном кабинете БКС и вставьте "
+"его в настройках."
 
 #: src/model/watchlist/text.rs
 msgid "BCS tickers are written like SBER or SiZ6."
-msgstr "BCS-Ticker werden wie SBER oder SiZ6 geschrieben."
+msgstr "Тикеры БКС пишутся как SBER или SiZ6."
 
 #: src/ui/setup/words.rs
 msgid "Chart MOEX markets in real time with your BCS token."
-msgstr "MOEX-Märkte in Echtzeit mit deinem BCS-Token"
+msgstr "Рынки Мосбиржи в реальном времени по токену БКС."
 
 #: src/ui/settings/window.rs
 msgid ""
@@ -25169,169 +25220,153 @@ msgid ""
 "Without a token shares come from MOEX ISS, fifteen minutes late; futures "
 "need a BCS token."
 msgstr ""
-"MOEX-Aktien und FORTS-Futures in Echtzeit über BCS Trade API. Ohne Token "
-"kommen Aktien mit 15 Minuten Verzögerung von MOEX ISS; für Futures ist ein "
-"BCS-Token nötig."
+"Акции Мосбиржи и фьючерсы FORTS в реальном времени через BCS Trade API. Без "
+"токена акции идут из MOEX ISS с задержкой 15 минут, а для фьючерсов нужен "
+"токен БКС."
 
 #: src/model/pine/bundled/mod.rs
 msgid ""
 "Combines RSI, Stochastic, ATR Stop-Loss, and Pro multi-timeframe background, "
 "cloud ranges, and divergence detection."
 msgstr ""
-"Kombiniert RSI, Stochastic und ATR-Stop-Loss mit den Pro-Funktionen: Multi-"
-"Timeframe-Hintergrund, Wolkenbereiche und Divergenzerkennung."
+"Объединяет RSI, Stochastic, ATR Stop-Loss и Pro-функции: мультитаймфреймовый "
+"фон, облачные диапазоны и поиск дивергенций."
 
 #: src/ui/setup/words.rs
 msgid "Connect BCS Trade API"
-msgstr "BCS Trade API verbinden"
+msgstr "Подключить BCS Trade API"
 
 #: src/ui/surfer/mod.rs
 msgid "Could not remove the license: {error}"
-msgstr "Die Lizenz konnte nicht entfernt werden: {error}"
+msgstr "Не удалось удалить лицензию: {error}"
 
 #: src/ui/settings/api_keys.rs
 msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
-msgstr "Erstelle ein kostenloses Konto bei broker.ru (BCS Mir Investitsiy)."
-
-#: src/ui/alert/center.rs
-msgid "Crosses a level"
-msgstr "Kreuzt eine Marke"
-
-#: src/model/alert/draft/mod.rs
-msgid "Crossing"
-msgstr "Kreuzung"
+msgstr "Создайте бесплатный счёт в БКС Мир инвестиций (broker.ru)."
 
 #: src/ui/settings/appearance.rs
 msgid "Icon style"
-msgstr "Symbolstil"
+msgstr "Стиль иконок"
 
 #: src/model/chart/context/mod.rs
 msgid "Ignore indicator scale"
-msgstr "Indikatorskala ignorieren"
+msgstr "Игнорировать шкалу индикаторов"
 
 #: src/ui/settings/api_keys.rs
 msgid ""
 "In your account, open Profile → Accounts and tariffs → the account → API "
 "tokens and issue a token with the trade-api-read scope."
 msgstr ""
-"Öffne in deinem Konto Profil → Konten und Tarife → das Konto → API-Token und "
-"stelle einen Token mit der Berechtigung trade-api-read aus."
+"В личном кабинете откройте Профиль → Счета и тарифы → счёт → Токены API и "
+"выпустите токен с правом trade-api-read."
 
 #: src/ui/surfer/mod.rs
 msgid "Inactive"
-msgstr "Inaktiv"
+msgstr "Не активна"
 
 #: src/ui/surfer/mod.rs
 msgid "License Key"
-msgstr "Lizenzschlüssel"
+msgstr "Лицензионный ключ"
 
 #: src/ui/surfer/mod.rs
 msgid "License active until {end_date} (User: {nickname})"
-msgstr "Lizenz aktiv bis {end_date} (Benutzer: {nickname})"
+msgstr "Лицензия активна до {end_date} (Пользователь: {nickname})"
 
 #: src/ui/surfer/mod.rs
 msgid "License of the Surfer PRO indicator"
-msgstr "Lizenz des Surfer-PRO-Indikators"
+msgstr "Лицензия индикатора Surfer PRO"
 
 #: src/ui/surfer/mod.rs
 msgid "License removed. Basic RSI mode is active."
-msgstr "Lizenz entfernt. Der Basis-RSI-Modus ist aktiv."
+msgstr "Лицензия удалена. Включён базовый режим RSI."
 
 #: src/ui/surfer/mod.rs
 msgid "License verification failed"
-msgstr "Lizenzprüfung fehlgeschlagen"
+msgstr "Ошибка проверки лицензии"
 
 #: src/ui/setup/words.rs
 msgid "MOEX shares and FORTS futures in real time"
-msgstr "MOEX-Aktien und FORTS-Futures in Echtzeit"
+msgstr "Акции Мосбиржи и фьючерсы FORTS в реальном времени"
 
 #: src/ui/setup/words.rs
 msgid ""
 "MOEX shares come from BCS in real time once its token is saved. Without one "
 "they come from MOEX ISS, fifteen minutes late; FORTS futures need the token."
 msgstr ""
-"Sobald der Token gespeichert ist, kommen MOEX-Aktien in Echtzeit von BCS. "
-"Ohne ihn kommen sie mit 15 Minuten Verzögerung von MOEX ISS; FORTS-Futures "
-"brauchen den Token."
+"Акции Мосбиржи идут из БКС в реальном времени после сохранения токена. Без "
+"него они идут из MOEX ISS с задержкой 15 минут; для фьючерсов FORTS нужен "
+"токен."
 
 #: src/model/watchlist/text.rs
 msgid "MOEX tickers are written like SBER or IMOEX"
-msgstr "MOEX-Ticker werden wie SBER oder IMOEX geschrieben"
+msgstr "Тикеры MOEX записываются, например, как SBER или IMOEX"
 
 #: src/ui/replay/date_sheet.rs
 msgid "Next month"
-msgstr "Nächster Monat"
-
-#: src/model/alert/draft/mod.rs
-msgid "Notify me when the price crosses a level in either direction."
-msgstr ""
-"Benachrichtigen, wenn der Preis eine Marke in eine der beiden Richtungen "
-"kreuzt."
+msgstr "Следующий месяц"
 
 #: src/ui/settings/api_keys.rs
 msgid "Open BCS API tokens"
-msgstr "BCS-API-Token öffnen"
+msgstr "Открыть страницу токенов БКС"
 
 #: src/ui/settings/api_keys.rs
 msgid "Paste the refresh token here."
-msgstr "Füge den Refresh-Token hier ein."
+msgstr "Вставьте refresh-токен сюда."
 
 #: src/ui/replay/date_sheet.rs
 msgid "Previous month"
-msgstr "Vorheriger Monat"
+msgstr "Предыдущий месяц"
 
 #: src/model/pine/bundled/mod.rs
 msgid ""
 "RSI oscillator with Stochastic, ATR Stop-Loss, and Pro Clouds & Divergences."
 msgstr ""
-"RSI-Oszillator mit Stochastic, ATR-Stop-Loss sowie Pro-Wolken und -"
-"Divergenzen."
+"Осциллятор RSI со Stochastic, ATR Stop-Loss и Pro-облаками и дивергенциями."
 
 #: src/ui/settings/api_keys.rs
 msgid "Real time instead of the fifteen-minute delay"
-msgstr "Echtzeit statt 15 Minuten Verzögerung"
+msgstr "Реальное время вместо задержки 15 минут"
 
 #: src/ui/settings/api_keys.rs
 msgid "Refresh token"
-msgstr "Refresh-Token"
+msgstr "Refresh-токен"
 
 #: src/ui/surfer/mod.rs
 msgid "Remove License"
-msgstr "Lizenz entfernen"
+msgstr "Удалить лицензию"
 
 #: src/service/system/sandbox.rs
 msgid ""
 "Run flatpak update if you installed from the csurfer Flatpak remote, or "
 "download the new .flatpak from the release page."
 msgstr ""
-"Führe flatpak update aus, wenn du aus dem csurfer-Flatpak-Repository "
-"installiert hast, oder lade das neue .flatpak von der Release-Seite herunter."
+"Выполните flatpak update, если устанавливали из Flatpak-репозитория csurfer, "
+"или скачайте новый .flatpak со страницы релизов."
 
 #: src/ui/workspace/toolbar.rs
 msgid "Select grid layout"
-msgstr "Rasterlayout wählen"
+msgstr "Выбрать сетку графиков"
 
 #: src/ui/chart/symbol_picker/notice.rs
 msgid "Set up BCS in Settings to chart MOEX markets in real time."
 msgstr ""
-"Richte BCS in den Einstellungen ein, um MOEX-Märkte in Echtzeit im Chart "
-"anzuzeigen."
+"Настройте БКС в настройках, чтобы получать рынки Мосбиржи в реальном времени."
 
 #: src/ui/chart/symbol_picker/notice.rs
 msgid "Set up BCS to chart FORTS futures"
-msgstr "BCS für Charts von FORTS-Futures einrichten"
+msgstr "Настройте БКС для графиков фьючерсов FORTS"
 
 #: src/ui/chart/symbol_picker/notice.rs
 msgid "Set up BCS to chart MOEX markets"
-msgstr "BCS einrichten, um MOEX-Märkte im Chart anzuzeigen"
+msgstr "Настройте БКС, чтобы получать рынки Мосбиржи"
 
 #: src/ui/settings/appearance.rs
 msgid "Size and spacing of the left drawing toolbar."
-msgstr "Größe und Abstand der linken Zeichenwerkzeugleiste."
+msgstr "Размер и отступы левой панели инструментов рисования."
 
 #: src/ui/window/tab_bar/mod.rs
 msgid "Support this project"
-msgstr "Dieses Projekt unterstützen"
+msgstr "Поддержать проект"
 
 #: src/ui/surfer/mod.rs
 msgid "Surfer PRO"
@@ -25339,7 +25374,7 @@ msgstr "Surfer PRO"
 
 #: src/ui/window/tab_bar/mod.rs
 msgid "Surfer PRO licence"
-msgstr "Surfer-PRO-Lizenz"
+msgstr "Лицензия Surfer PRO"
 
 #: src/native_bridge.rs
 msgid "Surfer…"
@@ -25347,14 +25382,13 @@ msgstr "Surfer…"
 
 #: src/ui/setup/words.rs
 msgid "The public MOEX ISS feed stays the fallback without a token"
-msgstr "Ohne Token bleibt der öffentliche MOEX-ISS-Feed die Ausweichquelle"
+msgstr "Без токена остаётся публичная лента MOEX ISS"
 
 #: src/trading/paper/backend.rs
 msgid ""
 "This exchange's sessions are not modelled yet, so paper trading skips it."
 msgstr ""
-"Die Sitzungen dieser Börse sind noch nicht modelliert, daher lässt Paper-"
-"Trading sie aus."
+"Сессии этой биржи пока не смоделированы, поэтому демо-торговля её пропускает."
 
 #: src/ui/settings/api_keys.rs
 msgid ""
@@ -25363,27 +25397,28 @@ msgid ""
 "come from MOEX ISS, fifteen minutes late, and futures are not available. "
 "Indices stay on MOEX ISS. DegenView does not trade or count commissions."
 msgstr ""
-"Mit einem Token kommen Kurse und Kerzen von MOEX-Aktien und FORTS-Futures in "
-"Echtzeit von BCS, und MOEX ISS wird dafür nicht abgefragt. Ohne Token kommen "
-"Aktien mit 15 Minuten Verzögerung von MOEX ISS, und Futures sind nicht "
-"verfügbar. Indizes bleiben auf MOEX ISS. DegenView handelt nicht und "
-"berechnet keine Provisionen."
+"С токеном котировки и свечи акций Мосбиржи и фьючерсов FORTS идут из БКС в "
+"реальном времени, а MOEX ISS для них не опрашивается. Без токена акции идут "
+"из MOEX ISS с задержкой 15 минут, а фьючерсы недоступны. Индексы остаются на "
+"MOEX ISS. DegenView не торгует и не считает комиссии."
 
 #: src/model/pine/bundled/mod.rs
 msgid "[s]RSI"
 msgstr "[s]RSI"
 
-#: src/host/mcp/confirmation.rs
-msgid "{symbol} crosses {price}"
-msgstr "{symbol} kreuzt {price}"
-
-#: src/model/alert/draft/mod.rs
-msgid "{ticker} crosses {price}"
-msgstr "{ticker} kreuzt {price}"
+#~ #: src/ui/workspace/toolbar.rs
+#~ msgid "Chart grid"
+#~ msgstr "Chart-Raster"
 
 #~ #: src/native_bridge.rs
 #~ msgid "DegenView on GitHub"
 #~ msgstr "DegenView auf GitHub"
+
+#~ #: src/workspace/grid/preset.rs
+#~ msgid "Remove {count} chart?"
+#~ msgid_plural "Remove {count} charts?"
+#~ msgstr[0] "{count} Chart entfernen?"
+#~ msgstr[1] "{count} Charts entfernen?"
 
 #~ #: src/service/system/sandbox.rs
 #~ msgid "Run flatpak update if you installed from the DegenView repository, or download the new .flatpak from the release page."
@@ -25393,6 +25428,10 @@ msgstr "{ticker} kreuzt {price}"
 #~ msgid "Support this project by buying me a coffee"
 #~ msgstr "Dieses Projekt unterstützen und mir einen Kaffee spendieren"
 
+#~ #: src/workspace/grid/preset.rs
+#~ msgid "These leave this tab: {charts}. You can add them again from the symbol search."
+#~ msgstr "Diese verlassen diesen Tab: {charts}. Du kannst sie über die Symbolsuche wieder hinzufügen."
+
 #~ #: src/ui/chart/symbol_picker/mod.rs
 #~ msgid "US indices"
 #~ msgstr "US-Indizes"
@@ -25400,184 +25439,3 @@ msgstr "{ticker} kreuzt {price}"
 #~ #: src/ui/window/tab_bar/mod.rs
 #~ msgid "View project on GitHub"
 #~ msgstr "Projekt auf GitHub ansehen"
-
-#~ #: src/ui/workspace/toolbar.rs
-#~ msgid "Chart grid"
-#~ msgstr "Chart-Raster"
-
-#~ #: src/workspace/grid/preset.rs
-#~ msgid "These leave this tab: {charts}. You can add them again from the symbol search."
-#~ msgstr "Diese verlassen diesen Tab: {charts}. Du kannst sie über die Symbolsuche wieder hinzufügen."
-
-#~ #: src/workspace/grid/preset.rs
-#~ msgid "Remove {count} chart?"
-#~ msgid_plural "Remove {count} charts?"
-#~ msgstr[0] "{count} Chart entfernen?"
-#~ msgstr[1] "{count} Charts entfernen?"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Add its script to the chart to re-arm it"
-#~ msgstr "Füge sein Skript zum Chart hinzu, um ihn zu reaktivieren"
-
-#~ #: src/pine_studio/commands.rs
-#~ msgid "Add this script to the focused chart before creating an alert."
-#~ msgstr "Füge dieses Skript zum fokussierten Chart hinzu, bevor du einen Alarm erstellst."
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Alert Webhooks"
-#~ msgstr "Alarm-Webhooks"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Alerts in this script"
-#~ msgstr "Alarme in diesem Skript"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Already armed"
-#~ msgstr "Bereits aktiv"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Applied on {chart} · {timeframe}"
-#~ msgstr "Angewendet auf {chart} · {timeframe}"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Apply a script with alert() calls, then create an alert from it."
-#~ msgstr "Wende ein Skript mit alert()-Aufrufen an und erstelle dann daraus einen Alarm."
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Can't arm"
-#~ msgstr "Nicht aktivierbar"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Chart not open"
-#~ msgstr "Chart nicht geöffnet"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Fires on live bars of {chart} · {timeframe}"
-#~ msgstr "Löst bei Live-Balken von {chart} · {timeframe} aus"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Fires only while this chart shows this symbol and timeframe and its live feed is running. Taking the indicator off the chart stops the alert until you add its script again and re-arm it."
-#~ msgstr "Löst nur aus, solange dieser Chart dieses Symbol und diese Zeiteinheit zeigt und sein Live-Feed läuft. Wird der Indikator vom Chart entfernt, ruht der Alarm, bis du sein Skript wieder hinzufügst und ihn reaktivierst."
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Indicator removed"
-#~ msgstr "Indikator entfernt"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Its script is on the chart more than once. Remove the extra copies to re-arm it."
-#~ msgstr "Sein Skript ist mehrfach auf dem Chart. Entferne die überzähligen Kopien, um ihn zu reaktivieren."
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Looking for its alert calls."
-#~ msgstr "Die alert-Aufrufe werden gesucht."
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Message set by the script"
-#~ msgstr "Nachricht vom Skript festgelegt"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "No alerts in this script"
-#~ msgstr "Keine Alarme in diesem Skript"
-
-#~ #: src/ui/alert/center.rs
-#~ msgid "No price alerts yet"
-#~ msgstr "Noch keine Preisalarme"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Nothing to arm yet."
-#~ msgstr "Noch nichts zu aktivieren."
-
-#~ #: src/pine_studio/commands.rs
-#~ msgid "Open a chart first: a script alert watches one chart's market and timeframe."
-#~ msgstr "Öffne zuerst einen Chart: Ein Skript-Alarm überwacht den Markt und die Zeiteinheit eines Charts."
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Open its chart on the same market to re-arm it"
-#~ msgstr "Öffne seinen Chart mit demselben Markt, um ihn zu reaktivieren"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Other symbol on chart"
-#~ msgstr "Anderes Symbol im Chart"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Re-arm"
-#~ msgstr "Reaktivieren"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Reading the script…"
-#~ msgstr "Skript wird gelesen …"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Script alerts are created from alert() calls in your scripts."
-#~ msgstr "Skript-Alarme entstehen aus alert()-Aufrufen in deinen Skripten."
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Script changed — re-arm"
-#~ msgstr "Skript geändert — reaktivieren"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Script not loaded"
-#~ msgstr "Skript nicht geladen"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Set by script"
-#~ msgstr "Vom Skript bestimmt"
-
-#~ #: src/ui/settings/network/dns.rs
-#~ msgid "Live trading requests still use your system's DNS."
-#~ msgstr "Anfragen fürs Live-Trading nutzen weiterhin das DNS deines Systems."
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Switch its chart to the {session} session to re-arm it"
-#~ msgstr "Stell seinen Chart auf die Handelszeit „{session}“, um ihn zu reaktivieren"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "The alert's message is posted as is. Frequency and re-arming work exactly as they do for notifications."
-#~ msgstr "Die Nachricht des Alarms wird unverändert gesendet. Häufigkeit und Reaktivierung funktionieren genau wie bei Mitteilungen."
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "The indicator's script hasn't loaded yet. Try again in a moment."
-#~ msgstr "Das Skript des Indikators ist noch nicht geladen. Versuche es gleich noch einmal."
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "This indicator already has an active alert on this chart."
-#~ msgstr "Dieser Indikator hat auf diesem Chart bereits einen aktiven Alarm."
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "This indicator is no longer applied to the chart."
-#~ msgstr "Dieser Indikator ist nicht mehr auf den Chart angewendet."
-
-#~ #: src/pine_studio/commands.rs
-#~ msgid "This script is applied more than once. Remove the duplicate instance or arm it from the chart instance you want to watch."
-#~ msgstr "Dieses Skript ist mehrfach angewendet. Entferne die doppelte Instanz oder schalte den Alarm in der Chart-Instanz scharf, die du überwachen willst."
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Untitled script"
-#~ msgstr "Unbenanntes Skript"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Webhooks…"
-#~ msgstr "Webhooks …"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Write and manage the scripts whose alert() calls appear here"
-#~ msgstr "Skripte schreiben und verwalten, deren alert()-Aufrufe hier erscheinen"
-
-#~ msgid "Other session on chart"
-#~ msgstr "Andere Handelszeit im Chart"
-
-#~ #: src/model/alert/mod.rs
-#~ msgid "1 time"
-#~ msgstr "1-mal"
-
-#~ #: src/model/alert/mod.rs
-#~ msgid "2 times"
-#~ msgstr "2-mal"
-
-#~ #: src/model/alert/mod.rs
-#~ msgid "3 times"
-#~ msgstr "3-mal"
-
-#~ #: src/model/alert/mod.rs
-#~ msgid "5 times"
-#~ msgstr "5-mal"

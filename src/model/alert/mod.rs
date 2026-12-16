@@ -100,6 +100,14 @@ pub struct AlertSoundChoice {
     pub repeat: AlertSoundRepeat,
 }
 
+/// Which way through its level an alert fires: up through it, down through it, or either.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Way {
+    Up,
+    Down,
+    Both,
+}
+
 /// What an alert watches for. `RisesBy`/`FallsBy` carry the reference price and the
 /// target derived from it when the alert was made, so only `target` is evaluated.
 #[derive(Clone, Debug, PartialEq)]
@@ -124,13 +132,25 @@ pub enum AlertCondition {
         reference: f64,
         target: f64,
     },
-    /// A condition written by a newer version; kept so the row survives a round trip.
+    /// A condition written by a newer version. Every field it came with is kept in `rest`, so the
+    /// row survives a round trip whole: an older build that saves the alert again, or syncs it
+    /// back to the Mac that wrote it, must not strip the level from it.
     Unsupported {
         tag: String,
+        rest: serde_json::Map<String, serde_json::Value>,
     },
 }
 
 impl AlertCondition {
+    /// A condition this build does not know, with nothing but its tag.
+    #[cfg(test)]
+    pub fn unsupported(tag: impl Into<String>) -> Self {
+        Self::Unsupported {
+            tag: tag.into(),
+            rest: serde_json::Map::new(),
+        }
+    }
+
     pub fn rises_by(percent: f64, reference: f64) -> Self {
         Self::RisesBy {
             percent,
@@ -158,43 +178,40 @@ impl AlertCondition {
         }
     }
 
-    /// Whether the price has to climb to the target (rather than fall to it). A condition that
-    /// crosses in either direction is not one of them: see [`Self::crossing`].
-    pub fn crosses_above(&self) -> bool {
-        matches!(self, Self::CrossesAbove { .. } | Self::RisesBy { .. })
+    /// The way through its level this condition fires; `None` for one this build does not know.
+    pub fn way(&self) -> Option<Way> {
+        match self {
+            Self::CrossesAbove { .. } | Self::RisesBy { .. } => Some(Way::Up),
+            Self::CrossesBelow { .. } | Self::FallsBy { .. } => Some(Way::Down),
+            Self::Crosses { .. } => Some(Way::Both),
+            Self::Unsupported { .. } => None,
+        }
     }
 
-    /// Whether the condition fires whichever way the price goes through the target.
-    pub fn crossing(&self) -> bool {
-        matches!(self, Self::Crosses { .. })
-    }
-
-    /// Whether `current` went through the target from `previous`, for this condition's
-    /// direction. Standing exactly on the level counts as reached, so touching it fires.
+    /// Whether `current` went through the target from `previous`, in the way this condition
+    /// watches. Standing exactly on the level counts as reached, so touching it fires.
     pub fn crossed(&self, previous: f64, current: f64) -> bool {
-        let Some(target) = self.target() else {
+        let (Some(target), Some(way)) = (self.target(), self.way()) else {
             return false;
         };
-        if self.crossing() {
-            (previous < target && current >= target) || (previous > target && current <= target)
-        } else if self.crosses_above() {
-            previous < target && current >= target
-        } else {
-            previous > target && current <= target
+        let up = previous < target && current >= target;
+        let down = previous > target && current <= target;
+        match way {
+            Way::Up => up,
+            Way::Down => down,
+            Way::Both => up || down,
         }
     }
 
     /// Whether a price standing at `price` is on the side of `target` the alert has yet
-    /// to cross from — i.e. the alert is armed.
+    /// to cross from, i.e. the alert is armed. An alert that watches both ways has no such side:
+    /// it is ready whatever the price.
     pub fn is_armed_at(&self, price: f64) -> Option<bool> {
-        if self.crossing() {
-            return Some(true);
-        }
         let target = self.target()?;
-        Some(if self.crosses_above() {
-            price < target
-        } else {
-            price > target
+        Some(match self.way()? {
+            Way::Up => price < target,
+            Way::Down => price > target,
+            Way::Both => true,
         })
     }
 }
@@ -216,6 +233,9 @@ struct RawCondition {
     percent: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reference: Option<f64>,
+    /// What a newer version wrote beside the fields above.
+    #[serde(flatten)]
+    rest: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Serialize for AlertCondition {
@@ -225,6 +245,7 @@ impl Serialize for AlertCondition {
             target,
             percent,
             reference,
+            rest: serde_json::Map::new(),
         };
         match self {
             Self::CrossesAbove { target } => raw("crossesAbove", Some(*target), None, None),
@@ -240,7 +261,11 @@ impl Serialize for AlertCondition {
                 reference,
                 target,
             } => raw("fallsBy", Some(*target), Some(*percent), Some(*reference)),
-            Self::Unsupported { tag } => raw(tag, None, None, None),
+            Self::Unsupported { tag, rest } => {
+                let mut fields = rest.clone();
+                fields.insert("tag".into(), tag.clone().into());
+                return fields.serialize(serializer);
+            }
         }
         .serialize(serializer)
     }
@@ -272,7 +297,20 @@ impl<'de> Deserialize<'de> for AlertCondition {
             },
             _ => None,
         };
-        Ok(known.unwrap_or(Self::Unsupported { tag: raw.tag }))
+        Ok(known.unwrap_or_else(|| {
+            // Keep everything the row said, the named fields included, for the way back out.
+            let mut rest = raw.rest;
+            for (name, value) in [
+                ("target", raw.target),
+                ("percent", raw.percent),
+                ("reference", raw.reference),
+            ] {
+                if let Some(value) = value {
+                    rest.insert(name.into(), value.into());
+                }
+            }
+            Self::Unsupported { tag: raw.tag, rest }
+        }))
     }
 }
 
@@ -888,26 +926,25 @@ mod tests {
         }
         let future: AlertCondition =
             serde_json::from_str(r#"{"tag":"touchesVwap","target":1}"#).unwrap();
-        assert_eq!(
-            future,
-            AlertCondition::Unsupported {
-                tag: "touchesVwap".into()
-            }
-        );
+        assert!(matches!(&future, AlertCondition::Unsupported { tag, .. } if tag == "touchesVwap"));
         assert_eq!(future.target(), None);
-        // The tag is preserved on the way back out.
+        // Everything the row said is preserved on the way back out, the level included: an older
+        // build that saves the alert again must not strip it.
+        let wide: AlertCondition =
+            serde_json::from_str(r#"{"tag":"touchesVwap","target":1.5,"band":{"k":2}}"#).unwrap();
         assert_eq!(
-            serde_json::to_string(&future).unwrap(),
-            r#"{"tag":"touchesVwap"}"#
+            serde_json::from_str::<serde_json::Value>(&serde_json::to_string(&wide).unwrap())
+                .unwrap(),
+            serde_json::json!({"tag":"touchesVwap","target":1.5,"band":{"k":2}})
         );
         // A known tag missing its fields is unusable, not a decode failure.
         let broken: AlertCondition =
             serde_json::from_str(r#"{"tag":"risesBy","target":1}"#).unwrap();
+        assert!(matches!(&broken, AlertCondition::Unsupported { tag, .. } if tag == "risesBy"));
         assert_eq!(
-            broken,
-            AlertCondition::Unsupported {
-                tag: "risesBy".into()
-            }
+            serde_json::from_str::<serde_json::Value>(&serde_json::to_string(&broken).unwrap())
+                .unwrap(),
+            serde_json::json!({"tag":"risesBy","target":1.0})
         );
     }
 
@@ -943,8 +980,7 @@ mod tests {
     #[test]
     fn a_crossing_fires_whichever_way_the_price_goes() {
         let crossing = AlertCondition::Crosses { target: 100.0 };
-        assert!(crossing.crossing());
-        assert!(!crossing.crosses_above(), "neither side is its own");
+        assert_eq!(crossing.way(), Some(Way::Both));
         assert_eq!(crossing.target(), Some(100.0));
         assert_eq!(crossing.is_armed_at(150.0), Some(true));
         assert_eq!(crossing.is_armed_at(50.0), Some(true));
@@ -963,28 +999,29 @@ mod tests {
         let above = AlertCondition::CrossesAbove { target: 100.0 };
         assert!(above.crossed(99.0, 100.0));
         assert!(!above.crossed(101.0, 99.0));
-        assert!(!above.crossing());
+        assert_eq!(above.way(), Some(Way::Up));
         let below = AlertCondition::CrossesBelow { target: 100.0 };
         assert!(below.crossed(101.0, 100.0));
         assert!(!below.crossed(99.0, 101.0));
-        assert!(!below.crossing());
+        assert_eq!(below.way(), Some(Way::Down));
         let rises = AlertCondition::rises_by(10.0, 100.0);
         assert!(rises.crossed(109.0, 111.0));
         assert!(!rises.crossed(112.0, 109.0));
         let falls = AlertCondition::falls_by(10.0, 100.0);
         assert!(falls.crossed(91.0, 90.0));
         assert!(!falls.crossed(89.0, 91.0));
-        assert!(!AlertCondition::Unsupported { tag: "x".into() }.crossed(1.0, 2.0));
+        assert!(!AlertCondition::unsupported("x").crossed(1.0, 2.0));
+        assert_eq!(AlertCondition::unsupported("x").way(), None);
     }
 
     #[test]
     fn percent_conditions_derive_their_target() {
         let up = AlertCondition::rises_by(10.0, 100.0);
         assert!((up.target().unwrap() - 110.0).abs() < 1e-9);
-        assert!(up.crosses_above());
+        assert_eq!(up.way(), Some(Way::Up));
         let down = AlertCondition::falls_by(25.0, 80.0);
         assert!((down.target().unwrap() - 60.0).abs() < 1e-9);
-        assert!(!down.crosses_above());
+        assert_eq!(down.way(), Some(Way::Down));
     }
 
     #[test]
@@ -999,10 +1036,7 @@ mod tests {
         let below = AlertCondition::CrossesBelow { target: 100.0 };
         assert_eq!(below.is_armed_at(101.0), Some(true));
         assert_eq!(below.is_armed_at(100.0), Some(false));
-        assert_eq!(
-            AlertCondition::Unsupported { tag: "x".into() }.is_armed_at(1.0),
-            None
-        );
+        assert_eq!(AlertCondition::unsupported("x").is_armed_at(1.0), None);
     }
 
     #[test]

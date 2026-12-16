@@ -11,10 +11,6 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
-#: src/model/chart/context/mod.rs
-msgid "Add this indicator to all charts in the window"
-msgstr "Добавить этот индикатор на все графики в окне"
-
 #: src/service/provider_message.rs
 msgid "Add your Tiingo API key in Settings to see Tiingo quotes"
 msgstr "Укажите ваш API-ключ Tiingo в Настройках, чтобы видеть котировки Tiingo"
@@ -114,6 +110,7 @@ msgstr "Индексы Вьетнама"
 #: src/model/watchlist/text.rs
 msgid "VCI markets are written like FPT or VNINDEX"
 msgstr "Рынки VCI пишутся как FPT или VNINDEX"
+
 
 #: src/ui/setup/words.rs
 msgid "A few free keys unlock more markets and features. Every step is optional."
@@ -634,6 +631,12 @@ msgid ""
 "A day is a UTC date: this exchange trades from 09:00 to 17:30 in Central "
 "European time."
 msgstr "День — это дата UTC: эта биржа торгует с 09:00 до 17:30 по центральноевропейскому времени."
+
+#: src/ui/chart/session_stats_view/result.rs
+msgid ""
+"A day is a UTC date: the Saudi Exchange trades from 10:00 to 15:00 in "
+"Riyadh."
+msgstr "День — это дата UTC: Саудовская биржа торгует с 10:00 до 15:00 по времени Эр-Рияда."
 
 #: src/ui/chart/session_stats_view/result.rs
 msgid "A day is a UTC date: this market trades round the clock."
@@ -5167,6 +5170,10 @@ msgid "Crossed below"
 msgstr "Пересёк сверху вниз"
 
 #: src/ui/alert/center.rs
+msgid "Crosses a level"
+msgstr "Пересекает уровень"
+
+#: src/ui/alert/center.rs
 msgid "Crosses above"
 msgstr "Пересекает снизу вверх"
 
@@ -5177,6 +5184,10 @@ msgstr "Пересекает сверху вниз"
 #: src/model/drawings/tool.rs src/ui/chart/settings/canvas.rs
 msgid "Crosshair"
 msgstr "Перекрестие"
+
+#: src/model/alert/draft/mod.rs
+msgid "Crossing"
+msgstr "Пересечение"
 
 #: src/model/drawings/tool.rs
 msgid "Crossline"
@@ -11676,6 +11687,10 @@ msgid "Notify me when the price climbs by a percentage from now."
 msgstr "Оповестить при росте цены на процент."
 
 #: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses a level in either direction."
+msgstr "Оповестить при пересечении уровня в любом направлении."
+
+#: src/model/alert/draft/mod.rs
 msgid "Notify me when the price crosses above a level."
 msgstr "Оповестить при пересечении уровня снизу вверх."
 
@@ -15016,6 +15031,10 @@ msgstr "Прокрутить к последнему сообщению"
 #: src/ui/chart/buttons.rs
 msgid "Scroll to the left"
 msgstr "Прокрутить влево"
+
+#: src/ui/chart/buttons.rs
+msgid "Scroll to the most recent bar"
+msgstr "Прокрутить к самому новому бару"
 
 #: src/ui/chart/buttons.rs
 msgid "Scroll to the right"
@@ -19313,6 +19332,10 @@ msgid "Exchange days"
 msgstr "Биржевые дни"
 
 #: src/model/session_stats/mod.rs
+msgid "Saudi exchange days"
+msgstr "Биржевые дни Саудовской Аравии"
+
+#: src/model/session_stats/mod.rs
 msgid "UTC days"
 msgstr "Дни UTC"
 
@@ -23049,6 +23072,10 @@ msgstr "Алерт {symbol}: {price}"
 msgid "{symbol} alert: {condition} {target}, {status}"
 msgstr "Алерт {symbol}: {condition} {target}, {status}"
 
+#: src/host/mcp/confirmation.rs
+msgid "{symbol} crosses {price}"
+msgstr "{symbol} пересекает {price}"
+
 #: src/host/mcp/confirmation.rs src/mcp/alert/mod.rs
 msgid "{symbol} crosses above {price}"
 msgstr "{symbol} пересекает {price} вверх"
@@ -23096,6 +23123,10 @@ msgstr "Тема «{theme}»"
 #: src/ui/portfolio/asset_detail.rs
 msgid "{ticker} Transactions"
 msgstr "Транзакции {ticker}"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses {price}"
+msgstr "{ticker} пересекает {price}"
 
 #: src/model/alert/draft/mod.rs
 msgid "{ticker} crosses above {price}"
@@ -26744,8 +26775,23 @@ msgstr[1] "Через {count} дня"
 msgstr[2] "Через {count} дней"
 
 #: src/ui/settings/broker_words.rs
-msgid "Sign in to okx.com and open Profile > API (Trading > API). Only accounts registered on the global okx.com work; accounts registered in the US or the EEA use other servers and are not supported."
-msgstr "Войдите на okx.com и откройте Profile > API (Trading > API). Работают только аккаунты, зарегистрированные на глобальном okx.com; аккаунты, зарегистрированные в США или ЕЭЗ, используют другие серверы и не поддерживаются."
+msgid "Sign in to OKX on the site your account was registered with (okx.com, app.okx.com for the US and Australia, or my.okx.com for the EEA) and open Profile > API (Trading > API). Choose the same region below: OKX runs a separate service for each, and a key works only on its own."
+msgstr "Войдите в OKX на сайте, где зарегистрирован ваш аккаунт (okx.com, app.okx.com для США и Австралии или my.okx.com для ЕЭЗ), и откройте Profile > API (Trading > API). Выберите ниже тот же регион: у OKX отдельный сервис для каждого, и ключ работает только в своём."
+
+msgid "Account region"
+msgstr "Регион аккаунта"
+
+msgid "Where the account was registered"
+msgstr "Где зарегистрирован аккаунт"
+
+msgid "Global (okx.com)"
+msgstr "Глобальный (okx.com)"
+
+msgid "United States and Australia (app.okx.com)"
+msgstr "США и Австралия (app.okx.com)"
+
+msgid "European Economic Area (my.okx.com)"
+msgstr "Европейская экономическая зона (my.okx.com)"
 
 #: src/ui/settings/broker_words.rs
 msgid "Create an API key for trading (not a demo key). Choose a passphrase and keep it: OKX asks for it with every request and cannot show it again."
@@ -26782,6 +26828,10 @@ msgstr "UUID, 36 символов с дефисами"
 #: src/ui/settings/broker_words.rs
 msgid "The one you chose when you created the key"
 msgstr "Та, которую вы выбрали при создании ключа"
+
+#: src/model/chart/context/mod.rs
+msgid "Add this indicator to all charts in the window"
+msgstr "Добавить этот индикатор на все графики в окне"
 
 #: src/service/provider_message.rs
 msgid ""
@@ -26852,14 +26902,6 @@ msgstr "Не удалось удалить лицензию: {error}"
 msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
 msgstr "Создайте бесплатный счёт в БКС Мир инвестиций (broker.ru)."
 
-#: src/ui/alert/center.rs
-msgid "Crosses a level"
-msgstr "Пересекает уровень"
-
-#: src/model/alert/draft/mod.rs
-msgid "Crossing"
-msgstr "Пересечение"
-
 #: src/ui/settings/appearance.rs
 msgid "Icon style"
 msgstr "Стиль иконок"
@@ -26920,10 +26962,6 @@ msgstr "Тикеры MOEX записываются, например, как SBE
 #: src/ui/replay/date_sheet.rs
 msgid "Next month"
 msgstr "Следующий месяц"
-
-#: src/model/alert/draft/mod.rs
-msgid "Notify me when the price crosses a level in either direction."
-msgstr "Оповестить при пересечении уровня в любом направлении."
 
 #: src/ui/settings/api_keys.rs
 msgid "Open BCS API tokens"
@@ -27026,17 +27064,20 @@ msgstr ""
 msgid "[s]RSI"
 msgstr "[s]RSI"
 
-#: src/host/mcp/confirmation.rs
-msgid "{symbol} crosses {price}"
-msgstr "{symbol} пересекает {price}"
-
-#: src/model/alert/draft/mod.rs
-msgid "{ticker} crosses {price}"
-msgstr "{ticker} пересекает {price}"
+#~ #: src/ui/workspace/toolbar.rs
+#~ msgid "Chart grid"
+#~ msgstr "Сетка графиков"
 
 #~ #: src/native_bridge.rs
 #~ msgid "DegenView on GitHub"
 #~ msgstr "DegenView на GitHub"
+
+#~ #: src/workspace/grid/preset.rs
+#~ msgid "Remove {count} chart?"
+#~ msgid_plural "Remove {count} charts?"
+#~ msgstr[0] "Удалить {count} график?"
+#~ msgstr[1] "Удалить {count} графика?"
+#~ msgstr[2] "Удалить {count} графиков?"
 
 #~ #: src/service/system/sandbox.rs
 #~ msgid ""
@@ -27050,6 +27091,10 @@ msgstr "{ticker} пересекает {price}"
 #~ msgid "Support this project by buying me a coffee"
 #~ msgstr "Поддержать этот проект, купив мне кофе"
 
+#~ #: src/workspace/grid/preset.rs
+#~ msgid "These leave this tab: {charts}. You can add them again from the symbol search."
+#~ msgstr "Эти графики покинут вкладку: {charts}. Их можно снова добавить через поиск символов."
+
 #~ #: src/ui/chart/symbol_picker/mod.rs
 #~ msgid "US indices"
 #~ msgstr "Индексы США"
@@ -27057,199 +27102,3 @@ msgstr "{ticker} пересекает {price}"
 #~ #: src/ui/window/tab_bar/mod.rs
 #~ msgid "View project on GitHub"
 #~ msgstr "Открыть проект на GitHub"
-
-#~ #: src/ui/workspace/toolbar.rs
-#~ msgid "Chart grid"
-#~ msgstr "Сетка графиков"
-
-#~ #: src/workspace/grid/preset.rs
-#~ msgid "These leave this tab: {charts}. You can add them again from the symbol search."
-#~ msgstr "Эти графики покинут вкладку: {charts}. Их можно снова добавить через поиск символов."
-
-#~ #: src/workspace/grid/preset.rs
-#~ msgid "Remove {count} chart?"
-#~ msgid_plural "Remove {count} charts?"
-#~ msgstr[0] "Удалить {count} график?"
-#~ msgstr[1] "Удалить {count} графика?"
-#~ msgstr[2] "Удалить {count} графиков?"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Add its script to the chart to re-arm it"
-#~ msgstr "Добавьте его скрипт на график, чтобы снова включить оповещение"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Fires only while this chart shows this symbol and timeframe and its live feed is running. Taking the indicator off the chart stops the alert until you add its script again and re-arm it."
-#~ msgstr "Срабатывает только пока на этом графике открыты этот символ и таймфрейм с активным потоком данных. Если убрать индикатор с графика, оповещение остановится, пока вы снова не добавите его скрипт и не включите оповещение."
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Its script is on the chart more than once. Remove the extra copies to re-arm it."
-#~ msgstr "Его скрипт добавлен на график несколько раз. Уберите лишние копии, чтобы снова включить оповещение."
-
-#~ #: src/pine_studio/commands.rs
-#~ msgid "Add this script to the focused chart before creating an alert."
-#~ msgstr ""
-#~ "Сначала добавьте этот скрипт на активный график, а затем создавайте "
-#~ "оповещение."
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Alert Webhooks"
-#~ msgstr "Webhook-оповещения"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Alerts in this script"
-#~ msgstr "Оповещения в этом скрипте"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Already armed"
-#~ msgstr "Уже наготове"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Applied on {chart} · {timeframe}"
-#~ msgstr "Применено на {chart} · {timeframe}"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Apply a script with alert() calls, then create an alert from it."
-#~ msgstr ""
-#~ "Примените скрипт с вызовами alert(), затем создайте из него оповещение."
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Can't arm"
-#~ msgstr "Не удаётся взвести"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Chart not open"
-#~ msgstr "График не открыт"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Fires on live bars of {chart} · {timeframe}"
-#~ msgstr "Срабатывает на живых барах {chart} · {timeframe}"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Indicator removed"
-#~ msgstr "Индикатор удалён"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Looking for its alert calls."
-#~ msgstr "Поиск вызовов оповещений."
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Message set by the script"
-#~ msgstr "Сообщение, заданное скриптом"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "No alerts in this script"
-#~ msgstr "В этом скрипте нет оповещений"
-
-#~ #: src/ui/alert/center.rs
-#~ msgid "No price alerts yet"
-#~ msgstr "Ценовых оповещений пока нет"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Nothing to arm yet."
-#~ msgstr "Пока нечего включать."
-
-#~ #: src/pine_studio/commands.rs
-#~ msgid ""
-#~ "Open a chart first: a script alert watches one chart's market and timeframe."
-#~ msgstr ""
-#~ "Сначала откройте график: скриптовое оповещение отслеживает рынок и таймфрейм "
-#~ "одного графика."
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Open its chart on the same market to re-arm it"
-#~ msgstr "Откройте график с тем же рынком, чтобы снова включить оповещение"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Other symbol on chart"
-#~ msgstr "Другой символ на графике"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Re-arm"
-#~ msgstr "Перезапустить"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Reading the script…"
-#~ msgstr "Чтение скрипта…"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Script alerts are created from alert() calls in your scripts."
-#~ msgstr "Скриптовые оповещения создаются из вызовов alert() в ваших скриптах."
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Script changed — re-arm"
-#~ msgstr "Скрипт изменён — перезапустите"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Script not loaded"
-#~ msgstr "Скрипт не загружен"
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Set by script"
-#~ msgstr "Задаётся скриптом"
-
-#~ #: src/ui/settings/network/dns.rs
-#~ msgid "Live trading requests still use your system's DNS."
-#~ msgstr "Запросы реальной торговли по-прежнему используют DNS вашей системы."
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "Switch its chart to the {session} session to re-arm it"
-#~ msgstr "Переключите график на сессию «{session}», чтобы снова включить оповещение"
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid ""
-#~ "The alert's message is posted as is. Frequency and re-arming work exactly as "
-#~ "they do for notifications."
-#~ msgstr ""
-#~ "Сообщение оповещения отправляется как есть. Частота и перезапуск работают "
-#~ "точно так же, как для уведомлений."
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "The indicator's script hasn't loaded yet. Try again in a moment."
-#~ msgstr "Скрипт индикатора ещё не загрузился. Попробуйте через мгновение."
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "This indicator already has an active alert on this chart."
-#~ msgstr "У этого индикатора уже есть активный алерт на данном графике."
-
-#~ #: src/model/alert/pine.rs
-#~ msgid "This indicator is no longer applied to the chart."
-#~ msgstr "Этот индикатор больше не добавлен на график."
-
-#~ #: src/pine_studio/commands.rs
-#~ msgid ""
-#~ "This script is applied more than once. Remove the duplicate instance or arm "
-#~ "it from the chart instance you want to watch."
-#~ msgstr ""
-#~ "Этот скрипт добавлен несколько раз. Удалите дублирующийся экземпляр или "
-#~ "активируйте алерт у нужного экземпляра на графике."
-
-#~ #: src/ui/alert/pine_editor.rs
-#~ msgid "Untitled script"
-#~ msgstr "Скрипт без названия"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Webhooks…"
-#~ msgstr "Webhook…"
-
-#~ #: src/ui/alert/script_list.rs
-#~ msgid "Write and manage the scripts whose alert() calls appear here"
-#~ msgstr "Пишите и управляйте скриптами, чьи вызовы alert() отображаются здесь"
-
-#~ msgid "Other session on chart"
-#~ msgstr "На графике другая сессия"
-
-#~ #: src/model/alert/mod.rs
-#~ msgid "1 time"
-#~ msgstr "1 раз"
-
-#~ #: src/model/alert/mod.rs
-#~ msgid "2 times"
-#~ msgstr "2 раза"
-
-#~ #: src/model/alert/mod.rs
-#~ msgid "3 times"
-#~ msgstr "3 раза"
-
-#~ #: src/model/alert/mod.rs
-#~ msgid "5 times"
-#~ msgstr "5 раз"
