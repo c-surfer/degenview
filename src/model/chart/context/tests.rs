@@ -427,19 +427,19 @@ fn axes_get_their_own_menus_not_the_background_one() {
         labels(&menu_price),
         [
             "Auto (fits data to screen)",
+            "Scale price chart only",
             "Ignore indicator scale",
-            "Reset price scale",
+            "Invert scale",
             "Regular",
             "Percent",
             "Indexed to 100",
             "Logarithmic",
-            "Invert scale",
             "Countdown to bar close"
         ]
     );
     // Auto is on until the axis is dragged, and the chart's price counts alone only when asked.
     assert!(
-        find(&menu_price, &Command::SetPriceAuto(false))
+        find(&menu_price, &Command::ToggleAutoScale)
             .unwrap()
             .checked
     );
@@ -465,7 +465,26 @@ fn axes_get_their_own_menus_not_the_background_one() {
 }
 
 #[test]
-fn the_price_axis_menu_marks_autoscale_and_the_price_only_scale() {
+fn the_price_axis_menu_marks_what_the_range_fits() {
+    let mut price = context(None);
+    price.target = Target::PriceAxis;
+    let checked = |facts: &Facts, command: Command| {
+        find(&super::menu(&price, facts), &command)
+            .expect("the entry is always offered")
+            .checked
+    };
+    let mut facts = facts();
+    assert!(checked(&facts, Command::ToggleAutoScale), "auto by default");
+    assert!(!checked(&facts, Command::ToggleScaleChartOnly));
+
+    facts.scale_auto = false;
+    facts.status.scale_chart_only = true;
+    assert!(!checked(&facts, Command::ToggleAutoScale));
+    assert!(checked(&facts, Command::ToggleScaleChartOnly));
+}
+
+#[test]
+fn the_price_axis_menu_marks_ignore_indicator_scale() {
     let mut price = context(None);
     price.target = Target::PriceAxis;
     let entry = |facts: &Facts, command: Command| {
@@ -474,13 +493,8 @@ fn the_price_axis_menu_marks_autoscale_and_the_price_only_scale() {
             .clone()
     };
     let mut facts = facts();
-    // A fresh chart follows its data, and counts every line the scale carries.
-    assert!(entry(&facts, Command::SetPriceAuto(false)).checked);
+    // A fresh chart counts every line the scale carries.
     assert!(!entry(&facts, Command::SetIgnoreIndicatorScale(true)).checked);
-    // A dragged axis holds its range: Auto is unchecked and the row asks to turn it back on.
-    facts.price_autoscaled = false;
-    assert!(entry(&facts, Command::SetPriceAuto(true)).is_enabled());
-    assert!(!entry(&facts, Command::SetPriceAuto(true)).checked);
     facts.ignore_indicator_scale = true;
     let ignoring = entry(&facts, Command::SetIgnoreIndicatorScale(false));
     assert!(ignoring.checked);

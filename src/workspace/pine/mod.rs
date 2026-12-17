@@ -16,7 +16,6 @@ use crate::model::pine::bundled::{self, BundledIndicator};
 use crate::model::pine::command::{NewScript, ScriptChange, ScriptCommand};
 use crate::model::pine::logs_view::SourceTarget;
 use crate::model::{BuiltIn, EMA_PERIODS, IndicatorConfig, IndicatorKey};
-use crate::pine::inputs::values::InputValues;
 use crate::ui::chart::settings::ChartSettingsState;
 use crate::ui::pine::settings_popover::{self, PineSettingsPopover};
 use crate::ui::{self};
@@ -24,6 +23,7 @@ use crate::workspace::WorkspaceAction;
 use crate::workspace::pine::setup::AddOutcome;
 use degenview_market_core::lock::lock;
 use degenview_market_core::{InstrumentId, Timeframe};
+use degenview_pine::inputs::values::InputValues;
 use eframe::egui;
 use std::collections::HashMap;
 
@@ -64,11 +64,11 @@ pub struct PineChartTarget {
 #[derive(Clone, Debug)]
 pub struct PineRunView {
     /// The last run's failure; the chart keeps showing the previous good output meanwhile.
-    pub error: Option<crate::pine::syntax::token::Diagnostic>,
+    pub error: Option<degenview_pine::syntax::token::Diagnostic>,
     pub bar_count: usize,
     pub is_strategy: bool,
     /// The backtest report, only when it was asked for (it can be large).
-    pub strategy: Option<crate::pine::strategy::StrategyReport>,
+    pub strategy: Option<degenview_pine::strategy::StrategyReport>,
 }
 
 /// One Pine script applied to a chart, with the context it runs in.
@@ -81,7 +81,7 @@ pub struct PineInstanceView {
     pub run: Option<PineRunView>,
     /// What the script lets the user restyle, whatever bars it last ran over; `None` until it has
     /// run.
-    pub style_rows: Option<Vec<crate::pine::outputs::style_overrides::StyleRow>>,
+    pub style_rows: Option<Vec<degenview_pine::outputs::style_overrides::StyleRow>>,
 }
 
 /// What [`ChartWorkspace::remove_indicator`] did.
@@ -1015,7 +1015,7 @@ mod tests {
 
     #[test]
     fn agent_script_changes_are_undoable_and_only_real_changes_take_a_step() {
-        use crate::pine::compiler::program::InputValue;
+        use degenview_pine::compiler::program::InputValue;
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(7);
         let btc = InstrumentId::new(DataSource::Binance, "BTCUSDT");
@@ -1784,8 +1784,8 @@ mod tests {
     fn a_saved_script_is_added_to_every_capable_chart_with_its_inputs_and_style() {
         use crate::model::pine::instance::VisualOrder;
         use crate::model::portfolio::card::{CardKind, PortfolioCard};
-        use crate::pine::compiler::program::InputValue;
         use crate::ui::chart::indicator_action::Action;
+        use degenview_pine::compiler::program::InputValue;
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(12);
         let add = |workspace: &mut ChartWorkspace, symbol: &str| {
@@ -1875,8 +1875,8 @@ mod tests {
     #[test]
     fn a_bundled_indicator_is_added_to_every_capable_chart_with_its_inputs_and_style() {
         use crate::model::pine::instance::VisualOrder;
-        use crate::pine::compiler::program::InputValue;
         use crate::ui::chart::indicator_action::Action;
+        use degenview_pine::compiler::program::InputValue;
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(13);
         let add = |workspace: &mut ChartWorkspace, symbol: &str| {
@@ -2055,8 +2055,8 @@ mod tests {
     #[test]
     fn a_hidden_script_on_a_target_is_shown_again_with_its_own_settings() {
         use crate::model::pine::instance::VisualOrder;
-        use crate::pine::compiler::program::InputValue;
         use crate::ui::chart::indicator_action::Action;
+        use degenview_pine::compiler::program::InputValue;
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(17);
         let add = |workspace: &mut ChartWorkspace, symbol: &str| {
@@ -2201,8 +2201,8 @@ mod tests {
     #[test]
     fn a_hidden_bundled_indicator_on_a_target_is_shown_again_with_its_own_settings() {
         use crate::model::pine::instance::VisualOrder;
-        use crate::pine::compiler::program::InputValue;
         use crate::ui::chart::indicator_action::Action;
+        use degenview_pine::compiler::program::InputValue;
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(18);
         let add = |workspace: &mut ChartWorkspace, symbol: &str| {
@@ -2322,8 +2322,8 @@ mod tests {
     #[test]
     fn a_shared_indicator_reaches_hidden_charts_and_every_chart_of_another_workspace() {
         use crate::model::pine::instance::VisualOrder;
-        use crate::pine::compiler::program::InputValue;
         use crate::ui::chart::indicator_action::Action;
+        use degenview_pine::compiler::program::InputValue;
         let ctx = egui::Context::default();
         let mut source = empty_workspace(20);
         let mut target = empty_workspace(21);

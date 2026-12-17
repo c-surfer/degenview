@@ -299,7 +299,7 @@ impl ChartWorkspace {
             stats_open: self.context.stats_chart == Some(chart.id),
             scale_mode: chart.scale_mode,
             scale_inverted: chart.scale_inverted,
-            price_autoscaled: chart.chart.prices_are_autoscaled(),
+            scale_auto: chart.chart.prices_fit_screen(),
             ignore_indicator_scale: chart.ignore_indicator_scale,
             session: chart.chart.session(),
             sessions: chart.sessions_offered(self.shared_timeframe),
@@ -611,13 +611,16 @@ impl ChartWorkspace {
                 self.settings_state.tab = chart_settings::Tab::Appearance;
                 self.settings_chart = Some(chart_id);
             }
-            Command::ResetPriceScale => self.charts[index].chart.reset_price_scale(),
+            Command::ToggleAutoScale => self.charts[index].chart.toggle_price_autoscale(),
+            Command::ToggleScaleChartOnly => {
+                let canvas = &mut self.charts[index].chart.appearance_mut().canvas;
+                canvas.scale_chart_only = !canvas.scale_chart_only;
+            }
             Command::SetScaleMode(mode) => self.set_scale_mode(chart_id, mode),
             Command::ToggleInvertedScale => {
                 let inverted = self.charts[index].scale_inverted;
                 self.set_scale_inverted(chart_id, !inverted);
             }
-            Command::SetPriceAuto(on) => self.charts[index].chart.set_price_auto(on),
             Command::SetIgnoreIndicatorScale(on) => self.set_ignore_indicator_scale(chart_id, on),
             Command::SetSession(session) => {
                 actions.extend(self.set_session(chart_id, session, ctx));

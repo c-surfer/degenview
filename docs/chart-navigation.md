@@ -4,7 +4,9 @@
 
 `model::chart::viewport::ChartViewport` is the only description of what part of a chart is on screen. It
 lives in `ChartCard::viewport`; every gesture edits it and every painter reads what it resolves to.
-Nothing else keeps an offset, a bar count or a price range.
+Nothing else keeps an offset, a bar count or a price range, with one exception: a wheel zoom in
+motion (below) keeps the geometry it started from for 180 ms. It is never saved, shared or read by
+anything but the frame's `View`.
 
 | State | Meaning |
 | --- | --- |
@@ -120,6 +122,34 @@ lines settings 0 to "one screen": no correction for the scale), and Firefox on F
 Linux, the pinch, and the sideways swipe (TradingView scrolls 80 points per 100 pixels; here it is
 100). Bars are whole here, so a single slow macOS notch may only show with the next one.
 
+## Wheel transition
+
+Each wheel event still contributes its full step to the viewport immediately. The drawn chart
+eases toward that destination over 180 ms (`model::chart::viewport::ease`, state in
+`ChartCard::wheel_zoom`). A new step starts from the current on-screen geometry, even on a
+reversal. The curve is a local choice, unverified against TradingView.
+
+The transition is one frame input, `Framing::eased`, read by the one function that builds a
+view (`ChartCard::view_with`); nothing patches a `View` afterwards. The prices a view fits to
+still come from the viewport's own window (the destination); the eased window only decides which
+bars are drawn, the slot width and the reference of Percent and Indexed scales (the first bar
+shown). Spacing and the automatic price bounds share one cubic ease-out. Logarithmic bounds move
+in log space; a transition between a log axis and the linear fallback (a bar at or below zero
+entering or leaving the window) has no common space and is not eased. The visible window can span
+fractional slots, including uneven slots. Candles, overlays, drawings, hit tests and the time
+axis of every script pane use that same projection. The axis column's width eases from its old
+width inside the layout (`Eased::axis_width`), so a label gaining a digit moves no bar in one
+frame.
+
+Linked navigation, saved layouts and Pine range queries see the destination directly. A linked
+chart that follows a leader's wheel zoom eases too, from the view it last drew
+(`SyncEvent::eased`); it does not for an axis drag or a pan, which follow the leader exactly. Bars
+that arrive while the view holds on to its bars move both ends of the transition. Pressing the
+chart holds the painted view until release, also for a wheel step made during the press. A drag
+takes over at the nearest whole bar count before it reads any geometry, so the pan is measured at
+the scale the chart then has. Shortening replay history cancels the transition. A pinch, price-axis
+stretch and any other change to the viewport end it and remain direct.
+
 ## Zoom In
 
 The magnifying-glass tile under the Ruler arms a **mode** (`DrawingTools::is_zoom_armed`), not a
@@ -211,26 +241,17 @@ previous range stays. A manual range does not follow the data.
 Percentage and indexed scales exist as [price scale modes](price-scale.md). They are linear in the
 price, so they change nothing here (the range, pan and zoom are the same), and a mode switch keeps a
 manual range that is valid for the new map. `logarithmic` in these calls is the frame's effective flag:
-false while the view holds a price a logarithm cannot take.
+false while the view holds a price a logarithm cannot take. What the automatic range fits ("Auto (fits data to screen)" and "Scale price chart only") is in
+[what the automatic range fits](price-scale.md#what-the-automatic-range-fits).
 
-**Auto** is the first row of the price axis's right-click menu, and it is exactly the absence of a
-manual range: it is checked while `vertical.manual` is `None`. A drag of the body does not turn it
-off: while Auto is on the range keeps following the bars, however far the pointer is dragged
-vertically. A drag or wheel on the **price axis** turns it off, as in TradingView: the range that
-was on screen becomes the manual one and the gesture scales that range about its centre, measured
-from where the gesture began. Inside the chart the wheel only zooms time and Auto stays on. The Auto
-row, "Reset price scale" and a double-click on the price axis (`vertical.reset()`) turn it back on.
-Persisted through `SavedViewport.price_range` with the chart's `y_zoom`, so a chart saved with Auto
-off opens holding the same range.
-
-**Ignore indicator scale** is the second row, and it only changes the automatic range: the scale is
-then fitted to the chart's own price (its bars, its prediction-market lines and an extended-hours
-price), leaving out the values of Pine overlay scripts (`Framing::extent.values`) and of the compared
-markets rebased to the main scale (`overlay_frame().extent()`). Indicators in their own panes have a
-scale of their own and are untouched, and so is a script with `scale = scale.none`. Their markers
-and labels still ask for the room they need, and that room is reserved, so the bars give up a little
-height by design; what falls outside the range is the scripts' values and lines, which are clipped,
-not the marks themselves.
+The fork also keeps its per-chart **Ignore indicator scale** row, beside the canvas-wide Scale price
+chart only: it only changes the automatic range, fitting the scale to the chart's own price (its bars,
+its prediction-market lines and an extended-hours price), leaving out the values of Pine overlay
+scripts (`Framing::extent.values`) and of the compared markets rebased to the main scale
+(`overlay_frame().extent()`). Indicators in their own panes have a scale of their own and are
+untouched, and so is a script with `scale = scale.none`. Their markers and labels still ask for the
+room they need, and that room is reserved, so the bars give up a little height by design; what falls
+outside the range is the scripts' values and lines, which are clipped, not the marks themselves.
 
 The scale can also be **inverted** (prices grow downward, `Alt+I`): a flag beside the mode, see
 [price scale](price-scale.md#inverted-scale). It changes nothing about the range or about Auto.

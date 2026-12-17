@@ -149,9 +149,9 @@ mod tests {
 
     #[test]
     fn test_combined_free_and_pro_pine_compilation() {
-        use crate::pine::compiler;
-        use crate::pine::syntax::token::{DiagnosticSeverity, Limits};
         use crate::store::scripts::registry::LibraryRegistry;
+        use degenview_pine::compiler;
+        use degenview_pine::syntax::token::{DiagnosticSeverity, Limits};
 
         let free_source = include_str!("../../model/pine/bundled/surfer-rsi.pine");
         let pro_code = decrypt_pro_payload(DEFAULT_PRO_KEY).expect("Valid pro decryption");

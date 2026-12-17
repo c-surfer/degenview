@@ -18,12 +18,12 @@
 
 use super::*;
 use crate::model::pine::bundled;
-use crate::pine::compiler;
-use crate::pine::compiler::program::SymbolInfo;
-use crate::pine::syntax::token::{DiagnosticSeverity, Limits};
 use crate::service::keychain::api_keys::MemoryBackend;
 use crate::store::scripts::registry::LibraryRegistry;
 use degenview_market_core::Kline;
+use degenview_pine::compiler;
+use degenview_pine::compiler::program::SymbolInfo;
+use degenview_pine::syntax::token::{DiagnosticSeverity, Limits};
 use std::collections::HashMap;
 
 fn generate_test_bars(count: usize) -> Vec<Kline> {

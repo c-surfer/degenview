@@ -113,6 +113,8 @@ struct Prompt {
     name: String,
     error: Option<String>,
     focus: bool,
+    /// The saved template the typed name belongs to, while the dialog asks whether to save over it.
+    replace: Option<TemplateId>,
 }
 
 /// What the template menu last did, shown beside it.
@@ -307,7 +309,8 @@ impl DrawingProperties {
             self.fresh = false;
         }
         // Escape and Return belong to an open calendar before they reach the dialog.
-        let calendar_open = self.calendar_open(ctx);
+        // So do they to the question whether to replace a template.
+        let calendar_open = self.calendar_open(ctx) || self.asking_to_replace();
         // A press outside the dialog only puts it away, as it does the app's other sheets: this
         // clear layer takes the press so the chart under the dialog does not also pick, place a
         // point or toggle a pane.

@@ -13,7 +13,6 @@ use crate::model::alert::{AlertId, AlertState};
 use crate::model::broker::chart::Unavailable as LiveUnavailable;
 use crate::model::chart::canvas::{ChartCanvas, StatusItem};
 use crate::model::chart::price_scale::PriceScaleMode;
-use crate::model::chart::session_choice;
 use crate::model::labels;
 use crate::model::paper::{PaperOrderSide, PaperOrderType};
 use crate::model::pine::instance::VisualOrder;
@@ -191,8 +190,8 @@ pub struct Facts {
     /// The chart's price-scale mode, which the price-axis menu marks.
     pub scale_mode: PriceScaleMode,
     pub scale_inverted: bool,
-    /// Whether the price axis follows the bars on screen (autoscale): TradingView's "Auto".
-    pub price_autoscaled: bool,
+    /// Whether the price axis fits the data to the screen (no pinned or stretched range).
+    pub scale_auto: bool,
     /// Whether autoscale counts the price alone, leaving out the overlays on the same scale
     /// (TradingView's "Scale price chart only").
     pub ignore_indicator_scale: bool,
@@ -249,7 +248,7 @@ impl Default for Facts {
             stats_open: false,
             scale_mode: PriceScaleMode::Regular,
             scale_inverted: false,
-            price_autoscaled: true,
+            scale_auto: true,
             ignore_indicator_scale: false,
             session: SessionMode::Regular,
             sessions: &[],
@@ -302,12 +301,13 @@ pub enum Command {
     RemoveDrawings,
     RemoveIndicators,
     OpenSettings,
-    ResetPriceScale,
+    /// Turn the price scale's autoscale off, pinning the range shown, or back on.
+    ToggleAutoScale,
+    /// Fit the automatic price range to the main series alone, or to every indicator too.
+    ToggleScaleChartOnly,
     SetScaleMode(PriceScaleMode),
     /// Turn the price scale over (prices grow downward), or back.
     ToggleInvertedScale,
-    /// Follow the bars on screen with the price axis ("Auto"), or hold the range shown.
-    SetPriceAuto(bool),
     /// Count autoscale by the price alone, leaving the overlays on the same scale out.
     SetIgnoreIndicatorScale(bool),
     SetSession(SessionMode),
@@ -1089,23 +1089,22 @@ fn template_submenu(facts: &Facts) -> Item {
 }
 
 fn price_axis(facts: &Facts) -> Vec<Entry> {
+    // TradingView's order: what the range fits, then the modes.
     grouped(vec![
         vec![
-            Item::new(
-                Command::SetPriceAuto(!facts.price_autoscaled),
-                tr!("Auto (fits data to screen)"),
-            )
-            .checked(facts.price_autoscaled),
+            Item::new(Command::ToggleAutoScale, tr!("Auto (fits data to screen)"))
+                .checked(facts.scale_auto),
+            Item::new(Command::ToggleScaleChartOnly, tr!("Scale price chart only"))
+                .checked(facts.status.scale_chart_only),
             Item::new(
                 Command::SetIgnoreIndicatorScale(!facts.ignore_indicator_scale),
                 tr!("Ignore indicator scale"),
             )
             .checked(facts.ignore_indicator_scale),
+            Item::new(Command::ToggleInvertedScale, tr!("Invert scale"))
+                .hint(Hint::InvertScale)
+                .checked(facts.scale_inverted),
         ],
-        vec![Item::new(
-            Command::ResetPriceScale,
-            tr!("Reset price scale"),
-        )],
         PriceScaleMode::ALL
             .into_iter()
             .map(|mode| {
@@ -1113,11 +1112,6 @@ fn price_axis(facts: &Facts) -> Vec<Entry> {
                     .checked(facts.scale_mode == mode)
             })
             .collect(),
-        vec![
-            Item::new(Command::ToggleInvertedScale, tr!("Invert scale"))
-                .hint(Hint::InvertScale)
-                .checked(facts.scale_inverted),
-        ],
         vec![
             Item::new(Command::ToggleBarCountdown, tr!("Countdown to bar close"))
                 .checked(facts.bar_countdown)
@@ -1146,7 +1140,7 @@ fn session_submenu(facts: &Facts) -> Option<Item> {
         .sessions
         .iter()
         .map(|&session| {
-            let label = session_choice::label(session);
+            let label = labels::session_name(session);
             let label = if facts.own_sessions.contains(&session) {
                 label.to_owned()
             } else {
