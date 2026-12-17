@@ -14,6 +14,7 @@ sections between your version and the one on offer before it updates.
 - Settings ▸ Data Sources can set up MetaTrader 5 in one click: it makes the source, shows the token and says when prices start to arrive.
 - The price axis menu has TradingView's "Scale price chart only", so an indicator far from the price no longer squeezes the candles, and an "Auto (fits data to screen)" check that pins the range or fits it again.
 - Vietnamese dong is now a paper-trading and portfolio currency, so Vietcap shares can be traded on paper and held in portfolios.
+- The Bars pattern drawing can be resized right on the chart: drag its edges or corners to stretch or squeeze it in time and price, and a copied pattern now uses candlesticks by default.
 - Pine script inputs marked as inline now sit together on one row in script settings and Pine Studio.
 - When you zoom in or out with the mouse wheel, candles, indicators and the price scale now move smoothly together.
 - Saving a drawing template under a name that is already taken now asks whether to replace it, instead of making you delete it first.
