@@ -1,0 +1,16 @@
+[
+  {
+    "kind": "fixed",
+    "rank": 7,
+    "text": {
+      "en": "API keys and broker credentials save again in the Flatpak on Ubuntu 24.04, Zorin OS, Linux Mint 22 and other systems with an older Flatpak D-Bus proxy.",
+      "de": "API-Schlüssel und Broker-Zugangsdaten lassen sich im Flatpak unter Ubuntu 24.04, Zorin OS, Linux Mint 22 und anderen Systemen mit älterem Flatpak-D-Bus-Proxy wieder speichern.",
+      "es": "Las claves API y las credenciales de bróker vuelven a guardarse en el Flatpak en Ubuntu 24.04, Zorin OS, Linux Mint 22 y otros sistemas con un proxy D-Bus de Flatpak antiguo.",
+      "hi": "Ubuntu 24.04, Zorin OS, Linux Mint 22 और पुराने Flatpak D-Bus प्रॉक्सी वाले अन्य सिस्टम पर Flatpak में API कुंजियाँ और ब्रोकर क्रेडेंशियल फिर से सहेजे जाते हैं।",
+      "pl": "Klucze API i dane logowania brokerów znów zapisują się w Flatpaku na Ubuntu 24.04, Zorin OS, Linux Mint 22 i innych systemach ze starszym proxy D-Bus Flatpak.",
+      "ru": "API-ключи и данные брокеров снова сохраняются в Flatpak на Ubuntu 24.04, Zorin OS, Linux Mint 22 и других системах со старым D-Bus-прокси Flatpak.",
+      "zh": "在 Ubuntu 24.04、Zorin OS、Linux Mint 22 以及其他使用旧版 Flatpak D-Bus 代理的系统上，Flatpak 版又可以保存 API 密钥和券商凭据了。",
+      "zh-Hant": "在 Ubuntu 24.04、Zorin OS、Linux Mint 22 以及其他使用舊版 Flatpak D-Bus 代理的系統上，Flatpak 版又可以儲存 API 金鑰和券商憑證了。"
+    }
+  }
+]

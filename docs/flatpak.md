@@ -129,6 +129,11 @@ a Flatpak an app-private keyring file opened with a key from the Secret portal (
 permission). `oo7` is async and this crate keeps async runtimes in `src/mcp/`, so the calls run on
 one worker thread with a private current-thread runtime.
 
+`oo7` is pinned to 0.6.0: 0.7 uses zbus 6, which sends the D-Bus handshake in one write, and
+`xdg-dbus-proxy` before 0.1.6 (Ubuntu 24.04, Zorin, Mint 22) closes such a connection
+(`D-Bus handshake failed: Unexpected EOF during handshake`), so every save inside the Flatpak
+failed. zbus 5 waits for each reply; drop the pin once supported hosts ship `xdg-dbus-proxy` 0.1.6.
+
 - The keyring opens on the first request; a failure to open (no Secret Service running) is
   remembered for 30 seconds, so a machine without one is asked once, not every frame.
 - `exists` is answered from a cache that the app's own writes keep current: the webhook list asks
