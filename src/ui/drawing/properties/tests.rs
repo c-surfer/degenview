@@ -331,15 +331,24 @@ fn a_saved_style_applies_to_the_draft_and_can_become_the_default() {
     let mut thick = dialog.style();
     thick.stroke.width = 9.0;
     dialog.set_style(thick);
+    dialog.draft.set_text("Support zone");
     // Save as a template, as the prompt does.
     let id = store
-        .save("Thick zone", Tool::Rectangle, &dialog.style())
+        .save(
+            "Thick zone",
+            Tool::Rectangle,
+            &dialog.style(),
+            dialog.draft().text(),
+        )
         .unwrap();
     // Back to the built-in look, then apply the template to the draft.
     dialog.set_style(Tool::Rectangle.default_style());
-    assert!(dialog.style().stroke.width != 9.0);
-    dialog.set_style(store.book().get(id).expect("saved").style);
+    dialog.set_draft_text_for_test("");
+    assert!(dialog.style().stroke.width != 9.0 && dialog.draft().text().is_empty());
+    let template = store.book().get(id).expect("saved").clone();
+    assert!(template.apply_to(&mut dialog.draft));
     assert_eq!(dialog.style().stroke.width, 9.0);
+    assert_eq!(dialog.draft().text(), "Support zone");
     // Making it the default changes what a new rectangle starts with, nothing already drawn.
     store.set_default(Tool::Rectangle, &dialog.style()).unwrap();
     assert_eq!(
@@ -352,6 +361,37 @@ fn a_saved_style_applies_to_the_draft_and_can_become_the_default() {
         drawing(Tool::Rectangle).style().unwrap().stroke.width,
         Tool::Rectangle.default_style().stroke.width
     );
+}
+
+#[test]
+fn a_template_saved_from_a_drawing_carries_its_text_to_an_empty_drawing() {
+    let mut store = templates();
+    let mut source = DrawingProperties::new(1, &drawing(Tool::Rectangle)).expect("dialog");
+    let mut thick = source.style();
+    thick.stroke.width = 7.0;
+    source.set_style(thick);
+    source.draft.set_text("Demand zone");
+    source.prompt = Some(Prompt {
+        rename: None,
+        name: "Demand".to_owned(),
+        error: None,
+        focus: false,
+        replace: None,
+    });
+    source.submit_prompt(&mut store);
+    assert!(source.prompt.is_none());
+    let saved = store.book().for_tool(Tool::Rectangle);
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].name, "Demand");
+    assert_eq!(saved[0].text, "Demand zone");
+    assert_eq!(saved[0].style.stroke.width, 7.0);
+
+    let template = saved[0].clone();
+    let mut target = DrawingProperties::new(2, &drawing(Tool::Rectangle)).expect("dialog");
+    assert_eq!(target.draft.text(), "");
+    assert!(template.apply_to(&mut target.draft));
+    assert_eq!(target.draft.text(), "Demand zone");
+    assert_eq!(target.style().stroke.width, 7.0);
 }
 
 /// The window is exactly as wide as the sheet says on every tab of every tool, and the sheet is
@@ -639,7 +679,12 @@ fn a_click_in_a_picker_opened_from_the_dialog_keeps_the_dialog() {
 fn prompting(name: &str) -> (DrawingProperties, DrawingTemplateStore, u64) {
     let mut store = templates();
     let id = store
-        .save("Zone", Tool::Rectangle, &Tool::Rectangle.default_style())
+        .save(
+            "Zone",
+            Tool::Rectangle,
+            &Tool::Rectangle.default_style(),
+            "Zone note",
+        )
         .unwrap();
     let mut dialog = DrawingProperties::new(1, &drawing(Tool::Rectangle)).expect("dialog");
     let mut thick = dialog.style();
@@ -660,6 +705,7 @@ fn saving_under_a_name_in_use_asks_before_replacing_it() {
     let ctx = egui::Context::default();
     let (mut dialog, mut store, id) = prompting(" zone ");
     let before = store.book().get(id).unwrap().style;
+    let before_text = store.book().get(id).unwrap().text.clone();
     dialog.submit_prompt(&mut store);
     assert!(dialog.asking_to_replace());
     assert_eq!(store.book().saved().len(), 1);
@@ -668,6 +714,7 @@ fn saving_under_a_name_in_use_asks_before_replacing_it() {
         before,
         "nothing is replaced unasked"
     );
+    assert_eq!(store.book().get(id).unwrap().text, before_text);
     // Escape answers the question and leaves the dialog and the typed name as they were.
     frame(&ctx, &mut dialog, &mut store, Vec::new());
     let outcome = frame(&ctx, &mut dialog, &mut store, vec![key(Key::Escape)]);
@@ -678,12 +725,14 @@ fn saving_under_a_name_in_use_asks_before_replacing_it() {
         Some(" zone ")
     );
     assert_eq!(store.book().get(id).unwrap().style, before);
+    assert_eq!(store.book().get(id).unwrap().text, before_text);
 }
 
 #[test]
-fn replacing_a_template_keeps_its_name_and_takes_the_drawings_style() {
+fn replacing_a_template_keeps_its_name_and_takes_the_drawings_style_and_text() {
     let ctx = egui::Context::default();
     let (mut dialog, mut store, id) = prompting("ZONE");
+    dialog.draft.set_text("Zone words");
     dialog.submit_prompt(&mut store);
     frame(&ctx, &mut dialog, &mut store, Vec::new());
     // Return answers the question; it does not also apply the dialog.
@@ -694,6 +743,9 @@ fn replacing_a_template_keeps_its_name_and_takes_the_drawings_style() {
     let template = store.book().get(id).unwrap();
     assert_eq!(template.name, "Zone");
     assert_eq!(template.style.stroke.width, 9.0);
+    assert_eq!(template.text, "Zone words");
+    // A new session reads the replaced text too.
+    assert_eq!(store.book().get(id).unwrap().text, "Zone words");
 }
 
 #[test]
