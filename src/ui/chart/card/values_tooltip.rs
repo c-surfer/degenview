@@ -26,6 +26,10 @@ const MIN_LABEL: f32 = 40.0;
 const VALUE_SHARE: f32 = 0.6;
 /// How far the box sits from the pointer.
 const OFFSET: f32 = 16.0;
+/// TradingView's named `color.green` and `color.red`: the bar rows keep these whatever colour
+/// the candles are drawn in, so a black candle cannot make the tooltip unreadable.
+pub(super) const BULLISH: Color32 = Color32::from_rgb(76, 175, 80);
+pub(super) const BEARISH: Color32 = Color32::from_rgb(242, 54, 69);
 const PAD: Vec2 = Vec2::new(10.0, 8.0);
 const ROW_GAP: f32 = 2.0;
 const COLUMN_GAP: f32 = 14.0;
@@ -233,7 +237,10 @@ impl ChartCard {
             job.wrap.break_anywhere = true;
             painter.layout_job(job)
         };
-        let bar_color = self.bar_colors(info.chart_type).of(candle, previous_close);
+        let rising = self
+            .bar_colors(info.chart_type)
+            .rising(candle, previous_close);
+        let bar_color = if rising { BULLISH } else { BEARISH };
         // Rows in order while they fit, keeping room for the counter when some are left out.
         let mut shown: Vec<(&str, std::sync::Arc<egui::Galley>, f32)> = Vec::new();
         let mut used = 0.0;

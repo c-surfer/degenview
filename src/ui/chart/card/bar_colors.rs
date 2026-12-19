@@ -25,14 +25,16 @@ impl BarColors {
         self.side(value >= previous)
     }
 
+    /// Whether `bar` is rising by the reference the type colours from (the previous close, or
+    /// the open), the same call the candle itself is painted by.
+    pub fn rising(self, bar: &Kline, previous_close: Option<f64>) -> bool {
+        chart::look::is_rising(bar, previous_close, self.by_previous_close)
+    }
+
     /// The colour of `bar` by the reference the type colours from (the previous close, or the
     /// open), the same call the candle itself is painted by.
     pub fn of(self, bar: &Kline, previous_close: Option<f64>) -> Color32 {
-        self.side(chart::look::is_rising(
-            bar,
-            previous_close,
-            self.by_previous_close,
-        ))
+        self.side(self.rising(bar, previous_close))
     }
 }
 

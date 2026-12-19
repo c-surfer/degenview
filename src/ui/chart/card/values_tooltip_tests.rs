@@ -1,8 +1,8 @@
 //! The values tooltip on long press: when a press becomes it, what it lists, where it goes, and
 //! that it leaves the press alone otherwise.
 
-use super::canvas_tests::{Harness, SIZE, gather, wait_for_run};
-use super::values_tooltip::Hold;
+use super::canvas_tests::{Harness, SIZE, gather, series, wait_for_run};
+use super::values_tooltip::{BEARISH, BULLISH, Hold};
 use super::*;
 use crate::model::{ChartCanvas, CursorMode, Drawing, Tool};
 
@@ -439,10 +439,144 @@ fn collect_text(shape: &Shape, out: &mut Vec<(Rect, String)>) {
     }
 }
 
-/// The corner readout and the tooltip write the bar's values in the colour of the type drawn. No
-/// picture carries a crosshair, so only a live frame can show it.
+/// The tooltip's box and the text of every row in it, with the ink of each text's last section.
+fn tooltip_texts(harness: &mut Harness) -> Vec<(String, Color32)> {
+    fn find_box(shape: &Shape, fill: Color32) -> Option<Rect> {
+        match shape {
+            Shape::Rect(rect) if rect.fill == fill => Some(rect.rect),
+            Shape::Vec(shapes) => shapes.iter().find_map(|shape| find_box(shape, fill)),
+            _ => None,
+        }
+    }
+    fn collect(shape: &Shape, boxed: Rect, out: &mut Vec<(String, Color32)>) {
+        match shape {
+            Shape::Text(text) => {
+                let bounds = Rect::from_min_size(text.pos, text.galley.size());
+                if boxed.contains(bounds.center()) {
+                    let ink = text
+                        .galley
+                        .job
+                        .sections
+                        .last()
+                        .map_or(Color32::PLACEHOLDER, |section| section.format.color);
+                    out.push((text.galley.text().to_owned(), ink));
+                }
+            }
+            Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, boxed, out)),
+            _ => {}
+        }
+    }
+    let (shapes, _) = harness.frame();
+    let fill = theme::chrome().gamma_multiply(0.97);
+    let boxed = shapes
+        .iter()
+        .find_map(|clipped| find_box(&clipped.shape, fill))
+        .expect("the tooltip box");
+    let mut out = Vec::new();
+    for clipped in &shapes {
+        collect(&clipped.shape, boxed, &mut out);
+    }
+    out
+}
+
+/// Paints the candles of `harness` in `color` (palette and candle overrides alike).
+fn colour_candles(harness: &mut Harness, color: [u8; 3]) {
+    let appearance = harness.card.appearance_mut();
+    appearance.bullish = color;
+    appearance.bearish = color;
+    let rgba = [color[0], color[1], color[2], 255];
+    let candles = &mut appearance.style.candles;
+    candles.up_body = Some(rgba);
+    candles.down_body = Some(rgba);
+    candles.up_border = Some(rgba);
+    candles.down_border = Some(rgba);
+    candles.up_wick = Some(rgba);
+    candles.down_wick = Some(rgba);
+}
+
+/// A chart of identical candles with the given open and close, painted in `color`, whose values
+/// tooltip is showing: the harness and the tooltip's texts with their inks.
+fn tooltip_for_bars(
+    open: f64,
+    close: f64,
+    color: [u8; 3],
+    show_ema: bool,
+) -> (Harness, Vec<(String, Color32)>) {
+    let mut harness = hovering();
+    let (high, low) = (open.max(close) + 5.0, open.min(close) - 5.0);
+    harness.candles = series(300)
+        .into_iter()
+        .map(|bar| Kline {
+            open,
+            high,
+            low,
+            close,
+            volume: 50.0,
+            ..bar
+        })
+        .collect();
+    harness.indicators.show_ema = show_ema;
+    colour_candles(&mut harness, color);
+    harness.draw();
+    press(&mut harness);
+    wait(&mut harness, LONG);
+    let drawn = tooltip_texts(&mut harness);
+    (harness, drawn)
+}
+
 #[test]
-fn the_readout_and_the_tooltip_take_the_drawn_types_colours() {
+fn the_values_tooltip_names_bars_in_green_or_red_whatever_colour_the_candles_are() {
+    for (case, open, close, expected) in [
+        ("bullish", 100.0, 110.0, BULLISH),
+        ("bearish", 110.0, 100.0, BEARISH),
+        ("doji", 100.0, 100.0, BULLISH),
+    ] {
+        for color in [[0u8; 3], [0, 0, 255]] {
+            let (harness, drawn) = tooltip_for_bars(open, close, color, true);
+            let price = harness.card.price_format();
+            let high = open.max(close) + 5.0;
+            let low = open.min(close) - 5.0;
+            let values = [
+                price.format(open),
+                price.format(high),
+                price.format(low),
+                price.format(close),
+                crate::model::watchlist::quote::compact_number(50.0),
+                format!("+{} (+0.00%)", price.format(0.0)),
+            ];
+            let ink_of = |text: &str| {
+                drawn
+                    .iter()
+                    .find_map(|(drawn_text, ink)| (drawn_text == text).then_some(*ink))
+            };
+            for value in &values {
+                let ink = ink_of(value)
+                    .unwrap_or_else(|| panic!("{case} {color:?}: {value} not in {drawn:?}"));
+                assert_eq!(ink, expected, "{case} {color:?}: {value} is drawn {ink:?}");
+            }
+            assert!(
+                drawn
+                    .iter()
+                    .all(|(_, ink)| *ink != Color32::from_rgb(color[0], color[1], color[2])),
+                "{case} {color:?}: the candle colour leaks into the tooltip: {drawn:?}"
+            );
+            // Labels stay secondary and the indicator's row stays primary.
+            assert_eq!(ink_of("O"), Some(theme::text_secondary()));
+            let close_inks: Vec<Color32> = drawn
+                .iter()
+                .filter(|(text, _)| *text == price.format(close))
+                .map(|(_, ink)| *ink)
+                .collect();
+            assert!(
+                close_inks.contains(&expected) && close_inks.contains(&theme::text_primary()),
+                "{case} {color:?}: the EMA row keeps the primary ink: {close_inks:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_values_line_takes_the_drawn_types_colours_and_the_tooltip_green_or_red() {
     const UP: [u8; 4] = [10, 20, 30, 255];
     let up = Color32::from_rgb(10, 20, 30);
     for chart_type in [ChartType::Bars, ChartType::Kagi] {
@@ -452,18 +586,28 @@ fn the_readout_and_the_tooltip_take_the_drawn_types_colours() {
         (style.bars.up, style.kagi.up) = (Some(UP), Some(UP));
         (style.bars.down, style.kagi.down) = (Some(UP), Some(UP));
         harness.draw();
-        // A readout item is one text of a label and a value; a tooltip's value stands alone.
-        let inked = |harness: &mut Harness, sections: usize| {
+        // A values-line item is one text of a label and a value; a tooltip's value stands alone.
+        let inked = |harness: &mut Harness, sections: usize, color: Color32| {
             harness.frame().0.iter().any(|clipped| {
                 matches!(&clipped.shape, Shape::Text(text)
                     if text.galley.job.sections.len() == sections
-                        && text.galley.job.sections[sections - 1].format.color == up)
+                        && text.galley.job.sections[sections - 1].format.color == color)
             })
         };
-        assert!(inked(&mut harness, 2), "{chart_type:?}: the readout");
-        assert!(!inked(&mut harness, 1), "{chart_type:?}: no tooltip yet");
+        assert!(inked(&mut harness, 2, up), "{chart_type:?}: the readout");
+        assert!(
+            !inked(&mut harness, 1, up),
+            "{chart_type:?}: no tooltip yet"
+        );
         press(&mut harness);
         wait(&mut harness, LONG);
-        assert!(inked(&mut harness, 1), "{chart_type:?}: the tooltip");
+        assert!(
+            inked(&mut harness, 1, BULLISH) || inked(&mut harness, 1, BEARISH),
+            "{chart_type:?}: the tooltip takes the bar's direction colour"
+        );
+        assert!(
+            !inked(&mut harness, 1, up),
+            "{chart_type:?}: the tooltip ignores the style's bar colour"
+        );
     }
 }

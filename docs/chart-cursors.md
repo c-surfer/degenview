@@ -141,6 +141,11 @@ default). `ui/chart/card/values_tooltip.rs`.
   flip), and every script plot that asks for the data window (`display` has
   `DISPLAY_DATA_WINDOW`), on the chart and in its pane, read at the hovered bar through
   `series_index` (so replay-cut and constructed bars line up).
+- **Colour.** The bar's own values (open, high, low, close, volume, change, and script candle rows)
+  are written in TradingView's named `color.green` (`#4CAF50`) for a rising bar and `color.red`
+  (`#F23645`) for a falling one, whatever colours the candles are set to; rising follows the chart
+  type's rule (`colors_by_previous_close`, else close ≥ open). Names stay secondary and other rows
+  primary.
 - It sits right and below the pointer, on the other side where there is no room, and stays inside
   the plot under the header. It is never bigger than that room: as many rows are listed as fit
   above the next pane, the rest are counted in a last row (`+N more`), and a long name is cut with an

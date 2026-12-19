@@ -19,12 +19,10 @@ use std::sync::Arc;
 /// How much larger the axes' text is drawn in the Styled look.
 const TEXT_SCALE: f32 = 1.35;
 
-/// The Styled look's changes to the chart's canvas: no grid or watermark, no mark in the pane's
-/// corner (the title strip has the DegenView mark), larger axis text.
+/// The Styled look's changes to the chart's canvas: no grid or watermark, larger axis text.
 pub const RESTYLE: Restyle = Restyle {
     hide_grid: true,
     hide_watermark: true,
-    hide_brand_mark: true,
     text_scale: TEXT_SCALE,
 };
 

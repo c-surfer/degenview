@@ -41,9 +41,13 @@ its bars (volume bars, the last-price tag, trend-flip markers) follows the up/do
 type being painted (`ChartStyle::up_down`), falling back to the saved palette. That type is the
 frame's, passed to `ChartCard::bar_colors`, never one kept from a frame on screen: a snapshot may be
 of a chart that was never shown. The last-price tag and
-the crosshair readout pick the side the way the candle itself does (`BarColors::of`: the
-close against the previous close or the open, per `ChartStyle::colors_by_previous_close`); volume
-bars stay green when the close is at or above the open, TradingView's volume default. A market drawn as a line
+the values line pick the side the way the candle itself does (`BarColors::of`: the close against
+the previous close or the open, per `ChartStyle::colors_by_previous_close`). The floating values
+tooltip on long press picks the same side (`BarColors::rising`) but always writes the bar's own
+rows in TradingView's named `color.green` (`#4CAF50`) for a rising bar and `color.red` (`#F23645`)
+for a falling one, whatever colours the candles are set to, so a black candle cannot make it
+unreadable. Volume bars stay green when the close is at or above the open, TradingView's volume
+default. A market drawn as a line
 (prediction markets, CoinMarketCap) has no chart types and keeps its two "Line up / Line down" wells.
 The preview under the Style picker draws the selected type with the chart's own painter code over
 sample prices (a price-based type's box/reversal/range size is replaced by one that suits them).

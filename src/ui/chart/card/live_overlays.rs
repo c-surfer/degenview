@@ -223,17 +223,11 @@ impl Overlays for LiveOverlays<'_> {
             .card
             .live
             .show_markers(self.ui, self.card.below_header(plot), scale);
-        // The foot of the lowest pane, as the DegenView mark's: above the event markers when it
-        // is the price chart's.
+        // The foot of the lowest pane, above the event markers when it is the price chart's.
         let foot = layout.foot(events::strip_height(markers));
-        // What the frame wrote in the plot's corners: the scripts' tables and the DegenView mark,
-        // which the navigation group keeps clear of.
-        let taken: Vec<Rect> = written
-            .tables
-            .iter()
-            .copied()
-            .chain(written.brand_mark)
-            .collect();
+        // What the frame wrote in the plot's corners: the scripts' tables, which the navigation
+        // group keeps clear of.
+        let taken: Vec<Rect> = written.tables.to_vec();
         if !self.replay.selecting
             && let Some(action) = buttons::navigation(
                 self.ui,

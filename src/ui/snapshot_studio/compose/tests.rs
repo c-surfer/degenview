@@ -244,10 +244,10 @@ fn the_styled_look_names_the_market_and_the_chart_look_does_not() {
     assert!(styled_words.contains(&"BINANCE · 1h".to_owned()));
     let chart_words = texts(&painted(&capture, &cards, &plain(), 1.0));
     assert!(!chart_words.contains(&"BTC/USDT".to_owned()));
-    // The mark: the chart look has the one in the pane's corner, the Styled look the one in its
-    // title strip and not a second in the pane.
+    // The chart look is clean (the fork draws no mark on a chart); the Styled look has its own
+    // mark in the title strip.
     let marks = |words: &[String]| words.iter().filter(|word| *word == "DegenView").count();
-    assert_eq!(marks(&chart_words), 1, "{chart_words:?}");
+    assert_eq!(marks(&chart_words), 0, "{chart_words:?}");
     assert_eq!(marks(&styled_words), 1, "{styled_words:?}");
     // The header is inside the strip the layout gave it.
     let config = styled(AspectRatio::Original, Background::None);

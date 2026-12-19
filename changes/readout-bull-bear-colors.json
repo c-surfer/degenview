@@ -1,0 +1,16 @@
+[
+  {
+    "kind": "fixed",
+    "rank": 6,
+    "text": {
+      "en": "The chart's floating values tooltip now writes a bar's values in green for a bullish bar and red for a bearish bar, whatever candle colours are set, so black candles no longer make its text unreadable.",
+      "de": "Die schwebende Werte-Info des Charts schreibt die Werte eines Balkens jetzt unabhängig von den eingestellten Kerzenfarben grün für einen steigenden und rot für einen fallenden Balken – schwarze Kerzen machen den Text damit nicht mehr unlesbar.",
+      "es": "El cuadro flotante de valores del gráfico ahora escribe los valores de una barra en verde si es alcista y en rojo si es bajista, sea cual sea el color de las velas, de modo que unas velas negras ya no dejan el texto ilegible.",
+      "hi": "चार्ट का तैरता मान टूलटिप अब मोमबत्तियों के रंग से स्वतंत्र, तेज़ी वाले बार के मान हरे और मंदी वाले बार के मान लाल में लिखता है, इसलिए काली मोमबत्तियाँ टेक्स्ट को अपठनीय नहीं बनातीं।",
+      "pl": "Pływająca etykieta wartości na wykresie zapisuje teraz wartości słupka na zielono dla wzrostowego i na czerwono dla spadkowego, niezależnie od ustawionych kolorów świec, więc czarne świece nie czynią tekstu nieczytelnym.",
+      "ru": "Всплывающая плашка значений на графике теперь пишет значения бара зелёным для роста и красным для падения независимо от заданных цветов свечей, поэтому чёрные свечи больше не делают её текст нечитаемым.",
+      "zh": "图表的浮动数值提示现在无论蜡烛颜色如何设置，都会用绿色显示上涨柱的数值、红色显示下跌柱的数值，因此黑色蜡烛不会再让文字难以辨认。",
+      "zh-Hant": "圖表的浮動數值提示現在無論蠟燭顏色如何設定，都會用綠色顯示上漲柱的數值、紅色顯示下跌柱的數值，因此黑色蠟燭不會再讓文字難以辨認。"
+    }
+  }
+]

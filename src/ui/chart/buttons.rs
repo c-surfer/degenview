@@ -190,8 +190,8 @@ fn group_width(count: usize) -> f32 {
 }
 
 /// The group's pill and the rect of each button, in the middle of `plot`'s foot as TradingView
-/// has them, or at the nearest clear place along it where something (`taken`: a script table, the
-/// DegenView mark) stands there.
+/// has them, or at the nearest clear place along it where something (`taken`: a script table)
+/// stands there.
 pub fn navigation_rects(plot: Rect, tables: &[Rect]) -> (Rect, [Rect; 5]) {
     let size = vec2(group_width(NavAction::ALL.len()), BUTTON + 2.0 * PADDING);
     let lane = Rect::from_x_y_ranges(

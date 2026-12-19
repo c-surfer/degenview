@@ -16,7 +16,6 @@ use crate::i18n::tr;
 use crate::model::BuiltIn;
 use crate::model::chart::canvas::PaneHeights;
 use crate::model::labels;
-use crate::ui::chart::brand_mark;
 use crate::ui::chart::legend as legend_ui;
 use crate::ui::chart::time_tag;
 use crate::ui::pine::chart_render::{hover_targets_in_order, target_at};
@@ -105,10 +104,10 @@ pub(super) struct FrameLayout<'a> {
 }
 
 impl FrameLayout<'_> {
-    /// Where the chart's foot is: the lowest pane's plot, which the DegenView mark and the
-    /// navigation buttons stand in. `above` is what the price chart's foot gives to something else.
+    /// Where the chart's foot is: the lowest pane's plot, where the navigation buttons stand.
+    /// `above` is what the price chart's foot gives to something else.
     pub(super) fn foot(&self, above: f32) -> Rect {
-        match self.mark_pane() {
+        match self.lowest_values_pane() {
             Some(index) => {
                 Rect::from_x_y_ranges(self.plot.x_range(), self.pane_rects[index].y_range())
             }
@@ -116,9 +115,9 @@ impl FrameLayout<'_> {
         }
     }
 
-    /// The script pane that stands lowest and has room to show its values: the one that carries the
-    /// DegenView mark. `None` when the price chart is the lowest pane there is.
-    pub(super) fn mark_pane(&self) -> Option<usize> {
+    /// The script pane that stands lowest and has room to show its values; `None` when the price
+    /// chart is the lowest pane there is.
+    pub(super) fn lowest_values_pane(&self) -> Option<usize> {
         self.pane_rects.iter().rposition(|pane| shows_values(*pane))
     }
 }
@@ -150,8 +149,6 @@ pub(super) struct PaneSlot<'a> {
 pub(super) struct Written<'a> {
     /// Where the scripts' tables stand.
     pub tables: &'a [Rect],
-    /// Where the DegenView mark stands, in the lowest pane.
-    pub brand_mark: Option<Rect>,
     /// How far down the status line and the legend reach.
     pub readouts_bottom: f32,
 }
@@ -698,15 +695,6 @@ impl ChartCard {
         } else {
             Vec::new()
         };
-        // Over the bars and the scripts, under the drawings: TradingView's logo sits there too.
-        // Above the event markers on the plot's foot, as the navigation group is.
-        let mut mark = if layout.mark_pane().is_none() {
-            let strip = super::events::strip_height(&event_markers);
-            brand_mark::paint(&clipped, layout.foot(strip), style)
-        } else {
-            None
-        };
-
         let click = overlays.indicator_click();
         if let Some((at, click)) = click.filter(|(at, _)| main_visible && plot.contains(*at)) {
             let traded = pine_layers.iter().rev().find(|(pine_layer, _, _)| {
@@ -891,9 +879,6 @@ impl ChartCard {
                 }
                 tooltip = tooltip.or(drawn.tooltip);
                 pane_tables = drawn.tables;
-            }
-            if layout.mark_pane() == Some(index) {
-                mark = brand_mark::paint(painter, layout.foot(0.0), style);
             }
             // The price axis' edge runs on through the pane.
             canvas::vertical(
@@ -1096,7 +1081,6 @@ impl ChartCard {
                 &event_markers,
                 Written {
                     tables: &tables,
-                    brand_mark: mark,
                     readouts_bottom: status_bottom,
                 },
             );
