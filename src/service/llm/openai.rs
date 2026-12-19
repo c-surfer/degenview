@@ -29,7 +29,9 @@ pub(super) fn kept(
         ProviderKind::Gemini => &[TOOL_EXTRA],
         ProviderKind::Mistral => &[THINKING],
         ProviderKind::OpenRouter => &[REASONING_DETAILS],
-        ProviderKind::Compatible => &[REASONING_TEXT, REASONING_DETAILS, THINKING, TOOL_EXTRA],
+        ProviderKind::OpenCode | ProviderKind::Compatible => {
+            &[REASONING_TEXT, REASONING_DETAILS, THINKING, TOOL_EXTRA]
+        }
         ProviderKind::OpenAi | ProviderKind::Anthropic | ProviderKind::Groq | ProviderKind::Xai => {
             &[]
         }
