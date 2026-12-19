@@ -102,6 +102,15 @@ pub static RIYADH_ZONE: ZoneRules = ZoneRules {
     week_starts_sunday: true,
 };
 
+/// Bogotá: UTC-5 all year. Colombia has kept UTC-5 without summer time since 1993, and the Bolsa
+/// de Valores de Colombia trades shares on this clock. Its weeks open Monday.
+pub static BOGOTA_ZONE: ZoneRules = ZoneRules {
+    name: "America/Bogota",
+    first_offset_ms: -5 * 3_600_000,
+    changes: &[],
+    week_starts_sunday: false,
+};
+
 #[cfg(test)]
 mod tests {
     use super::super::Grid;

@@ -131,6 +131,14 @@ impl Directory {
             // MOEX's own catalog names its markets (`SHORTNAME`); a SECID is no coin's ticker.
             // BCS lists the same markets and names them itself.
             DataSource::Moex | DataSource::Bcs => own,
+            DataSource::Deriv => AssetNames {
+                base: result
+                    .source
+                    .synthetic(&result.full_symbol)
+                    .map(|index| index.name.to_owned())
+                    .or_else(|| result.company().and_then(sanitize)),
+                quote: None,
+            },
             // The list's own name describes the whole index: there is no pair to name.
             DataSource::CryptoCap => AssetNames {
                 base: result

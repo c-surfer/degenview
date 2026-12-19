@@ -324,10 +324,15 @@ fn a_moex_market_is_listed_and_sought_beside_the_stocks() {
         assert_eq!(Picker::asset_of(&market), asset, "{source:?}");
         assert_eq!(Picker::new(&market).asset, asset, "{source:?}");
     }
-    // The Stock tab's search asks MOEX, which needs no key, as well as the stock sources.
+    // The Stock tab's search asks the Russian feed in use, which needs no key, as well as the
+    // stock sources.
     let sources = market_picker::stock_sources();
     assert!(sources.contains(&DataSource::Yahoo), "{sources:?}");
-    assert_eq!(sources.last(), Some(&DataSource::Moex), "{sources:?}");
+    assert_eq!(
+        sources.last(),
+        Some(&crate::service::keychain::api_keys::ru_source_looked_up()),
+        "{sources:?}"
+    );
     assert!(
         !sources.contains(&DataSource::Binance),
         "a crypto source stays off the stock tab: {sources:?}"

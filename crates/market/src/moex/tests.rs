@@ -404,6 +404,7 @@ fn decode(text: &str) -> String {
 fn venue_with(rig: &Rig, iss: Arc<Iss>) -> Moex {
     let context = MarketContext {
         http: iss,
+        socket: rig.socket.clone(),
         clock: rig.clock.clone(),
         credentials: rig.credentials.clone(),
         cache: rig.cache.clone(),

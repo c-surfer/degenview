@@ -85,6 +85,7 @@ impl PreviewMarket {
                 | DataSource::Moex
                 | DataSource::Bcs
                 | DataSource::CryptoCap
+                | DataSource::Deriv
                 | DataSource::Custom
         )
     }

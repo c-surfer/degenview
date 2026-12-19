@@ -1545,6 +1545,7 @@ mod tests {
             Self {
                 rig: Rig {
                     http: Arc::clone(&rig.http),
+                    socket: Arc::clone(&rig.socket),
                     clock: Arc::clone(&rig.clock),
                     credentials: Arc::clone(&rig.credentials),
                     cache: Arc::clone(&rig.cache),

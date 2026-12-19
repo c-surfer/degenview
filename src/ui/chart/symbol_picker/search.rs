@@ -26,6 +26,7 @@ use degenview_market_core::exchange::Market;
 use degenview_market_core::market::contract::{self, ContractKind};
 use degenview_market_core::market::crypto_cap;
 use degenview_market_core::market::currency::is_dollar_quote;
+use degenview_market_core::market::deriv;
 use degenview_market_core::market::grammar;
 use degenview_market_core::market::grammar::biquote::Class;
 use degenview_market_core::market::index;
@@ -42,7 +43,7 @@ const RELATED_LIMIT: usize = 6;
 
 /// The markets the picker lists, in the order the providers are asked (and so the order exchanges
 /// that list the same market appear in).
-pub const PROVIDERS: [DataSource; 23] = [
+pub const PROVIDERS: [DataSource; 24] = [
     DataSource::Binance,
     DataSource::Coinbase,
     DataSource::Okx,
@@ -73,6 +74,8 @@ pub const PROVIDERS: [DataSource; 23] = [
     DataSource::Bcs,
     // Indicative prices from third parties: listed after the venues markets trade on.
     DataSource::Biquote,
+    // Indices Deriv generates itself, a market nowhere else.
+    DataSource::Deriv,
 ];
 
 /// The prediction markets the Predictions tab asks, in the order their answers are listed.
@@ -94,14 +97,15 @@ pub enum Scope {
     Stocks,
     /// The exchange-traded funds of Alpaca and Yahoo (`SearchResult::etf`).
     Etfs,
-    /// Stock market indices: Yahoo's, MOEX's, biquote's, and Oanda's and Tiingo's CFDs on them; and
-    /// the crypto market caps and dominances.
+    /// Stock market indices: Yahoo's, MOEX's, biquote's, and Oanda's and Tiingo's CFDs on them;
+    /// Deriv's synthetic indices; and the crypto market caps and dominances.
     Indices,
     Crypto,
     /// Oanda's and Tiingo's forex, metals and index CFDs, Yahoo's currency pairs, and biquote's
     /// currencies and metals.
     Forex,
-    /// Yahoo's own list of futures: gold, silver, oil, natural gas and more.
+    /// Yahoo's own list of futures (gold, silver, oil, natural gas and more) and the FORTS futures
+    /// listed through BCS Trade API.
     Futures,
     /// The options on a US stock or ETF: the stock is chosen first, then a contract of it.
     Options,
@@ -183,6 +187,7 @@ impl Scope {
                     || source == DataSource::Moex
                     || source.is_forex()
                     || source == DataSource::CryptoCap
+                    || source == DataSource::Deriv
             }
             Self::Forex => source.is_forex() || source == DataSource::Yahoo,
             // BCS lists the FORTS futures beside MOEX's shares; like Yahoo's futures, they are
@@ -200,6 +205,7 @@ impl Scope {
                     && !source.is_forex()
                     && source != DataSource::Moex
                     && source != DataSource::Bcs
+                    && source != DataSource::Deriv
             }
             Self::Predictions => PREDICTION_PROVIDERS.contains(&source),
             Self::Dashboards => source == DataSource::CoinMarketCap,
@@ -210,6 +216,11 @@ impl Scope {
     /// are listed under Indices, its futures under Futures and its currency pairs under Forex, none
     /// among its stocks, and a forex source's currency pairs are no index.
     pub fn shows(self, result: &SearchResult) -> bool {
+        self.shows_with(result, api_keys::ru_source_looked_up())
+    }
+
+    /// [`Self::shows`] for a caller that already knows which Russian feed is in use.
+    pub fn shows_with(self, result: &SearchResult, russian: DataSource) -> bool {
         if let Some(class) = result.source.biquote_class(&result.full_symbol) {
             return match self {
                 Self::All | Self::Watchlists => true,
@@ -224,7 +235,7 @@ impl Scope {
                 | Self::Dashboards => false,
             };
         }
-        self.includes(result.source) && self.classifies(result)
+        self.includes_with(result.source, russian) && self.classifies(result)
     }
 
     /// Whether `result` is of a kind this tab lists, whatever provider it is on: the half of
@@ -309,10 +320,15 @@ impl Scope {
 
     /// The venues the filter offers inside this scope.
     pub fn venues(self) -> Vec<DataSource> {
+        self.venues_with(api_keys::ru_source_looked_up())
+    }
+
+    /// [`Self::venues`] for a caller that already knows which Russian feed is in use.
+    pub fn venues_with(self, russian: DataSource) -> Vec<DataSource> {
         PROVIDERS
             .into_iter()
             .chain(PREDICTION_PROVIDERS)
-            .filter(|source| self.includes(*source))
+            .filter(|source| self.includes_with(*source, russian))
             .collect()
     }
 
@@ -381,6 +397,31 @@ pub fn vietnam_indices() -> Vec<SearchResult> {
                 *ticker,
             )
         })
+        .collect()
+}
+
+/// Every synthetic index Deriv generates: what the Indices tab lists last before anything is typed.
+pub fn synthetic_indices() -> Vec<SearchResult> {
+    deriv::SYNTHETIC_INDICES
+        .iter()
+        .map(|index| {
+            SearchResult::new(
+                DataSource::Deriv,
+                format!("{}{NAME_SEPARATOR}{}", index.code, index.name),
+                index.code,
+            )
+        })
+        .collect()
+}
+
+/// The indices known here that a script can run on, the crypto market caps and Deriv's synthetic
+/// indices: those `query` names by code or name, all of them for an empty one.
+pub fn script_indices(query: &str) -> Vec<SearchResult> {
+    let query = query.trim().to_lowercase();
+    crypto_caps()
+        .into_iter()
+        .chain(synthetic_indices())
+        .filter(|hit| hit.symbol.to_lowercase().contains(&query))
         .collect()
 }
 
@@ -523,6 +564,7 @@ pub fn venue_group(source: DataSource) -> &'static str {
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::Biquote => tr!("Stocks & forex"),
+        DataSource::Deriv => tr!("Synthetic indices"),
         DataSource::Polymarket | DataSource::Kalshi => tr!("Predictions"),
         DataSource::CoinMarketCap => tr!("Index"),
         DataSource::Formula => tr!("Formula"),
@@ -915,20 +957,20 @@ mod tests {
         assert!(!Scope::Crypto.includes(DataSource::Oanda));
         assert!(Scope::Stocks.includes(DataSource::Alpaca));
         // MOEX is a stock-like market: its shares and indices are under Stocks, never Crypto.
-        assert!(Scope::Stocks.includes(DataSource::Moex));
-        assert!(!Scope::Crypto.includes(DataSource::Moex));
-        assert!(Scope::All.includes(DataSource::Moex));
-        assert!(Scope::Indices.includes(DataSource::Moex));
-        assert!(!Scope::Forex.includes(DataSource::Moex));
-        // BCS is the same exchange, listed in MOEX's place while no token is saved (tests save
-        // none): no tab asks it, and it lists no index at all.
-        assert!(!Scope::Stocks.includes(DataSource::Bcs));
-        assert!(!Scope::All.includes(DataSource::Bcs));
-        assert!(!Scope::Crypto.includes(DataSource::Bcs));
-        assert!(!Scope::Indices.includes(DataSource::Bcs));
-        assert!(!Scope::Forex.includes(DataSource::Bcs));
+        assert!(Scope::Stocks.includes_with(DataSource::Moex, DataSource::Moex));
+        assert!(!Scope::Crypto.includes_with(DataSource::Moex, DataSource::Moex));
+        assert!(Scope::All.includes_with(DataSource::Moex, DataSource::Moex));
+        assert!(Scope::Indices.includes_with(DataSource::Moex, DataSource::Moex));
+        assert!(!Scope::Forex.includes_with(DataSource::Moex, DataSource::Moex));
+        // BCS is the same exchange, listed in MOEX's place while no token is saved: no tab asks
+        // it, and it lists no index at all.
+        assert!(!Scope::Stocks.includes_with(DataSource::Bcs, DataSource::Moex));
+        assert!(!Scope::All.includes_with(DataSource::Bcs, DataSource::Moex));
+        assert!(!Scope::Crypto.includes_with(DataSource::Bcs, DataSource::Moex));
+        assert!(!Scope::Indices.includes_with(DataSource::Bcs, DataSource::Moex));
+        assert!(!Scope::Forex.includes_with(DataSource::Bcs, DataSource::Moex));
         // A watchlist may hold either of the two, so its filter offers both.
-        assert!(Scope::Watchlists.includes(DataSource::Bcs));
+        assert!(Scope::Watchlists.includes_with(DataSource::Bcs, DataSource::Moex));
         assert!(Scope::Indices.includes(DataSource::Yahoo));
         assert!(Scope::Indices.includes(DataSource::Oanda));
         assert!(!Scope::Indices.includes(DataSource::Alpaca));
@@ -1002,24 +1044,31 @@ mod tests {
             (&moex_share, false, true),
         ] {
             assert_eq!(
-                Scope::Indices.shows(result),
+                Scope::Indices.shows_with(result, DataSource::Moex),
                 indices,
                 "{}",
                 result.full_symbol
             );
             assert_eq!(
-                Scope::Stocks.shows(result),
+                Scope::Stocks.shows_with(result, DataSource::Moex),
                 stocks,
                 "{}",
                 result.full_symbol
             );
-            assert!(Scope::All.shows(result), "{}", result.full_symbol);
+            assert!(
+                Scope::All.shows_with(result, DataSource::Moex),
+                "{}",
+                result.full_symbol
+            );
         }
         // The Forex tab keeps the CFDs it always listed.
         assert!(Scope::Forex.shows(&cfd) && Scope::Forex.shows(&pair));
         // A MOEX row is no fund: only the tab that classifies MOEX as stocks lists it.
-        assert!(Scope::Stocks.shows(&moex_share) && !Scope::Etfs.shows(&moex_share));
-        assert!(!Scope::Etfs.includes(DataSource::Moex));
+        assert!(
+            Scope::Stocks.shows_with(&moex_share, DataSource::Moex)
+                && !Scope::Etfs.shows_with(&moex_share, DataSource::Moex)
+        );
+        assert!(!Scope::Etfs.includes_with(DataSource::Moex, DataSource::Moex));
         let all = indices();
         assert_eq!(all.len(), 22);
         assert!(all.iter().all(|hit| Scope::Indices.shows(hit)));
@@ -1040,6 +1089,10 @@ mod tests {
             .find(|hit| hit.full_symbol == "IMOEX")
             .expect("the broad market index");
         assert_eq!(imoex.names.base.as_deref(), Some("Индекс МосБиржи"));
+        let synthetic = synthetic_indices();
+        assert_eq!(synthetic.len(), 52);
+        assert!(synthetic.iter().all(|hit| Scope::Indices.shows(hit)));
+        assert!(synthetic.iter().all(|hit| !Scope::Crypto.shows(hit)));
     }
 
     #[test]
@@ -1064,13 +1117,11 @@ mod tests {
         assert!(Scope::Futures.classifies(&gold) && !Scope::Stocks.classifies(&gold));
         assert!(Scope::Stocks.classifies(&apple) && !Scope::Futures.classifies(&apple));
         // Without a token no tab asks BCS at all: neither its shares nor its futures are listed.
-        assert!(!Scope::Stocks.includes(DataSource::Bcs));
-        assert!(!Scope::Futures.includes(DataSource::Bcs));
-        assert!(!Scope::All.includes(DataSource::Bcs));
-        for result in [&sber, &hit("SRZ6")] {
-            for scope in [Scope::All, Scope::Stocks, Scope::Futures] {
+        for scope in [Scope::All, Scope::Stocks, Scope::Futures] {
+            assert!(!scope.includes_with(DataSource::Bcs, DataSource::Moex));
+            for result in [&sber, &hit("SRZ6")] {
                 assert!(
-                    !scope.shows(result),
+                    !scope.shows_with(result, DataSource::Moex),
                     "{scope:?} listed {} with no token",
                     result.full_symbol
                 );
@@ -1128,8 +1179,9 @@ mod tests {
 
     #[test]
     fn a_scope_offers_only_its_own_venues() {
+        let venues = |scope: Scope| scope.venues_with(DataSource::Moex);
         assert_eq!(
-            Scope::Stocks.venues(),
+            venues(Scope::Stocks),
             [
                 DataSource::Alpaca,
                 DataSource::Yahoo,
@@ -1139,12 +1191,9 @@ mod tests {
             ]
         );
         // Only the US funds' venues: MOEX's rows carry no `etf` flag.
+        assert_eq!(venues(Scope::Etfs), [DataSource::Alpaca, DataSource::Yahoo]);
         assert_eq!(
-            Scope::Etfs.venues(),
-            [DataSource::Alpaca, DataSource::Yahoo]
-        );
-        assert_eq!(
-            Scope::Forex.venues(),
+            venues(Scope::Forex),
             [
                 DataSource::Yahoo,
                 DataSource::Tiingo,
@@ -1152,10 +1201,11 @@ mod tests {
                 DataSource::Biquote,
             ]
         );
-        assert!(!Scope::Crypto.venues().contains(&DataSource::Vci));
-        assert!(!Scope::Crypto.venues().contains(&DataSource::Moex));
+        assert!(!venues(Scope::Crypto).contains(&DataSource::Vci));
+        assert!(!venues(Scope::Crypto).contains(&DataSource::Moex));
+        assert!(!venues(Scope::Crypto).contains(&DataSource::Deriv));
         assert_eq!(
-            Scope::Indices.venues(),
+            venues(Scope::Indices),
             [
                 DataSource::CryptoCap,
                 DataSource::Yahoo,
@@ -1163,20 +1213,21 @@ mod tests {
                 DataSource::Tiingo,
                 DataSource::Oanda,
                 DataSource::Moex,
-                DataSource::Biquote
+                DataSource::Biquote,
+                DataSource::Deriv,
             ]
         );
-        assert!(!Scope::Crypto.venues().contains(&DataSource::Alpaca));
-        assert!(!Scope::Crypto.venues().contains(&DataSource::Oanda));
+        assert!(!venues(Scope::Crypto).contains(&DataSource::Alpaca));
+        assert!(!venues(Scope::Crypto).contains(&DataSource::Oanda));
         // The market caps are listed with the crypto market, in All and in Indices.
-        assert!(Scope::Crypto.venues().contains(&DataSource::CryptoCap));
-        assert!(Scope::All.venues().contains(&DataSource::CryptoCap));
+        assert!(venues(Scope::Crypto).contains(&DataSource::CryptoCap));
+        assert!(venues(Scope::All).contains(&DataSource::CryptoCap));
         // All offers every provider but BCS, whose token would list it in MOEX's place.
-        assert_eq!(Scope::All.venues().len(), PROVIDERS.len() - 1);
-        assert!(!Scope::All.venues().contains(&DataSource::Bcs));
+        assert_eq!(venues(Scope::All).len(), PROVIDERS.len() - 1);
+        assert!(!venues(Scope::All).contains(&DataSource::Bcs));
         // A watchlist's filter offers both Russian feeds, since a row may hold either.
-        assert_eq!(Scope::Watchlists.venues().len(), PROVIDERS.len());
-        assert_eq!(Scope::Predictions.venues(), PREDICTION_PROVIDERS);
+        assert_eq!(venues(Scope::Watchlists).len(), PROVIDERS.len());
+        assert_eq!(venues(Scope::Predictions), PREDICTION_PROVIDERS);
     }
 
     #[test]
@@ -1239,12 +1290,12 @@ mod tests {
             DataSource::CoinGecko,
             DataSource::Yahoo,
             DataSource::Vci,
-            DataSource::Moex,
-            DataSource::Oanda,
             DataSource::Tiingo,
+            DataSource::Oanda,
             DataSource::Moex,
             DataSource::Bcs,
             DataSource::Biquote,
+            DataSource::Deriv,
             DataSource::CryptoCap,
         ] {
             search

@@ -619,6 +619,7 @@ mod tests {
             (DataSource::Oanda, None),
             (DataSource::Tiingo, Some(1)),
             (DataSource::Biquote, None),
+            (DataSource::Deriv, Some(0)),
             (DataSource::Vci, Some(0)),
             (DataSource::CryptoCap, None),
             (DataSource::Polymarket, None),

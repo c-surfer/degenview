@@ -196,9 +196,10 @@ impl Clicker {
         output
     }
 
-    /// Writes `output` (a frame this clicker ran) as `name`.png, like [`Screen::save`].
-    pub(crate) fn save(&mut self, name: &str, output: egui::FullOutput) {
-        self.screen.save(name, output);
+    /// Writes a picture as `name`.png with a gallery folder set: either a frame the clicker
+    /// already ran (`egui::FullOutput`), or a body drawn once for the picture.
+    pub(crate) fn save<P: ClickerSave>(&mut self, name: &str, picture: P) {
+        picture.save_through(self, name);
     }
 
     /// Clicks `at` and lets the screen settle.
@@ -245,6 +246,24 @@ impl Clicker {
             ((bounds.x0 + bounds.x1) / 2.0) as f32,
             ((bounds.y0 + bounds.y1) / 2.0) as f32,
         )
+    }
+}
+
+/// What [`Clicker::save`] writes: a frame already run, or a body to draw for the picture.
+pub(crate) trait ClickerSave {
+    fn save_through(self, clicker: &mut Clicker, name: &str);
+}
+
+impl ClickerSave for egui::FullOutput {
+    fn save_through(self, clicker: &mut Clicker, name: &str) {
+        clicker.screen.save(name, self);
+    }
+}
+
+impl<F: FnMut(&mut egui::Ui)> ClickerSave for &mut F {
+    fn save_through(self, clicker: &mut Clicker, name: &str) {
+        let output = clicker.screen.run(Vec::new(), self);
+        clicker.screen.save(name, output);
     }
 }
 

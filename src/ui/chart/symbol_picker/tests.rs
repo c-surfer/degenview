@@ -885,17 +885,22 @@ fn the_source_chosen_for_a_stock_lists_its_chain() {
 }
 
 #[test]
-fn the_empty_indices_tab_lists_the_stock_indices_then_the_crypto_market_caps() {
+fn the_empty_indices_tab_lists_every_index_that_is_known_under_its_own_caption() {
     let mut rig = Rig::new(1100.0, "");
     rig.picker.set_scope(Scope::Indices);
     rig.settle();
     assert_eq!(
         rig.heads(),
-        ["Indices", "Crypto market cap", "Vietnam indices"]
+        [
+            "Indices",
+            "Crypto market cap",
+            "Vietnam indices",
+            "Synthetic indices"
+        ]
     );
     let names = rig.names();
-    // Every index of the sources that list them: Yahoo's, MOEX's and Vietcap's.
-    assert_eq!(names.len(), 22 + 6 + 6, "{names:?}");
+    // Every index of the sources that list them: Yahoo's, MOEX's, Vietcap's and Deriv's.
+    assert_eq!(names.len(), 22 + 6 + 6 + 52, "{names:?}");
     assert!(
         names.iter().any(|name| name == "IMOEX — Индекс МосБиржи"),
         "{names:?}"
@@ -915,6 +920,10 @@ fn the_empty_indices_tab_lists_the_stock_indices_then_the_crypto_market_caps() {
     rig.picker.set_venue(Some(DataSource::Vci));
     assert_eq!(rig.heads(), ["Vietnam indices"]);
     assert_eq!(rig.names().len(), 6);
+    // And Deriv's.
+    rig.picker.set_venue(Some(DataSource::Deriv));
+    assert_eq!(rig.heads(), ["Synthetic indices"]);
+    assert_eq!(rig.names().len(), 52);
     // The stock tab does not list them. The crypto tab lists what is typed, below.
     rig.picker.set_venue(None);
     rig.picker.set_scope(Scope::Stocks);
@@ -1006,7 +1015,7 @@ fn a_missing_oanda_login_prompts_only_where_oanda_is_the_venue() {
     let shown = texts(&mut rig);
     assert!(
         shown.iter().any(|text| text
-            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Vietcap, Tiingo, Oanda, MOEX, and biquote."),
+            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Vietcap, Tiingo, Oanda, MOEX, biquote, and Deriv."),
         "{shown:?}"
     );
     assert!(
@@ -1905,7 +1914,7 @@ fn a_venue_nothing_serves_is_named_and_the_symbol_searched_everywhere() {
     let shown = texts(&mut rig);
     assert!(
         shown.iter().any(|text| text
-            == "POLONIEX isn't supported. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Vietcap, Tiingo, Oanda, MOEX, and biquote."),
+            == "POLONIEX isn't supported. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Vietcap, Tiingo, Oanda, MOEX, biquote, and Deriv."),
         "{shown:?}"
     );
     assert!(
@@ -1922,7 +1931,7 @@ fn a_plain_miss_lists_the_venues_that_were_searched() {
     let shown = texts(&mut rig);
     assert!(
         shown.iter().any(|text| text
-            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Vietcap, Tiingo, Oanda, MOEX, and biquote."),
+            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Vietcap, Tiingo, Oanda, MOEX, biquote, and Deriv."),
         "{shown:?}"
     );
     rig.picker.set_venue(Some(DataSource::Coinbase));
@@ -2396,7 +2405,12 @@ fn the_venue_menu_names_its_categories_only_when_there_are_several() {
     };
     assert_eq!(
         headings(&rig.picker),
-        ["Crypto exchanges", "DEX & aggregators", "Stocks & forex"]
+        [
+            "Crypto exchanges",
+            "DEX & aggregators",
+            "Stocks & forex",
+            "Synthetic indices"
+        ]
     );
     rig.picker.set_scope(Scope::Predictions);
     assert!(headings(&rig.picker).is_empty());

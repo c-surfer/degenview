@@ -394,7 +394,8 @@ mod tests {
                 "Tiingo",
                 "Oanda",
                 "MOEX",
-                "biquote"
+                "biquote",
+                "Deriv"
             ]
         );
         assert_eq!(

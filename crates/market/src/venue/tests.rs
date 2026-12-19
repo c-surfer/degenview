@@ -12,8 +12,8 @@ use crate::ports::http::Pace;
 use crate::venues::Venues;
 use DataSource::{
     Alpaca, Bcs, Binance, Biquote, Bitget, Bitstamp, Bitvavo, Bybit, CoinGecko, CoinMarketCap,
-    Coinbase, CryptoCap, Custom, DexScreener, Formula, Gate, Hyperliquid, Kalshi, Kraken, KuCoin,
-    Mexc, Moex, Oanda, Okx, Polymarket, Tiingo, Vci, Yahoo,
+    Coinbase, CryptoCap, Custom, Deriv, DexScreener, Formula, Gate, Hyperliquid, Kalshi, Kraken,
+    KuCoin, Mexc, Moex, Oanda, Okx, Polymarket, Tiingo, Vci, Yahoo,
 };
 use degenview_market_core::exchange::{Exchange, ExchangeMarket, Market};
 use degenview_market_core::{DataSource, Listing, Timeframe};
@@ -47,7 +47,7 @@ fn every_source_has_the_venue_that_names_it() {
 }
 
 #[test]
-fn a_time_range_of_candles_is_asked_of_twenty_three_venues() {
+fn a_time_range_of_candles_is_asked_of_twenty_four_venues() {
     assert_eq!(
         having(|venue| venue.candles().serves_ranges()),
         [
@@ -71,6 +71,7 @@ fn a_time_range_of_candles_is_asked_of_twenty_three_venues() {
             Oanda,
             Tiingo,
             Biquote,
+            Deriv,
             Vci,
             Formula,
             Custom
@@ -99,7 +100,7 @@ fn a_venue_without_a_time_range_refuses_one_asked_of_it_directly_and_makes_no_re
 }
 
 #[test]
-fn a_chart_takes_its_forming_candle_from_a_socket_on_fourteen_venues_and_eighteen_listings() {
+fn a_chart_takes_its_forming_candle_from_a_socket_on_fifteen_venues_and_nineteen_listings() {
     assert_eq!(
         having(|venue| venue.candle_stream().is_some()),
         [
@@ -116,7 +117,8 @@ fn a_chart_takes_its_forming_candle_from_a_socket_on_fourteen_venues_and_eightee
             Hyperliquid,
             Bcs,
             Tiingo,
-            Biquote
+            Biquote,
+            Deriv
         ]
     );
     let listings: Vec<Listing> = venues()
@@ -145,12 +147,13 @@ fn a_chart_takes_its_forming_candle_from_a_socket_on_fourteen_venues_and_eightee
             Listing::spot(Bcs),
             Listing::spot(Tiingo),
             Listing::spot(Biquote),
+            Listing::spot(Deriv),
         ]
     );
 }
 
 #[test]
-fn watchlist_prices_come_from_a_ticker_socket_on_fifteen_venues() {
+fn watchlist_prices_come_from_a_ticker_socket_on_sixteen_venues() {
     assert_eq!(
         having(|venue| venue.quote_stream().is_some()),
         [
@@ -168,7 +171,8 @@ fn watchlist_prices_come_from_a_ticker_socket_on_fifteen_venues() {
             Alpaca,
             Bcs,
             Tiingo,
-            Biquote
+            Biquote,
+            Deriv
         ]
     );
 }
@@ -214,6 +218,7 @@ fn each_venue_carries_as_many_markets_a_request_as_its_api_takes() {
         (Oanda, Some(100)),
         (Tiingo, Some(100)),
         (Biquote, Some(50)),
+        (Deriv, Some(50)),
         (Vci, Some(500)),
         (CryptoCap, Some(usize::MAX)),
         (Polymarket, Some(100)),
@@ -273,6 +278,7 @@ fn a_request_to_a_host_with_a_schedule_waits_in_a_lane_of_its_own() {
             (Alpaca, Pace::Alpaca { waits: true }),
             (Bcs, Pace::Bcs),
             (Tiingo, Pace::Tiingo),
+            (Deriv, Pace::Deriv),
             (CryptoCap, Pace::CryptoCap),
         ]
     );
@@ -286,7 +292,7 @@ fn the_sources_whose_candles_are_held_are_the_ones_that_were_hand_listed() {
     assert_eq!(held(DexScreener), always(30));
     // ISS publishes its quotes late and answers slowly: a series is held for five minutes.
     assert_eq!(held(Moex), always(300));
-    for source in [Coinbase, Okx, Hyperliquid, Alpaca, Yahoo] {
+    for source in [Coinbase, Okx, Hyperliquid, Alpaca, Yahoo, Deriv] {
         assert_eq!(held(source), always(0), "{source:?}");
     }
     assert_eq!(held(Tiingo), always(1), "drawn from the archive");

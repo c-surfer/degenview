@@ -3,6 +3,7 @@
 pub(in crate::ui) mod axis_tags;
 #[cfg(test)]
 mod axis_tags_tests;
+pub(in crate::ui) mod brand_mark;
 pub(in crate::ui) mod buttons;
 pub mod canvas;
 pub(in crate::ui) mod card;
