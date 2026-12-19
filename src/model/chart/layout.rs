@@ -19,8 +19,8 @@ pub struct ChartConfig {
     /// Whether the price scale grows downward: a change is a change to the layout.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scale_inverted: bool,
-    /// Whether autoscale counts the price alone ("Scale price chart only"): a change is a
-    /// change to the layout.
+    /// Whether autoscale counts the price alone (the fork's "Ignore indicator scale"): a change
+    /// is a change to the layout.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ignore_indicator_scale: bool,
     /// The hours the chart shows: a change is a change to the layout.

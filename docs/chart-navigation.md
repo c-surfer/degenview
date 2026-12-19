@@ -241,30 +241,38 @@ previous range stays. A manual range does not follow the data.
 Percentage and indexed scales exist as [price scale modes](price-scale.md). They are linear in the
 price, so they change nothing here (the range, pan and zoom are the same), and a mode switch keeps a
 manual range that is valid for the new map. `logarithmic` in these calls is the frame's effective flag:
-false while the view holds a price a logarithm cannot take. What the automatic range fits ("Auto (fits data to screen)" and "Scale price chart only") is in
+false while the view holds a price a logarithm cannot take. What the automatic range fits ("Auto (fits data to screen)") is in
 [what the automatic range fits](price-scale.md#what-the-automatic-range-fits).
 
-The fork also keeps its per-chart **Ignore indicator scale** row, beside the canvas-wide Scale price
-chart only: it only changes the automatic range, fitting the scale to the chart's own price (its bars,
-its prediction-market lines and an extended-hours price), leaving out the values of Pine overlay
-scripts (`Framing::extent.values`) and of the compared markets rebased to the main scale
-(`overlay_frame().extent()`). Indicators in their own panes have a scale of their own and are
-untouched, and so is a script with `scale = scale.none`. Their markers and labels still ask for the
-room they need, and that room is reserved, so the bars give up a little height by design; what falls
-outside the range is the scripts' values and lines, which are clipped, not the marks themselves.
+The fork's per-chart **Ignore indicator scale** row only changes the automatic range, fitting the scale
+to the chart's own price (its bars, its prediction-market lines and an extended-hours price), leaving
+out the values of Pine overlay scripts (`Framing::extent.values`) and of the compared markets rebased
+to the main scale (`overlay_frame().extent()`). Indicators in their own panes have a scale of their
+own and are untouched, and so is a script with `scale = scale.none`. Their markers and labels still
+ask for the room they need, and that room is reserved, so the bars give up a little height by design;
+what falls outside the range is the scripts' values and lines, which are clipped, not the marks
+themselves.
 
 The scale can also be **inverted** (prices grow downward, `Alt+I`): a flag beside the mode, see
 [price scale](price-scale.md#inverted-scale). It changes nothing about the range or about Auto.
 
 ## Persistence
 
-`PersistedChart::viewport` (`SavedViewport`, `#[serde(default)]`) keeps `right_offset` and the
-manual range next to the existing `candle_count` and `y_zoom`. It is chart/layout state, not
-appearance: templates (`ChartAppearance`) neither carry nor reset it, and `LayoutSnapshot` still
-ignores it, so panning does not mark a layout dirty. Tab switches and window resizes keep it (it is
-in bars, not pixels); a symbol or timeframe change resets the scroll position and the price scale
-(`reset_view`) but keeps the bars across (`visible_candles`, saved as `candle_count`), so another
-market or timeframe is another view rather than a new bar width.
+`PersistedChart::viewport` (`SavedViewport`, `#[serde(default)]`) keeps `right_offset`, the
+manual range and a pending market pin (`pin_prices_on_draw`, written only when set) next to the
+existing `candle_count` and `y_zoom`. It is chart/layout state, not appearance: templates
+(`ChartAppearance`) neither carry nor reset it, and `LayoutSnapshot` still ignores it, so panning
+does not mark a layout dirty. Tab switches and window resizes keep it (it is in bars, not pixels).
+A timeframe change is another view of the same market: it sends the time axis back to the newest
+bars (`reset_view_for_timeframe`) while the price axis keeps the user's choice (a manual range and
+its stretch), and the bar count stays (`visible_candles`, saved as `candle_count`), so another
+timeframe is not a new bar width. A market change (`reset_view_for_market`) also resets the
+horizontal scroll and drops the old market's absolute price range, but keeps Auto's mode: Auto on
+stays on and fits the new market; a stretch keeps fitting it; a manual range (Auto off) is held
+unpinned (`pin_prices_on_draw`) and the new market's first drawn frame becomes the manual range.
+The pending pin survives saving and restoring the chart, so a market change on a chart that has not
+drawn yet still opens with Auto off. `reset_view` is the explicit Reset chart view (the menu row,
+shortcut and chart's reset button), which turns Auto back on and clears a pending pin.
 
 ## Older history
 

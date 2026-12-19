@@ -24469,15 +24469,6 @@ msgid "Auto (fits data to screen)"
 msgstr "ऑटो (डेटा को स्क्रीन में "
 "फ़िट करें)"
 
-msgid "Scale price chart only"
-msgstr "केवल कीमत चार्ट को स्केल करें"
-
-msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
-msgstr "कीमत की रेंज कैंडल और तुलना किए गए बाज़ारों के हिसाब से बैठती है; कीमत से दूर के इंडिकेटर स्केल से बाहर बनाए जाते हैं।"
-
-msgid "The price range fits the candles, compared markets and every indicator on the price scale."
-msgstr "कीमत की रेंज कैंडल, तुलना किए गए बाज़ारों और कीमत स्केल के सभी इंडिकेटरों के हिसाब से बैठती है।"
-
 msgid "Prices grow downward instead of upward."
 msgstr "कीमतें ऊपर की बजाय नीचे की ओर बढ़ती हैं।"
 
@@ -26226,3 +26217,16 @@ msgstr "सभी चार्ट में जोड़ें"
 #~ #: src/ui/window/tab_bar/mod.rs
 #~ msgid "View project on GitHub"
 #~ msgstr "GitHub पर प्रोजेक्ट देखें"
+
+#~ #: src/model/chart/context/mod.rs
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "Scale price chart only"
+#~ msgstr "केवल कीमत चार्ट को स्केल करें"
+
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
+#~ msgstr "कीमत की रेंज कैंडल और तुलना किए गए बाज़ारों के हिसाब से बैठती है; कीमत से दूर के इंडिकेटर स्केल से बाहर बनाए जाते हैं।"
+
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "The price range fits the candles, compared markets and every indicator on the price scale."
+#~ msgstr "कीमत की रेंज कैंडल, तुलना किए गए बाज़ारों और कीमत स्केल के सभी इंडिकेटरों के हिसाब से बैठती है।"

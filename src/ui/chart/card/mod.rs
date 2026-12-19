@@ -367,6 +367,10 @@ pub struct ChartCard {
     /// What part of the chart is on screen: the one place every pan, zoom and scale gesture
     /// writes and every painter reads.
     viewport: ChartViewport,
+    /// Pin the price range of the next valid drawn frame as the manual one: a market change drops
+    /// the old market's absolute range while Auto stays off, so the new market's first frame
+    /// becomes what Auto-off holds. Cleared by any reset of the price axis.
+    pin_prices_on_draw: bool,
     /// The drag in progress, if one began on this chart.
     gesture: Option<navigation::ActiveGesture>,
     /// Whether the view reached the oldest bar the chart holds, so older ones are wanted.
@@ -426,7 +430,7 @@ pub struct ChartCard {
     /// ([`Self::set_scale_inverted`]); a chart's own state, never a template's.
     scale_inverted: bool,
     /// Whether autoscale counts the price alone, leaving out the overlays on the same scale
-    /// (TradingView's "Scale price chart only"). Pushed each frame like the inversion.
+    /// (the fork's "Ignore indicator scale"). Pushed each frame like the inversion.
     ignore_indicator_scale: bool,
     /// The extended-hours price of a stock, which the workspace reads from the quote book.
     /// Drawn as a second price tag; not part of a replayed chart.
@@ -572,6 +576,7 @@ impl Default for ChartCard {
             financials_requested: None,
             overlay: overlays::OverlayState::default(),
             viewport: ChartViewport::default(),
+            pin_prices_on_draw: false,
             gesture: None,
             newest_bar: None,
             near_oldest: false,
@@ -758,12 +763,12 @@ impl ChartCard {
     }
 
     /// Whether autoscale counts the price alone, leaving out the overlays on the same scale
-    /// (TradingView's "Scale price chart only").
+    /// (the fork's "Ignore indicator scale").
     pub fn set_ignore_indicator_scale(&mut self, ignore: bool) {
         self.ignore_indicator_scale = ignore;
     }
 
-    /// Whether the card was last told to scale the price alone.
+    /// Whether the card was last told to ignore the indicator scale.
     #[cfg(test)]
     pub fn ignores_indicator_scale(&self) -> bool {
         self.ignore_indicator_scale
@@ -1101,14 +1106,18 @@ impl ChartCard {
         self.near_oldest
     }
 
-    /// The scroll position and hand-placed price range a layout keeps.
+    /// The scroll position, hand-placed price range and pending market pin a layout keeps.
     pub fn saved_viewport(&self) -> SavedViewport {
-        self.viewport.saved()
+        SavedViewport {
+            pin_prices_on_draw: self.pin_prices_on_draw,
+            ..self.viewport.saved()
+        }
     }
 
     /// Restores what [`Self::saved_viewport`] kept.
     pub fn restore_viewport(&mut self, saved: SavedViewport) {
         self.viewport.restore(saved);
+        self.pin_prices_on_draw = saved.pin_prices_on_draw;
     }
 }
 

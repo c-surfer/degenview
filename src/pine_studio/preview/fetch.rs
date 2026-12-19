@@ -108,6 +108,7 @@ impl PreviewState {
         if market != self.market {
             self.forget_candles();
             self.market = market.clone();
+            self.reset_for_market_change();
         }
         self.recents.retain(|m| m != &market);
         self.recents.insert(0, market);
@@ -121,6 +122,7 @@ impl PreviewState {
             self.forget_candles();
             self.timeframe = timeframe;
             self.save(TIMEFRAME_KEY, &timeframe);
+            self.reset_for_timeframe_change();
         }
     }
 
@@ -129,20 +131,28 @@ impl PreviewState {
     fn forget_candles(&mut self) {
         self.set_candles(Vec::new());
         self.forget_older();
-        self.show_newest_bars();
         self.inbox = None;
         self.loading = false;
         self.fetched_for = None;
         self.error = None;
     }
 
-    /// Back to the newest bars with the price axis on autoscale, as the workspace does when a
-    /// chart's market or timeframe changes. A price range placed by dragging is in the old
-    /// market's prices and would leave the new one off screen. The candle count and price zoom
-    /// are the person's saved choices, so they stay.
-    fn show_newest_bars(&mut self) {
+    /// A market change as the workspace handles it: back to the newest bars, keeping the price
+    /// axis' mode (Auto on or off, its stretch). A manual range belongs to the old market's
+    /// prices, so it is dropped and the new market's first drawn frame becomes the manual range.
+    fn reset_for_market_change(&mut self) {
         let (candles, zoom) = (self.card.visible_candles(), self.card.y_zoom());
-        self.card.reset_view();
+        self.card.reset_view_for_market();
+        self.card.set_visible_candles(candles);
+        self.card.set_y_zoom(zoom);
+    }
+
+    /// A timeframe change as the workspace handles it: back to the newest bars, keeping the
+    /// chosen price axis (manual range and stretch). The candle count and price zoom are the
+    /// person's saved choices, so they stay.
+    fn reset_for_timeframe_change(&mut self) {
+        let (candles, zoom) = (self.card.visible_candles(), self.card.y_zoom());
+        self.card.reset_view_for_timeframe();
         self.card.set_visible_candles(candles);
         self.card.set_y_zoom(zoom);
     }

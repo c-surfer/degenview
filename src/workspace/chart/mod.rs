@@ -104,7 +104,7 @@ pub(super) struct Chart {
     /// two combine.
     pub(super) scale_inverted: bool,
     /// Whether autoscale counts the price alone, leaving the overlays on the same scale out
-    /// (TradingView's "Scale price chart only"). A view, pushed to the card each frame.
+    /// (the fork's "Ignore indicator scale"). A view, pushed to the card each frame.
     pub(super) ignore_indicator_scale: bool,
     /// The hours chosen for this chart, kept through markets and timeframes that have none.
     pub(super) session: SessionMode,
@@ -1638,6 +1638,49 @@ mod tests {
         assert_eq!(decoded.title, None);
         assert!(decoded.pm_series.is_empty());
         assert_eq!(decoded.image_url, None);
+    }
+
+    #[test]
+    fn a_pending_market_pin_survives_the_saved_chart_and_an_old_row_restores_auto_on() {
+        let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+        chart.chart.place_prices_for_test(90_000.0, 100_000.0);
+        chart.chart.reset_view_for_market();
+        assert!(
+            !chart.chart.prices_fit_screen(),
+            "Auto is off pending the pin"
+        );
+        let saved = chart.persisted();
+        assert!(saved.viewport.pin_prices_on_draw);
+        assert_eq!(saved.viewport.price_range, None);
+
+        // Hidden so restoring does not start a fetch.
+        let restored = Chart::restored(
+            PersistedChart {
+                hidden: true,
+                ..saved.clone()
+            },
+            Timeframe::HOUR_1,
+            &egui::Context::default(),
+        );
+        assert!(
+            !restored.chart.prices_fit_screen(),
+            "Auto stays off across saved chart persistence"
+        );
+        assert_eq!(restored.chart.saved_viewport().price_range, None);
+        assert!(restored.persisted().viewport.pin_prices_on_draw);
+
+        // A saved row from before the pending pin has nothing to wait for: Auto is on.
+        let mut old = saved;
+        old.viewport.pin_prices_on_draw = false;
+        let old_restored = Chart::restored(
+            PersistedChart {
+                hidden: true,
+                ..old
+            },
+            Timeframe::HOUR_1,
+            &egui::Context::default(),
+        );
+        assert!(old_restored.chart.prices_fit_screen());
     }
 
     #[test]

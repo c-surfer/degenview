@@ -421,6 +421,7 @@ impl ChartViewport {
         SavedViewport {
             right_offset: self.horizontal.right_offset,
             price_range: self.vertical.manual,
+            pin_prices_on_draw: false,
         }
     }
 
@@ -444,6 +445,11 @@ pub struct SavedViewport {
     /// A price range the user placed, when autoscale was off.
     #[serde(default)]
     pub price_range: Option<PriceRange>,
+    /// Auto was turned off by a market change and the new market's range has not been pinned yet:
+    /// the first drawn frame of the new market becomes the manual range. Written only when set,
+    /// so a saved layout with nothing pending is the row older builds wrote.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pin_prices_on_draw: bool,
 }
 
 pub mod zoom;

@@ -612,10 +612,6 @@ impl ChartWorkspace {
                 self.settings_chart = Some(chart_id);
             }
             Command::ToggleAutoScale => self.charts[index].chart.toggle_price_autoscale(),
-            Command::ToggleScaleChartOnly => {
-                let canvas = &mut self.charts[index].chart.appearance_mut().canvas;
-                canvas.scale_chart_only = !canvas.scale_chart_only;
-            }
             Command::SetScaleMode(mode) => self.set_scale_mode(chart_id, mode),
             Command::ToggleInvertedScale => {
                 let inverted = self.charts[index].scale_inverted;

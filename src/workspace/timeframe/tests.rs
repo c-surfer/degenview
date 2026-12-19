@@ -74,6 +74,81 @@ fn a_timeframe_change_keeps_the_candles_in_view() {
 }
 
 #[test]
+fn a_timeframe_change_keeps_auto_off_the_price_range_and_the_zoom() {
+    use crate::model::chart::viewport::PriceRange;
+    let ctx = egui::Context::default();
+    let (mut workspace, first, second) = rig(&ctx);
+    let chart = workspace
+        .charts
+        .iter_mut()
+        .find(|chart| chart.id == first)
+        .expect("chart");
+    chart.chart.place_prices_for_test(10.0, 20.0);
+    chart.chart.set_y_zoom(2.0);
+    assert!(!chart.chart.prices_fit_screen());
+    // The other chart has Auto off by its stretch alone.
+    workspace
+        .charts
+        .iter_mut()
+        .find(|chart| chart.id == second)
+        .expect("chart")
+        .chart
+        .set_y_zoom(0.5);
+
+    workspace.pick_timeframe(Timeframe::DAY_1, &ctx);
+
+    let chart = workspace
+        .charts
+        .iter()
+        .find(|chart| chart.id == first)
+        .expect("chart");
+    assert!(!chart.chart.prices_fit_screen(), "Auto stays off");
+    assert_eq!(
+        chart.chart.saved_viewport().price_range,
+        Some(PriceRange::new(10.0, 20.0)),
+        "the manual range is the user's"
+    );
+    assert_eq!(chart.chart.y_zoom(), 2.0, "the stretch stays too");
+    let other = workspace
+        .charts
+        .iter()
+        .find(|chart| chart.id == second)
+        .expect("chart");
+    assert!(
+        !other.chart.prices_fit_screen(),
+        "a stretched axis stays off"
+    );
+    assert_eq!(other.chart.y_zoom(), 0.5);
+    assert_eq!(other.chart.saved_viewport().price_range, None);
+}
+
+#[test]
+fn a_timeframe_change_leaves_auto_on() {
+    let ctx = egui::Context::default();
+    let (mut workspace, first, _) = rig(&ctx);
+    let chart = workspace
+        .charts
+        .iter_mut()
+        .find(|chart| chart.id == first)
+        .expect("chart");
+    assert!(chart.chart.prices_fit_screen());
+
+    workspace.pick_timeframe(Timeframe::DAY_1, &ctx);
+
+    let chart = workspace
+        .charts
+        .iter()
+        .find(|chart| chart.id == first)
+        .expect("chart");
+    assert!(
+        chart.chart.prices_fit_screen(),
+        "Auto stays on across a timeframe change"
+    );
+    assert_eq!(chart.chart.saved_viewport().price_range, None);
+    assert_eq!(chart.chart.y_zoom(), 1.0);
+}
+
+#[test]
 fn a_new_timeframe_is_not_told_what_the_old_one_answered() {
     let ctx = egui::Context::default();
     let (mut workspace, ..) = rig(&ctx);

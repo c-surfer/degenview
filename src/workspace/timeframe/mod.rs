@@ -20,7 +20,7 @@ impl Chart {
     /// across stay: another timeframe is another view of the market, not a new chart.
     pub(super) fn reload(&mut self, timeframe: Timeframe, ctx: &egui::Context) {
         let visible = self.chart.visible_candles();
-        self.chart.reset_view();
+        self.chart.reset_view_for_timeframe();
         self.chart.set_visible_candles(visible);
         self.forget_candles();
         self.fetch(timeframe, ctx);

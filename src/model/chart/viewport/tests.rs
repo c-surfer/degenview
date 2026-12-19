@@ -619,6 +619,11 @@ fn a_saved_view_comes_back_as_it_was() {
 fn a_layout_saved_before_the_viewport_decodes_as_the_newest_bars() {
     let saved: SavedViewport = serde_json::from_str("{}").unwrap();
     assert_eq!(saved, SavedViewport::default());
+    let old: SavedViewport = serde_json::from_str(r#"{"right_offset":12.0}"#).unwrap();
+    assert!(
+        !old.pin_prices_on_draw,
+        "an old viewport has no pending pin"
+    );
     let mut view = ChartViewport::default();
     view.restore(saved);
     assert!(view.horizontal.follows_latest() && view.vertical.is_auto());
@@ -630,6 +635,7 @@ fn a_corrupt_saved_view_is_not_restored() {
     view.restore(SavedViewport {
         right_offset: f64::NAN,
         price_range: Some(range(5.0, 1.0)),
+        pin_prices_on_draw: false,
     });
     assert!(view.horizontal.follows_latest() && view.vertical.is_auto());
 }

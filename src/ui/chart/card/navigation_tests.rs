@@ -688,9 +688,9 @@ fn double_clicking_the_price_axis_restores_autoscale() {
 }
 
 #[test]
-fn double_clicking_the_price_axis_fits_the_candles_alone_when_the_chart_scales_them_only() {
+fn double_clicking_the_price_axis_fits_the_candles_alone_when_indicators_are_ignored() {
     let mut rig = Rig::new();
-    rig.card.appearance_mut().canvas.scale_chart_only = true;
+    rig.card.set_ignore_indicator_scale(true);
     rig.card.viewport.vertical.manual = Some(PriceRange::new(10.0, 20.0));
     let at = rig.on_price_axis();
     rig.frame(vec![egui::Event::PointerMoved(at)]);
@@ -715,7 +715,7 @@ fn double_clicking_the_price_axis_fits_the_candles_alone_when_the_chart_scales_t
             .expect("view")
     };
     assert!(view(&rig).scale.maximum < high * 1.5);
-    rig.card.appearance_mut().canvas.scale_chart_only = false;
+    rig.card.set_ignore_indicator_scale(false);
     assert!(view(&rig).scale.maximum > 1.0e6);
 }
 

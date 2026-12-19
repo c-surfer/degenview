@@ -133,35 +133,37 @@ there (the same caveat as `scale_mode`).
 
 ## What the automatic range fits
 
-The price-axis menu opens with TradingView's three rows, in its order (measured on a live chart,
-2026-12-16): **Auto (fits data to screen)**, **Scale price chart only** and **Invert scale**, then the
-modes. "Lock price to bar ratio", which sits beside them in TradingView, does not exist here.
+The price-axis menu opens with the range controls: TradingView's **Auto (fits data to screen)**,
+the fork's **Ignore indicator scale** and TradingView's **Invert scale**, then the modes.
+TradingView's "Lock price to bar ratio" does not exist here; the fork's **Ignore indicator scale**
+takes the place of TradingView's chart-wide series-only scaling.
 
-**Scale price chart only** is `ChartCanvas::scale_chart_only`. TradingView keeps it as a chart-wide
-property (`scalesProperties.scaleSeriesOnly`, also in Settings ▸ Scales and lines), not on one scale,
-so it lives in the canvas, like the countdown: per chart, saved with it, carried by a template, written
-only when set (an older build drops it when it re-saves), and also a switch under Settings ▸ Appearance ▸ Scales.
-`ChartCard::view_with` is the one place that reads it. Off, the automatic range fits the candles, the
-lines drawn with them, the comparison frame, the extended-hours price **and** what overlay scripts
-draw (their values, and the room their markers and labels need). On, it fits the first four and no
-script: TradingView's autoscale sources are then the series only (every series, so a compared market
-still counts, `isSeries`), and a study is left out. The slots a script keeps free past the last bar
-are time, not price, and stay. Manual dragging and the axis stretch are unaffected; the flag only
-chooses what the *automatic* range fits, so a double-click on the axis (`VerticalViewport::reset`,
-which resolves through the same `view_with`) follows it too. Pane scales (indicators in their own pane)
-have a scale of their own and never see it.
+**Ignore indicator scale** is the fork's per-chart switch (`ChartCard::ignore_indicator_scale`, the
+price-axis menu's check; part of the layout fingerprint as `ChartConfig::ignore_indicator_scale`).
+Off, the automatic range fits the candles, the lines drawn with them, the comparison frame, the
+extended-hours price **and** what overlay scripts draw (their values, and the room their markers
+and labels need). On, it fits the chart's own price alone, leaving out the values of Pine overlay
+scripts (`Framing::extent.values`) and of the compared markets rebased to the main scale
+(`overlay_frame().extent()`); an indicator far from the price is drawn off the scale and clipped.
+Their markers and labels still ask for the room they need. Pane scales (indicators in their own
+pane) have a scale of their own and never see it, nor does a script with `scale = scale.none`.
+Manual dragging and the axis stretch are unaffected; the flag only chooses what the *automatic*
+range fits, so a double-click on the axis (`ChartCard::reset_price_scale`, which resolves through the
+same `view_with`) follows it too. It changes the range at once and is saved with the chart.
 
-**Auto** is checked while the axis fits the data: no pinned range and no stretch
-(`VerticalViewport::is_default`, `ChartCard::prices_fit_screen`). Unchecking it (`toggle_price_autoscale`)
+**Auto** is checked while the axis fits the data: no pinned range, no pending market pin and no
+stretch (`ChartCard::prices_fit_screen`, which also requires `pin_prices_on_draw` to be clear;
+`VerticalViewport::is_default` covers the viewport alone). Unchecking it (`toggle_price_autoscale`)
 pins the range as drawn (`ViewGeometry::minimum`/`maximum`), which is what a vertical pan does, so the
 chart stops following the bars; checking it again is the reset (`reset_price_scale`: autoscale at the
-natural stretch, the time window stays). It replaces the old "Reset price scale" row, which was the
-same action. TradingView also unchecks Auto when the axis is dragged to stretch it; here that drag
-keeps following the data (`zoom`), and the row reads unchecked while a stretch is on, so one click puts
-it back. Verified on tradingview.com: the three rows and their order; that Auto stays off while the
-chart is scrolled and that double-clicking the axis turns it on again and leaves Scale price chart only
-as it was; that Scale price chart only changes the range at once and is saved with the layout. **Not
-compared:** Auto and Scale price chart only under Percent and Indexed (TradingView greys Auto out there;
+natural stretch, the time window stays). A market change with Auto off drops the old market's
+absolute range and leaves Auto unchecked until the new market's first drawn frame pins its range as
+the manual one; with Auto on it stays on and fits the new market. It replaces the old "Reset price
+scale" row, which was the same action. TradingView also unchecks Auto when the axis is dragged to
+stretch it; here that drag keeps following the data (`zoom`), and the row reads unchecked while a
+stretch is on, so one click puts it back. Verified on tradingview.com: Auto's check and the order of the rows
+around it, that Auto stays off while the chart is scrolled, and that double-clicking the axis turns
+it on again. **Not compared:** Auto under Percent and Indexed (TradingView greys Auto out there;
 here the row stays enabled and a pinned range survives a mode change, as the sections above say).
 
 ## The corner button
@@ -174,7 +176,7 @@ mode is not Regular (a control, so no accent colour). It opens a menu in the sha
 (`Alt+P` / `Alt+L` elsewhere) in the muted shortcut slot. A pick closes the menu, makes that chart
 the focused one and goes to `ChartWorkspace::set_scale_mode`, as do the shortcuts and the price-axis
 right-click menu (which lists the four modes in place of the old log toggle, under its Auto,
-Scale price chart only, Ignore indicator scale and Invert scale rows — see [chart navigation](chart-navigation.md#price-range)): one path, no
+Ignore indicator scale and Invert scale rows — see [chart navigation](chart-navigation.md#price-range)): one path, no
 state of the menu's own.
 
 The chart settings sheet's **Price axis** section (Appearance tab) has a **Scale** row with the same

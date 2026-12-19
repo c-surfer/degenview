@@ -63,8 +63,36 @@ fn an_edit_waits_for_its_compile_before_it_applies() {
     );
 }
 
+/// Daily bars around `base`, for a preview market with a price level of its own.
+fn priced_days(count: usize, base: f64) -> Vec<Kline> {
+    (0..count)
+        .map(|index| {
+            let close = base + (index as f64 * 0.7).sin() * base * 0.02 + index as f64 * 0.1;
+            Kline {
+                open_time: index as i64 * 86_400_000,
+                close_time: (index as i64 + 1) * 86_400_000,
+                open: close - 1.0,
+                high: close + 2.0,
+                low: close - 3.0,
+                close,
+                volume: 1_000.0,
+            }
+        })
+        .collect()
+}
+
+/// Draws one frame of the preview chart as Pine Studio does.
+fn draw_preview(preview: &mut PreviewState) {
+    let mut screen = Screen::new(egui::vec2(800.0, 600.0));
+    let input = input("//@version=6\nindicator(\"preview\")\nplot(close)\n", false);
+    let cmds = RefCell::new(Vec::new());
+    screen.run(Vec::new(), |ui| {
+        chart::chart(ui, preview, &input, &cmds);
+    });
+}
+
 #[test]
-fn a_new_market_or_timeframe_starts_on_autoscale_and_keeps_the_saved_zoom() {
+fn a_new_market_or_timeframe_keeps_the_saved_zoom_and_the_price_auto_mode() {
     let mut preview = state();
     preview.card.set_visible_candles(80);
     preview.card.set_y_zoom(2.0);
@@ -73,22 +101,116 @@ fn a_new_market_or_timeframe_starts_on_autoscale_and_keeps_the_saved_zoom() {
         source: DataSource::Alpaca,
     };
 
-    // A range placed by dragging the old market's chart is in the old market's prices.
+    // Auto off: a timeframe change is the same market, so the range the user placed stays.
     preview.card.place_prices_for_test(90_000.0, 100_000.0);
-    preview.select_market(stock.clone());
-    assert!(preview.card.prices_are_autoscaled());
+    preview.select_timeframe(Timeframe::WEEK_1);
+    assert!(!preview.card.prices_are_autoscaled(), "Auto stays off");
+    assert_eq!(
+        preview.card.saved_viewport().price_range,
+        Some(crate::model::chart::viewport::PriceRange::new(
+            90_000.0, 100_000.0
+        ))
+    );
     assert_eq!(preview.card.visible_candles(), 80);
     assert_eq!(preview.card.y_zoom(), 2.0);
 
-    preview.card.place_prices_for_test(240.0, 260.0);
-    preview.select_timeframe(Timeframe::WEEK_1);
-    assert!(preview.card.prices_are_autoscaled());
+    // A market change drops the old market's prices while Auto stays off until the first frame
+    // pins the new market's range.
+    preview.select_market(stock.clone());
+    assert!(!preview.card.prices_are_autoscaled(), "Auto stays off");
+    assert_eq!(preview.card.saved_viewport().price_range, None);
+    assert_eq!(preview.card.visible_candles(), 80);
+    assert_eq!(preview.card.y_zoom(), 2.0);
 
     // Choosing what is already shown leaves a placed range alone.
     preview.card.place_prices_for_test(240.0, 260.0);
     preview.select_market(stock);
     preview.select_timeframe(Timeframe::WEEK_1);
     assert!(!preview.card.prices_are_autoscaled());
+    assert_eq!(
+        preview.card.saved_viewport().price_range,
+        Some(crate::model::chart::viewport::PriceRange::new(240.0, 260.0))
+    );
+}
+
+#[test]
+fn a_preview_market_change_with_auto_off_pins_the_new_markets_range_on_its_first_frame() {
+    let mut preview = state();
+    preview.card.set_visible_candles(80);
+    preview.card.place_prices_for_test(90_000.0, 100_000.0);
+    let eth = PreviewMarket {
+        ticker: "ETHUSDT".into(),
+        source: DataSource::Binance,
+    };
+
+    preview.select_market(eth.clone());
+    assert!(!preview.card.prices_are_autoscaled(), "Auto stays off");
+    assert_eq!(
+        preview.card.saved_viewport().price_range,
+        None,
+        "the old market's absolute range is not carried over"
+    );
+
+    preview.script_changed("s1");
+    preview.set_candles_for_test(priced_days(120, 2_500.0));
+    draw_preview(&mut preview);
+    let pinned = preview
+        .card
+        .saved_viewport()
+        .price_range
+        .expect("the new market's first frame pins its range");
+    assert!(!preview.card.prices_are_autoscaled(), "Auto stays off");
+    assert!(pinned.is_valid(false));
+    assert!(
+        pinned.minimum > 2_000.0 && pinned.maximum < 3_000.0,
+        "the pinned range is the new market's, not the old {pinned:?}"
+    );
+    assert_eq!(
+        preview.card.saved_viewport().price_range,
+        Some(pinned),
+        "the pinned range holds as the preview keeps drawing"
+    );
+    assert_eq!(preview.card.visible_candles(), 80);
+
+    // Switching timeframes on that market keeps the pinned range.
+    preview.select_timeframe(Timeframe::WEEK_1);
+    assert!(!preview.card.prices_are_autoscaled(), "Auto stays off");
+    assert_eq!(preview.card.saved_viewport().price_range, Some(pinned));
+}
+
+#[test]
+fn a_preview_market_or_timeframe_change_with_auto_on_keeps_it_on() {
+    let mut preview = state();
+    preview.card.set_visible_candles(80);
+    assert!(preview.card.prices_fit_screen(), "Auto starts on");
+    let eth = PreviewMarket {
+        ticker: "ETHUSDT".into(),
+        source: DataSource::Binance,
+    };
+
+    preview.select_market(eth.clone());
+    assert!(
+        preview.card.prices_fit_screen(),
+        "Auto stays on across a market change"
+    );
+    assert_eq!(preview.card.saved_viewport().price_range, None);
+    assert_eq!(preview.card.visible_candles(), 80);
+
+    preview.select_timeframe(Timeframe::WEEK_1);
+    assert!(
+        preview.card.prices_fit_screen(),
+        "Auto stays on across a timeframe change"
+    );
+    assert_eq!(preview.card.saved_viewport().price_range, None);
+
+    preview.script_changed("s1");
+    preview.set_candles_for_test(priced_days(120, 2_500.0));
+    draw_preview(&mut preview);
+    assert!(
+        preview.card.prices_fit_screen(),
+        "drawing the new market leaves Auto on"
+    );
+    assert_eq!(preview.card.saved_viewport().price_range, None);
 }
 
 #[test]

@@ -83,6 +83,230 @@ fn a_price_range_placed_for_another_market_leaves_the_new_one_off_screen_until_r
     assert!(wicks_in_window(&mut h) > 100);
 }
 
+#[test]
+fn a_market_change_with_auto_off_pins_the_new_markets_own_range() {
+    let mut h = harness(DataSource::Binance, series(120));
+    h.card.place_prices_for_test(90_000.0, 100_000.0);
+    wicks_in_window(&mut h);
+
+    h.card.reset_view_for_market();
+    h.candles = aapl(120);
+    h.source = DataSource::Alpaca;
+    h.symbol = "AAPL";
+    assert!(!h.card.prices_fit_screen(), "Auto stays off");
+    assert_eq!(
+        h.card.saved_viewport().price_range,
+        None,
+        "the old market's range is dropped before the first frame"
+    );
+
+    h.frame();
+    let pinned = h
+        .card
+        .saved_viewport()
+        .price_range
+        .expect("the new market's first frame pins its range");
+    assert!(!h.card.prices_fit_screen(), "Auto stays off");
+    assert!(pinned.is_valid(false));
+    assert!(
+        pinned.minimum > 100.0 && pinned.maximum < 400.0,
+        "the range is the new market's, not the old {pinned:?}"
+    );
+    assert!(wicks_in_window(&mut h) > 100, "the new market is on screen");
+    assert_eq!(
+        h.card.saved_viewport().price_range,
+        Some(pinned),
+        "the pinned range holds as the chart keeps drawing"
+    );
+}
+
+#[test]
+fn a_market_change_with_auto_off_waits_for_the_new_markets_data_to_pin() {
+    let mut h = harness(DataSource::Binance, series(120));
+    h.card.place_prices_for_test(90_000.0, 100_000.0);
+    wicks_in_window(&mut h);
+
+    h.card.reset_view_for_market();
+    h.candles = Vec::new();
+    h.source = DataSource::Alpaca;
+    h.symbol = "AAPL";
+    h.frame();
+    h.frame();
+    assert!(!h.card.prices_fit_screen(), "Auto stays off while waiting");
+    assert_eq!(
+        h.card.saved_viewport().price_range,
+        None,
+        "no range is pinned before the new market draws"
+    );
+
+    h.candles = aapl(120);
+    h.frame();
+    let pinned = h
+        .card
+        .saved_viewport()
+        .price_range
+        .expect("a frame with the new market pins its range");
+    assert!(!h.card.prices_fit_screen());
+    assert!(
+        pinned.minimum > 100.0 && pinned.maximum < 400.0,
+        "the pinned range is the new market's, not the old {pinned:?}"
+    );
+}
+
+#[test]
+fn a_market_change_with_auto_on_still_fits_the_new_market() {
+    let mut h = harness(DataSource::Binance, series(120));
+    wicks_in_window(&mut h);
+    assert!(h.card.prices_fit_screen());
+
+    h.card.reset_view_for_market();
+    h.candles = aapl(120);
+    h.source = DataSource::Alpaca;
+    h.symbol = "AAPL";
+    assert!(h.card.prices_fit_screen(), "Auto stays on");
+    assert!(wicks_in_window(&mut h) > 100, "the new market is fitted");
+    assert!(h.card.prices_fit_screen());
+    assert_eq!(h.card.saved_viewport().price_range, None);
+}
+
+#[test]
+fn a_market_change_with_a_stretched_axis_keeps_the_stretch_off() {
+    let mut h = harness(DataSource::Binance, series(120));
+    h.card.set_y_zoom(0.5);
+    wicks_in_window(&mut h);
+
+    h.card.reset_view_for_market();
+    h.candles = aapl(120);
+    h.source = DataSource::Alpaca;
+    h.symbol = "AAPL";
+    assert!(!h.card.prices_fit_screen(), "a stretch keeps Auto off");
+    assert!(wicks_in_window(&mut h) > 100, "the new market is fitted");
+    assert!(!h.card.prices_fit_screen());
+    assert_eq!(h.card.y_zoom(), 0.5);
+    assert_eq!(
+        h.card.saved_viewport().price_range,
+        None,
+        "the stretch follows the new data without a manual range"
+    );
+}
+
+#[test]
+fn a_pending_market_pin_does_not_take_a_follow_ease_from_the_old_market() {
+    let mut h = harness(DataSource::Binance, series(120));
+    h.card.place_prices_for_test(90_000.0, 100_000.0);
+    wicks_in_window(&mut h);
+    h.card.reset_view_for_market();
+
+    // A linked chart's zoom arrives before the new market's first frame.
+    let before = h.card.horizontal();
+    h.card.start_follow_ease(before, &h.candles);
+    assert!(
+        h.card.wheel_zoom.is_none(),
+        "no ease may start from the old market's drawn prices"
+    );
+
+    h.candles = aapl(120);
+    h.source = DataSource::Alpaca;
+    h.symbol = "AAPL";
+    h.frame();
+    let pinned = h
+        .card
+        .saved_viewport()
+        .price_range
+        .expect("the new market's first frame pins its range");
+    assert!(!h.card.prices_fit_screen(), "Auto stays off");
+    assert!(
+        pinned.minimum > 100.0 && pinned.maximum < 400.0,
+        "the pinned range is the new market's, not the old {pinned:?}"
+    );
+}
+
+#[test]
+fn a_pending_market_pin_survives_saving_and_restoring_the_viewport() {
+    let mut h = harness(DataSource::Binance, series(120));
+    h.card.place_prices_for_test(90_000.0, 100_000.0);
+    wicks_in_window(&mut h);
+    h.card.reset_view_for_market();
+    let saved = h.card.saved_viewport();
+    assert!(saved.pin_prices_on_draw);
+    assert_eq!(saved.price_range, None);
+    let encoded = serde_json::to_string(&saved).expect("serialize");
+    let decoded: crate::model::chart::viewport::SavedViewport =
+        serde_json::from_str(&encoded).expect("decode");
+    assert!(decoded.pin_prices_on_draw);
+    assert_eq!(decoded, saved);
+
+    let mut reopened = harness(DataSource::Binance, series(120));
+    reopened.card.restore_viewport(decoded);
+    assert!(
+        !reopened.card.prices_fit_screen(),
+        "Auto stays off after the restore"
+    );
+    assert_eq!(reopened.card.saved_viewport().price_range, None);
+    reopened.candles = aapl(120);
+    reopened.source = DataSource::Alpaca;
+    reopened.symbol = "AAPL";
+    reopened.frame();
+    let pinned = reopened
+        .card
+        .saved_viewport()
+        .price_range
+        .expect("the first valid frame after restoring pins the range");
+    assert!(!reopened.card.prices_fit_screen(), "Auto stays off");
+    assert!(
+        pinned.minimum > 100.0 && pinned.maximum < 400.0,
+        "the pinned range is the new market's, not the old {pinned:?}"
+    );
+}
+
+#[test]
+fn restoring_a_viewport_without_a_pending_pin_turns_auto_back_on() {
+    let old: crate::model::chart::viewport::SavedViewport =
+        serde_json::from_str(r#"{"right_offset":12.0}"#).expect("old row");
+    assert!(!old.pin_prices_on_draw);
+    let mut h = harness(DataSource::Binance, series(120));
+    h.card.place_prices_for_test(90_000.0, 100_000.0);
+    wicks_in_window(&mut h);
+    h.card.reset_view_for_market();
+    assert!(!h.card.prices_fit_screen());
+
+    h.card.restore_viewport(old);
+    assert!(
+        h.card.prices_fit_screen(),
+        "a saved viewport with no pending pin clears the old wait"
+    );
+    assert_eq!(h.card.saved_viewport().right_offset, 12.0);
+}
+
+#[test]
+fn an_explicit_price_reset_cancels_a_pending_market_pin() {
+    for reset in [
+        ChartCard::reset_price_scale,
+        ChartCard::reset_view_for_user,
+        ChartCard::toggle_price_autoscale,
+    ] {
+        let mut h = harness(DataSource::Binance, series(120));
+        h.card.place_prices_for_test(90_000.0, 100_000.0);
+        wicks_in_window(&mut h);
+        h.card.reset_view_for_market();
+        assert!(!h.card.prices_fit_screen());
+        reset(&mut h.card);
+        assert!(
+            h.card.prices_fit_screen(),
+            "the explicit reset turns Auto on"
+        );
+        h.candles = aapl(120);
+        h.source = DataSource::Alpaca;
+        h.symbol = "AAPL";
+        h.frame();
+        assert!(
+            h.card.prices_fit_screen(),
+            "the pending pin does not undo the explicit reset"
+        );
+        assert_eq!(h.card.saved_viewport().price_range, None);
+    }
+}
+
 /// A script that repaints every candle in fuchsia (`#E040FB`), a colour nothing else on the chart
 /// uses.
 const REPAINT: &str = "//@version=6\nindicator(\"Repaint\", overlay = true)\n\

@@ -439,21 +439,21 @@ fn the_countdown_toggles_on_the_clicked_chart_only() {
 }
 
 #[test]
-fn scale_price_chart_only_toggles_on_the_clicked_chart_only() {
+fn ignore_indicator_scale_changes_on_the_clicked_chart_only() {
     let mut rig = Rig::new();
     let first = rig.chart("BTCUSDT", 100.0);
     let second = rig.chart("ETHUSDT", 50.0);
-    let only = |rig: &mut Rig, id| rig.chart_mut(id).chart.appearance().canvas.scale_chart_only;
-    assert!(!only(&mut rig, first) && !only(&mut rig, second));
+    let ignoring = |rig: &mut Rig, id| rig.chart_mut(id).ignore_indicator_scale;
+    assert!(!ignoring(&mut rig, first) && !ignoring(&mut rig, second));
     let context = rig.open(first, 100.0);
-    rig.run(context.clone(), Command::ToggleScaleChartOnly);
-    assert!(only(&mut rig, first));
+    rig.run(context.clone(), Command::SetIgnoreIndicatorScale(true));
+    assert!(ignoring(&mut rig, first));
     assert!(
-        !only(&mut rig, second),
+        !ignoring(&mut rig, second),
         "another chart keeps its own setting"
     );
-    rig.run(context, Command::ToggleScaleChartOnly);
-    assert!(!only(&mut rig, first));
+    rig.run(context, Command::SetIgnoreIndicatorScale(false));
+    assert!(!ignoring(&mut rig, first));
 }
 
 #[test]

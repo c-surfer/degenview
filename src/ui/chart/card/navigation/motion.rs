@@ -69,6 +69,11 @@ impl ChartCard {
         before: HorizontalViewport,
         candles: &[Kline],
     ) {
+        // A market change has not drawn its prices yet: the view last drawn belongs to the market
+        // left, and easing from it would show (and, with Auto off, pin) the old range.
+        if self.pin_prices_on_draw {
+            return;
+        }
         let Some(drawn) = &self.drawn else { return };
         let from = From {
             prices: PriceRange::new(drawn.minimum, drawn.maximum),

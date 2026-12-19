@@ -100,21 +100,23 @@ fn the_countdown_is_written_only_when_it_is_not_the_default() {
 }
 
 #[test]
-fn scaling_the_price_chart_only_is_off_by_default_and_written_only_when_set() {
-    let key = |canvas: ChartCanvas| {
-        serde_json::to_value(canvas)
-            .expect("serialize")
-            .get("scale_chart_only")
-            .cloned()
-    };
-    assert!(!ChartCanvas::default().scale_chart_only);
-    assert_eq!(key(ChartCanvas::default()), None);
-    let mut only = ChartCanvas::default();
-    only.scale_chart_only = true;
-    assert_eq!(key(only), Some(serde_json::Value::Bool(true)));
-    let row = serde_json::to_value(only).expect("serialize");
+fn a_canvas_with_the_removed_scale_only_key_still_reads() {
+    let mut row = serde_json::to_value(ChartCanvas::default()).expect("serialize");
+    // A row saved by the build that still carried the removed option.
+    row.as_object_mut()
+        .expect("object")
+        .insert("scale_chart_only".into(), serde_json::Value::Bool(true));
     let restored: ChartCanvas = serde_json::from_value(row).expect("decode");
-    assert!(restored.scale_chart_only);
+    assert_eq!(restored, ChartCanvas::default());
+
+    // Nested in an appearance, as a saved chart or layout row carries it.
+    let mut appearance = serde_json::to_value(ChartAppearance::default()).expect("serialize");
+    appearance["canvas"]
+        .as_object_mut()
+        .expect("canvas object")
+        .insert("scale_chart_only".into(), serde_json::Value::Bool(true));
+    let restored: ChartAppearance = serde_json::from_value(appearance).expect("decode");
+    assert_eq!(restored, ChartAppearance::default());
 }
 
 #[test]

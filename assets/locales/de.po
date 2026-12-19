@@ -24442,15 +24442,6 @@ msgstr "Skala umkehren"
 msgid "Auto (fits data to screen)"
 msgstr "Auto (Daten an Bildschirm anpassen)"
 
-msgid "Scale price chart only"
-msgstr "Nur Preischart skalieren"
-
-msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
-msgstr "Der Preisbereich passt sich den Kerzen und verglichenen Märkten an; Indikatoren weit vom Preis entfernt werden außerhalb der Skala gezeichnet."
-
-msgid "The price range fits the candles, compared markets and every indicator on the price scale."
-msgstr "Der Preisbereich passt sich den Kerzen, verglichenen Märkten und allen Indikatoren auf der Preisskala an."
-
 msgid "Prices grow downward instead of upward."
 msgstr "Die Preise wachsen nach unten statt nach oben."
 
@@ -26160,3 +26151,16 @@ msgstr "Zu allen Charts hinzufügen"
 #~ #: src/ui/window/tab_bar/mod.rs
 #~ msgid "View project on GitHub"
 #~ msgstr "Projekt auf GitHub ansehen"
+
+#~ #: src/model/chart/context/mod.rs
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "Scale price chart only"
+#~ msgstr "Nur Preischart skalieren"
+
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
+#~ msgstr "Der Preisbereich passt sich den Kerzen und verglichenen Märkten an; Indikatoren weit vom Preis entfernt werden außerhalb der Skala gezeichnet."
+
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "The price range fits the candles, compared markets and every indicator on the price scale."
+#~ msgstr "Der Preisbereich passt sich den Kerzen, verglichenen Märkten und allen Indikatoren auf der Preisskala an."

@@ -9692,15 +9692,6 @@ msgstr "Odwróć skalę"
 msgid "Auto (fits data to screen)"
 msgstr "Auto (dopasuj dane do ekranu)"
 
-msgid "Scale price chart only"
-msgstr "Skaluj tylko wykres ceny"
-
-msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
-msgstr "Zakres cen dopasowuje się do świec i porównywanych rynków; wskaźniki daleko od ceny są rysowane poza skalą."
-
-msgid "The price range fits the candles, compared markets and every indicator on the price scale."
-msgstr "Zakres cen dopasowuje się do świec, porównywanych rynków i wszystkich wskaźników na skali cen."
-
 #: src/pine_studio/drawer/intro.rs
 msgid "It appears here as a control, grouped as you set."
 msgstr ""
@@ -28732,3 +28723,16 @@ msgstr "Dodaj do wszystkich wykresów"
 #~ #: src/ui/window/tab_bar/mod.rs
 #~ msgid "View project on GitHub"
 #~ msgstr "Wyświetl projekt na GitHubie"
+
+#~ #: src/model/chart/context/mod.rs
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "Scale price chart only"
+#~ msgstr "Skaluj tylko wykres ceny"
+
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
+#~ msgstr "Zakres cen dopasowuje się do świec i porównywanych rynków; wskaźniki daleko od ceny są rysowane poza skalą."
+
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "The price range fits the candles, compared markets and every indicator on the price scale."
+#~ msgstr "Zakres cen dopasowuje się do świec, porównywanych rynków i wszystkich wskaźników na skali cen."

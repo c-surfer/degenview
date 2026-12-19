@@ -325,7 +325,7 @@ impl ChartWorkspace {
     }
 
     /// Sets whether autoscale counts the price alone, leaving the overlays on the same scale out
-    /// (TradingView's "Scale price chart only"). Like the mode a view: nothing is refetched.
+    /// (the fork's "Ignore indicator scale"). Like the mode a view: nothing is refetched.
     pub(crate) fn set_ignore_indicator_scale(&mut self, chart_id: u64, ignore: bool) {
         if let Some(chart) = self
             .charts
@@ -723,7 +723,7 @@ impl ChartWorkspace {
         if let Some(chart) = self.charts.iter_mut().find(|chart| chart.id == chart_id) {
             let timeframe = chart.timeframe_in(shared);
             let visible = chart.chart.visible_candles();
-            chart.chart.reset_view();
+            chart.chart.reset_view_for_market();
             chart.chart.set_visible_candles(visible);
             chart.chart.abort_drawing();
             chart.fetch(timeframe, ctx);
@@ -825,6 +825,123 @@ mod tests {
             45,
             "another market is another view, not another bar width"
         );
+    }
+
+    #[test]
+    fn a_market_change_keeps_auto_off_without_carrying_the_old_price_range() {
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(12);
+        let chart = workspace
+            .add_chart_for(&InstrumentId::new(DataSource::Binance, "BTCUSDT"), &ctx)
+            .chart_id;
+        let card = &mut workspace
+            .charts
+            .iter_mut()
+            .find(|candidate| candidate.id == chart)
+            .expect("chart")
+            .chart;
+        card.place_prices_for_test(90_000.0, 100_000.0);
+        card.set_y_zoom(2.0);
+        assert!(!card.prices_fit_screen());
+        let item = crate::model::watchlist::WatchlistInstrument::new(
+            InstrumentId::new(DataSource::Binance, "ETHUSDT"),
+            "ETHUSDT",
+            "ETHUSDT",
+        );
+
+        assert!(workspace.switch_chart(chart, &item, &ctx));
+
+        let card = &workspace
+            .charts
+            .iter()
+            .find(|candidate| candidate.id == chart)
+            .expect("chart")
+            .chart;
+        assert!(
+            !card.prices_fit_screen(),
+            "Auto stays off until the new market's first frame pins its range"
+        );
+        assert_eq!(
+            card.saved_viewport().price_range,
+            None,
+            "the old market's absolute prices are not carried over"
+        );
+        assert_eq!(card.y_zoom(), 2.0, "the stretch stays");
+    }
+
+    #[test]
+    fn a_market_change_keeps_a_stretched_axis_off() {
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(12);
+        let chart = workspace
+            .add_chart_for(&InstrumentId::new(DataSource::Binance, "BTCUSDT"), &ctx)
+            .chart_id;
+        workspace
+            .charts
+            .iter_mut()
+            .find(|candidate| candidate.id == chart)
+            .expect("chart")
+            .chart
+            .set_y_zoom(0.5);
+        let item = crate::model::watchlist::WatchlistInstrument::new(
+            InstrumentId::new(DataSource::Binance, "ETHUSDT"),
+            "ETHUSDT",
+            "ETHUSDT",
+        );
+
+        assert!(workspace.switch_chart(chart, &item, &ctx));
+
+        let card = &workspace
+            .charts
+            .iter()
+            .find(|candidate| candidate.id == chart)
+            .expect("chart")
+            .chart;
+        assert!(!card.prices_fit_screen(), "a stretch keeps Auto off");
+        assert_eq!(card.y_zoom(), 0.5);
+        assert_eq!(
+            card.saved_viewport().price_range,
+            None,
+            "a stretch fits the new data instead of pinning a manual range"
+        );
+    }
+
+    #[test]
+    fn a_market_change_leaves_auto_on() {
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(12);
+        let chart = workspace
+            .add_chart_for(&InstrumentId::new(DataSource::Binance, "BTCUSDT"), &ctx)
+            .chart_id;
+        assert!(
+            workspace
+                .charts
+                .iter()
+                .find(|candidate| candidate.id == chart)
+                .expect("chart")
+                .chart
+                .prices_fit_screen()
+        );
+        let item = crate::model::watchlist::WatchlistInstrument::new(
+            InstrumentId::new(DataSource::Binance, "ETHUSDT"),
+            "ETHUSDT",
+            "ETHUSDT",
+        );
+
+        assert!(workspace.switch_chart(chart, &item, &ctx));
+
+        let card = &workspace
+            .charts
+            .iter()
+            .find(|candidate| candidate.id == chart)
+            .expect("chart")
+            .chart;
+        assert!(
+            card.prices_fit_screen(),
+            "Auto stays on across a market change"
+        );
+        assert_eq!(card.saved_viewport().price_range, None);
+        assert_eq!(card.y_zoom(), 1.0);
     }
 
     #[test]

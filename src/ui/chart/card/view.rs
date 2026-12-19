@@ -53,9 +53,9 @@ pub(super) struct Framing<'a> {
     /// A zoom on its way: what the plot shows at this frame of it. The fit (the prices
     /// the view reaches for) still reads the viewport, which is the zoom's destination.
     pub(super) eased: Option<Eased>,
-    /// Autoscale counts the price alone: the values the overlays on this scale reach are left
-    /// out of the range (their markers still ask for room, as they are still drawn).
-    /// TradingView's "Scale price chart only".
+    /// Autoscale counts the price alone (the fork's "Ignore indicator scale"): the values the
+    /// overlays on this scale reach are left out of the range (their markers still ask for room,
+    /// as they are still drawn).
     pub(super) ignore_indicators: bool,
 }
 
@@ -371,10 +371,10 @@ impl ChartCard {
             high = high.max(price);
         }
         // So do the comparison lines drawn on the chart's own scale, rebased as they will be drawn.
-        // With "Scale price chart only" on, only the price counts: the overlays on this scale,
-        // compared markets and Pine scripts alike, are left out of the range and clipped instead.
-        // Their markers still ask for the room a marker needs, as they are still drawn; a script
-        // with `scale = scale.none` already has a hidden scale of its own and is never here.
+        // With the fork's "Ignore indicator scale" on, only the price counts: the overlays on this
+        // scale, compared markets and Pine scripts alike, are left out of the range and clipped
+        // instead. Their markers still ask for the room a marker needs, as they are still drawn; a
+        // script with `scale = scale.none` already has a hidden scale of its own and is never here.
         let reference = chart::price_scale::reference_from(shown[0].close);
         if !framing.ignore_indicators
             && let Some((from, to)) = self
@@ -384,17 +384,11 @@ impl ChartCard {
             low = low.min(from);
             high = high.max(to);
         }
-        // Whatever an overlay script draws has to fit too, unless the chart scales its price
-        // series alone: then a script is drawn off the scale where it falls outside it.
-        let scripts = if self.appearance.canvas.scale_chart_only {
-            &OverlayExtent::default()
-        } else {
-            framing.extent
-        };
-        // With the fork's "Ignore indicator scale" on, the script values are left out of the
-        // range while its markers and labels still ask for room (they are still drawn).
+        // Whatever an overlay script draws has to fit too. With the fork's "Ignore indicator
+        // scale" on, its values are left out of the range while its markers and labels still ask
+        // for room (they are still drawn), and a script far from the price is drawn off the scale.
         if !framing.ignore_indicators {
-            for value in &scripts.values {
+            for value in &framing.extent.values {
                 low = low.min(*value);
                 high = high.max(*value);
             }
@@ -416,8 +410,8 @@ impl ChartCard {
                 (above, below)
             }
         };
-        let markers = marker_room(scripts.markers.iter().copied(), slot_width);
-        let labels = label_room(scripts.labels.iter().copied(), slot_width);
+        let markers = marker_room(framing.extent.markers.iter().copied(), slot_width);
+        let labels = label_room(framing.extent.labels.iter().copied(), slot_width);
         let labels = screen(labels.above, labels.below);
         let room = (
             f64::from(markers.above / height).max(labels.0),
@@ -563,14 +557,59 @@ impl ChartCard {
     /// Back to the newest bars at the natural scale, autoscale on.
     pub fn reset_view(&mut self) {
         self.viewport.reset();
+        self.pin_prices_on_draw = false;
         self.gesture = None;
         self.newest_bar = None;
         self.forget_zoom_history();
     }
 
+    /// A timeframe change is another view of the same market: the time axis goes back to the
+    /// newest bars at the default count, while the price axis keeps what the user chose (its
+    /// manual range and its stretch). A market still waiting to pin its range keeps that wait
+    /// for its first valid frame.
+    pub fn reset_view_for_timeframe(&mut self) {
+        self.viewport.horizontal = HorizontalViewport::default();
+        self.gesture = None;
+        self.newest_bar = None;
+        self.forget_zoom_history();
+    }
+
+    /// A market change keeps the price axis' mode (Auto on or off, its stretch) but never the old
+    /// market's absolute price range: those prices may leave the new market off screen. Auto on
+    /// stays on; a stretch keeps fitting the new data with it; a range the user held (Auto off)
+    /// is dropped and pinned again to the new market's first drawn frame.
+    pub fn reset_view_for_market(&mut self) {
+        let pin = self.viewport.vertical.manual.is_some() || self.pin_prices_on_draw;
+        self.viewport.horizontal = HorizontalViewport::default();
+        self.viewport.vertical.manual = None;
+        self.pin_prices_on_draw = pin;
+        self.gesture = None;
+        self.newest_bar = None;
+        self.forget_zoom_history();
+    }
+
+    /// Pins the range `view` showed as the manual range when a market change left Auto off while
+    /// its old range was dropped. Does nothing until a frame has a valid range; a range placed
+    /// since is kept and ends the wait.
+    pub(super) fn pin_prices_on_drawn_frame(&mut self, view: &View) {
+        if !self.pin_prices_on_draw {
+            return;
+        }
+        if self.viewport.vertical.manual.is_some() {
+            self.pin_prices_on_draw = false;
+            return;
+        }
+        let range = PriceRange::new(view.scale.minimum, view.scale.maximum);
+        if !range.is_valid(view.scale.logarithmic) {
+            return;
+        }
+        self.viewport.vertical.manual = Some(range);
+        self.pin_prices_on_draw = false;
+    }
+
     /// [`Self::reset_view`] as the user asks for it outside the chart's own draw (the menu row,
     /// the shortcut): linked charts follow it, as they follow the Reset button. A market or
-    /// timeframe change is not the user's navigation and calls `reset_view` itself.
+    /// timeframe change is not the user's navigation and calls its own reset.
     pub fn reset_view_for_user(&mut self) {
         self.scroll_from.get_or_insert(self.viewport.horizontal);
         self.reset_view();
@@ -607,7 +646,7 @@ impl ChartCard {
     /// Whether the price axis follows the bars on screen (no range placed by dragging).
     #[cfg(test)]
     pub(crate) fn prices_are_autoscaled(&self) -> bool {
-        self.viewport.vertical.manual.is_none()
+        self.viewport.vertical.manual.is_none() && !self.pin_prices_on_draw
     }
 
     /// Turns autoscale ("Auto") on or off from the price-axis menu. On keeps the axis stretch
@@ -618,9 +657,10 @@ impl ChartCard {
     pub(crate) fn set_price_auto(&mut self, on: bool) {
         if on {
             self.viewport.vertical.manual = None;
+            self.pin_prices_on_draw = false;
             return;
         }
-        if self.viewport.vertical.manual.is_some() {
+        if self.viewport.vertical.manual.is_some() || self.pin_prices_on_draw {
             return;
         }
         // The last frame's range is what the user sees, margins and axis stretch included: it is
@@ -645,12 +685,13 @@ impl ChartCard {
     /// Whether the price axis fits the data to the screen: no range placed by dragging and no
     /// stretch, so the range is the automatic one. TradingView's checked "Auto".
     pub fn prices_fit_screen(&self) -> bool {
-        self.viewport.vertical.is_default()
+        self.viewport.vertical.is_default() && !self.pin_prices_on_draw
     }
 
     /// Price scale back to autoscale at the natural zoom, leaving the time window where it is.
     pub fn reset_price_scale(&mut self) {
         self.viewport.vertical.reset();
+        self.pin_prices_on_draw = false;
     }
 
     /// TradingView's "Auto": fitting the data to the screen turns it off by pinning the range as

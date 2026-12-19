@@ -25669,15 +25669,6 @@ msgstr "在圖表上開啟內建指標並設定其週期。"
 msgid "Auto (fits data to screen)"
 msgstr "自動（資料適應螢幕）"
 
-msgid "Scale price chart only"
-msgstr "僅縮放價格圖表"
-
-msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
-msgstr "價格範圍適應 K 線和比較市場；遠離價格的指標會繪製在刻度之外。"
-
-msgid "The price range fits the candles, compared markets and every indicator on the price scale."
-msgstr "價格範圍適應 K 線、比較市場，以及價格刻度上的所有指標。"
-
 #: src/ui/settings/broker_words.rs
 msgid "Sign in to app.alpaca.markets and switch to your live account (Alpaca's trading API for a funded brokerage account; US stocks and ETFs only)."
 msgstr "登入 app.alpaca.markets，切換到你的實盤帳戶（Alpaca 面向已入金經紀帳戶的交易 API；僅限美股和 ETF）。"
@@ -26029,3 +26020,16 @@ msgstr "加入所有圖表"
 #~ #: src/ui/window/tab_bar/mod.rs
 #~ msgid "View project on GitHub"
 #~ msgstr "在 GitHub 上檢視專案"
+
+#~ #: src/model/chart/context/mod.rs
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "Scale price chart only"
+#~ msgstr "僅縮放價格圖表"
+
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
+#~ msgstr "價格範圍適應 K 線和比較市場；遠離價格的指標會繪製在刻度之外。"
+
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "The price range fits the candles, compared markets and every indicator on the price scale."
+#~ msgstr "價格範圍適應 K 線、比較市場，以及價格刻度上的所有指標。"

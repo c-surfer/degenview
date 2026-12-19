@@ -236,8 +236,21 @@ impl ChartCard {
         let (bars, plot) = (data.bars, layout.plot);
         replay.picked_ms = None;
         replay.picked_range = None;
-        let before = self.viewport;
         let mut view = self.live_view(data, layout);
+        if self.pin_prices_on_draw
+            && let Some(fitting) = self.view(
+                self.framing(),
+                data.bars,
+                (plot, layout.top_inset),
+                data.scale_mode,
+                data.chart_type,
+            )
+        {
+            // Pin the range the new market fits, never an eased frame still carrying the old
+            // market's prices.
+            self.pin_prices_on_drawn_frame(&fitting);
+        }
+        let before = self.viewport;
         let regions = navigation::Regions {
             plot,
             main: layout.rect,

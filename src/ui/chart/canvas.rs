@@ -261,7 +261,7 @@ pub fn dash_pattern(dash: LineDash, width: f32) -> Option<(f32, f32)> {
 /// ends in, which shrinks a dash of one physical pixel (a dot on a 1× display) to nothing.
 ///
 /// Only what lies within a dash and a gap of `clip` is broken up. A line may run far from the
-/// plot (a script's line at a price the scale does not fit, see "Scale price chart only"), and
+/// plot (a script's line at a price the scale does not fit), and
 /// dashing its whole length would make a shape for every dash of it: millions, and gigabytes.
 /// Each piece is started on a whole period of the pattern, so the dashes that are shown are the
 /// ones the unclipped line would have, and panning does not move them.

@@ -427,7 +427,6 @@ fn axes_get_their_own_menus_not_the_background_one() {
         labels(&menu_price),
         [
             "Auto (fits data to screen)",
-            "Scale price chart only",
             "Ignore indicator scale",
             "Invert scale",
             "Regular",
@@ -465,22 +464,18 @@ fn axes_get_their_own_menus_not_the_background_one() {
 }
 
 #[test]
-fn the_price_axis_menu_marks_what_the_range_fits() {
+fn the_price_axis_menu_marks_auto() {
     let mut price = context(None);
     price.target = Target::PriceAxis;
-    let checked = |facts: &Facts, command: Command| {
-        find(&super::menu(&price, facts), &command)
+    let checked = |facts: &Facts| {
+        find(&super::menu(&price, facts), &Command::ToggleAutoScale)
             .expect("the entry is always offered")
             .checked
     };
     let mut facts = facts();
-    assert!(checked(&facts, Command::ToggleAutoScale), "auto by default");
-    assert!(!checked(&facts, Command::ToggleScaleChartOnly));
-
+    assert!(checked(&facts), "auto by default");
     facts.scale_auto = false;
-    facts.status.scale_chart_only = true;
-    assert!(!checked(&facts, Command::ToggleAutoScale));
-    assert!(checked(&facts, Command::ToggleScaleChartOnly));
+    assert!(!checked(&facts), "Auto unchecks when a range is held");
 }
 
 #[test]

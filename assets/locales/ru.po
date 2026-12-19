@@ -26097,15 +26097,6 @@ msgstr "Перевернуть шкалу"
 msgid "Auto (fits data to screen)"
 msgstr "Авто (подгонять данные под экран)"
 
-msgid "Scale price chart only"
-msgstr "Масштабировать только график цены"
-
-msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
-msgstr "Диапазон цен подгоняется под свечи и сравниваемые рынки; индикаторы, далёкие от цены, рисуются за пределами шкалы."
-
-msgid "The price range fits the candles, compared markets and every indicator on the price scale."
-msgstr "Диапазон цен подгоняется под свечи, сравниваемые рынки и все индикаторы на шкале цен."
-
 msgid "Prices grow downward instead of upward."
 msgstr "Цены растут вниз, а не вверх."
 
@@ -27831,3 +27822,16 @@ msgstr "Добавить на все графики"
 #~ #: src/ui/window/tab_bar/mod.rs
 #~ msgid "View project on GitHub"
 #~ msgstr "Открыть проект на GitHub"
+
+#~ #: src/model/chart/context/mod.rs
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "Scale price chart only"
+#~ msgstr "Масштабировать только график цены"
+
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
+#~ msgstr "Диапазон цен подгоняется под свечи и сравниваемые рынки; индикаторы, далёкие от цены, рисуются за пределами шкалы."
+
+#~ #: src/ui/chart/settings/canvas.rs
+#~ msgid "The price range fits the candles, compared markets and every indicator on the price scale."
+#~ msgstr "Диапазон цен подгоняется под свечи, сравниваемые рынки и все индикаторы на шкале цен."

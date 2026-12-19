@@ -193,7 +193,7 @@ pub struct Facts {
     /// Whether the price axis fits the data to the screen (no pinned or stretched range).
     pub scale_auto: bool,
     /// Whether autoscale counts the price alone, leaving out the overlays on the same scale
-    /// (TradingView's "Scale price chart only").
+    /// (the fork's "Ignore indicator scale").
     pub ignore_indicator_scale: bool,
     /// The hours the chart shows.
     pub session: SessionMode,
@@ -303,8 +303,6 @@ pub enum Command {
     OpenSettings,
     /// Turn the price scale's autoscale off, pinning the range shown, or back on.
     ToggleAutoScale,
-    /// Fit the automatic price range to the main series alone, or to every indicator too.
-    ToggleScaleChartOnly,
     SetScaleMode(PriceScaleMode),
     /// Turn the price scale over (prices grow downward), or back.
     ToggleInvertedScale,
@@ -1089,13 +1087,11 @@ fn template_submenu(facts: &Facts) -> Item {
 }
 
 fn price_axis(facts: &Facts) -> Vec<Entry> {
-    // TradingView's order: what the range fits, then the modes.
+    // What the range fits and the fork's ignore row, inversion, then the modes.
     grouped(vec![
         vec![
             Item::new(Command::ToggleAutoScale, tr!("Auto (fits data to screen)"))
                 .checked(facts.scale_auto),
-            Item::new(Command::ToggleScaleChartOnly, tr!("Scale price chart only"))
-                .checked(facts.status.scale_chart_only),
             Item::new(
                 Command::SetIgnoreIndicatorScale(!facts.ignore_indicator_scale),
                 tr!("Ignore indicator scale"),

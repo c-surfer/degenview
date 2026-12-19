@@ -461,7 +461,7 @@ impl ChartCard {
             return;
         };
         match regions.of(point) {
-            Region::PriceAxis => self.viewport.vertical.reset(),
+            Region::PriceAxis => self.reset_price_scale(),
             Region::TimeAxis => self.viewport.horizontal = Default::default(),
             _ => {}
         }

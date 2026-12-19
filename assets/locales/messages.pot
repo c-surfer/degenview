@@ -17563,11 +17563,6 @@ msgstr ""
 msgid "Scale of {name}"
 msgstr ""
 
-#: src/model/chart/context/mod.rs
-#: src/ui/chart/settings/canvas.rs
-msgid "Scale price chart only"
-msgstr ""
-
 #: src/ui/chart/settings/canvas.rs
 msgid "Scale text"
 msgstr ""
@@ -20959,18 +20954,6 @@ msgstr ""
 msgid ""
 "The price must be a multiple of {increment}. The nearest valid price below is "
 "{nearest}."
-msgstr ""
-
-#: src/ui/chart/settings/canvas.rs
-msgid ""
-"The price range fits the candles and compared markets; indicators far from the"
-" price are drawn off the scale."
-msgstr ""
-
-#: src/ui/chart/settings/canvas.rs
-msgid ""
-"The price range fits the candles, compared markets and every indicator on the "
-"price scale."
 msgstr ""
 
 #: src/ui/drawing/properties/forecast_pages.rs
