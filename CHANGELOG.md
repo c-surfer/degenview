@@ -4,7 +4,7 @@ What changed for people who use DegenView, release by release, newest first. `to
 each section from the fragments in `changes/` when it cuts the release, and the app shows the
 sections between your version and the one on offer before it updates.
 
-## 0.6.0-rc.56 (2026-12-18)
+## 0.6.0-rc.56 (2026-12-19)
 
 ### New
 
@@ -17,6 +17,9 @@ sections between your version and the one on offer before it updates.
 - Colombian shares and ETFs on the Bolsa de Valores de Colombia, such as ECOPETROL.CL, can be searched, charted and watched through Yahoo Finance, priced in Colombian pesos. Type ECOPETROL.CL or BVC:ECOPETROL.
 - Connected AI programs can now create a new Pine script in your library, not only edit the ones you have.
 - A stream data source can send a message of your choice every few seconds, so servers that close a silent connection, such as dxFeed's, stay connected.
+- Settings ▸ AI Assistant and Doji can now connect to OpenCode's Go gateway, with the model list loaded from your API key.
+- Saved drawing templates now keep the drawing's text as well as its style, and the floating toolbar of a selected drawing has a Templates menu to save a template, apply the tool's default style or apply one of that tool's templates.
+- Fibonacci and Gann tools can now hold up to 40 levels (20 for the secondary lists), so up to 16 more levels can be added to a retracement on top of its 24 default slots.
 
 ### Fixed
 
@@ -25,6 +28,10 @@ sections between your version and the one on offer before it updates.
 - The default webhook message of a price alert now contains the price that triggered it instead of the text {{close}}, and the alert's editor offers only the placeholders a price alert can fill.
 - The labels of the left toolbar's buttons now always appear when you rest the pointer on them, even after another menu was opened or left open elsewhere.
 - Text in a narrow rectangle, circle or ellipse keeps its words whole instead of stacking them letter by letter.
+- API keys and broker credentials save again in the Flatpak on Ubuntu 24.04, Zorin OS, Linux Mint 22 and other systems with an older Flatpak D-Bus proxy.
+- Removed the DegenView logo from the bottom-left corner of charts; the chart is clean without it.
+- Fibonacci level labels no longer carry a dark outline, so their numbers and text stay clean on a light chart canvas.
+- The chart's floating values tooltip now writes a bar's values in green for a bullish bar and red for a bearish bar, whatever candle colours are set, so black candles no longer make its text unreadable.
 
 ### Fixed in release candidates
 

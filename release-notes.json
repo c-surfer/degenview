@@ -2,7 +2,7 @@
   "versions": [
     {
       "version": "0.6.0-rc.56",
-      "date": "2026-12-18",
+      "date": "2026-12-19",
       "changes": [
         {
           "kind": "new",
@@ -226,6 +226,104 @@
             "ru": "Источник данных типа поток может каждые несколько секунд отправлять выбранное вами сообщение, чтобы серверы, закрывающие молчащее соединение, например dxFeed, оставались на связи.",
             "zh": "数据流类型的数据源现在可以每隔几秒发送一条你指定的消息，使 dxFeed 这类会断开静默连接的服务器保持连接。",
             "zh-Hant": "串流類型的資料來源現在可以每隔幾秒傳送一則你指定的訊息，讓 dxFeed 這類會斷開靜默連線的伺服器保持連線。"
+          }
+        },
+        {
+          "kind": "new",
+          "rank": 6,
+          "text": {
+            "en": "Settings ▸ AI Assistant and Doji can now connect to OpenCode's Go gateway, with the model list loaded from your API key.",
+            "de": "Einstellungen ▸ KI-Assistent und Doji können jetzt eine Verbindung zum Go-Gateway von OpenCode herstellen; die Modellliste wird mit deinem API-Schlüssel geladen.",
+            "es": "Ajustes ▸ Asistente de IA y Doji ahora pueden conectarse a la pasarela Go de OpenCode, con la lista de modelos cargada desde tu clave API.",
+            "hi": "सेटिंग्स ▸ AI असिस्टेंट और Doji अब OpenCode के Go गेटवे से जुड़ सकते हैं, और मॉडल सूची आपकी API कुंजी से लोड होती है।",
+            "pl": "Ustawienia ▸ Asystent AI i Doji mogą teraz łączyć się z bramą Go OpenCode, a lista modeli jest ładowana z twojego klucza API.",
+            "ru": "Настройки ▸ ИИ-помощник и Doji теперь могут подключаться к шлюзу OpenCode Go, а список моделей загружается по вашему API-ключу.",
+            "zh": "“设置 ▸ AI 助手”和 Doji 现在可以连接到 OpenCode 的 Go 网关，并根据你的 API 密钥加载模型列表。",
+            "zh-Hant": "「設定 ▸ AI 助理」和 Doji 現在可以連線到 OpenCode 的 Go 閘道，並依據你的 API 金鑰載入模型清單。"
+          }
+        },
+        {
+          "kind": "new",
+          "rank": 5,
+          "text": {
+            "en": "Saved drawing templates now keep the drawing's text as well as its style, and the floating toolbar of a selected drawing has a Templates menu to save a template, apply the tool's default style or apply one of that tool's templates.",
+            "de": "Gespeicherte Zeichnungsvorlagen übernehmen jetzt neben dem Stil auch den Text der Zeichnung, und die schwebende Leiste einer ausgewählten Zeichnung bietet ein Vorlagen-Menü zum Speichern einer Vorlage, zum Anwenden des Standardstils des Werkzeugs oder zum Anwenden einer Vorlage dieses Werkzeugs.",
+            "es": "Las plantillas de dibujo guardadas ahora conservan el texto del dibujo además de su estilo, y la barra flotante de un dibujo seleccionado tiene un menú Plantillas para guardar una plantilla, aplicar el estilo predeterminado de la herramienta o aplicar una plantilla de esa herramienta.",
+            "hi": "सहेजे गए ड्रॉइंग टेम्पलेट अब ड्रॉइंग की स्टाइल के साथ उसका टेक्स्ट भी रखते हैं, और चुने गए ड्रॉइंग की तैरती पट्टी में टेम्पलेट मेन्यू है जिससे टेम्पलेट सहेजा जा सकता है, टूल की डिफ़ॉल्ट स्टाइल लागू की जा सकती है या उस टूल का कोई टेम्पलेट लागू किया जा सकता है।",
+            "pl": "Zapisane szablony rysunków przechowują teraz także tekst rysunku obok jego stylu, a pływający pasek zaznaczonego rysunku ma menu Szablony do zapisania szablonu, zastosowania domyślnego stylu narzędzia lub zastosowania szablonu tego narzędzia.",
+            "ru": "Сохранённые шаблоны рисунков теперь хранят и текст рисунка вместе с его стилем, а на плавающей панели выбранного рисунка появилось меню «Шаблоны» для сохранения шаблона, применения стиля инструмента по умолчанию или одного из его шаблонов.",
+            "zh": "保存的绘图模板现在除样式外还会保留绘图文本，选中绘图的浮动工具栏新增“模板”菜单，可保存模板、应用工具的默认样式或应用该工具的模板。",
+            "zh-Hant": "儲存的繪圖範本現在除了樣式外也會保留繪圖文字，選取繪圖的浮動工具列新增「範本」選單，可儲存範本、套用工具的預設樣式或套用該工具的範本。"
+          }
+        },
+        {
+          "kind": "new",
+          "rank": 4,
+          "text": {
+            "en": "Fibonacci and Gann tools can now hold up to 40 levels (20 for the secondary lists), so up to 16 more levels can be added to a retracement on top of its 24 default slots.",
+            "de": "Fibonacci- und Gann-Werkzeuge können jetzt bis zu 40 Stufen aufnehmen (20 für die Nebenlisten), sodass sich zu einer Korrektur über ihre 24 Standardplätze hinaus bis zu 16 weitere Stufen hinzufügen lassen.",
+            "es": "Las herramientas de Fibonacci y Gann ahora pueden contener hasta 40 niveles (20 para las listas secundarias), por lo que se pueden añadir hasta 16 niveles más a un retroceso además de sus 24 posiciones predeterminadas.",
+            "hi": "फ़िबोनाची और गैन टूल अब 40 स्तरों तक रख सकते हैं (द्वितीयक सूचियों के लिए 20), इसलिए रिट्रेसमेंट में उसके 24 डिफ़ॉल्ट स्लॉट के अतिरिक्त 16 और स्तर जोड़े जा सकते हैं।",
+            "pl": "Narzędzia Fibonacciego i Ganna mogą teraz przechowywać do 40 poziomów (20 dla list dodatkowych), dzięki czemu do zniesienia można dodać do 16 dodatkowych poziomów ponad jego 24 domyślne miejsca.",
+            "ru": "Инструменты Фибоначчи и Ганна теперь вмещают до 40 уровней (20 для дополнительных списков), поэтому к коррекции сверх её 24 стандартных слотов можно добавить ещё до 16 уровней.",
+            "zh": "斐波那契和江恩工具现在最多可容纳 40 个水平位（次级列表为 20 个），因此在回撤工具的 24 个默认槽位之外最多还能再添加 16 个水平位。",
+            "zh-Hant": "斐波那契與江恩工具現在最多可容納 40 個價位（次要清單為 20 個），因此在回撤工具的 24 個預設槽位之外最多還能再新增 16 個價位。"
+          }
+        },
+        {
+          "kind": "fixed",
+          "rank": 7,
+          "text": {
+            "en": "API keys and broker credentials save again in the Flatpak on Ubuntu 24.04, Zorin OS, Linux Mint 22 and other systems with an older Flatpak D-Bus proxy.",
+            "de": "API-Schlüssel und Broker-Zugangsdaten lassen sich im Flatpak unter Ubuntu 24.04, Zorin OS, Linux Mint 22 und anderen Systemen mit älterem Flatpak-D-Bus-Proxy wieder speichern.",
+            "es": "Las claves API y las credenciales de bróker vuelven a guardarse en el Flatpak en Ubuntu 24.04, Zorin OS, Linux Mint 22 y otros sistemas con un proxy D-Bus de Flatpak antiguo.",
+            "hi": "Ubuntu 24.04, Zorin OS, Linux Mint 22 और पुराने Flatpak D-Bus प्रॉक्सी वाले अन्य सिस्टम पर Flatpak में API कुंजियाँ और ब्रोकर क्रेडेंशियल फिर से सहेजे जाते हैं।",
+            "pl": "Klucze API i dane logowania brokerów znów zapisują się w Flatpaku na Ubuntu 24.04, Zorin OS, Linux Mint 22 i innych systemach ze starszym proxy D-Bus Flatpak.",
+            "ru": "API-ключи и данные брокеров снова сохраняются в Flatpak на Ubuntu 24.04, Zorin OS, Linux Mint 22 и других системах со старым D-Bus-прокси Flatpak.",
+            "zh": "在 Ubuntu 24.04、Zorin OS、Linux Mint 22 以及其他使用旧版 Flatpak D-Bus 代理的系统上，Flatpak 版又可以保存 API 密钥和券商凭据了。",
+            "zh-Hant": "在 Ubuntu 24.04、Zorin OS、Linux Mint 22 以及其他使用舊版 Flatpak D-Bus 代理的系統上，Flatpak 版又可以儲存 API 金鑰和券商憑證了。"
+          }
+        },
+        {
+          "kind": "fixed",
+          "rank": 8,
+          "text": {
+            "en": "Removed the DegenView logo from the bottom-left corner of charts; the chart is clean without it.",
+            "de": "Das DegenView-Logo wurde aus der linken unteren Ecke der Charts entfernt; der Chart bleibt ohne es sauber.",
+            "es": "Se eliminó el logotipo de DegenView de la esquina inferior izquierda de los gráficos; el gráfico queda limpio sin él.",
+            "hi": "चार्ट के निचले-बाएँ कोने से DegenView लोगो हटा दिया गया है; इसके बिना चार्ट साफ़ रहता है।",
+            "pl": "Usunięto logo DegenView z lewego dolnego rogu wykresów; wykres jest bez niego czysty.",
+            "ru": "Логотип DegenView убран из левого нижнего угла графиков — график остаётся чистым.",
+            "zh": "已从图表左下角移除 DegenView 标志，图表保持干净简洁。",
+            "zh-Hant": "已從圖表左下角移除 DegenView 標誌，圖表保持乾淨簡潔。"
+          }
+        },
+        {
+          "kind": "fixed",
+          "rank": 6,
+          "text": {
+            "en": "Fibonacci level labels no longer carry a dark outline, so their numbers and text stay clean on a light chart canvas.",
+            "de": "Beschriftungen von Fibonacci-Stufen haben keine dunkle Umrandung mehr, sodass ihre Zahlen und Texte auf einer hellen Chartfläche sauber bleiben.",
+            "es": "Las etiquetas de los niveles de Fibonacci ya no llevan un contorno oscuro, por lo que sus números y texto se ven limpios sobre un fondo de gráfico claro.",
+            "hi": "फ़िबोनाची स्तरों के लेबल पर अब गहरा आउटलाइन नहीं होता, इसलिए हल्के चार्ट कैनवास पर उनके अंक और टेक्स्ट साफ़ दिखते हैं।",
+            "pl": "Etykiety poziomów Fibonacciego nie mają już ciemnego obrysu, dzięki czemu ich liczby i tekst są czyste na jasnym tle wykresu.",
+            "ru": "Подписи уровней Фибоначчи больше не имеют тёмной обводки, поэтому цифры и текст остаются чистыми на светлом фоне графика.",
+            "zh": "斐波那契水平位标签不再带深色描边，因此在浅色图表背景上数字和文字保持干净清晰。",
+            "zh-Hant": "斐波那契價位標籤不再帶深色外框，因此在淺色圖表背景上數字與文字保持乾淨清晰。"
+          }
+        },
+        {
+          "kind": "fixed",
+          "rank": 6,
+          "text": {
+            "en": "The chart's floating values tooltip now writes a bar's values in green for a bullish bar and red for a bearish bar, whatever candle colours are set, so black candles no longer make its text unreadable.",
+            "de": "Die schwebende Werte-Info des Charts schreibt die Werte eines Balkens jetzt unabhängig von den eingestellten Kerzenfarben grün für einen steigenden und rot für einen fallenden Balken – schwarze Kerzen machen den Text damit nicht mehr unlesbar.",
+            "es": "El cuadro flotante de valores del gráfico ahora escribe los valores de una barra en verde si es alcista y en rojo si es bajista, sea cual sea el color de las velas, de modo que unas velas negras ya no dejan el texto ilegible.",
+            "hi": "चार्ट का तैरता मान टूलटिप अब मोमबत्तियों के रंग से स्वतंत्र, तेज़ी वाले बार के मान हरे और मंदी वाले बार के मान लाल में लिखता है, इसलिए काली मोमबत्तियाँ टेक्स्ट को अपठनीय नहीं बनातीं।",
+            "pl": "Pływająca etykieta wartości na wykresie zapisuje teraz wartości słupka na zielono dla wzrostowego i na czerwono dla spadkowego, niezależnie od ustawionych kolorów świec, więc czarne świece nie czynią tekstu nieczytelnym.",
+            "ru": "Всплывающая плашка значений на графике теперь пишет значения бара зелёным для роста и красным для падения независимо от заданных цветов свечей, поэтому чёрные свечи больше не делают её текст нечитаемым.",
+            "zh": "图表的浮动数值提示现在无论蜡烛颜色如何设置，都会用绿色显示上涨柱的数值、红色显示下跌柱的数值，因此黑色蜡烛不会再让文字难以辨认。",
+            "zh-Hant": "圖表的浮動數值提示現在無論蠟燭顏色如何設定，都會用綠色顯示上漲柱的數值、紅色顯示下跌柱的數值，因此黑色蠟燭不會再讓文字難以辨認。"
           }
         }
       ]
