@@ -315,7 +315,7 @@ mod tests {
                 price: 100.0 + (index % 3) as f64 * 7.5 + index as f64,
             })
             .collect();
-        let stored: Vec<serde_json::Value> = Tool::fib_tools()
+        let drawings: Vec<Drawing> = Tool::fib_tools()
             .enumerate()
             .map(|(index, tool)| {
                 let Placement::Points(count) = tool.spec().placement else {
@@ -330,17 +330,28 @@ mod tests {
                 });
                 fib.reverse = true;
                 style.fib = Some(fib);
-                let drawing = Drawing::build(
+                Drawing::build(
                     tool,
                     index as u64 + 1,
                     &anchors[..usize::from(count)],
                     style,
                 )
-                .unwrap();
-                serde_json::to_value(&drawing).unwrap()
+                .unwrap()
             })
             .collect();
-        let stored = filed(stored);
+        let mut market = crate::model::drawings::market::MarketDrawings::default();
+        market.put(MARKET, drawings);
+        let stored = match serde_json::to_value(&market).unwrap() {
+            serde_json::Value::Array(values) => values,
+            other => panic!("{other}"),
+        };
+        assert!(
+            stored.iter().any(|value| {
+                value["Shape"]["since"].as_u64()
+                    == Some(u64::from(crate::model::drawings::EXTENDED_LEVELS_FORMAT))
+            }),
+            "a drawing over 24/12 levels carries the extended format"
+        );
         let store = Store::open_in_memory().expect("open");
         store
             .replace_saved_views(&[view_with(stored.clone())])

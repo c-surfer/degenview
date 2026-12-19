@@ -726,9 +726,9 @@ fn position(raw: &RawDrawing, style: &mut DrawingStyle) {
     }
 }
 
-/// A fib tool's own levels: `level1`…`level24`, as `[ratio, colour, shown]` or as an object.
+/// A fib tool's own levels: `level1`…`level40`, as `[ratio, colour, shown]` or as an object.
 fn levels(raw: &RawDrawing, style: &mut DrawingStyle) {
-    let found: Vec<FibLevel> = (1..=24)
+    let found: Vec<FibLevel> = (1..=crate::model::fib::style::MAX_LEVELS)
         .filter_map(|index| {
             let value = raw.props.get(&format!("level{index}"))?;
             let (ratio, color, shown) = match value {

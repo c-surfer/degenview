@@ -159,6 +159,37 @@ fn the_log_flag_spaces_levels_by_the_ratio_of_the_prices_on_a_log_chart() {
 }
 
 #[test]
+fn a_fib_level_label_is_painted_once_without_a_halo() {
+    let drawing = Drawing::build(
+        Tool::FibRetracement,
+        1,
+        &[at(1, 100.0), at(5, 110.0)],
+        Tool::FibRetracement.default_style(),
+    )
+    .expect("retracement");
+    let data = bars(&[100.0; 10]);
+    let scale = scale(false);
+    let proj = projection(&data, &scale);
+    let ctx = egui::Context::default();
+    let drawings = [drawing];
+    let mut layer = DrawingLayer::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let frame = DrawingFrame::new(&drawings, Tool::Cursor, None, 100);
+        layer.paint(&ui.painter().clone(), &proj, &frame);
+    });
+    output.textures_delta.clear();
+    let painted = output
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            matches!(&clipped.shape, eframe::egui::Shape::Text(text)
+                if text.galley.job.text.starts_with("0.618 "))
+        })
+        .count();
+    assert_eq!(painted, 1, "no dark halo strokes around the level's text");
+}
+
+#[test]
 fn each_level_is_labelled_with_its_ratio_and_price_in_its_own_colour() {
     let screen = built(Tool::FibRetracement, &[at(1, 100.0), at(5, 110.0)]);
     let label = screen

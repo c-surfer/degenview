@@ -1229,17 +1229,6 @@ fn draw_labels(
             }
             LabelLook::Ink(color) => {
                 let ink = series::color(color);
-                for offset in [
-                    vec2(-1.0, 0.0),
-                    vec2(1.0, 0.0),
-                    vec2(0.0, -1.0),
-                    vec2(0.0, 1.0),
-                ] {
-                    painter.add(
-                        TextShape::new(origin + offset, galley.clone(), ink)
-                            .with_override_text_color(halo),
-                    );
-                }
                 painter.add(TextShape::new(origin, galley, ink).with_override_text_color(ink));
                 continue;
             }

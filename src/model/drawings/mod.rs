@@ -1694,6 +1694,13 @@ impl Drawing {
     /// The newest drawing format this drawing needs, so an older build that would drop a new
     /// field keeps the row whole instead. Zero for a drawing the market format already holds.
     pub(crate) fn required_format(&self) -> u32 {
+        let extended_levels = self
+            .style()
+            .and_then(|style| style.fib.as_ref())
+            .is_some_and(|fib| fib.exceeds_legacy_levels());
+        if extended_levels {
+            return EXTENDED_LEVELS_FORMAT;
+        }
         match self.geometry() {
             Some(Geometry::Bars(pattern)) if pattern.is_scaled() => SCALED_BARS_FORMAT,
             _ => 0,
@@ -1972,7 +1979,11 @@ fn repair_scale(after: f64, before: f64, min: f64, max: f64) -> f64 {
 /// does says so, so the others stay readable to older builds.
 /// 4: a bars pattern may be resized in time and price ([`BarsPattern::time_scale`],
 /// [`BarsPattern::price_scale`]); only a scaled one says so.
-pub const DRAWING_FORMAT: u32 = SCALED_BARS_FORMAT;
+/// 5: a Fibonacci or Gann drawing may hold more levels than the older 24/12 capacities; only one
+/// that does says so.
+pub const DRAWING_FORMAT: u32 = EXTENDED_LEVELS_FORMAT;
+/// What a drawing with more than the older 24/12 fib levels is written as.
+pub const EXTENDED_LEVELS_FORMAT: u32 = 5;
 /// What a resized bars pattern is written as.
 pub const SCALED_BARS_FORMAT: u32 = 4;
 /// What a drawing with a name or a group is written as.
@@ -2698,7 +2709,8 @@ mod tests {
     #[test]
     fn a_scaled_bars_pattern_round_trips_and_needs_the_scaled_format() {
         assert_eq!(SCALED_BARS_FORMAT, 4);
-        assert_eq!(DRAWING_FORMAT, SCALED_BARS_FORMAT);
+        assert_eq!(EXTENDED_LEVELS_FORMAT, 5);
+        assert_eq!(DRAWING_FORMAT, EXTENDED_LEVELS_FORMAT);
         assert_eq!((FILED_FORMAT, MARKET_FORMAT), (3, 2));
         let anchors = [anchor(0, 1.0), anchor(60_000, 1.0), anchor(60_000, 3.0)];
         let mut drawing =
@@ -2724,6 +2736,25 @@ mod tests {
         let holder: Holder =
             serde_json::from_value(serde_json::json!({"drawings": [newer]})).unwrap();
         assert!(matches!(holder.drawings[0], Drawing::Unreadable(_)));
+    }
+
+    #[test]
+    fn a_fib_drawing_over_the_legacy_level_limits_needs_the_extended_format() {
+        let anchors = [anchor(0, 1.0), anchor(60_000, 2.0)];
+        let style = Tool::FibRetracement.default_style();
+        let plain = Drawing::build(Tool::FibRetracement, 11, &anchors, style).unwrap();
+        assert_eq!(plain.required_format(), 0);
+        let mut extended = style;
+        let fib = extended.fib.as_mut().expect("fib style");
+        let next = fib.levels.next_level();
+        assert!(fib.levels.push(next));
+        let drawing = Drawing::build(Tool::FibRetracement, 12, &anchors, extended).unwrap();
+        assert_eq!(drawing.required_format(), EXTENDED_LEVELS_FORMAT);
+        let value = market::versioned(&drawing).unwrap();
+        assert_eq!(value["Shape"]["since"], EXTENDED_LEVELS_FORMAT);
+        let holder: Holder =
+            serde_json::from_value(serde_json::json!({"drawings": [value]})).unwrap();
+        assert_eq!(holder.drawings[0], drawing);
     }
 
     #[test]

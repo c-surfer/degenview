@@ -44,7 +44,7 @@ time, 43000518159 circles, 43000791611 spiral, 43000518157 speed arcs, 430005181
 
 Levels are 2 px, background fill 20 % (transparency 80), labels 12 pt.
 
-- **Retracement, extension and channel**, 24 slots: 0 `#787B86`, 0.236 `#F23645`, 0.382 `#FF9800`,
+- **Retracement, extension and channel**, 24 default slots (the list holds up to 40): 0 `#787B86`, 0.236 `#F23645`, 0.382 `#FF9800`,
   0.5 `#4CAF50`, 0.618 `#089981`, 0.786 `#00BCD4`, 1 `#787B86`, 1.618 `#2962FF`, 2.618 `#F23645`,
   3.618 `#9C27B0`, 4.236 `#E91E63` (all on), then off: 1.272, 1.414, 2.272, 2.414, 2, 3, 3.272,
   3.414, 4, 4.272, 4.414, 4.618, 4.764. Trend line `#787B86` dashed. Labels left, bottom (channel:
@@ -86,14 +86,16 @@ settings, lock, hide, duplicate and delete. A control a tool does not honour is 
 
 - **Levels** (one editor for every list, `fib_pages.rs`): a switch, the ratio, the colour, a chip for
   thickness and line style (with Move up and Move down), a remove button, Add level (the list's
-  capacity is 24, or 12 for a second or third list) and Restore defaults. Ratios are clamped to ±100,
+  capacity is 40, or 20 for a second or third list; defaults start at the library's lengths, such
+  as 24 for a retracement) and Restore defaults. Ratios are clamped to ±100,
   a repeated ratio is dropped, and the lists are fixed arrays so `DrawingStyle` stays `Copy`.
 - **Style**: use one colour (every level in the line colour, **doc**), trend line on or off, reverse,
   the log-scale levels switch, full circles, counterclockwise, the second background, the grid (a
   box's angle rays), price per bar and the ranges readout of a standard square.
 - **Labels**: the level value, percentages (`61.8%`), the price, where along the line and on which side
   of it the text sits, the four sides of a fan or a box, and the font size. Prices are real prices in
-  every price-scale mode.
+  every price-scale mode. Fibonacci level labels are plain text in the level's colour, with no halo,
+  so they stay clean on a light chart canvas.
 - **Background**: the usual fill switch and colour; a fill is the colour of the level it ends at, at the
   fill colour's opacity (20 % by default). A fill is a **backdrop**: seen, never a place to click the
   drawing (a time zone's strips cover the whole chart).
@@ -161,7 +163,10 @@ every other drawing; `None` draws the tool's own defaults, so a drawing made by 
 with no levels still shows them. Nothing derived (a pixel, a radius, a ray) is stored.
 
 - **Older builds**: a new tool is a new `Geometry` variant, so an older build keeps the drawing as
-  `Unreadable` and syncs it byte for byte (no `DRAWING_FORMAT` change). A default style or a template
+  `Unreadable` and syncs it byte for byte (no `DRAWING_FORMAT` change). A drawing whose fib lists
+  exceed the older build's 24/12 capacities writes `"since": 5` (`EXTENDED_LEVELS_FORMAT`,
+  `DRAWING_FORMAT`), so an older build keeps it as `Unreadable` instead of truncating the levels;
+  drawings within 24/12 keep their earlier format. A default style or a template
   saved for one of these tools makes `drawing.defaults` and the templates unreadable to an older
   build, as for every new tool ([iCloud Sync](icloud-sync.md#newer-versions)).
 - **Sync**: no record kind of its own; the drawing record carries the levels. A test sends every tool,
@@ -181,7 +186,8 @@ A drawing's screen shape is cached until its anchors, its style or the view chan
 sampled where it crosses the plot and to a quarter of a pixel (`ui::drawing::geometry::fib`), with a budget of
 6,000 points and at most 512 starting pieces whatever the anchors are, and a fill is made of convex
 pieces cut to the plot, so a circle a million pixels wide is as cheap and as smooth as one on screen. A
-list has at most 24 levels, so a set of time lines or levels is at most that many lines.
+list has at most 40 levels (20 for the second and third lists), so a set of time lines or levels is
+at most that many lines.
 
 ## Tests
 
@@ -226,6 +232,6 @@ Compare against TradingView in both themes, at 1× and 2× scale.
 | The 1×1 through its anchor after a vertical zoom and a price-scale change | Gann fan, box, square |
 | Fixed square staying square while a corner is dragged | Gann square fixed |
 | Time lines across a weekend, into the future, and in replay | time zone, trend-based time |
-| The level editor with 24 rows, add, remove, reorder, restore | retracement, Gann square |
+| The level editor with up to 40 rows (20 for small lists), add, remove, reorder, restore | retracement, Gann square |
 | The tile's menu in a short window, its shortcut column, keyboard | Fibonacci and Gann tile |
 | Snapshot against the live chart | all fifteen |

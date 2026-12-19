@@ -197,7 +197,9 @@ Read [chart overlays](../chart-overlays.md) first.
   seven-point array by `Placement::Points(n)`.
 - Fibonacci/Gann (`fib_shapes`, `gann_shapes`; maths `model::{fib, gann, fib_style}`,
   `ui::drawing::geometry::fib`): levels in `DrawingStyle.fib: Option<FibStyle>` (`None` = tool defaults, so
-  projections read `fib_style(tool, style)`), fixed-size lists for the one level editor. Levels from
+  projections read `fib_style(tool, style)`), fixed-size lists for the one level editor (40 primary
+  and 20 secondary entries; defaults stay at the library's lengths, and a list past the older
+  24/12 capacities writes `"since": 5`). Levels from
   stored prices and bar indexes. Curves sampled only where they cross the plot, hard budget
   (`fib_geometry::sample`); fills are convex pieces cut to the plot (`Screen.backdrop`: seen, never
   picked). Gann angle = price/time ratio from the second anchor, never a fixed screen angle.

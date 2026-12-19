@@ -1,0 +1,16 @@
+[
+  {
+    "kind": "new",
+    "rank": 4,
+    "text": {
+      "en": "Fibonacci and Gann tools can now hold up to 40 levels (20 for the secondary lists), so up to 16 more levels can be added to a retracement on top of its 24 default slots.",
+      "de": "Fibonacci- und Gann-Werkzeuge können jetzt bis zu 40 Stufen aufnehmen (20 für die Nebenlisten), sodass sich zu einer Korrektur über ihre 24 Standardplätze hinaus bis zu 16 weitere Stufen hinzufügen lassen.",
+      "es": "Las herramientas de Fibonacci y Gann ahora pueden contener hasta 40 niveles (20 para las listas secundarias), por lo que se pueden añadir hasta 16 niveles más a un retroceso además de sus 24 posiciones predeterminadas.",
+      "hi": "फ़िबोनाची और गैन टूल अब 40 स्तरों तक रख सकते हैं (द्वितीयक सूचियों के लिए 20), इसलिए रिट्रेसमेंट में उसके 24 डिफ़ॉल्ट स्लॉट के अतिरिक्त 16 और स्तर जोड़े जा सकते हैं।",
+      "pl": "Narzędzia Fibonacciego i Ganna mogą teraz przechowywać do 40 poziomów (20 dla list dodatkowych), dzięki czemu do zniesienia można dodać do 16 dodatkowych poziomów ponad jego 24 domyślne miejsca.",
+      "ru": "Инструменты Фибоначчи и Ганна теперь вмещают до 40 уровней (20 для дополнительных списков), поэтому к коррекции сверх её 24 стандартных слотов можно добавить ещё до 16 уровней.",
+      "zh": "斐波那契和江恩工具现在最多可容纳 40 个水平位（次级列表为 20 个），因此在回撤工具的 24 个默认槽位之外最多还能再添加 16 个水平位。",
+      "zh-Hant": "斐波那契與江恩工具現在最多可容納 40 個價位（次要清單為 20 個），因此在回撤工具的 24 個預設槽位之外最多還能再新增 16 個價位。"
+    }
+  }
+]

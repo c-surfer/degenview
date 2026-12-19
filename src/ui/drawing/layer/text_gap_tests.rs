@@ -35,7 +35,8 @@ fn paint_drawing(drawing: Drawing, selected: Option<u64>) -> Painted {
     for clipped in &output.shapes {
         match &clipped.shape {
             Shape::Text(text) => {
-                // A label is painted five times (a halo, then the text): the last is the text.
+                // A plain label may be painted several times (a halo, then the text): the last is
+                // the text.
                 let (sin, cos) = text.angle.sin_cos();
                 let middle = text.galley.rect.center().to_vec2();
                 let turned = vec2(

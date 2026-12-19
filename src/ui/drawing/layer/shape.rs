@@ -174,8 +174,8 @@ pub(super) enum LabelLook {
     Ratio,
     /// On a plate of its own colour, in an ink of its own: a position's stats, a measurement.
     Plate { fill: Rgba, ink: Rgba },
-    /// The text alone in a colour of its own, with a halo: a Fibonacci level's ratio, written in
-    /// the level's colour.
+    /// The text alone in a colour of its own: a Fibonacci level's ratio, written in the level's
+    /// colour with no halo, so it stays clean on a light canvas.
     Ink(Rgba),
 }
 

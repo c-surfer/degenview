@@ -16,10 +16,15 @@ use serde::de::Deserializer;
 use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
 
-/// The most levels the first list holds (TradingView's retracement has 24 slots).
-pub const MAX_LEVELS: usize = 24;
+/// The most levels the first list holds (TradingView's retracement starts with 24 slots; the
+/// fork allows 40 so a user can add more levels to a tool).
+pub const MAX_LEVELS: usize = 40;
 /// The most entries the second and third lists hold.
-pub const MAX_SMALL_LEVELS: usize = 12;
+pub const MAX_SMALL_LEVELS: usize = 20;
+/// The capacities an older build cuts stored levels to; a drawing over either writes the
+/// extended drawing format so that build keeps the row whole instead of truncating it.
+pub const LEGACY_MAX_LEVELS: usize = 24;
+pub const LEGACY_MAX_SMALL_LEVELS: usize = 12;
 
 const GRAY: Rgba = [120, 123, 134, 255];
 const RED: Rgba = [242, 54, 69, 255];
@@ -208,7 +213,7 @@ impl<'de, const N: usize> Deserialize<'de> for LevelSet<N> {
     }
 }
 
-/// The primary level list: a retracement's 24 slots.
+/// The primary level list: up to 40 levels (TradingView's 24 default slots plus room to add more).
 pub type Levels = LevelSet<MAX_LEVELS>;
 /// The second and third lists.
 pub type SmallLevels = LevelSet<MAX_SMALL_LEVELS>;
@@ -374,6 +379,14 @@ impl FibStyle {
         Some(style)
     }
 
+    /// Whether any level list holds more entries than an older build's 24/12 capacities, so the
+    /// drawing must say it was written for the extended format.
+    pub fn exceeds_legacy_levels(&self) -> bool {
+        self.levels.len() > LEGACY_MAX_LEVELS
+            || self.second.len() > LEGACY_MAX_SMALL_LEVELS
+            || self.third.len() > LEGACY_MAX_SMALL_LEVELS
+    }
+
     /// The three lists of levels set back to what `tool` starts with; the switches stay as they
     /// are.
     pub fn restore_levels(&mut self, tool: Tool) {
@@ -414,7 +427,8 @@ fn level(ratio: f32, color: Rgba, enabled: bool) -> FibLevel {
     }
 }
 
-/// The retracement's, the extension's and the channel's 24 slots: the first eleven on.
+/// The retracement's, the extension's and the channel's 24 default slots: the first eleven on, the
+/// other thirteen off.
 pub fn retracement_levels() -> Levels {
     Levels::from_levels(&[
         level(0.0, GRAY, true),
@@ -668,6 +682,27 @@ mod tests {
         }
         assert!(set.is_full());
         assert!(!set.push(level(99.0, GRAY, true)));
+        let mut primary = Levels::default();
+        for index in 0..MAX_LEVELS {
+            assert!(primary.push(level(index as f32, GRAY, true)));
+        }
+        assert_eq!(MAX_LEVELS, 40);
+        assert_eq!(MAX_SMALL_LEVELS, 20);
+        assert!(primary.is_full());
+        assert!(!primary.push(level(99.0, GRAY, true)));
+    }
+
+    #[test]
+    fn lists_over_the_legacy_capacities_ask_for_the_extended_format() {
+        let mut style = FibStyle::for_tool(Tool::FibRetracement).unwrap();
+        assert!(!style.exceeds_legacy_levels(), "24 default levels fit");
+        assert!(style.levels.push(level(5.0, GRAY, true)), "25th level");
+        assert!(style.exceeds_legacy_levels());
+        let mut square = FibStyle::for_tool(Tool::GannSquare).unwrap();
+        while square.second.len() <= LEGACY_MAX_SMALL_LEVELS {
+            assert!(square.second.push(level(9.0, GRAY, true)));
+        }
+        assert!(square.exceeds_legacy_levels(), "a 13th small-list entry");
     }
 
     #[test]
@@ -681,7 +716,9 @@ mod tests {
 
     #[test]
     fn a_stored_list_longer_than_the_set_is_cut_to_it() {
-        let rows: Vec<FibLevel> = (0..40).map(|i| level(i as f32, GRAY, true)).collect();
+        let rows: Vec<FibLevel> = (0..MAX_SMALL_LEVELS + 20)
+            .map(|i| level(i as f32, GRAY, true))
+            .collect();
         let set: SmallLevels = serde_json::from_value(serde_json::to_value(rows).unwrap()).unwrap();
         assert_eq!(set.len(), MAX_SMALL_LEVELS);
     }
@@ -800,7 +837,11 @@ mod tests {
     #[test]
     fn the_retracement_defaults_are_the_libraries_twenty_four_slots() {
         let levels = retracement_levels();
-        assert_eq!(levels.len(), 24);
+        assert_eq!(
+            levels.len(),
+            24,
+            "default slots stay TradingView's; 40 is the cap"
+        );
         assert_eq!(levels.active().count(), 11);
         let ratios: Vec<f32> = levels.active().map(|l| l.ratio).collect();
         assert_eq!(
