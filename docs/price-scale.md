@@ -96,6 +96,11 @@ valid for the new map, otherwise the chart autoscales (the precedent set by log 
 drag and the price-axis drag edit `VerticalViewport` as before, in log space only while the frame is
 logarithmic (`Navigation::logarithmic`).
 
+Script panes are not affected by the four modes: each keeps a linear value scale of its own
+(`PaneViewport`, automatic or a manual range placed on the pane's right-hand value axis by drag,
+wheel, pinch or the pane menu's `Auto (fits data to screen)`), and a mode switch leaves those pane
+ranges untouched.
+
 ## Inverted scale
 
 Any mode can also be **inverted** (TradingView's "Invert scale", Alt+I): prices grow downward. It is

@@ -51,10 +51,12 @@ measurement](drawing-tools.md) leaves the axes and panes to be dragged.
 | Drag the plot | Pan. Follows the pointer exactly (`PanGesture`: measured from the press, no rounding, no dead zone, no jump on release). |
 | Shift + drag, cursor in hand | On empty plot or an unselected drawing [measures](drawing-tools.md#measuring-with-shift) instead of panning; on a selected drawing [drags it held](drawing-tools.md#shift-on-lines-and-channels). |
 | … vertical part | While Auto is on, the price range stays the bars' and the drag changes nothing of it, as in TradingView. Once Auto is off (the price-axis menu), a drag that strays 4 pt vertically moves the manual range: the distance already travelled counts, so the chart never lags. A drag that stays horizontal leaves Auto on either way. |
-| Drag a script pane | Pans through time only: panes share the time window. |
+| Drag a script pane | Pans through time only: panes share the time window, and the vertical part of a drag in the pane changes no scale. |
+| Drag a script pane's value axis | The right column of each pane (right of the plot, from its top to its bottom) is that pane's own value axis. It turns the pane's Auto off and stretches the range that was on screen (`PaneViewport::stretch`, measured from where the drag began); never pans sideways and never touches the main price range or the time. |
 | Drag the price axis | Turns Auto off and stretches the range that was on screen: the manual range is that range scaled about its centre (`VerticalViewport::stretch`, measured from where the drag began). Never pans sideways. |
 | Drag the time axis | Stretches the bars (`visible`); the newest bar stays put. Dragging right spreads them. |
 | Double-click the price axis | Autoscale at the natural scale. |
+| Double-click a script pane's value axis | That pane back to Auto at its natural scale (folded and empty panes have no axis to hit). |
 | Double-click the time axis | Newest bars at the default spacing. |
 | Reset button | Both of the above. |
 | Alt+R (⌥R), the plot or time-axis menu's Reset chart view | The same, on the focused chart (the menu: the clicked one). Linked charts follow all three. A text field keeps the key. |
@@ -63,9 +65,10 @@ measurement](drawing-tools.md) leaves the axes and panes to be dragged.
 | Wheel | Zoom the bars about the right edge, as the time-axis drag and the zoom buttons do (`HorizontalViewport::zoom_at` with the anchor at 1, which is `set_visible`). |
 | Ctrl/⌘ + wheel, trackpad pinch | Zoom the bars about the pointer: the bar under it stays under it (`zoom_at`; `f` is the pointer's fraction of the plot's width, `right_offset += (1 − f)(S − S′)` for `S` slots before and `S′` after, the offset moved before it is clamped). Ctrl/⌘ + wheel steps as the plain wheel does; a pinch is egui's zoom factor (spreading shows fewer bars). A pointer off the plot zooms about the right edge. |
 | Wheel, Ctrl/⌘ + wheel or pinch over the price axis | Turns Auto off and stretches the range that was on screen (`VerticalViewport::stretch`, the range drawn last frame becoming the manual one; wheeling up makes the candles taller like dragging up). On a manual range it scales that range about its centre. The time is left alone. |
+| Wheel, Ctrl/⌘ + wheel or pinch over a script pane's value axis | The same for that pane's own scale (`PaneViewport::stretch`, with `wheel::price_factor` over the pane's plot): the range drawn last frame becomes the manual one, later steps scale it about its centre; the main price and the time are left alone. Folded panes and panes with nothing to scale ignore it. |
 | Sideways trackpad swipe | Scrolls through time (swiping right shows older bars). Mostly vertical swipes still zoom. |
 | Escape during a drag | The view returns to where the press found it; the rest of the drag is ignored. The Escape is reported as consumed so nothing else answers it. |
-| Cursor | The chosen cursor's pointer over the plot (crosshair for Cross, hidden for Dot, the platform arrow for Arrow, unless a drawing under it chose one ([Picking and moving](drawing-tools.md#picking-and-moving)); [Chart cursors](chart-cursors.md)), a grabbing hand while panning, resize arrows on the axes. |
+| Cursor | The chosen cursor's pointer over the plot (crosshair for Cross, hidden for Dot, the platform arrow for Arrow, unless a drawing under it chose one ([Picking and moving](drawing-tools.md#picking-and-moving)); [Chart cursors](chart-cursors.md)), a grabbing hand while panning, resize arrows on the axes and on a script pane's value axis. |
 
 A drag that began on a drawing handle or body edits the drawing; a drag on a **locked** drawing pans
 (the layer starts no gesture for it); with a drawing tool active the drag draws. Panning produces no
@@ -238,6 +241,16 @@ moves the range in the scale's own space (log space on a log scale), so a log dr
 ratio and can never produce a non-positive minimum; a drag too far to draw is refused and the
 previous range stays. A manual range does not follow the data.
 
+Each script pane has its own `PaneViewport` (automatic on by default, or a manual `PriceRange`),
+kept in `ChartCard` by `PineInstance::id`. `PaneViewport::resolve` chooses the manual range if valid,
+else the automatic pane range fitted to the script over the visible bars. The axis drag, wheel,
+pinch and double-click all edit only that pane's viewport (never the main vertical or horizontal
+viewport, and never another pane), and `scripts::pane_scale_with` is the one helper every reader of
+a pane's scale goes through: `draw_script_pane`, `pane_labels` (the axis width pass), crosshair
+tags and hover readouts, script point picking and dragging, and the hit testing that reads the
+painted surface. The pane's right menu `Auto (fits data to screen)` pins the range last drawn or
+puts the pane back to Automatic.
+
 Percentage and indexed scales exist as [price scale modes](price-scale.md). They are linear in the
 price, so they change nothing here (the range, pan and zoom are the same), and a mode switch keeps a
 manual range that is valid for the new map. `logarithmic` in these calls is the frame's effective flag:
@@ -260,19 +273,26 @@ The scale can also be **inverted** (prices grow downward, `Alt+I`): a flag besid
 
 `PersistedChart::viewport` (`SavedViewport`, `#[serde(default)]`) keeps `right_offset`, the
 manual range and a pending market pin (`pin_prices_on_draw`, written only when set) next to the
-existing `candle_count` and `y_zoom`. It is chart/layout state, not appearance: templates
-(`ChartAppearance`) neither carry nor reset it, and `LayoutSnapshot` still ignores it, so panning
-does not mark a layout dirty. Tab switches and window resizes keep it (it is in bars, not pixels).
-A timeframe change is another view of the same market: it sends the time axis back to the newest
-bars (`reset_view_for_timeframe`) while the price axis keeps the user's choice (a manual range and
-its stretch), and the bar count stays (`visible_candles`, saved as `candle_count`), so another
-timeframe is not a new bar width. A market change (`reset_view_for_market`) also resets the
-horizontal scroll and drops the old market's absolute price range, but keeps Auto's mode: Auto on
-stays on and fits the new market; a stretch keeps fitting it; a manual range (Auto off) is held
-unpinned (`pin_prices_on_draw`) and the new market's first drawn frame becomes the manual range.
-The pending pin survives saving and restoring the chart, so a market change on a chart that has not
-drawn yet still opens with Auto off. `reset_view` is the explicit Reset chart view (the menu row,
-shortcut and chart's reset button), which turns Auto back on and clears a pending pin.
+existing `candle_count` and `y_zoom`. It also keeps `pane_ranges` (each pane's manual value range
+by `PineInstance::id`, which is saved with the instance and survives a save/reopen) and
+`pane_pins` (panes waiting for the new market's first frame to pin their range); both are left out
+of the row while empty, so a chart that placed no pane range writes what older builds wrote. It is
+chart/layout state, not appearance: templates (`ChartAppearance`) neither carry nor reset it, and
+`LayoutSnapshot` still ignores it, so panning does not mark a layout dirty. Tab switches and window
+resizes keep it (it is in bars, not pixels). A timeframe change is another view of the same market:
+it sends the time axis back to the newest bars (`reset_view_for_timeframe`) while the price axis
+and the script panes keep the user's choice (a manual range and its stretch), and the bar count
+stays (`visible_candles`, saved as `candle_count`), so another timeframe is not a new bar width. A
+market change (`reset_view_for_market`) also resets the horizontal scroll and drops the old
+market's absolute price range, but keeps Auto's mode: Auto on stays on and fits the new market; a
+stretch keeps fitting it; a manual range (Auto off) is held unpinned (`pin_prices_on_draw`) and the
+new market's first drawn frame becomes the manual range. The script panes follow the same rule:
+their placed ranges are dropped, a pane whose Auto was off waits in `pane_pins`, and the first
+drawn frame pins its new automatic range. The pending pins survive saving and restoring the chart,
+so a market change on a chart that has not drawn yet still opens with Auto off. Removing a script
+drops its pane's state, and `reset_view` is the explicit Reset chart view (the menu row, shortcut
+and chart's reset button), which turns Auto back on for the price chart and every pane and clears
+the pending pins.
 
 ## Older history
 
@@ -360,9 +380,11 @@ scripts hashes it only when its bars changed (`host::pine::chart`).
 
 Verified by tests (`model/chart/viewport/tests.rs`, `ui/chart/card/navigation_tests.rs`, `model/history`,
 `workspace`): the pan maths, fractional offsets, bounded whitespace, vertical pan on linear and log
-scales, autoscale versus manual range, axis drags and double-clicks, Escape, release outside the
-chart, drawing ownership (handle, locked drawing, tool), a drawing's anchors unchanged and no
-commands during a pan, live bars and older pages not moving the view, persistence, and script
+scales, autoscale versus manual range, axis drags and double-clicks (main price axis and each
+script pane's value axis), Escape, release outside the chart, drawing ownership (handle, locked
+drawing, tool, a half placed drawing leaving the axes to drag), a drawing's anchors unchanged and
+no commands during a pan, live bars and older pages not moving the view, script pane scaling
+independent of the main scale and the pane divider keeping priority, persistence, and script
 reruns. A drag frame over 100,000 candles and 200 drawings costs about 0.12 ms headless in release
 (`drag_frame_cost_report`, ignored).
 
@@ -378,8 +400,6 @@ Check them against the product before calling any of them final.
 
 ## Not done
 
-- **Per-pane vertical scales.** Script panes autoscale their own range every frame; a vertical drag
-  in a pane does nothing. Horizontal navigation is shared by every pane.
 - Price-based chart types navigate on their constructed bars' index, and "near the oldest bar" means
   the oldest constructed bar, so scrolling back there fetches older *source* candles and rebuilds.
   Not tested.
