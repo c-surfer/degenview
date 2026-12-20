@@ -237,6 +237,10 @@ impl Rig {
         self.card.probe.expect("the chart was drawn")
     }
 
+    fn pane_rects(&self) -> Vec<Rect> {
+        self.card.probe_panes.clone()
+    }
+
     fn slot_width(&self) -> f32 {
         self.probe().slot_width
     }
@@ -259,7 +263,42 @@ impl Rig {
         let probe = self.probe();
         (probe.minimum, probe.maximum)
     }
+
+    /// Adds a script pane that plots the close and waits for its first run.
+    fn with_pane(&mut self) -> u64 {
+        let id = self.card.add_pine_instance(None, "Pane", PANE_PLOT_SCRIPT);
+        wait_for_script(self, id);
+        wait_until("the script pane did not draw a scale", || {
+            self.frame(Vec::new());
+            self.card.pane_auto_ranges.contains_key(&id)
+        });
+        self.frames(&[]);
+        assert_eq!(self.card.pane_count(), 1, "the script has a pane");
+        id
+    }
+
+    /// A point inside the body of pane `index`, away from its buttons and the navigation group.
+    fn pane_body(&self, index: usize) -> Pos2 {
+        let probe = self.probe();
+        let pane = self.pane_rects()[index];
+        Pos2::new(
+            probe.plot.left() + probe.plot.width() * 0.75,
+            pane.center().y,
+        )
+    }
+
+    /// A point in the value-axis column on the right of pane `index`.
+    fn pane_axis(&self, index: usize) -> Pos2 {
+        let probe = self.probe();
+        let pane = self.pane_rects()[index];
+        Pos2::new(
+            probe.plot.right() + (pane.right() - probe.plot.right()) / 2.0,
+            pane.center().y,
+        )
+    }
 }
+
+const PANE_PLOT_SCRIPT: &str = "//@version=6\nindicator(\"Pane\")\nplot(close)\n";
 
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-3 * a.abs().max(b.abs()).max(1.0)
@@ -1417,7 +1456,7 @@ fn a_saved_chart_comes_back_scrolled_and_a_template_does_not_move_it() {
     let saved = rig.card.saved_viewport();
 
     let mut reopened = ChartCard::default();
-    reopened.restore_viewport(saved);
+    reopened.restore_viewport(saved.clone());
     assert_eq!(reopened.viewport.horizontal.right_offset, 33.5);
     assert_eq!(
         reopened.viewport.vertical.manual,
@@ -3199,6 +3238,332 @@ mod right_click {
         assert_eq!(rig.tool, Tool::Cursor);
         assert_eq!(rig.commands, 0, "nothing was drawn");
     }
+}
+
+// MARK: Script pane value scales
+
+fn pane_span(manual: PriceRange) -> f64 {
+    manual.maximum - manual.minimum
+}
+
+#[test]
+fn a_pane_value_axis_is_classified_before_the_pane_body() {
+    use super::navigation::{PaneAxisRegion, PaneRegion, Region, Regions};
+    let plot = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(440.0, 300.0));
+    let pane = Rect::from_min_max(Pos2::new(0.0, 320.0), Pos2::new(500.0, 420.0));
+    let axis = PaneAxisRegion {
+        plot: Rect::from_min_max(Pos2::new(0.0, 326.0), Pos2::new(440.0, 414.0)),
+        shown: PriceRange::new(1.0, 2.0),
+    };
+    let regions = |axis| Regions {
+        plot,
+        main: Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(500.0, 320.0)),
+        chart: Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(500.0, 420.0)),
+        panes: vec![PaneRegion {
+            id: 7,
+            rect: pane,
+            axis,
+        }],
+    };
+    let live = regions(Some(axis));
+    assert_eq!(live.of(Pos2::new(100.0, 370.0)), Region::Pane);
+    assert_eq!(live.of(Pos2::new(460.0, 370.0)), Region::PaneAxis(7));
+    // A folded or empty pane has no axis: its right column is the pane body.
+    let silent = regions(None);
+    assert_eq!(silent.of(Pos2::new(460.0, 370.0)), Region::Pane);
+}
+
+#[test]
+fn dragging_a_pane_value_axis_stretches_only_that_pane() {
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    let auto = *rig.card.pane_auto_ranges.get(&id).expect("fitted on draw");
+    let viewport = rig.card.viewport;
+    let at = rig.pane_axis(0);
+    assert_eq!(
+        rig.cursor_at(at),
+        egui::CursorIcon::ResizeVertical,
+        "the pane's axis shows the resize pointer"
+    );
+    rig.drag(at, Vec2::new(90.0, -60.0));
+    assert!(!rig.card.pane_fits_screen(id), "the drag turns Auto off");
+    let manual = rig.card.pane_viewport(id).manual.expect("a placed range");
+    assert!(pane_span(manual) < pane_span(auto), "dragging up zooms in");
+    assert!(
+        ((manual.minimum + manual.maximum) / 2.0 - (auto.minimum + auto.maximum) / 2.0).abs()
+            < 1e-6,
+        "the range stays about its centre"
+    );
+    assert_eq!(
+        rig.card.viewport, viewport,
+        "the main price and the time are untouched"
+    );
+    assert_eq!(rig.offset(), 0.0, "the axis never pans sideways");
+
+    // Once placed, a later stretch scales the manual range, measured from the drag.
+    let before = rig.card.pane_viewport(id);
+    rig.drag(rig.pane_axis(0), Vec2::new(0.0, 60.0));
+    let after = rig.card.pane_viewport(id).manual.expect("still placed");
+    assert!(
+        pane_span(after) > pane_span(before.manual.expect("placed")),
+        "dragging down zooms out"
+    );
+    assert_eq!(rig.card.viewport, viewport);
+}
+
+impl Rig {
+    fn cursor_at(&mut self, at: Pos2) -> egui::CursorIcon {
+        self.frames(&[egui::Event::PointerMoved(at)]);
+        self.cursor
+    }
+}
+
+#[test]
+fn wheel_and_pinch_over_a_pane_value_axis_stretch_its_range_only() {
+    for (name, gesture) in [
+        ("wheel", wheel_in as Gesture),
+        ("ctrl wheel", command_wheel),
+        ("pinch", pinch),
+    ] {
+        let mut rig = Rig::new();
+        let id = rig.with_pane();
+        let auto = *rig.card.pane_auto_ranges.get(&id).expect("fitted");
+        let viewport = rig.card.viewport;
+        let at = rig.pane_axis(0);
+        rig.frames(&[egui::Event::PointerMoved(at)]);
+        gesture(&mut rig);
+        assert!(!rig.card.pane_fits_screen(id), "{name} turns Auto off");
+        let manual = rig.card.pane_viewport(id).manual.expect("held range");
+        assert!(
+            pane_span(manual) < pane_span(auto),
+            "{name} makes the pane taller: {auto:?} {manual:?}"
+        );
+        assert_eq!(
+            rig.card.viewport, viewport,
+            "{name} leaves the main price and the time alone"
+        );
+    }
+
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    let auto = *rig.card.pane_auto_ranges.get(&id).expect("fitted");
+    let at = rig.pane_axis(0);
+    rig.frames(&[egui::Event::PointerMoved(at)]);
+    wheel_out(&mut rig);
+    let manual = rig.card.pane_viewport(id).manual.expect("held range");
+    assert!(
+        pane_span(manual) > pane_span(auto),
+        "wheeling out shrinks the pane values"
+    );
+}
+
+#[test]
+fn double_clicking_a_pane_value_axis_returns_that_pane_to_auto() {
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    let at = rig.pane_axis(0);
+    rig.drag(at, Vec2::new(0.0, -60.0));
+    assert!(!rig.card.pane_fits_screen(id));
+    rig.card.viewport.vertical.manual = Some(PriceRange::new(10.0, 20.0));
+    rig.card.viewport.horizontal.right_offset = 9.0;
+    let viewport = rig.card.viewport;
+    rig.frame(vec![egui::Event::PointerMoved(at)]);
+    for _ in 0..2 {
+        rig.frame(vec![rig.button(at, true)]);
+        rig.frame(vec![rig.button(at, false)]);
+    }
+    assert!(rig.card.pane_fits_screen(id), "the pane is back to Auto");
+    assert!(rig.card.pane_viewport(id).is_auto());
+    assert_eq!(
+        rig.card.viewport, viewport,
+        "the main scale and time stay as they were"
+    );
+}
+
+#[test]
+fn escape_during_a_pane_axis_drag_puts_the_pane_back() {
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    let before = rig.card.pane_viewport(id);
+    let at = rig.pane_axis(0);
+    rig.press(at);
+    rig.drag_to(at, at + Vec2::new(0.0, -60.0));
+    assert!(!rig.card.pane_fits_screen(id));
+    rig.frame(vec![egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    assert_eq!(rig.card.pane_viewport(id), before);
+    assert!(rig.card.pane_fits_screen(id));
+    rig.drag_to(at + Vec2::new(0.0, -60.0), at + Vec2::new(0.0, -120.0));
+    assert_eq!(rig.card.pane_viewport(id), before);
+    rig.release(at + Vec2::new(0.0, -120.0));
+}
+
+#[test]
+fn the_body_of_a_pane_still_pans_time_and_wheel_zooms_time_only() {
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    let viewport = rig.card.viewport;
+    let body = rig.pane_body(0);
+    rig.drag(body, Vec2::new(120.0, 60.0));
+    assert!(rig.offset() > 0.0, "dragging right reveals older bars");
+    assert_eq!(
+        rig.card.viewport.vertical, viewport.vertical,
+        "the vertical part of a pane body drag changes no scale"
+    );
+    assert!(rig.card.pane_fits_screen(id), "the pane stays on Auto");
+
+    let visible = rig.card.viewport.horizontal.visible;
+    rig.frames(&[egui::Event::PointerMoved(body)]);
+    wheel_in(&mut rig);
+    assert_ne!(rig.card.viewport.horizontal.visible, visible);
+    assert_eq!(rig.card.viewport.vertical, viewport.vertical);
+    assert!(rig.card.pane_fits_screen(id));
+}
+
+#[test]
+fn a_folded_pane_keeps_no_axis_gesture() {
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    rig.card
+        .apply_pane_action(id, crate::ui::chart::buttons::PaneAction::ToggleCollapse);
+    rig.frames(&[]);
+    let probe = rig.probe();
+    let pane = rig.pane_rects()[0];
+    let at = Pos2::new(
+        probe.plot.right() + (pane.right() - probe.plot.right()) / 2.0,
+        pane.center().y,
+    );
+    assert_ne!(rig.cursor_at(at), egui::CursorIcon::ResizeVertical);
+    rig.drag(at, Vec2::new(0.0, -50.0));
+    assert!(rig.card.pane_fits_screen(id));
+    assert_eq!(rig.card.viewport, ChartViewport::default());
+}
+
+#[test]
+fn a_pane_value_axis_keeps_working_with_a_tool_or_a_half_placed_drawing() {
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    rig.tool = Tool::TrendLine;
+    rig.frames(&[]);
+    let at = rig.pane_axis(0);
+    rig.drag(at, Vec2::new(0.0, -50.0));
+    assert!(!rig.card.pane_fits_screen(id), "armed: the pane axis moves");
+    assert_eq!(rig.commands, 0, "no drawing on the axis");
+    assert_eq!(rig.put_downs, 0, "the tool stays armed");
+
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    rig.tool = Tool::ThreeDrivesPattern;
+    let plot = rig.in_plot();
+    for step in 0..3 {
+        let point = plot + Vec2::new(30.0 * step as f32, 20.0 * step as f32);
+        rig.frame(vec![egui::Event::PointerMoved(point)]);
+        rig.frame(vec![rig.button(point, true)]);
+        rig.frame(vec![rig.button(point, false)]);
+    }
+    rig.frames(&[]);
+    let at = rig.pane_axis(0);
+    rig.drag(at, Vec2::new(0.0, -50.0));
+    assert!(
+        !rig.card.pane_fits_screen(id),
+        "a half placed drawing leaves the pane axis to drag"
+    );
+    assert_eq!(rig.commands, 0);
+}
+
+#[test]
+fn a_pane_auto_toggle_pins_the_range_shown_and_a_second_one_fits_the_data_again() {
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    let shown = *rig.card.pane_auto_ranges.get(&id).expect("fitted");
+    assert!(rig.card.pane_fits_screen(id));
+    rig.card.toggle_pane_autoscale(id);
+    assert!(!rig.card.pane_fits_screen(id));
+    assert_eq!(rig.card.pane_viewport(id).manual, Some(shown));
+    rig.card.toggle_pane_autoscale(id);
+    assert!(rig.card.pane_fits_screen(id));
+    assert!(rig.card.pane_viewport(id).is_auto());
+}
+
+#[test]
+fn a_saved_chart_keeps_its_script_pane_scales_and_removing_the_script_drops_them() {
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    rig.drag(rig.pane_axis(0), Vec2::new(0.0, -60.0));
+    let placed = rig.card.pane_viewport(id);
+    let saved = rig.card.saved_viewport();
+    assert_eq!(saved.pane_ranges.get(&id), placed.manual.as_ref());
+
+    let mut reopened = ChartCard::default();
+    reopened.set_pine_instances(rig.card.pine_instances().to_vec());
+    reopened.restore_viewport(saved.clone());
+    assert_eq!(reopened.pane_viewport(id), placed);
+    assert!(!reopened.pane_fits_screen(id));
+
+    reopened.remove_pine_instance(id);
+    assert!(reopened.pane_viewport(id).is_auto());
+    assert!(reopened.pane_fits_screen(id));
+}
+
+#[test]
+fn pane_scales_follow_the_main_scale_on_timeframe_market_and_reset_changes() {
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    rig.drag(rig.pane_axis(0), Vec2::new(0.0, -60.0));
+    let placed = rig.card.pane_viewport(id);
+
+    // Another timeframe of the same market keeps the placed range.
+    rig.card.reset_view_for_timeframe();
+    assert_eq!(rig.card.pane_viewport(id), placed);
+
+    // A market change drops the old range but keeps Auto off until the new market draws.
+    rig.card.reset_view_for_market();
+    assert!(rig.card.pane_viewport(id).is_auto());
+    assert!(!rig.card.pane_fits_screen(id));
+    assert!(rig.card.saved_viewport().pane_pins.contains(&id));
+    rig.frames(&[]);
+    assert!(!rig.card.pane_fits_screen(id));
+    let pinned = rig
+        .card
+        .pane_viewport(id)
+        .manual
+        .expect("the new market's frame pins the pane range");
+    assert!(pinned.is_valid(false));
+    assert!(rig.card.saved_viewport().pane_pins.is_empty());
+
+    // Reset clears it for good.
+    rig.card.reset_view();
+    assert!(rig.card.pane_viewport(id).is_auto());
+    assert!(rig.card.pane_fits_screen(id));
+    assert!(rig.card.saved_viewport().pane_ranges.is_empty());
+}
+
+#[test]
+fn the_pane_divider_above_the_axis_still_wins_the_pointer() {
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    let probe = rig.probe();
+    let pane = rig.pane_rects()[0];
+    let divider = Pos2::new(
+        probe.plot.right() + (pane.right() - probe.plot.right()) / 2.0,
+        pane.top(),
+    );
+    let rect_before = pane;
+    rig.drag(divider, Vec2::new(0.0, -40.0));
+    let share = rig
+        .card
+        .instances
+        .iter()
+        .find(|instance| instance.id == id)
+        .and_then(|instance| instance.pane.share);
+    assert!(share.is_some(), "the divider resized the pane");
+    assert_ne!(rig.pane_rects()[0], rect_before, "the pane's height moved");
+    assert!(rig.card.pane_fits_screen(id), "not the pane's value axis");
 }
 
 // MARK: Uneven slots (Volume Candles)

@@ -531,8 +531,12 @@ fn a_script_pane_menu_acts_on_its_instance() {
         name: "RSI".to_owned(),
         visible: true,
         order: VisualOrder::Front,
+        scale_auto: true,
     });
     let menu = menu(&pane, &facts);
+    let auto = find(&menu, &Command::PaneToggleAutoScale(4)).expect("the pane offers Auto");
+    assert_eq!(auto.label, "Auto (fits data to screen)");
+    assert!(auto.checked);
     assert!(find(&menu, &Command::PaneSettings(4)).is_some());
     assert_eq!(
         find(&menu, &Command::PineLogs(4)).unwrap().label,
@@ -564,6 +568,7 @@ fn a_script_pane_menu_offers_each_chart_scope_when_it_can() {
         name: "RSI".to_owned(),
         visible: true,
         order: VisualOrder::Script,
+        scale_auto: true,
     };
     let facts = Facts {
         pane: Some(about.clone()),

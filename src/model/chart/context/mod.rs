@@ -135,6 +135,8 @@ pub struct PaneFacts {
     pub has_points: bool,
     pub visible: bool,
     pub order: VisualOrder,
+    /// Whether the pane's value axis fits the data to the screen (no placed range or pin).
+    pub scale_auto: bool,
 }
 
 /// What a legend row's menu needs to know about its indicator.
@@ -319,6 +321,8 @@ pub enum Command {
     PaneToggle(u64),
     PaneRemove(u64),
     PaneOrder(u64, VisualOrder),
+    /// Turn a script pane's value-axis autoscale off, pinning the range shown, or back on.
+    PaneToggleAutoScale(u64),
     OpenPineStudio,
     ToggleStatus(StatusItem),
     OpenStatusSettings,
@@ -1211,6 +1215,13 @@ fn pane(instance: u64, facts: &Facts) -> Vec<Entry> {
         );
     }
     grouped(vec![
+        vec![
+            Item::new(
+                Command::PaneToggleAutoScale(instance),
+                tr!("Auto (fits data to screen)"),
+            )
+            .checked(pane.scale_auto),
+        ],
         script,
         everywhere,
         vec![Item::new(Command::PaneRemove(instance), tr!("Remove from chart")).destructive()],

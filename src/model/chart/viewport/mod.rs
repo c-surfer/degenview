@@ -10,6 +10,7 @@
 //! user has placed the range). Everything is pure so the gestures can be tested without a window.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub mod axis;
 pub mod bar_widths;
@@ -204,6 +205,59 @@ impl VerticalViewport {
                 if let Some(range) = shown.scaled(factor, logarithmic) {
                     self.manual = Some(range);
                     self.zoom = 1.0;
+                }
+            }
+        }
+    }
+}
+
+/// How a script pane's own value axis picks its range: automatic (fitted to what the script
+/// draws on screen every frame) or manual (the range the user placed by stretching its axis).
+/// A manual range does not follow the data, as the main price axis' manual range does not.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PaneViewport {
+    /// The range the user placed on the pane's value axis. While set, the pane no longer fits
+    /// its range to the script's values until the axis is reset to Auto.
+    pub manual: Option<PriceRange>,
+}
+
+impl PaneViewport {
+    pub fn is_auto(&self) -> bool {
+        self.manual.is_none()
+    }
+
+    /// Whether nothing differs from a freshly opened pane.
+    pub fn is_default(&self) -> bool {
+        self.is_auto()
+    }
+
+    /// The range to draw, given the range the script fits: the manual one if valid, else the
+    /// automatic one.
+    pub fn resolve(&self, auto: PriceRange) -> PriceRange {
+        self.manual
+            .filter(|range| range.is_valid(false))
+            .unwrap_or(auto)
+    }
+
+    /// Back to autoscale at the natural scale.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Drags the pane's value axis from `origin`: `factor` is how much more of the range is
+    /// shown, and `shown` is the range that was on screen when the gesture began. In Auto the
+    /// first stretch pins the range seen as the manual one (Auto turns off), as the main price
+    /// axis does; on a manual range it stretches that range about its centre.
+    pub fn stretch(&mut self, origin: &PaneViewport, shown: PriceRange, factor: f64) {
+        match origin.manual {
+            Some(manual) => {
+                if let Some(range) = manual.scaled(factor, false) {
+                    self.manual = Some(range);
+                }
+            }
+            None => {
+                if let Some(range) = shown.scaled(factor, false) {
+                    self.manual = Some(range);
                 }
             }
         }
@@ -422,6 +476,8 @@ impl ChartViewport {
             right_offset: self.horizontal.right_offset,
             price_range: self.vertical.manual,
             pin_prices_on_draw: false,
+            pane_ranges: BTreeMap::new(),
+            pane_pins: Vec::new(),
         }
     }
 
@@ -437,7 +493,7 @@ impl ChartViewport {
 }
 
 /// The part of the viewport a saved chart keeps next to its bar count and axis stretch.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedViewport {
     /// Bars scrolled back from the newest; negative is empty space past it.
     #[serde(default)]
@@ -450,6 +506,14 @@ pub struct SavedViewport {
     /// so a saved layout with nothing pending is the row older builds wrote.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pin_prices_on_draw: bool,
+    /// The manual value ranges of the script panes, by `PineInstance::id`. Left out while there
+    /// are none, so a chart with no pane scale placed saves the row older builds wrote.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pane_ranges: BTreeMap<u64, PriceRange>,
+    /// Panes whose Auto was turned off by a market change and whose new range has not been pinned
+    /// yet: the first drawn frame of each becomes its manual range. Written only when set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pane_pins: Vec<u64>,
 }
 
 pub mod zoom;

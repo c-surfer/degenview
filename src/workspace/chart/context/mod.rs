@@ -328,6 +328,7 @@ impl ChartWorkspace {
                         has_points: self.charts[index].chart.has_point_inputs(instance.id),
                         visible: instance.visible,
                         order: instance.visual_order,
+                        scale_auto: self.charts[index].chart.pane_fits_screen(instance.id),
                     });
                 if let Some((these, all)) =
                     self.indicator_sharing_state(context.chart_id, IndicatorKey::Script(*instance))
@@ -643,6 +644,14 @@ impl ChartWorkspace {
             }
             Command::PaneOrder(instance, order) => {
                 self.edit_script(chart_id, &ScriptCommand::order(instance, order));
+            }
+            Command::PaneToggleAutoScale(instance) => {
+                let card = &mut self.charts[index].chart;
+                if card.pane_fits_screen(instance) {
+                    card.toggle_pane_autoscale(instance);
+                } else {
+                    card.reset_pane_scale(instance);
+                }
             }
             Command::ToggleStatus(item) => {
                 let mut appearance = self.charts[index].chart.appearance();

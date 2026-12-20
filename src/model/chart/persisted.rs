@@ -283,7 +283,7 @@ mod tests {
         saved.viewport = SavedViewport {
             right_offset: -12.5,
             price_range: Some(PriceRange::new(60_000.0, 70_000.0)),
-            pin_prices_on_draw: false,
+            ..Default::default()
         };
         let decoded: PersistedChart =
             serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
@@ -293,6 +293,31 @@ mod tests {
         row.as_object_mut().unwrap().remove("viewport");
         let restored: PersistedChart = serde_json::from_value(row).unwrap();
         assert_eq!(restored.viewport, SavedViewport::default());
+    }
+
+    #[test]
+    fn script_pane_scales_round_trip_with_the_chart_and_old_rows_open_auto() {
+        use crate::model::chart::viewport::PriceRange;
+        let mut saved = chart();
+        saved.pine_instances = vec![PineInstance::new(5, None, "RSI", "plot(close)")];
+        saved
+            .viewport
+            .pane_ranges
+            .insert(5, PriceRange::new(10.0, 90.0));
+        saved.viewport.pane_pins = vec![5];
+        let decoded: PersistedChart =
+            serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(decoded, saved);
+        assert_eq!(
+            decoded.viewport.pane_ranges.get(&5),
+            Some(&PriceRange::new(10.0, 90.0))
+        );
+
+        let mut row = serde_json::to_value(saved).unwrap();
+        row["viewport"] = serde_json::json!({"right_offset": 2.0});
+        let restored: PersistedChart = serde_json::from_value(row).unwrap();
+        assert!(restored.viewport.pane_ranges.is_empty());
+        assert!(restored.viewport.pane_pins.is_empty());
     }
 
     fn anchors() -> Vec<crate::model::Anchor> {

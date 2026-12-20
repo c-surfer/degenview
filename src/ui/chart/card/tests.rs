@@ -435,7 +435,8 @@ fn a_script_panes_scale_makes_room_for_its_markers() {
             markers: vec![marker(MarkerLocation::Absolute), marker(location)],
             ..VisualOutput::default()
         };
-        super::scripts::pane_scale(&pine, visible, &[], plot, 6.0).y(20.0)
+        super::scripts::pane_scale_with(PaneViewport::default(), &pine, visible, &[], plot, 6.0)
+            .y(20.0)
     };
     // Half of a huge square and 3 points. The fork's thin 0.5% pane padding leaves room for the
     // square itself; the author's 10% padded much more than a marker needs.

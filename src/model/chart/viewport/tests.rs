@@ -630,12 +630,83 @@ fn a_layout_saved_before_the_viewport_decodes_as_the_newest_bars() {
 }
 
 #[test]
+fn a_pane_axis_stretch_pins_the_range_shown_and_then_scales_it_about_its_centre() {
+    let auto = range(10.0, 30.0);
+    let mut pane = PaneViewport::default();
+    assert!(pane.is_auto() && pane.is_default());
+    assert_eq!(pane.resolve(auto), auto, "Auto shows the fitted range");
+
+    let origin = pane;
+    pane.stretch(&origin, auto, 0.5);
+    let pinned = pane.manual.expect("the first stretch turns Auto off");
+    assert_eq!(pinned, range(15.0, 25.0));
+    assert_eq!(pane.resolve(range(0.0, 1.0)), pinned, "a manual range wins");
+
+    // Later steps scale the manual range from the gesture's origin, never accumulating.
+    let origin = pane;
+    pane.stretch(&origin, auto, 2.0);
+    let held = pane.manual.expect("still manual");
+    assert!((held.minimum - 10.0).abs() < 1e-9 && (held.maximum - 30.0).abs() < 1e-9);
+
+    let origin = pane;
+    pane.stretch(&origin, auto, 0.5);
+    let held = pane.manual.expect("still manual");
+    assert!((held.minimum - 15.0).abs() < 1e-9 && (held.maximum - 25.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_pane_stretch_a_scale_cannot_draw_leaves_the_pane_alone() {
+    let mut pane = PaneViewport::default();
+    let origin = pane;
+    pane.stretch(&origin, range(10.0, 20.0), f64::NAN);
+    pane.stretch(&origin, range(10.0, 20.0), 1.0e-30);
+    pane.stretch(&origin, range(20.0, 10.0), 0.5);
+    assert!(pane.is_auto());
+    assert_eq!(pane.resolve(range(10.0, 20.0)), range(10.0, 20.0));
+}
+
+#[test]
+fn a_pane_back_to_auto_forgets_its_placed_range_and_an_invalid_one_falls_back() {
+    let mut pane = PaneViewport {
+        manual: Some(range(4.0, 9.0)),
+    };
+    pane.reset();
+    assert!(pane.is_default());
+    assert_eq!(pane.resolve(range(1.0, 2.0)), range(1.0, 2.0));
+    let invalid = PaneViewport {
+        manual: Some(range(9.0, 4.0)),
+    };
+    assert_eq!(invalid.resolve(range(1.0, 2.0)), range(1.0, 2.0));
+}
+
+#[test]
+fn saved_pane_ranges_and_pins_round_trip_and_stay_out_when_empty() {
+    let plain = serde_json::to_value(SavedViewport::default()).unwrap();
+    assert!(plain.get("pane_ranges").is_none());
+    assert!(plain.get("pane_pins").is_none());
+    let saved = SavedViewport {
+        right_offset: 3.0,
+        price_range: None,
+        pin_prices_on_draw: false,
+        pane_ranges: BTreeMap::from([(7, range(1.0, 2.0))]),
+        pane_pins: vec![9],
+    };
+    let encoded = serde_json::to_value(&saved).unwrap();
+    assert_eq!(encoded["pane_ranges"]["7"]["minimum"], 1.0);
+    assert_eq!(encoded["pane_pins"][0], 9);
+    let decoded: SavedViewport = serde_json::from_value(encoded).unwrap();
+    assert_eq!(decoded, saved);
+    let old: SavedViewport = serde_json::from_value(plain).unwrap();
+    assert!(old.pane_ranges.is_empty() && old.pane_pins.is_empty());
+}
+
+#[test]
 fn a_corrupt_saved_view_is_not_restored() {
     let mut view = ChartViewport::default();
     view.restore(SavedViewport {
         right_offset: f64::NAN,
         price_range: Some(range(5.0, 1.0)),
-        pin_prices_on_draw: false,
+        ..Default::default()
     });
     assert!(view.horizontal.follows_latest() && view.vertical.is_auto());
 }

@@ -41,7 +41,7 @@ pub(super) fn spot(at: Pos2, regions: &Regions, panes: &[Rect]) -> Option<Spot> 
         Region::Plot => Some(Spot::Plot),
         Region::PriceAxis => Some(Spot::PriceAxis),
         Region::TimeAxis => Some(Spot::TimeAxis),
-        Region::Pane => panes
+        Region::Pane | Region::PaneAxis(_) => panes
             .iter()
             .position(|pane| pane.contains(at))
             .map(Spot::Pane),
@@ -232,6 +232,7 @@ mod tests {
             plot: Rect::from_min_size(pos2(0.0, 0.0), vec2(440.0, 300.0)),
             main,
             chart: Rect::from_min_size(pos2(0.0, 0.0), vec2(500.0, 420.0)),
+            panes: Vec::new(),
         }
     }
 

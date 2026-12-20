@@ -1533,8 +1533,7 @@ mod tests {
                 .chart
                 .restore_viewport(crate::model::chart::viewport::SavedViewport {
                     right_offset: 12.0,
-                    price_range: None,
-                    pin_prices_on_draw: false,
+                    ..Default::default()
                 });
         }
         let before = workspace.persisted().charts;

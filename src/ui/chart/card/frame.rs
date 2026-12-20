@@ -10,7 +10,7 @@
 use super::events::Placed as PlacedEvent;
 use super::indicator_hit::{self, Targets};
 use super::overlays::OverlayFrame;
-use super::scripts::{PANE_INSET, shows_values};
+use super::scripts::shows_values;
 use super::*;
 use crate::i18n::tr;
 use crate::model::BuiltIn;
@@ -366,16 +366,17 @@ impl ChartCard {
                 for text in self.overlay_tag_texts(bars, &view, chart_type) {
                     widest = widest.max(measure(&text));
                 }
-                for (pane_rect, (_, pine)) in pane_rects.iter().zip(&pane_outputs) {
-                    let height = (pane_rect.height() - 2.0 * PANE_INSET).max(0.0);
-                    for (_, label, bold) in pane_labels(
+                for (pane_rect, (id, pine)) in pane_rects.iter().zip(&pane_outputs) {
+                    let pane_plot = scripts::pane_plot(provisional, *pane_rect);
+                    let scale = self.pane_scale(
+                        *id,
                         pine,
                         view.visible,
                         &bars[view.start..view.end],
-                        height,
+                        pane_plot,
                         view.slot_width,
-                        style,
-                    ) {
+                    );
+                    for (_, label, bold) in pane_labels(pine, &scale, style) {
                         widest = widest.max(measure_as(&label, bold));
                     }
                 }
@@ -858,8 +859,9 @@ impl ChartCard {
                 .any(|script| script.id == *id && !script.visible);
             let waiting = data.scripts.is_none() && self.pending_script(*id).is_some();
             if shows_values(*pane_rect) && !hidden && !waiting {
-                let drawn = draw_script_pane(
+                let drawn = self.draw_script_pane(
                     painter,
+                    *id,
                     *pane_rect,
                     plot,
                     pine,

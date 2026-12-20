@@ -4,6 +4,7 @@
 
 use super::events;
 use super::frame::FrameLayout;
+use super::scripts;
 use super::*;
 use crate::i18n::tr;
 use crate::model::MagnetMode;
@@ -250,11 +251,48 @@ impl ChartCard {
             // market's prices.
             self.pin_prices_on_drawn_frame(&fitting);
         }
+        if let Some(view) = &view {
+            self.pin_panes_on_drawn_frame(layout, view);
+        }
         let before = self.viewport;
+        self.pane_auto_ranges
+            .retain(|id, _| layout.pane_outputs.iter().any(|(pane, _)| pane == id));
+        let panes = layout
+            .pane_outputs
+            .iter()
+            .zip(&layout.pane_rects)
+            .map(|((id, pine), pane_rect)| {
+                let axis = view.as_ref().and_then(|view| {
+                    let shown = &layout.bars[view.start..view.end];
+                    if !scripts::shows_values(*pane_rect)
+                        || !crate::ui::pine::geometry::pane_has_scale(pine, view.visible, shown)
+                    {
+                        return None;
+                    }
+                    let plot = scripts::pane_plot(layout.plot, *pane_rect);
+                    let auto = scripts::pane_auto_range(
+                        pine,
+                        view.visible,
+                        shown,
+                        plot.height(),
+                        view.slot_width,
+                    );
+                    self.pane_auto_ranges.insert(*id, auto);
+                    let shown = self.pane_viewport(*id).resolve(auto);
+                    Some(navigation::PaneAxisRegion { plot, shown })
+                });
+                navigation::PaneRegion {
+                    id: *id,
+                    rect: *pane_rect,
+                    axis,
+                }
+            })
+            .collect();
         let regions = navigation::Regions {
             plot,
             main: layout.rect,
             chart: layout.full_rect,
+            panes,
         };
         // A long touch is egui's right-click. Only a press the values tooltip has taken (the
         // layer runs before `handle_hold`, so on the release frame it still has) swallows it: a
@@ -380,7 +418,7 @@ impl ChartCard {
             }
         }
         let navigation = navigation::Navigation {
-            regions,
+            regions: &regions,
             shown: view
                 .as_ref()
                 .map(|view| PriceRange::new(view.scale.minimum, view.scale.maximum)),
@@ -520,7 +558,9 @@ impl ChartCard {
 /// `landing` is where a tool in hand would place its next point, magnet and boost key included:
 /// the crosshair's level follows it, so the magnet is seen on the pointer before the first click
 /// (and returns to the setting as soon as the key is let go, without a click in between).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn report_hover(
+    card: &ChartCard,
     pointer: &mut ChartPointer,
     response: &Response,
     layout: &FrameLayout,
@@ -557,13 +597,12 @@ pub(super) fn report_hover(
         pointer.hover_anchor = Some(projection.bar_anchor(position, MagnetMode::Off).0);
     } else if let Some((pane, (id, pine))) = on_pane {
         let shown = &layout.bars[view.start..view.end];
-        pointer.hover_level =
-            readable_pane_scale(pine, view.visible, shown, plot, *pane, view.slot_width).map(
-                |scale| HoverLevel::Pane {
-                    id: *id,
-                    value: scale.price(position.y),
-                },
-            );
+        pointer.hover_level = card
+            .readable_pane_scale(*id, pine, view.visible, shown, plot, *pane, view.slot_width)
+            .map(|scale| HoverLevel::Pane {
+                id: *id,
+                value: scale.price(position.y),
+            });
     }
 }
 
@@ -758,6 +797,7 @@ impl ChartCard {
                 minimum: view.scale.minimum,
                 maximum: view.scale.maximum,
             });
+            self.probe_panes = layout.pane_rects.clone();
         }
         let format = self.price_format();
         let calendar = self.bar_calendar(chart_type, (symbol, source));
@@ -890,6 +930,7 @@ impl ChartCard {
             None
         };
         body::report_hover(
+            self,
             &mut pointer,
             &response,
             &layout,

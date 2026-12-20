@@ -1,6 +1,8 @@
 //! What a frame shows: the slice of the bars in view, the price range it is scaled to, and the
 //! plot area under the header.
 
+use super::frame;
+use super::scripts;
 use super::*;
 use crate::model::chart::snapshot::framing::Base;
 use crate::model::chart::viewport::zoom::{self, Selection, Slots};
@@ -558,6 +560,9 @@ impl ChartCard {
     pub fn reset_view(&mut self) {
         self.viewport.reset();
         self.pin_prices_on_draw = false;
+        self.pane_vertical.clear();
+        self.pin_panes_on_draw.clear();
+        self.pane_auto_ranges.clear();
         self.gesture = None;
         self.newest_bar = None;
         self.forget_zoom_history();
@@ -580,9 +585,18 @@ impl ChartCard {
     /// is dropped and pinned again to the new market's first drawn frame.
     pub fn reset_view_for_market(&mut self) {
         let pin = self.viewport.vertical.manual.is_some() || self.pin_prices_on_draw;
+        let pane_pins: std::collections::BTreeSet<u64> = self
+            .pane_vertical
+            .iter()
+            .filter_map(|(id, viewport)| viewport.manual.is_some().then_some(*id))
+            .chain(self.pin_panes_on_draw.iter().copied())
+            .collect();
         self.viewport.horizontal = HorizontalViewport::default();
         self.viewport.vertical.manual = None;
         self.pin_prices_on_draw = pin;
+        self.pane_vertical.clear();
+        self.pin_panes_on_draw = pane_pins;
+        self.pane_auto_ranges.clear();
         self.gesture = None;
         self.newest_bar = None;
         self.forget_zoom_history();
@@ -605,6 +619,46 @@ impl ChartCard {
         }
         self.viewport.vertical.manual = Some(range);
         self.pin_prices_on_draw = false;
+    }
+
+    /// Pins each script pane that a market change left with Auto off to the automatic range its
+    /// new market's first drawn frame fits, as [`Self::pin_prices_on_drawn_frame`] does for the
+    /// price chart. A pane the frame did not draw keeps waiting, and one where the user already
+    /// placed a range ends its wait without being overwritten.
+    pub(super) fn pin_panes_on_drawn_frame(&mut self, layout: &frame::FrameLayout, view: &View) {
+        if self.pin_panes_on_draw.is_empty() {
+            return;
+        }
+        let shown = &layout.bars[view.start..view.end];
+        let mut pinned = Vec::new();
+        for ((id, pine), pane_rect) in layout.pane_outputs.iter().zip(&layout.pane_rects) {
+            if !self.pin_panes_on_draw.contains(id) || !scripts::shows_values(*pane_rect) {
+                continue;
+            }
+            if self
+                .pane_vertical
+                .get(id)
+                .is_some_and(|viewport| viewport.manual.is_some())
+            {
+                pinned.push(*id);
+                continue;
+            }
+            let plot = scripts::pane_plot(layout.plot, *pane_rect);
+            let range =
+                scripts::pane_auto_range(pine, view.visible, shown, plot.height(), view.slot_width);
+            if range.is_valid(false) {
+                self.pane_vertical.insert(
+                    *id,
+                    PaneViewport {
+                        manual: Some(range),
+                    },
+                );
+                pinned.push(*id);
+            }
+        }
+        for id in pinned {
+            self.pin_panes_on_draw.remove(&id);
+        }
     }
 
     /// [`Self::reset_view`] as the user asks for it outside the chart's own draw (the menu row,

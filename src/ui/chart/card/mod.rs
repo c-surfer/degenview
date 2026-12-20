@@ -20,7 +20,7 @@ use crate::model::chart::price_scale::{PriceScaleMode, ScalePick};
 use crate::model::chart::sync::BarPeriod;
 use crate::model::chart::synthetic::{BarShape, Construction, SyntheticBar, SyntheticSeries};
 use crate::model::chart::viewport::{
-    BarAxis, BarWidths, ChartViewport, MAX_RESTORED_VISIBLE, MIN_VISIBLE, PriceRange,
+    BarAxis, BarWidths, ChartViewport, MAX_RESTORED_VISIBLE, MIN_VISIBLE, PaneViewport, PriceRange,
     SavedViewport, ZOOM_LIMITS,
 };
 use crate::model::paper::PaperOrderSide;
@@ -58,7 +58,7 @@ use degenview_pine::syntax::token::Diagnostic;
 use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Vec2,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -169,7 +169,7 @@ pub use plot_map::PlotMap;
 pub use points::{PendingScript, PickView, PointMove, SetupEvent, SetupView};
 use price_scale::tick_step;
 pub(in crate::ui) use price_scale::{AxisTicks, PriceScale};
-use scripts::{draw_script_pane, own_scale, pane_labels, pane_tag_label, readable_pane_scale};
+use scripts::{own_scale, pane_labels, pane_tag_label};
 pub use snapshot::{FrozenOutputs, SnapshotError, SnapshotFrame, SnapshotGeometry, SnapshotInput};
 use time_axis::{TimeAxisCache, TimeLabel};
 #[cfg(test)]
@@ -373,6 +373,15 @@ pub struct ChartCard {
     pin_prices_on_draw: bool,
     /// The drag in progress, if one began on this chart.
     gesture: Option<navigation::ActiveGesture>,
+    /// The value axis each script pane placed by hand (Auto off), by `PineInstance::id`. A pane
+    /// absent here fits its range to what the script draws every frame.
+    pane_vertical: BTreeMap<u64, PaneViewport>,
+    /// Panes whose Auto was turned off by a market change and whose new range has not been pinned
+    /// yet: the next drawn frame of each pins the range it fits.
+    pin_panes_on_draw: BTreeSet<u64>,
+    /// The automatic value range each script pane was last drawn with, by instance id: what
+    /// turning a pane's Auto off pins before another frame is drawn.
+    pane_auto_ranges: BTreeMap<u64, PriceRange>,
     /// Whether the view reached the oldest bar the chart holds, so older ones are wanted.
     near_oldest: bool,
     /// Open time of the newest bar at the last frame: how many bars arrived since is how far a
@@ -387,6 +396,9 @@ pub struct ChartCard {
     /// What the last frame drew, for the tests that drive the chart by pointer.
     #[cfg(test)]
     probe: Option<Probe>,
+    /// The script pane rects drawn at the last frame, for tests aiming at a pane.
+    #[cfg(test)]
+    probe_panes: Vec<Rect>,
     /// What the overlay scripts need beyond the candles: slots past the last bar and prices the
     /// scale must reach. Set each frame before the view is built.
     script_extent: OverlayExtent,
@@ -578,6 +590,9 @@ impl Default for ChartCard {
             viewport: ChartViewport::default(),
             pin_prices_on_draw: false,
             gesture: None,
+            pane_vertical: BTreeMap::new(),
+            pin_panes_on_draw: BTreeSet::new(),
+            pane_auto_ranges: BTreeMap::new(),
             newest_bar: None,
             near_oldest: false,
             sync_baseline: None,
@@ -585,6 +600,8 @@ impl Default for ChartCard {
             drawn: None,
             #[cfg(test)]
             probe: None,
+            #[cfg(test)]
+            probe_panes: Vec::new(),
             script_extent: OverlayExtent::default(),
             layer: DrawingLayer::default(),
             paper: PaperCardState::default(),
@@ -1106,18 +1123,49 @@ impl ChartCard {
         self.near_oldest
     }
 
-    /// The scroll position, hand-placed price range and pending market pin a layout keeps.
+    /// The scroll position, hand-placed price ranges and pending market pins a layout keeps.
     pub fn saved_viewport(&self) -> SavedViewport {
         SavedViewport {
             pin_prices_on_draw: self.pin_prices_on_draw,
+            pane_ranges: self
+                .pane_vertical
+                .iter()
+                .filter_map(|(id, viewport)| {
+                    viewport
+                        .manual
+                        .filter(|range| range.is_valid(false))
+                        .map(|range| (*id, range))
+                })
+                .collect(),
+            pane_pins: self.pin_panes_on_draw.iter().copied().collect(),
             ..self.viewport.saved()
         }
     }
 
     /// Restores what [`Self::saved_viewport`] kept.
     pub fn restore_viewport(&mut self, saved: SavedViewport) {
-        self.viewport.restore(saved);
+        self.viewport.restore(saved.clone());
         self.pin_prices_on_draw = saved.pin_prices_on_draw;
+        let present: BTreeSet<u64> = self.instances.iter().map(|instance| instance.id).collect();
+        self.pane_vertical = saved
+            .pane_ranges
+            .into_iter()
+            .filter(|(id, range)| present.contains(id) && range.is_valid(false))
+            .map(|(id, range)| {
+                (
+                    id,
+                    PaneViewport {
+                        manual: Some(range),
+                    },
+                )
+            })
+            .collect();
+        self.pin_panes_on_draw = saved
+            .pane_pins
+            .into_iter()
+            .filter(|id| present.contains(id))
+            .collect();
+        self.pane_auto_ranges.clear();
     }
 }
 

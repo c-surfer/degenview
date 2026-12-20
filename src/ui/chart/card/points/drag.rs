@@ -133,7 +133,8 @@ impl ChartCard {
                     return None;
                 }
                 let plot = scripts::pane_plot(layout.plot, rect);
-                let scale = scripts::pane_scale(
+                let scale = self.pane_scale(
+                    id,
                     layout.pane_outputs[index].1,
                     view.visible,
                     &layout.bars[view.start..view.end],

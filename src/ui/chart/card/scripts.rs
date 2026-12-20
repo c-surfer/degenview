@@ -52,6 +52,11 @@ impl ChartCard {
             self.pine.remove(old.id);
         }
         self.instances = instances;
+        let present: std::collections::BTreeSet<u64> =
+            self.instances.iter().map(|instance| instance.id).collect();
+        self.pane_vertical.retain(|id, _| present.contains(id));
+        self.pin_panes_on_draw.retain(|id| present.contains(id));
+        self.pane_auto_ranges.retain(|id, _| present.contains(id));
         self.forget_absent_declarations();
     }
 
@@ -76,7 +81,87 @@ impl ChartCard {
     pub fn remove_pine_instance(&mut self, id: u64) {
         self.instances.retain(|instance| instance.id != id);
         self.pine.remove(id);
+        self.pane_vertical.remove(&id);
+        self.pin_panes_on_draw.remove(&id);
+        self.pane_auto_ranges.remove(&id);
         self.forget_absent_declarations();
+    }
+
+    /// The value viewport of the script pane `id`: automatic unless the user placed its range.
+    pub(super) fn pane_viewport(&self, id: u64) -> PaneViewport {
+        self.pane_vertical.get(&id).copied().unwrap_or_default()
+    }
+
+    /// Sets a pane's value viewport, dropping the entry when it is back to Auto.
+    pub(super) fn set_pane_viewport(&mut self, id: u64, viewport: PaneViewport) {
+        if viewport.is_default() {
+            self.pane_vertical.remove(&id);
+        } else {
+            self.pane_vertical.insert(id, viewport);
+        }
+    }
+
+    /// Whether the script pane `id` fits its values to the screen: no manual range and no pin
+    /// waiting for the first frame of a new market. The checked "Auto" of its axis.
+    pub fn pane_fits_screen(&self, id: u64) -> bool {
+        self.pane_viewport(id).is_auto() && !self.pin_panes_on_draw.contains(&id)
+    }
+
+    /// Puts a script pane's value axis back to Auto at its natural scale.
+    pub fn reset_pane_scale(&mut self, id: u64) {
+        if let Some(viewport) = self.pane_vertical.get_mut(&id) {
+            viewport.reset();
+        }
+        self.pane_vertical.remove(&id);
+        self.pin_panes_on_draw.remove(&id);
+    }
+
+    /// TradingView's "Auto" on a pane: turns Auto off by holding the range the pane last drew,
+    /// and on (the reset) when it is off. Before the first frame there is nothing to pin.
+    pub fn toggle_pane_autoscale(&mut self, id: u64) {
+        if !self.pane_fits_screen(id) {
+            self.reset_pane_scale(id);
+        } else if let Some(range) = self.pane_auto_ranges.get(&id).copied()
+            && range.is_valid(false)
+        {
+            self.set_pane_viewport(
+                id,
+                PaneViewport {
+                    manual: Some(range),
+                },
+            );
+        }
+    }
+
+    /// The resolved value scale of the script pane `id`, fitted to what the script draws over
+    /// `visible` unless the user placed its range.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn pane_scale(
+        &self,
+        id: u64,
+        pine: &VisualOutput,
+        visible: VisibleBars,
+        shown: &[Kline],
+        plot: Rect,
+        slot: f32,
+    ) -> PriceScale {
+        pane_scale_with(self.pane_viewport(id), pine, visible, shown, plot, slot)
+    }
+
+    /// [`Self::pane_scale`] when the pane has room to show its values and something to scale.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn readable_pane_scale(
+        &self,
+        id: u64,
+        pine: &VisualOutput,
+        visible: VisibleBars,
+        shown: &[Kline],
+        price_plot: Rect,
+        pane: Rect,
+        slot: f32,
+    ) -> Option<PriceScale> {
+        (shows_values(pane) && crate::ui::pine::geometry::pane_has_scale(pine, visible, shown))
+            .then(|| self.pane_scale(id, pine, visible, shown, pane_plot(price_plot, pane), slot))
     }
 
     /// Makes the change a person or an agent asked for. Returns whether any script differs.
@@ -242,10 +327,18 @@ impl ChartCard {
             },
             None => {
                 self.instances.clear();
+                self.pane_vertical.clear();
+                self.pin_panes_on_draw.clear();
+                self.pane_auto_ranges.clear();
                 self.forget_absent_declarations();
                 self.pine.stop_all();
             }
         }
+        let present: std::collections::BTreeSet<u64> =
+            self.instances.iter().map(|instance| instance.id).collect();
+        self.pane_vertical.retain(|id, _| present.contains(id));
+        self.pin_panes_on_draw.retain(|id| present.contains(id));
+        self.pane_auto_ranges.retain(|id, _| present.contains(id));
     }
 
     /// Sets the input overrides the preview script runs with.
@@ -449,16 +542,14 @@ pub(super) fn pane_format(pine: &VisualOutput) -> ValueFormat {
 
 /// The value labels a script pane writes on its axis, with the value each stands at and whether it
 /// is bold. The painter and the axis width both read this, so the axis is as wide as the labels it
-/// draws.
+/// draws. `scale` is the pane's resolved scale, so the labels follow a range placed by hand.
 pub(super) fn pane_labels(
     pine: &VisualOutput,
-    visible: VisibleBars,
-    shown: &[Kline],
-    plot_height: f32,
-    slot: f32,
+    scale: &PriceScale,
     style: &CanvasStyle,
 ) -> Vec<(f64, String, bool)> {
-    let (low, high) = pane_range(pine, visible, shown, plot_height, slot);
+    let (low, high) = (scale.minimum, scale.maximum);
+    let plot_height = scale.height;
     let y = |value: f64| (f64::from(plot_height) * (high - value) / (high - low)) as f32;
     // A pane is short: it keeps at least two labels, closer together if it must.
     let mut gap = style.price_label_gap();
@@ -549,30 +640,44 @@ fn pane_range(
     (low - total * below, high + total * above)
 }
 
-/// The value scale of a script pane, fitted to what the script draws over the `visible` bars.
-pub(super) fn pane_scale(
+/// The automatic value range of a script pane, fitted to what the script draws over the
+/// `visible` bars in a plot `height` points tall.
+pub(super) fn pane_auto_range(
+    pine: &VisualOutput,
+    visible: VisibleBars,
+    shown: &[Kline],
+    height: f32,
+    slot: f32,
+) -> PriceRange {
+    let (low, high) = pane_range(pine, visible, shown, height, slot);
+    PriceRange::new(low, high)
+}
+
+/// The range a script pane shows: its placed range if it has one, else the automatic range.
+pub(super) fn pane_range_with(
+    viewport: PaneViewport,
+    pine: &VisualOutput,
+    visible: VisibleBars,
+    shown: &[Kline],
+    plot: Rect,
+    slot: f32,
+) -> PriceRange {
+    let auto = pane_auto_range(pine, visible, shown, plot.height(), slot);
+    viewport.resolve(auto)
+}
+
+/// The value scale of a script pane in `plot`: the automatic range fitted to what the script
+/// draws over the `visible` bars, unless the user placed the pane's range.
+pub(super) fn pane_scale_with(
+    viewport: PaneViewport,
     pine: &VisualOutput,
     visible: VisibleBars,
     shown: &[Kline],
     plot: Rect,
     slot: f32,
 ) -> PriceScale {
-    let (low, high) = pane_range(pine, visible, shown, plot.height(), slot);
-    PriceScale::linear(low, high, plot.top(), plot.height())
-}
-
-/// The scale a value can be read on in the script pane at `pane`. A folded pane, and one with
-/// nothing to scale (a script still waiting for its inputs), has none.
-pub(super) fn readable_pane_scale(
-    pine: &VisualOutput,
-    visible: VisibleBars,
-    shown: &[Kline],
-    price_plot: Rect,
-    pane: Rect,
-    slot: f32,
-) -> Option<PriceScale> {
-    (shows_values(pane) && crate::ui::pine::geometry::pane_has_scale(pine, visible, shown))
-        .then(|| pane_scale(pine, visible, shown, pane_plot(price_plot, pane), slot))
+    let range = pane_range_with(viewport, pine, visible, shown, plot, slot);
+    PriceScale::linear(range.minimum, range.maximum, plot.top(), plot.height())
 }
 
 /// The crosshair's tag for a value in the pane of `pine`: in the script's declared format. A
@@ -596,100 +701,105 @@ pub(super) fn pane_tag_label(pine: &VisualOutput, scale: &PriceScale, value: f64
     }
 }
 
-/// The own pane under the candles for `overlay=false` scripts, ported from `PineScriptPaneView`:
-/// a value axis fitted to the script's outputs, sharing the price chart's horizontal layout so
-/// bar slots line up with the candles above (the time axis stays up there). The pane takes the
-/// canvas' grid, scale text and separator like the price chart does, each with its own scale.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_script_pane(
-    painter: &egui::Painter,
-    pane: Rect,
-    price_plot: Rect,
-    pine: &VisualOutput,
-    shown: &[Kline],
-    visible: VisibleBars,
-    slot_width: f32,
-    x_for_index: &dyn Fn(i64) -> f32,
-    width_for: &dyn Fn(i64) -> f32,
-    style: &CanvasStyle,
-    tick_xs: &[f32],
-    pointer: Option<Pos2>,
-    click: Option<Pos2>,
-) -> DrawnPane {
-    let plot = pane_plot(price_plot, pane);
-    if plot.height() <= 1.0 {
-        return DrawnPane::default();
-    }
-    let scale = pane_scale(pine, visible, shown, plot, slot_width);
-    let y_for = |value: f64| scale.y(value);
-    let labels = pane_labels(pine, visible, shown, plot.height(), slot_width, style);
-    if let Some(grid) = style.vertical_grid {
-        for x in tick_xs {
-            if *x >= plot.left() && *x <= plot.right() {
-                canvas::vertical(painter, *x, (plot.top(), plot.bottom()), grid);
+impl ChartCard {
+    /// The own pane under the candles for the `overlay=false` script `id`, ported from
+    /// `PineScriptPaneView`: a value axis fitted to the script's outputs (or its placed range),
+    /// sharing the price chart's horizontal layout so bar slots line up with the candles above
+    /// (the time axis stays up there). The pane takes the canvas' grid, scale text and separator
+    /// like the price chart does, each with its own scale.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_script_pane(
+        &self,
+        painter: &egui::Painter,
+        id: u64,
+        pane: Rect,
+        price_plot: Rect,
+        pine: &VisualOutput,
+        shown: &[Kline],
+        visible: VisibleBars,
+        slot_width: f32,
+        x_for_index: &dyn Fn(i64) -> f32,
+        width_for: &dyn Fn(i64) -> f32,
+        style: &CanvasStyle,
+        tick_xs: &[f32],
+        pointer: Option<Pos2>,
+        click: Option<Pos2>,
+    ) -> DrawnPane {
+        let plot = pane_plot(price_plot, pane);
+        if plot.height() <= 1.0 {
+            return DrawnPane::default();
+        }
+        let scale = self.pane_scale(id, pine, visible, shown, plot, slot_width);
+        let y_for = |value: f64| scale.y(value);
+        let labels = pane_labels(pine, &scale, style);
+        if let Some(grid) = style.vertical_grid {
+            for x in tick_xs {
+                if *x >= plot.left() && *x <= plot.right() {
+                    canvas::vertical(painter, *x, (plot.top(), plot.bottom()), grid);
+                }
             }
         }
-    }
-    for (value, label, bold) in labels {
-        let y = y_for(value);
-        if !y.is_finite() || y < plot.top() - 0.5 || y > plot.bottom() + 0.5 {
-            continue;
+        for (value, label, bold) in labels {
+            let y = y_for(value);
+            if !y.is_finite() || y < plot.top() - 0.5 || y > plot.bottom() + 0.5 {
+                continue;
+            }
+            if let Some(grid) = style.horizontal_grid {
+                canvas::horizontal(painter, (plot.left(), plot.right()), y, grid);
+            }
+            price_text::paint_weighted(
+                painter,
+                Pos2::new(pane.right() - 7.0, y),
+                Align2::RIGHT_CENTER,
+                &label,
+                style.price_font(),
+                style.text_color,
+                bold,
+            );
         }
-        if let Some(grid) = style.horizontal_grid {
-            canvas::horizontal(painter, (plot.left(), plot.right()), y, grid);
-        }
-        price_text::paint_weighted(
-            painter,
-            Pos2::new(pane.right() - 7.0, y),
-            Align2::RIGHT_CENTER,
-            &label,
-            style.price_font(),
-            style.text_color,
-            bold,
-        );
-    }
-    let layer = PineLayer {
-        pine,
-        candles: shown,
-        tail: visible.tail,
-        in_pane: true,
-        plot,
-        // `location.top` and `bottom` stand from the lines the highest and lowest values reach.
-        margins: {
-            let (low, high) = crate::ui::pine::geometry::pane_domain(pine, visible, shown, 0.0);
-            egui::Rangef::new(scale.y(high), scale.y(low))
-        },
-        slot_width,
-        x_for_index,
-        width_for,
-        y_for: &y_for,
-        // What hangs off a bar stands at that bar's price, read on the pane's own scale.
-        price_y: &y_for,
-        inverted: false,
-    };
-    let clipped = painter.with_clip_rect(plot.expand2(Vec2::new(0.0, 0.0)));
-    layer.draw_background(&clipped);
-    layer.draw_foreground(&clipped);
-    // Tables pin to the plot's corners and are never price-anchored, so they sit outside the
-    // series clip.
-    let tables = layer.draw_tables(painter);
-    // The tooltip of a label or cell under the pointer, measured only while it is over the pane.
-    let tooltip = pointer
-        .filter(|pointer| plot.contains(*pointer) && layer.has_tooltips())
-        .and_then(|pointer| {
-            chart_render::target_at(&layer.hover_targets(painter), pointer).cloned()
+        let layer = PineLayer {
+            pine,
+            candles: shown,
+            tail: visible.tail,
+            in_pane: true,
+            plot,
+            // `location.top` and `bottom` stand from the lines the highest and lowest values reach.
+            margins: {
+                let (low, high) = crate::ui::pine::geometry::pane_domain(pine, visible, shown, 0.0);
+                egui::Rangef::new(scale.y(high), scale.y(low))
+            },
+            slot_width,
+            x_for_index,
+            width_for,
+            y_for: &y_for,
+            // What hangs off a bar stands at that bar's price, read on the pane's own scale.
+            price_y: &y_for,
+            inverted: false,
+        };
+        let clipped = painter.with_clip_rect(plot.expand2(Vec2::new(0.0, 0.0)));
+        layer.draw_background(&clipped);
+        layer.draw_foreground(&clipped);
+        // Tables pin to the plot's corners and are never price-anchored, so they sit outside the
+        // series clip.
+        let tables = layer.draw_tables(painter);
+        // The tooltip of a label or cell under the pointer, measured only while it is over the pane.
+        let tooltip = pointer
+            .filter(|pointer| plot.contains(*pointer) && layer.has_tooltips())
+            .and_then(|pointer| {
+                chart_render::target_at(&layer.hover_targets(painter), pointer).cloned()
+            });
+        let clicked = click.is_some_and(|at| {
+            plot.contains(at)
+                && indicator_hit::covers(painter, at, Targets::LINES_AND_MESHES, |painter| {
+                    layer.draw_targets(painter);
+                    layer.draw_trades_in_front(painter);
+                })
         });
-    let clicked = click.is_some_and(|at| {
-        plot.contains(at)
-            && indicator_hit::covers(painter, at, Targets::LINES_AND_MESHES, |painter| {
-                layer.draw_targets(painter);
-                layer.draw_trades_in_front(painter);
-            })
-    });
-    DrawnPane {
-        tooltip,
-        tables,
-        clicked,
+        DrawnPane {
+            tooltip,
+            tables,
+            clicked,
+        }
     }
 }
 
