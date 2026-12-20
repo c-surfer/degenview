@@ -632,7 +632,7 @@ impl ChartCard {
         let shown = &layout.bars[view.start..view.end];
         let mut pinned = Vec::new();
         for ((id, pine), pane_rect) in layout.pane_outputs.iter().zip(&layout.pane_rects) {
-            if !self.pin_panes_on_draw.contains(id) || !scripts::shows_values(*pane_rect) {
+            if !self.pin_panes_on_draw.contains(id) {
                 continue;
             }
             if self
@@ -641,6 +641,11 @@ impl ChartCard {
                 .is_some_and(|viewport| viewport.manual.is_some())
             {
                 pinned.push(*id);
+                continue;
+            }
+            // A pane whose script has not run for the new market yet gets an empty placeholder:
+            // its placeholder `(0, 1)` range must not be pinned, so keep waiting for real output.
+            if !self.pane_can_scale(*id, pine, view.visible, shown, *pane_rect) {
                 continue;
             }
             let plot = scripts::pane_plot(layout.plot, *pane_rect);

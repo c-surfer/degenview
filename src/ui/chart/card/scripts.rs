@@ -148,6 +148,26 @@ impl ChartCard {
         pane_scale_with(self.pane_viewport(id), pine, visible, shown, plot, slot)
     }
 
+    /// Whether the script pane `id` has a drawn, readable value scale this frame: room to show
+    /// its values, a visible script that is not still waiting for its inputs, actual output to
+    /// scale, and something in it to fit.
+    pub(super) fn pane_can_scale(
+        &self,
+        id: u64,
+        pine: &VisualOutput,
+        visible: VisibleBars,
+        shown: &[Kline],
+        pane: Rect,
+    ) -> bool {
+        shows_values(pane)
+            && !self
+                .instances
+                .iter()
+                .any(|instance| instance.id == id && !instance.visible)
+            && self.pending_script(id).is_none()
+            && crate::ui::pine::geometry::pane_has_scale(pine, visible, shown)
+    }
+
     /// [`Self::pane_scale`] when the pane has room to show its values and something to scale.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn readable_pane_scale(

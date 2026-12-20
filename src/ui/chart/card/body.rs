@@ -264,9 +264,7 @@ impl ChartCard {
             .map(|((id, pine), pane_rect)| {
                 let axis = view.as_ref().and_then(|view| {
                     let shown = &layout.bars[view.start..view.end];
-                    if !scripts::shows_values(*pane_rect)
-                        || !crate::ui::pine::geometry::pane_has_scale(pine, view.visible, shown)
-                    {
+                    if !self.pane_can_scale(*id, pine, view.visible, shown, *pane_rect) {
                         return None;
                     }
                     let plot = scripts::pane_plot(layout.plot, *pane_rect);
@@ -281,6 +279,11 @@ impl ChartCard {
                     let shown = self.pane_viewport(*id).resolve(auto);
                     Some(navigation::PaneAxisRegion { plot, shown })
                 });
+                if axis.is_none() {
+                    // Folded, hidden, empty or still waiting: its last range is stale, and the
+                    // pane menu's Auto must not pin it.
+                    self.pane_auto_ranges.remove(id);
+                }
                 navigation::PaneRegion {
                     id: *id,
                     rect: *pane_rect,

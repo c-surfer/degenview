@@ -264,17 +264,44 @@ impl Rig {
         (probe.minimum, probe.maximum)
     }
 
-    /// Adds a script pane that plots the close and waits for its first run.
-    fn with_pane(&mut self) -> u64 {
-        let id = self.card.add_pine_instance(None, "Pane", PANE_PLOT_SCRIPT);
+    /// Adds a script pane that draws a readable scale and waits for its first output.
+    fn add_scaled_pane(&mut self, name: &str, source: &str) -> u64 {
+        let id = self.card.add_pine_instance(None, name, source);
         wait_for_script(self, id);
         wait_until("the script pane did not draw a scale", || {
             self.frame(Vec::new());
             self.card.pane_auto_ranges.contains_key(&id)
         });
+        id
+    }
+
+    /// Adds a script pane that plots the close and waits for its first run.
+    fn with_pane(&mut self) -> u64 {
+        let id = self.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
         self.frames(&[]);
         assert_eq!(self.card.pane_count(), 1, "the script has a pane");
         id
+    }
+
+    /// A chart with two plotting pane scripts and both of their scales drawn.
+    fn with_two_panes(&mut self) -> (u64, u64) {
+        let first = self
+            .card
+            .add_pine_instance(None, "Pane A", PANE_PLOT_SCRIPT);
+        let second = self
+            .card
+            .add_pine_instance(None, "Pane B", PANE_PLOT_SCRIPT_2);
+        wait_for_script(self, first);
+        wait_for_script(self, second);
+        wait_until("the script panes did not draw scale", || {
+            self.frame(Vec::new());
+            self.card.pane_auto_ranges.contains_key(&first)
+                && self.card.pane_auto_ranges.contains_key(&second)
+        });
+        self.frames(&[]);
+        assert_eq!(self.card.pane_count(), 2, "both scripts have panes");
+        assert_eq!(self.pane_rects().len(), 2);
+        (first, second)
     }
 
     /// A point inside the body of pane `index`, away from its buttons and the navigation group.
@@ -299,6 +326,8 @@ impl Rig {
 }
 
 const PANE_PLOT_SCRIPT: &str = "//@version=6\nindicator(\"Pane\")\nplot(close)\n";
+const PANE_PLOT_SCRIPT_2: &str = "//@version=6\nindicator(\"Pane 2\")\nplot(close * 2)\n";
+const EMPTY_PANE_SCRIPT: &str = "//@version=6\nindicator(\"Empty\")\nplot(na)\n";
 
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-3 * a.abs().max(b.abs()).max(1.0)
@@ -3432,6 +3461,10 @@ fn a_folded_pane_keeps_no_axis_gesture() {
     rig.card
         .apply_pane_action(id, crate::ui::chart::buttons::PaneAction::ToggleCollapse);
     rig.frames(&[]);
+    assert!(
+        !rig.card.pane_auto_ranges.contains_key(&id),
+        "a folded pane keeps no stale auto range"
+    );
     let probe = rig.probe();
     let pane = rig.pane_rects()[0];
     let at = Pos2::new(
@@ -3442,6 +3475,129 @@ fn a_folded_pane_keeps_no_axis_gesture() {
     rig.drag(at, Vec2::new(0.0, -50.0));
     assert!(rig.card.pane_fits_screen(id));
     assert_eq!(rig.card.viewport, ChartViewport::default());
+    // The pane menu's Auto cannot pin a stale range of a folded pane.
+    rig.card.toggle_pane_autoscale(id);
+    assert!(rig.card.pane_fits_screen(id));
+    assert!(rig.card.pane_viewport(id).is_auto());
+}
+
+#[test]
+fn an_empty_pane_without_values_ignores_the_axis_and_never_pins_a_placeholder() {
+    let mut rig = Rig::new();
+    let id = rig.card.add_pine_instance(None, "Empty", EMPTY_PANE_SCRIPT);
+    wait_for_script(&mut rig, id);
+    rig.frames(&[]);
+    assert_eq!(rig.card.pane_count(), 1, "the script still has its pane");
+    assert!(
+        !rig.card.pane_auto_ranges.contains_key(&id),
+        "a pane with no values has no auto range"
+    );
+    let probe = rig.probe();
+    let pane = rig.pane_rects()[0];
+    let at = Pos2::new(
+        probe.plot.right() + (pane.right() - probe.plot.right()) / 2.0,
+        pane.center().y,
+    );
+    assert_ne!(rig.cursor_at(at), egui::CursorIcon::ResizeVertical);
+    rig.drag(at, Vec2::new(0.0, -50.0));
+    assert!(rig.card.pane_fits_screen(id));
+    assert!(rig.card.pane_viewport(id).is_auto());
+    assert_eq!(rig.card.viewport, ChartViewport::default());
+    rig.card.toggle_pane_autoscale(id);
+    assert!(rig.card.pane_fits_screen(id), "Auto does not pin (0, 1)");
+    assert!(rig.card.pane_viewport(id).is_auto());
+    assert!(rig.card.saved_viewport().pane_ranges.is_empty());
+}
+
+#[test]
+fn scaling_or_resetting_one_pane_touches_no_neighbour() {
+    let mut rig = Rig::new();
+    let (first, second) = rig.with_two_panes();
+    let first_auto = *rig.card.pane_auto_ranges.get(&first).expect("first scale");
+    let second_auto = *rig
+        .card
+        .pane_auto_ranges
+        .get(&second)
+        .expect("second scale");
+    assert_ne!(
+        first_auto, second_auto,
+        "different scripts, different scales"
+    );
+    let viewport = rig.card.viewport;
+
+    // Stretch the lower pane only.
+    rig.drag(rig.pane_axis(1), Vec2::new(0.0, -50.0));
+    assert!(
+        rig.card.pane_viewport(first).is_auto(),
+        "neighbour untouched"
+    );
+    assert!(!rig.card.pane_fits_screen(second));
+    let second_manual = rig.card.pane_viewport(second).manual.expect("placed");
+    assert!(pane_span(second_manual) < pane_span(second_auto));
+    assert_eq!(rig.card.pane_auto_ranges.get(&first), Some(&first_auto));
+    assert_eq!(rig.card.viewport, viewport);
+
+    // Stretch the upper pane; the lower one keeps its placed range.
+    rig.drag(rig.pane_axis(0), Vec2::new(0.0, -50.0));
+    assert!(!rig.card.pane_fits_screen(first));
+    let first_manual = rig.card.pane_viewport(first).manual.expect("placed");
+    assert!(pane_span(first_manual) < pane_span(first_auto));
+    assert_eq!(
+        rig.card.pane_viewport(second).manual,
+        Some(second_manual),
+        "the lower pane holds its range"
+    );
+    assert_eq!(rig.card.viewport, viewport);
+
+    // Double-click the lower pane's axis: only it goes back to Auto.
+    let at = rig.pane_axis(1);
+    rig.frame(vec![egui::Event::PointerMoved(at)]);
+    for _ in 0..2 {
+        rig.frame(vec![rig.button(at, true)]);
+        rig.frame(vec![rig.button(at, false)]);
+    }
+    assert!(rig.card.pane_fits_screen(second));
+    assert!(rig.card.pane_viewport(second).is_auto());
+    assert_eq!(
+        rig.card.pane_viewport(first).manual,
+        Some(first_manual),
+        "the upper pane stays placed"
+    );
+    assert_eq!(rig.card.viewport, viewport);
+}
+
+#[test]
+fn a_maximized_pane_keeps_its_axis_working_without_breaking_the_layout() {
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    rig.card
+        .apply_pane_action(id, crate::ui::chart::buttons::PaneAction::ToggleMaximize);
+    rig.frames(&[]);
+    assert_eq!(rig.card.maximized_pane, Some(id));
+    let auto = *rig
+        .card
+        .pane_auto_ranges
+        .get(&id)
+        .expect("the maximized pane has its scale");
+    let viewport = rig.card.viewport;
+    let at = rig.pane_axis(0);
+    rig.drag(at, Vec2::new(0.0, -50.0));
+    assert!(!rig.card.pane_fits_screen(id));
+    let manual = rig.card.pane_viewport(id).manual.expect("placed");
+    assert!(pane_span(manual) < pane_span(auto));
+    assert_eq!(rig.card.maximized_pane, Some(id));
+    assert_eq!(rig.card.pane_count(), 1);
+    assert_eq!(rig.card.viewport, viewport);
+
+    let at = rig.pane_axis(0);
+    rig.frame(vec![egui::Event::PointerMoved(at)]);
+    for _ in 0..2 {
+        rig.frame(vec![rig.button(at, true)]);
+        rig.frame(vec![rig.button(at, false)]);
+    }
+    assert!(rig.card.pane_fits_screen(id));
+    assert_eq!(rig.card.maximized_pane, Some(id));
+    assert_eq!(rig.card.viewport, viewport);
 }
 
 #[test]
@@ -3533,7 +3689,15 @@ fn pane_scales_follow_the_main_scale_on_timeframe_market_and_reset_changes() {
         .pane_viewport(id)
         .manual
         .expect("the new market's frame pins the pane range");
+    let auto = *rig
+        .card
+        .pane_auto_ranges
+        .get(&id)
+        .expect("the new market's auto range");
+    assert_eq!(pinned, auto, "the pin is the pane's own fitted range");
     assert!(pinned.is_valid(false));
+    assert!(pinned.minimum > 50.0, "not a placeholder 0..1: {pinned:?}");
+    assert_ne!(pinned, PriceRange::new(0.0, 1.0));
     assert!(rig.card.saved_viewport().pane_pins.is_empty());
 
     // Reset clears it for good.
@@ -3541,6 +3705,62 @@ fn pane_scales_follow_the_main_scale_on_timeframe_market_and_reset_changes() {
     assert!(rig.card.pane_viewport(id).is_auto());
     assert!(rig.card.pane_fits_screen(id));
     assert!(rig.card.saved_viewport().pane_ranges.is_empty());
+}
+
+#[test]
+fn a_pane_pin_waits_for_real_script_output_not_an_empty_placeholder() {
+    let mut rig = Rig::new();
+    let id = rig.with_pane();
+    rig.drag(rig.pane_axis(0), Vec2::new(0.0, -60.0));
+    assert!(!rig.card.pane_fits_screen(id));
+
+    // A market change drops the old range and leaves the pane waiting for its new one.
+    rig.card.reset_view_for_market();
+    assert!(rig.card.pane_viewport(id).is_auto());
+    assert!(!rig.card.pane_fits_screen(id));
+    assert!(rig.card.saved_viewport().pane_pins.contains(&id));
+
+    // The script has no output for the new market yet: making it start over leaves the pane
+    // with an empty placeholder on the next frame.
+    let mut instances = rig.card.pine_instances().to_vec();
+    instances[0].source = "//@version=6\nindicator(\"Pane\")\nplot(close)\n// new market".into();
+    rig.card.set_pine_instances(instances);
+    rig.frame(Vec::new());
+    assert!(
+        rig.card.pane_viewport(id).is_auto(),
+        "the empty placeholder is not pinned as 0..1"
+    );
+    assert!(
+        rig.card.saved_viewport().pane_pins.contains(&id),
+        "the pane still waits for its first real output"
+    );
+    assert!(
+        !rig.card.pane_auto_ranges.contains_key(&id),
+        "a placeholder leaves no stale auto range"
+    );
+
+    wait_until("the script pane did not pin its new range", || {
+        rig.frame(Vec::new());
+        !rig.card.saved_viewport().pane_pins.contains(&id)
+            && rig.card.pane_auto_ranges.contains_key(&id)
+    });
+    rig.frames(&[]);
+    let pinned = rig
+        .card
+        .pane_viewport(id)
+        .manual
+        .expect("the first real output pins the pane");
+    let auto = *rig.card.pane_auto_ranges.get(&id).expect("fitted range");
+    assert_eq!(pinned, auto, "the pin is the script's fitted range");
+    assert!(pinned.minimum > 50.0, "not the old 0..1 placeholder");
+    assert_eq!(
+        rig.card.saved_viewport().pane_ranges.get(&id),
+        Some(&pinned)
+    );
+    assert!(
+        !rig.card.pane_fits_screen(id),
+        "Auto stays off after the pin"
+    );
 }
 
 #[test]
