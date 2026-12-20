@@ -3667,7 +3667,7 @@ fn a_saved_chart_keeps_its_script_pane_scales_and_removing_the_script_drops_them
 }
 
 #[test]
-fn pane_scales_follow_the_main_scale_on_timeframe_market_and_reset_changes() {
+fn pane_scales_keep_on_timeframe_and_clear_on_reset() {
     let mut rig = Rig::new();
     let id = rig.with_pane();
     rig.drag(rig.pane_axis(0), Vec2::new(0.0, -60.0));
@@ -3677,29 +3677,6 @@ fn pane_scales_follow_the_main_scale_on_timeframe_market_and_reset_changes() {
     rig.card.reset_view_for_timeframe();
     assert_eq!(rig.card.pane_viewport(id), placed);
 
-    // A market change drops the old range but keeps Auto off until the new market draws.
-    rig.card.reset_view_for_market();
-    assert!(rig.card.pane_viewport(id).is_auto());
-    assert!(!rig.card.pane_fits_screen(id));
-    assert!(rig.card.saved_viewport().pane_pins.contains(&id));
-    rig.frames(&[]);
-    assert!(!rig.card.pane_fits_screen(id));
-    let pinned = rig
-        .card
-        .pane_viewport(id)
-        .manual
-        .expect("the new market's frame pins the pane range");
-    let auto = *rig
-        .card
-        .pane_auto_ranges
-        .get(&id)
-        .expect("the new market's auto range");
-    assert_eq!(pinned, auto, "the pin is the pane's own fitted range");
-    assert!(pinned.is_valid(false));
-    assert!(pinned.minimum > 50.0, "not a placeholder 0..1: {pinned:?}");
-    assert_ne!(pinned, PriceRange::new(0.0, 1.0));
-    assert!(rig.card.saved_viewport().pane_pins.is_empty());
-
     // Reset clears it for good.
     rig.card.reset_view();
     assert!(rig.card.pane_viewport(id).is_auto());
@@ -3707,60 +3684,137 @@ fn pane_scales_follow_the_main_scale_on_timeframe_market_and_reset_changes() {
     assert!(rig.card.saved_viewport().pane_ranges.is_empty());
 }
 
+/// Candles of a different market: prices far from the old ones, so an old range or a `(0, 1)`
+/// placeholder cannot pass for the new market's range.
+fn another_market(count: usize) -> Vec<Kline> {
+    (0..count)
+        .map(|index| {
+            let close = 2_000.0 + index as f64 * 5.0 + (index as f64 * 0.3).sin() * 20.0;
+            Kline {
+                open_time: index as i64 * HOUR,
+                close_time: (index as i64 + 1) * HOUR - 1,
+                open: close - 2.0,
+                high: close + 3.0,
+                low: close - 4.0,
+                close,
+                volume: 100.0 + index as f64,
+            }
+        })
+        .collect()
+}
+
+/// The pane's own fitted range of a plain `plot(close)` script over `candles`, computed from
+/// their closes alone: the 0.5% inset of `PANE_VALUE_PADDING`, with no markers or labels to
+/// widen it. Independent of the card's range bookkeeping.
+fn expected_close_pane_range(candles: &[Kline]) -> (PriceRange, f64, f64) {
+    let (low, high) = candles
+        .iter()
+        .map(|bar| bar.close)
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), close| {
+            (low.min(close), high.max(close))
+        });
+    let inset = (high - low) * 0.005;
+    (PriceRange::new(low - inset, high + inset), low, high)
+}
+
 #[test]
-fn a_pane_pin_waits_for_real_script_output_not_an_empty_placeholder() {
-    let mut rig = Rig::new();
-    let id = rig.with_pane();
-    rig.drag(rig.pane_axis(0), Vec2::new(0.0, -60.0));
-    assert!(!rig.card.pane_fits_screen(id));
-
-    // A market change drops the old range and leaves the pane waiting for its new one.
-    rig.card.reset_view_for_market();
-    assert!(rig.card.pane_viewport(id).is_auto());
-    assert!(!rig.card.pane_fits_screen(id));
-    assert!(rig.card.saved_viewport().pane_pins.contains(&id));
-
-    // The script has no output for the new market yet: making it start over leaves the pane
-    // with an empty placeholder on the next frame.
-    let mut instances = rig.card.pine_instances().to_vec();
-    instances[0].source = "//@version=6\nindicator(\"Pane\")\nplot(close)\n// new market".into();
-    rig.card.set_pine_instances(instances);
-    rig.frame(Vec::new());
+fn a_real_market_change_waits_for_the_new_scripts_range_and_pins_it() {
+    use super::canvas_tests::{Harness, series as canvas_series};
+    let mut h = Harness::new(crate::model::ChartCanvas::default());
+    h.card.set_timeframe(Timeframe::HOUR_1);
+    h.candles = canvas_series(120);
+    let (old_expected, old_low, old_high) = expected_close_pane_range(&h.candles);
+    let id = h.card.add_pine_instance(None, "Pane", PANE_PLOT_SCRIPT);
+    wait_until("the pane did not draw on the old market", || {
+        h.frame();
+        h.card.pane_auto_ranges.contains_key(&id)
+    });
+    h.frame();
+    let old_auto = *h
+        .card
+        .pane_auto_ranges
+        .get(&id)
+        .expect("the old market's fitted range");
     assert!(
-        rig.card.pane_viewport(id).is_auto(),
+        (old_auto.minimum - old_expected.minimum).abs() < 1e-6 * old_high,
+        "old market range {old_auto:?} vs {old_expected:?}"
+    );
+    assert!(
+        old_auto.minimum < old_low && old_auto.maximum > old_high,
+        "the old range frames the old closes"
+    );
+    // The user placed the pane's range on the old market (Auto off).
+    h.card.set_pane_viewport(
+        id,
+        PaneViewport {
+            manual: Some(old_auto),
+        },
+    );
+    assert!(!h.card.pane_fits_screen(id));
+
+    // A real market change: another source, symbol and set of candles.
+    h.card.reset_view_for_market();
+    h.source = DataSource::Alpaca;
+    h.symbol = "AAPL";
+    h.candles = another_market(120);
+    let (new_expected, new_low, new_high) = expected_close_pane_range(&h.candles);
+    assert!(new_low > old_high * 5.0, "the new market is far away");
+    assert!(
+        h.card.pane_viewport(id).is_auto(),
+        "the old range is dropped"
+    );
+    assert_eq!(h.card.saved_viewport().pane_ranges.get(&id), None);
+    assert!(h.card.saved_viewport().pane_pins.contains(&id));
+    assert!(!h.card.pane_fits_screen(id), "Auto stays off meanwhile");
+
+    // The first frame of the new market has no output for its script yet (an empty
+    // placeholder): the pin must wait instead of holding a `(0, 1)` range.
+    h.frame();
+    assert!(
+        h.card.pane_viewport(id).is_auto(),
         "the empty placeholder is not pinned as 0..1"
     );
     assert!(
-        rig.card.saved_viewport().pane_pins.contains(&id),
-        "the pane still waits for its first real output"
+        h.card.saved_viewport().pane_pins.contains(&id),
+        "the pane still waits for the new market's script output"
     );
     assert!(
-        !rig.card.pane_auto_ranges.contains_key(&id),
+        !h.card.pane_auto_ranges.contains_key(&id),
         "a placeholder leaves no stale auto range"
     );
+    assert_eq!(h.card.saved_viewport().pane_ranges.get(&id), None);
 
-    wait_until("the script pane did not pin its new range", || {
-        rig.frame(Vec::new());
-        !rig.card.saved_viewport().pane_pins.contains(&id)
-            && rig.card.pane_auto_ranges.contains_key(&id)
+    wait_until("the new market's pane range was not pinned", || {
+        h.frame();
+        !h.card.saved_viewport().pane_pins.contains(&id)
+            && h.card.pane_auto_ranges.contains_key(&id)
     });
-    rig.frames(&[]);
-    let pinned = rig
+    h.frame();
+    let pinned = h
         .card
         .pane_viewport(id)
         .manual
-        .expect("the first real output pins the pane");
-    let auto = *rig.card.pane_auto_ranges.get(&id).expect("fitted range");
-    assert_eq!(pinned, auto, "the pin is the script's fitted range");
-    assert!(pinned.minimum > 50.0, "not the old 0..1 placeholder");
-    assert_eq!(
-        rig.card.saved_viewport().pane_ranges.get(&id),
-        Some(&pinned)
+        .expect("the new market's first real output pins the pane");
+    assert!(
+        (pinned.minimum - new_expected.minimum).abs() < 1e-6 * new_high,
+        "pinned minimum {pinned:?} vs independent {new_expected:?}"
     );
     assert!(
-        !rig.card.pane_fits_screen(id),
-        "Auto stays off after the pin"
+        (pinned.maximum - new_expected.maximum).abs() < 1e-6 * new_high,
+        "pinned maximum {pinned:?} vs independent {new_expected:?}"
     );
+    assert!(
+        pinned.minimum <= new_low && pinned.maximum >= new_high,
+        "the pinned range frames the new market's closes {new_low}..{new_high}: {pinned:?}"
+    );
+    assert!(
+        pinned.minimum > old_high * 5.0,
+        "the new range is the new market's, not the old one {old_auto:?}"
+    );
+    assert_ne!(pinned, old_auto);
+    assert_ne!(pinned, PriceRange::new(0.0, 1.0));
+    assert_eq!(h.card.saved_viewport().pane_ranges.get(&id), Some(&pinned));
+    assert!(!h.card.pane_fits_screen(id), "Auto stays off after the pin");
 }
 
 #[test]
