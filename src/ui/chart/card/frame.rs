@@ -515,6 +515,7 @@ impl ChartCard {
         data: &FrameData,
         layout: &FrameLayout,
         view: &View,
+        pane_projections: &[Projection],
         layer: &mut DrawingLayer,
         drawing: &mut DrawingFrame,
         decor: &Decor,
@@ -605,15 +606,6 @@ impl ChartCard {
         // The time labels, and the vertical grid that stands on them.
         let grid = self.grid(data.symbol, data.source);
         let calendar = self.bar_calendar(data.chart_type, (data.symbol, data.source));
-        let pane_surfaces = self.drawing_pane_surfaces(data, layout, view);
-        let pane_projections = drawing_pane_projections(
-            &pane_surfaces,
-            view,
-            bars,
-            data.candles,
-            calendar,
-            painter.ctx(),
-        );
         let time_labels = self.time_labels(painter, style, bars, view, plot, calendar, grid);
         let tick_xs: Vec<f32> = time_labels.iter().map(|label| x_for(label.index)).collect();
         let areas: Vec<Rect> = main_visible
@@ -816,7 +808,12 @@ impl ChartCard {
             projection.header_bottom += values_line::LINE_HEIGHT;
         }
         // A plot with no room can be inside out, which the drawings' geometry is not made for.
-        layer.begin_paint_frame();
+        let active_surfaces: Vec<Option<u64>> = main_visible
+            .then_some(None)
+            .into_iter()
+            .chain(pane_projections.iter().map(|proj| proj.pane))
+            .collect();
+        layer.begin_paint_frame(&active_surfaces, drawing.drawings);
         if main_visible {
             layer.paint_surface(&clipped, &projection, drawing);
             Self::paint_event_markers(&clipped, &event_markers, style.fill.foot());
@@ -1013,7 +1010,7 @@ impl ChartCard {
             }
         }
 
-        overlays.after_drawings(layer, &projection, drawing, layout, &pane_projections);
+        overlays.after_drawings(layer, &projection, drawing, layout, pane_projections);
         layer.end_paint_frame();
         if let Some(target) = &tooltip {
             overlays.pine_tooltip(target);

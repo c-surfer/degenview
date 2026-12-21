@@ -515,7 +515,7 @@ fn forecast(
         to,
         format!(
             "{} ({})\n{}",
-            readout.price_text(proj.format),
+            readout.price_text_with(&|value| proj.value_text(value)),
             readout.percent_text(),
             readout.coverage_text()
         ),
@@ -872,7 +872,7 @@ fn measurement(
     if kind.has_price() {
         let mut parts: Vec<String> = Vec::new();
         if options.price {
-            parts.push(readout.price_text(proj.format));
+            parts.push(readout.price_text_with(&|value| proj.value_text(value)));
         }
         if options.percent && forecast::measure::percent_change(a.price, b.price).is_some() {
             parts.push(format!("({})", readout.percent_text()));

@@ -789,6 +789,31 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_pane_drawing_with_no_pane_still_opens_properties_and_edits_its_value() {
+        let mut workspace = empty_workspace(16);
+        let chart = chart_with_drawings(&mut workspace, "BTCUSDT", &[1]);
+        let mut pane = rectangle(1, 100);
+        pane.set_pane(Some(77));
+        workspace.apply_drawing_commands(
+            chart,
+            vec![DrawingCommand::Replace {
+                id: 1,
+                drawing: pane,
+            }],
+        );
+        workspace.open_drawing_properties(chart, 1);
+        let dialog = workspace
+            .tools
+            .properties
+            .as_mut()
+            .expect("the pane drawing opens its properties");
+        assert_eq!(dialog.draft().pane(), Some(77));
+        dialog.set_draft_text_for_test("still here");
+        assert_eq!(dialog.draft().text(), "still here");
+        assert_eq!(dialog.draft().pane(), Some(77));
+    }
+
     /// A two-chart workspace driven by pointer events, as the window drives it.
     struct Grid {
         ctx: egui::Context,

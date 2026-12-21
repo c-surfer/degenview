@@ -445,7 +445,7 @@ fn draw_arrow_extras(
             start,
             end,
         );
-        let lines = readout.lines(&style.stats, proj.format);
+        let lines = readout.lines_with(&style.stats, &|value| proj.value_text(value));
         let at = match style.stats.position {
             crate::model::drawings::style::StatsPosition::Left => start,
             crate::model::drawings::style::StatsPosition::Center => start.lerp(end, 0.5),

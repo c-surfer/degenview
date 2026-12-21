@@ -600,6 +600,48 @@ fn script_panes_snapshot_as_they_draw() {
     same_as_live(&mut with_panes(ChartCanvas::default()), false);
 }
 
+#[test]
+fn a_pane_drawing_snapshots_as_it_draws_and_vanishes_with_its_pane() {
+    let mut harness = Harness::new(ChartCanvas::default());
+    let id = harness.card.add_pine_instance(
+        None,
+        "Pane",
+        "//@version=6\nindicator(\"Pane\")\nplot(close)\n",
+    );
+    wait_for_run(&mut harness, id);
+    harness.frame();
+    harness.frame();
+    let range = *harness
+        .card
+        .pane_auto_ranges
+        .get(&id)
+        .expect("the pane fitted its range");
+    let anchor = crate::model::Anchor {
+        time_ms: harness.candles[harness.candles.len() - 20].open_time,
+        price: (range.minimum + range.maximum) / 2.0,
+    };
+    let mut text =
+        Drawing::build(Tool::Text, 1, &[anchor], Tool::Text.default_style()).expect("a text");
+    text.set_text("pane-note");
+    text.set_pane(Some(id));
+    harness.drawings = vec![text];
+    same_as_live(&mut harness, false);
+    let (_, rect) = settled(&mut harness);
+    let shown = dumped(&snapshot_shapes(&harness, rect, false));
+    assert!(
+        shown.iter().any(|shape| shape.contains("pane-note")),
+        "the snapshot paints the pane drawing"
+    );
+    harness.card.remove_pine_instance(id);
+    settled(&mut harness);
+    let hidden = dumped(&snapshot_shapes(&harness, rect, false));
+    assert!(
+        !hidden.iter().any(|shape| shape.contains("pane-note")),
+        "without its pane the drawing is not painted in the snapshot"
+    );
+    assert_eq!(harness.drawings[0].pane(), Some(id));
+}
+
 // MARK: Account and alerts
 
 fn with_account(harness: &mut Harness) {

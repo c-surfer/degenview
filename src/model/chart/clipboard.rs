@@ -8,7 +8,7 @@
 //! Pure: no egui, no clipboard access. The caller owns where the text comes from and goes.
 
 use crate::model::drawings::synced::{Reach, SyncedDrawing};
-use crate::model::drawings::{self, Anchor, Drawing, MAX_POINTS};
+use crate::model::drawings::{Anchor, Drawing, MAX_POINTS};
 use serde::{Deserialize, Serialize};
 
 const HEADER: &str = "degenview-clipboard/v1\n";
@@ -58,8 +58,51 @@ struct Wire {
     /// none and ignore it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     reach: Vec<Option<Reach>>,
-    #[serde(default, with = "drawings::lenient")]
+    #[serde(default, with = "wire_drawings")]
     drawings: Vec<Drawing>,
+}
+
+/// Drawings as the clipboard writes them: each carries the `since` marker its own fields need
+/// (a pane-pinned drawing is [`crate::model::drawings::PANE_FORMAT`]), so an older build keeps
+/// it whole as [`Drawing::Unreadable`] instead of reading it as a main-chart drawing. Decoding is
+/// the same lenient per-row reader as a saved chart's.
+mod wire_drawings {
+    use super::Drawing;
+    use serde::{Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(
+        drawings: &[Drawing],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let values: Result<Vec<serde_json::Value>, serde_json::Error> = drawings
+            .iter()
+            .map(|drawing| match drawing {
+                Drawing::Unreadable(raw) => Ok(raw.clone()),
+                other => {
+                    let mut value = serde_json::to_value(other)?;
+                    let required = other.required_format();
+                    if required > 0
+                        && let Some(body) = value
+                            .as_object_mut()
+                            .and_then(|variants| variants.values_mut().next())
+                            .and_then(serde_json::Value::as_object_mut)
+                    {
+                        body.insert("since".into(), required.into());
+                    }
+                    Ok(value)
+                }
+            })
+            .collect();
+        values
+            .map_err(serde::ser::Error::custom)?
+            .serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<Drawing>, D::Error> {
+        crate::model::drawings::lenient::deserialize(deserializer)
+    }
 }
 
 /// The chart a copy was taken from.
@@ -232,13 +275,23 @@ impl DrawingClip {
                 own_id += 1;
                 own_id - 1
             };
+            let pane_drawing = drawing.pane().is_some();
             let mut copy = drawing.clone().with_id(id);
             for anchor in copy.anchors_mut() {
-                *anchor = position(next, *anchor);
-                next += 1;
-                if !anchor.price.is_finite() || (log && anchor.price <= 0.0) {
-                    return Err(ClipError::OutOfRange);
+                if pane_drawing {
+                    // A pane drawing's anchors are values of that pane's scale, not prices of the
+                    // target chart: keep them untouched and never test them against the main
+                    // chart's logarithmic scale (a negative MACD, a 0 line, an RSI near 50).
+                    if !anchor.price.is_finite() {
+                        return Err(ClipError::OutOfRange);
+                    }
+                } else {
+                    *anchor = position(next, *anchor);
+                    if !anchor.price.is_finite() || (log && anchor.price <= 0.0) {
+                        return Err(ClipError::OutOfRange);
+                    }
                 }
+                next += 1;
             }
             if let Some(filing) = copy.filing_mut() {
                 filing.regroup(&mut groups);
@@ -344,12 +397,77 @@ mod tests {
         pane_line.set_pane(Some(9));
         let clip = DrawingClip::copy("BTCUSDT", &[pane_line]).unwrap();
         let text = clip.encode().unwrap();
-        let pasted = DrawingClip::decode(&text)
-            .unwrap()
-            .placed(false, 20, |_, a| a)
-            .unwrap();
+        let back = DrawingClip::decode(&text).unwrap();
+        let pasted = back.placed(false, 20, |_, a| a).unwrap();
         assert_eq!(pasted[0].pane(), Some(9));
         assert_eq!(pasted[0].tool(), Some(crate::model::Tool::TrendLine));
+    }
+
+    #[test]
+    fn a_pane_drawings_anchors_stay_on_its_own_value_scale_and_bypass_the_log_gate() {
+        let mut macd = line(7, anchor(1_000, -1.5), anchor(2_000, 0.0));
+        macd.set_pane(Some(9));
+        let clip = DrawingClip::copy("BTCUSDT", &[macd.clone()]).unwrap();
+        let mut calls = 0;
+        let pasted = clip
+            .placed(true, 20, |_, anchor| {
+                calls += 1;
+                anchor
+            })
+            .unwrap();
+        assert_eq!(
+            calls, 0,
+            "the main-chart position never touches a pane anchor"
+        );
+        assert_eq!(pasted[0].anchors(), macd.anchors());
+        assert_eq!(pasted[0].pane(), Some(9));
+
+        // A main drawing still takes the position and keeps the main logarithmic check.
+        let main = line(8, anchor(1_000, 100.0), anchor(2_000, 110.0));
+        let clip = DrawingClip::copy("BTCUSDT", &[main]).unwrap();
+        let moved = clip
+            .placed(true, 20, |_, anchor| Anchor {
+                price: anchor.price + 1.0,
+                ..anchor
+            })
+            .unwrap();
+        assert_eq!(moved[0].anchors()[0].price, 101.0);
+        let negative = line(9, anchor(1_000, -1.0), anchor(2_000, 1.0));
+        let clip = DrawingClip::copy("BTCUSDT", &[negative]).unwrap();
+        assert_eq!(clip.placed(true, 20, |_, a| a), Err(ClipError::OutOfRange));
+    }
+
+    #[test]
+    fn a_pane_drawing_writes_the_pane_format_marker_and_an_older_build_keeps_it_unreadable() {
+        use crate::model::drawings::{EXTENDED_LEVELS_FORMAT, PANE_FORMAT};
+
+        let mut pane = line(7, anchor(1_000, 50.0), anchor(2_000, 60.0));
+        pane.set_pane(Some(9));
+        let clip = DrawingClip::copy("BTCUSDT", &[pane]).unwrap();
+        let text = clip.encode().unwrap();
+        let body = text.strip_prefix(HEADER).expect("header");
+        let wire: serde_json::Value = serde_json::from_str(body).unwrap();
+        let stored = wire["drawings"][0].clone();
+        assert_eq!(stored["Shape"]["since"], PANE_FORMAT);
+        assert_eq!(stored["Shape"]["pane"], 9);
+        // A format-5 build sees the marker above its DRAWING_FORMAT and keeps the row whole.
+        assert!(matches!(
+            crate::model::drawings::lenient::read_for_format(
+                stored.clone(),
+                EXTENDED_LEVELS_FORMAT
+            ),
+            Drawing::Unreadable(_)
+        ));
+        // This build's format reads it back as the pane drawing it is.
+        assert_eq!(DrawingClip::decode(&text).unwrap(), clip);
+        // A main drawing without a newer field writes no `since` marker, as before.
+        let main = DrawingClip::copy("BTCUSDT", &[line(8, anchor(0, 1.0), anchor(1, 2.0))])
+            .unwrap()
+            .encode()
+            .unwrap();
+        let wire: serde_json::Value =
+            serde_json::from_str(main.strip_prefix(HEADER).unwrap()).unwrap();
+        assert!(wire["drawings"][0]["Shape"].get("since").is_none());
     }
 
     #[test]

@@ -385,6 +385,22 @@ fn duplicate_from_the_menu() {
     assert_eq!(app.drawings().len(), 4);
 }
 
+#[test]
+fn duplicate_from_the_menu_keeps_a_drawing_pinned_to_a_missing_pane() {
+    let mut app = App::new();
+    app.workspace.charts[0].drawings.shown_mut()[1].set_pane(Some(99));
+    app.rest();
+    app.right_click(app.row("Beta"));
+    app.click(app.entry("Duplicate"));
+    assert_eq!(app.drawings().len(), 4);
+    let pinned: Vec<&Drawing> = app
+        .drawings()
+        .iter()
+        .filter(|drawing| drawing.pane() == Some(99))
+        .collect();
+    assert_eq!(pinned.len(), 2, "the copy keeps the missing pane binding");
+}
+
 /// A layout's chart and drawing ids start over, so the old selection would name other drawings.
 #[test]
 fn a_selection_does_not_follow_into_another_layout() {

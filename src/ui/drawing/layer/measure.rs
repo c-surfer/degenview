@@ -150,6 +150,9 @@ impl DrawingLayer {
         frame: &DrawingFrame,
         proj: &Projection,
     ) -> bool {
+        if proj.pane.is_some() {
+            return false;
+        }
         match self.measure.as_mut().map(|measure| &mut measure.phase) {
             Some(phase @ Phase::Following) => {
                 *phase = Phase::Pressed { began: None };
@@ -176,7 +179,7 @@ impl DrawingLayer {
         frame: &DrawingFrame,
         proj: &Projection,
     ) {
-        if !self.is_measuring() {
+        if proj.pane.is_some() || !self.is_measuring() {
             return;
         }
         let anchor = Self::measure_anchor(pointer, modifiers, frame, proj);
@@ -193,6 +196,9 @@ impl DrawingLayer {
         frame: &DrawingFrame,
         proj: &Projection,
     ) {
+        if proj.pane.is_some() {
+            return;
+        }
         let Some(Phase::Pressed { began }) = self.measure.map(|measure| measure.phase) else {
             return;
         };
@@ -221,6 +227,9 @@ impl DrawingLayer {
         frame: &DrawingFrame,
         proj: &Projection,
     ) -> bool {
+        if proj.pane.is_some() {
+            return false;
+        }
         match self.measure.map(|measure| measure.phase) {
             Some(Phase::Following | Phase::Pressed { .. }) => {
                 self.measure_to(point, modifiers, frame, proj);

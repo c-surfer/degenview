@@ -351,6 +351,16 @@ impl ChartCard {
                 self.timeframe.unwrap_or(Timeframe::DAY_1),
                 input.hide_all_drawings,
             );
+            let calendar = self.bar_calendar(data.chart_type, (data.symbol, data.source));
+            let pane_surfaces = self.drawing_pane_surfaces(data, layout, view);
+            let pane_projections = super::frame::drawing_pane_projections(
+                &pane_surfaces,
+                view,
+                data.bars,
+                data.candles,
+                calendar,
+                painter.ctx(),
+            );
             let mut overlays = SnapshotOverlays {
                 card: self,
                 painter: painter.clone(),
@@ -361,6 +371,7 @@ impl ChartCard {
                 data,
                 layout,
                 view,
+                &pane_projections,
                 &mut layer,
                 &mut drawing,
                 &Decor {

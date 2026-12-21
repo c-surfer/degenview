@@ -70,6 +70,8 @@ struct Rig {
     added: Vec<Drawing>,
     replaced: Vec<Drawing>,
     removed: Vec<u64>,
+    /// The last drawing whose properties the layer asked to open.
+    opened: Option<u64>,
     /// The shapes the last frame painted, for checking which surface was drawn on.
     shapes: Vec<egui::epaint::ClippedShape>,
 }
@@ -104,6 +106,7 @@ impl Rig {
             added: Vec::new(),
             replaced: Vec::new(),
             removed: Vec::new(),
+            opened: None,
             shapes: Vec::new(),
         };
         rig.frames(&[]);
@@ -138,6 +141,7 @@ impl Rig {
         let mut consumed = false;
         let mut long_press = false;
         let mut selected_now = None;
+        let mut opened = None;
         let mut frame_commands: Vec<crate::model::DrawingCommand> = Vec::new();
         let mut output = self.ctx.run_ui(input, |ui| {
             let mut frame = DrawingFrame::new(drawings, tool, None, 100)
@@ -169,6 +173,7 @@ impl Rig {
             put_down = frame.put_down;
             commands = frame.commands.len();
             selected_now = frame.select.take();
+            opened = frame.open_properties;
             frame_commands = std::mem::take(&mut frame.commands);
             picked = replay.picked_range;
             consumed = frame.escape_consumed;
@@ -192,6 +197,9 @@ impl Rig {
         }
         if let Some(selected_now) = selected_now {
             self.selected = selected_now;
+        }
+        if opened.is_some() {
+            self.opened = opened;
         }
         self.long_press_values = long_press;
         self.menu = menu;
@@ -4084,19 +4092,29 @@ fn a_pane_drawing_is_selected_moved_reshaped_and_erased_on_its_pane_only() {
     click_at(&mut rig, body);
     assert_eq!(rig.selected, vec![77], "selected by clicking the pane line");
 
-    // Dragging its body moves it and keeps the pane.
+    // Dragging its body moves it and keeps the pane; the pane does not pan.
     rig.replaced.clear();
+    let offset = rig.offset();
+    let viewport = rig.card.viewport;
     rig.drag(body, Vec2::new(50.0, 14.0));
     assert_eq!(rig.replaced.len(), 1, "a move command");
     assert_eq!(rig.replaced[0].pane(), Some(id));
     assert_ne!(rig.replaced[0].anchors(), drawing.anchors());
+    assert_eq!(
+        rig.offset(),
+        offset,
+        "the pane did not pan on the body drag"
+    );
+    assert_eq!(rig.card.viewport, viewport, "nor the main scale/time");
 
     // Dragging an end handle reshapes it and keeps the pane.
     rig.replaced.clear();
+    let viewport = rig.card.viewport;
     rig.drag(from, Vec2::new(30.0, -20.0));
     assert_eq!(rig.replaced.len(), 1, "a resize command");
     assert_eq!(rig.replaced[0].pane(), Some(id));
     assert_ne!(rig.replaced[0].anchors(), drawing.anchors());
+    assert_eq!(rig.card.viewport, viewport, "a handle drag never pans");
 
     // The Eraser removes it in its pane.
     rig.cursor_mode = crate::model::CursorMode::Eraser;
@@ -4246,10 +4264,12 @@ fn a_draft_begun_in_a_pane_accepts_points_only_there_and_finishes_on_right_click
 #[test]
 fn data_driven_tools_place_nothing_in_a_pane() {
     for tool in [
+        Tool::Cursor,
         Tool::RegressionTrend,
         Tool::BarsPattern,
         Tool::PositionForecast,
         Tool::LongPosition,
+        Tool::ShortPosition,
         Tool::GhostFeed,
         Tool::Sector,
         Tool::AnchoredVwap,
@@ -4298,6 +4318,15 @@ fn a_pane_right_click_opens_the_drawing_menu_and_a_miss_opens_the_pane_menu() {
         "the pane drawing's own menu opened"
     );
     assert!(rig.menu.is_none(), "not the pane's menu");
+    // Choosing its first row ("Settings…") actually opens the pane drawing's properties.
+    rig.frame(Vec::new());
+    let rect = rig
+        .ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing-menu")))
+        .expect("the drawing menu is on screen");
+    let item = Pos2::new(rect.left() + 40.0, rect.top() + 18.0);
+    click_at(&mut rig, item);
+    assert_eq!(rig.opened, Some(91));
 
     // A fresh chart with the same drawing: a right-click away from it opens the pane menu.
     let mut rig = Rig::new();
@@ -4397,4 +4426,194 @@ fn a_pane_drawing_follows_the_resolved_pane_scale_and_a_maximized_pane_still_sho
         line_y(&rig, plot).is_some(),
         "the drawing is painted in the maximized pane"
     );
+}
+
+#[test]
+fn tool_spec_marks_exactly_the_main_only_tools() {
+    let main_only = [
+        Tool::RegressionTrend,
+        Tool::LongPosition,
+        Tool::ShortPosition,
+        Tool::PositionForecast,
+        Tool::BarsPattern,
+        Tool::GhostFeed,
+        Tool::Sector,
+        Tool::AnchoredVwap,
+        Tool::FixedRangeVolumeProfile,
+        Tool::AnchoredVolumeProfile,
+        Tool::Table,
+        Tool::Image,
+        Tool::Post,
+    ];
+    for tool in Tool::GROUPED {
+        assert_eq!(
+            !tool.allowed_in_pane(),
+            main_only.contains(&tool),
+            "{tool:?} pane flag"
+        );
+    }
+    assert!(!Tool::Cursor.allowed_in_pane());
+    assert!(!Tool::Ruler.allowed_in_pane());
+    assert!(Tool::TrendLine.allowed_in_pane());
+    assert!(Tool::Brush.allowed_in_pane());
+    assert!(Tool::FibRetracement.allowed_in_pane());
+}
+
+#[test]
+fn brush_and_highlighter_strokes_are_drawn_in_a_pane_and_kept_there() {
+    for tool in [Tool::Brush, Tool::Highlighter] {
+        let mut rig = Rig::new();
+        let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+        rig.frames(&[]);
+        let plot = pane_plot(&rig, 0);
+        let from = Pos2::new(plot.left() + plot.width() * 0.25, plot.center().y - 10.0);
+        let to = Pos2::new(plot.left() + plot.width() * 0.6, plot.center().y + 12.0);
+        rig.tool = tool;
+        rig.frames(&[]);
+        rig.added.clear();
+        rig.press(from);
+        rig.drag_to(from, to);
+        rig.release(to);
+        assert_eq!(rig.added.len(), 1, "{tool:?} was committed");
+        assert_eq!(rig.added[0].tool(), Some(tool));
+        assert_eq!(rig.added[0].pane(), Some(id));
+        assert!(rig.added[0].anchors().len() >= 2);
+    }
+}
+
+#[test]
+fn a_text_drawing_placed_in_a_pane_opens_its_editor_there_and_keeps_the_pane() {
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+    rig.frames(&[]);
+    let plot = pane_plot(&rig, 0);
+    let at = Pos2::new(plot.left() + plot.width() * 0.4, plot.center().y);
+    rig.tool = Tool::Text;
+    rig.frames(&[]);
+    rig.added.clear();
+    click_at(&mut rig, at);
+    assert!(rig.added.is_empty(), "a text waits for its words");
+    rig.frames(&[]);
+    rig.frame(vec![egui::Event::Text("pane note".to_owned())]);
+    rig.frames(&[]);
+    rig.frame(vec![egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    rig.frames(&[]);
+    let text = rig
+        .added
+        .iter()
+        .find(|drawing| drawing.tool() == Some(Tool::Text))
+        .expect("the text drawing was committed");
+    assert_eq!(text.pane(), Some(id));
+    assert_eq!(text.text(), "pane note");
+}
+
+#[test]
+fn command_clicking_another_surface_replaces_the_selection_instead_of_mixing_it() {
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+    rig.frames(&[]);
+    let (pane_line, pane_from, pane_to) = pane_line(&rig, id, 0, 77);
+    let main_line = trend_line_id(78);
+    rig.drawings = vec![main_line, pane_line];
+    rig.frames(&[]);
+    let main_from = Pos2::new(rig.x_of(330), rig.y_of(250.0));
+    let main_to = Pos2::new(rig.x_of(380), rig.y_of(280.0));
+    let main_body = main_from.lerp(main_to, 0.5);
+    click_at(&mut rig, main_body);
+    assert_eq!(rig.selected, vec![78], "the main drawing is selected");
+    rig.modifiers = Modifiers {
+        command: true,
+        ..Modifiers::NONE
+    };
+    click_at(&mut rig, pane_from.lerp(pane_to, 0.5));
+    assert_eq!(
+        rig.selected,
+        vec![77],
+        "Command-clicking a pane drawing starts a pane selection, never a mixed one"
+    );
+    click_at(&mut rig, main_body);
+    assert_eq!(
+        rig.selected,
+        vec![78],
+        "and Command-clicking back on main starts a main selection"
+    );
+    rig.modifiers = Modifiers::NONE;
+}
+
+fn trend_line_id(id: u64) -> Drawing {
+    let anchors = [
+        Anchor {
+            time_ms: 330 * HOUR,
+            price: 250.0,
+        },
+        Anchor {
+            time_ms: 380 * HOUR,
+            price: 280.0,
+        },
+    ];
+    Drawing::build(
+        Tool::TrendLine,
+        id,
+        &anchors,
+        Tool::TrendLine.default_style(),
+    )
+    .expect("builds")
+}
+
+#[test]
+fn shift_measurement_starts_and_stays_on_main_and_pane_events_work_normally() {
+    let mut rig = Rig::new();
+    rig.with_pane();
+    rig.frames(&[]);
+    let plot = pane_plot(&rig, 0);
+    let pane_at = Pos2::new(plot.left() + plot.width() * 0.4, plot.center().y);
+    rig.modifiers = Modifiers::SHIFT;
+
+    // Shift+click in a pane starts nothing.
+    click_at(&mut rig, pane_at);
+    assert!(!rig.card.layer.is_measuring());
+
+    // Shift+drag in a pane still pans time and starts no measure.
+    let offset = rig.offset();
+    let viewport = rig.card.viewport;
+    rig.drag(pane_at, Vec2::new(80.0, 20.0));
+    assert!(!rig.card.layer.is_measuring());
+    assert!(rig.offset() > offset, "the pane drag panned time");
+    assert_eq!(rig.card.viewport.vertical, viewport.vertical);
+
+    // Start a measurement on the main plot, then click and drag in the pane: it neither follows
+    // nor finishes there.
+    let main_at = rig.in_plot();
+    click_at(&mut rig, main_at);
+    assert!(rig.card.layer.is_measuring(), "started on main");
+    let before = rig.card.measure_drawing().map(|drawing| drawing.anchors());
+    click_at(&mut rig, pane_at);
+    assert!(rig.card.layer.is_measuring());
+    assert_eq!(
+        rig.card.measure_drawing().map(|drawing| drawing.anchors()),
+        before
+    );
+    let offset = rig.offset();
+    rig.drag(pane_at, Vec2::new(60.0, 0.0));
+    assert!(
+        rig.offset() > offset,
+        "the pane drag pans while a main measure waits"
+    );
+    assert!(rig.card.layer.is_measuring());
+    assert_eq!(
+        rig.card.measure_drawing().map(|drawing| drawing.anchors()),
+        before
+    );
+
+    // A Shift+click on the main plot finishes the measurement as usual.
+    let main_at = rig.in_plot();
+    click_at(&mut rig, main_at);
+    assert!(!rig.card.layer.is_measuring(), "finished on main");
+    rig.modifiers = Modifiers::NONE;
 }

@@ -3815,7 +3815,7 @@ fn hit_testing_and_painting_one_surface_leave_the_others_alone() {
     let mut frame = DrawingFrame::new(&stored, Tool::Cursor, None, 9);
     let mut layer = DrawingLayer::default();
     let mut output = ctx.run_ui(RawInput::default(), |ui| {
-        layer.begin_paint_frame();
+        layer.begin_paint_frame(&[None, Some(7)], &stored);
         layer.paint_surface(ui.painter(), &main_proj, &frame);
         assert!(layer.cache.contains_key(&8));
         assert!(
@@ -3827,7 +3827,44 @@ fn hit_testing_and_painting_one_surface_leave_the_others_alone() {
     });
     output.textures_delta.clear();
     assert!(layer.cache.contains_key(&7));
+
+    // A later frame without that pane drops its cache and text-box entries at the frame start.
+    let mut output = ctx.run_ui(RawInput::default(), |ui| {
+        layer.begin_paint_frame(&[None], &stored);
+        layer.end_paint_frame();
+        let _ = ui;
+    });
+    output.textures_delta.clear();
+    assert!(
+        !layer.cache.contains_key(&7),
+        "a vanished pane's cached shape is dropped"
+    );
     let _ = &mut frame;
+}
+
+#[test]
+fn an_open_draft_on_a_vanished_pane_is_abandoned_instead_of_committed() {
+    let data = candles();
+    let scale = scale(false);
+    let proj = projection(&data, &scale);
+    let draft = Draft {
+        tool: Tool::Polyline,
+        pane: Some(7),
+        placed: vec![anchor(0, 1.0), anchor(60_000, 2.0)],
+        rubber: anchor(60_000, 2.0),
+        dragging: false,
+        opening_press: None,
+    };
+    let stored: Vec<Drawing> = Vec::new();
+    let mut frame = DrawingFrame::new(&stored, Tool::Cursor, None, 8);
+    let mut layer = DrawingLayer {
+        gesture: Some(Gesture::Draft(draft)),
+        ..Default::default()
+    };
+    // Neither the main projection nor an empty pane list may commit the pane draft.
+    layer.release_with(&mut frame, Some(&proj), &[]);
+    assert!(layer.gesture.is_none(), "the draft is dropped");
+    assert!(frame.commands.is_empty(), "nothing is committed elsewhere");
 }
 
 #[test]

@@ -233,7 +233,11 @@ impl ChartCard {
         layout: &FrameLayout,
         drawing: &mut DrawingFrame,
         replay: &mut ReplayChartFrame,
-    ) -> (navigation::Regions, Option<View>) {
+    ) -> (
+        navigation::Regions,
+        Option<View>,
+        Vec<frame::DrawingPaneSurface>,
+    ) {
         let (bars, plot) = (data.bars, layout.plot);
         replay.picked_ms = None;
         replay.picked_range = None;
@@ -343,12 +347,16 @@ impl ChartCard {
             self.layer.end_unfinished_measure();
         }
         // The drawings see every surface: the main plot when it has room, and each readable
-        // script pane (whose drawings are never reinterpreted on the main scale).
+        // script pane (whose drawings are never reinterpreted on the main scale). The pane
+        // surfaces are resolved once here and reused for the context request and the paint.
+        let pane_surfaces = view
+            .as_ref()
+            .map(|view| self.drawing_pane_surfaces(data, layout, view))
+            .unwrap_or_default();
         if replay.selecting || held || picking || moving {
             self.layer.clear_hover();
         } else if let Some(view) = &view {
             let calendar = self.bar_calendar(data.chart_type, (data.symbol, data.source));
-            let pane_surfaces = self.drawing_pane_surfaces(data, layout, view);
             let pane_projections = frame::drawing_pane_projections(
                 &pane_surfaces,
                 view,
@@ -475,12 +483,22 @@ impl ChartCard {
         {
             self.toggle_all_panes_collapsed();
         }
-        let view = if self.viewport == before {
-            view
-        } else {
+        let viewport_changed = self.viewport != before;
+        let view = if viewport_changed {
             self.live_view(data, layout)
+        } else {
+            view
         };
-        (regions, view)
+        // A navigation step moved the view: the pane surfaces for input were the pre-step ones;
+        // refresh them once for the context request and paint of this frame.
+        let pane_surfaces = if viewport_changed {
+            view.as_ref()
+                .map(|view| self.drawing_pane_surfaces(data, layout, view))
+                .unwrap_or_default()
+        } else {
+            pane_surfaces
+        };
+        (regions, view, pane_surfaces)
     }
 
     /// What the pointer is to the indicators this frame: the source it lifts to the front, and
@@ -790,7 +808,7 @@ impl ChartCard {
         self.axis_width = full_rect.max.x - plot.max.x;
         let pane_rects = &layout.pane_rects;
         let chart_hovered = ui.rect_contains_pointer(full_rect);
-        let (regions, view) =
+        let (regions, view, pane_surfaces) =
             self.handle_frame_input(ui, &response, &data, &layout, drawing, replay);
 
         if self.wheel_zoom_moving() {
@@ -817,7 +835,6 @@ impl ChartCard {
         let format = self.price_format();
         let calendar = self.bar_calendar(chart_type, (symbol, source));
         let projection = view.projection(plot, bars, candles, format, calendar, ui.ctx());
-        let pane_surfaces = self.drawing_pane_surfaces(&data, &layout, &view);
         let pane_projections = frame::drawing_pane_projections(
             &pane_surfaces,
             &view,
@@ -869,6 +886,7 @@ impl ChartCard {
             &data,
             &layout,
             &view,
+            &pane_projections,
             &mut layer,
             drawing,
             &frame::Decor {

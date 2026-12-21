@@ -700,6 +700,19 @@ pub(super) fn drawing_pane(frame: &DrawingFrame, id: u64) -> Option<u64> {
         .and_then(Drawing::pane)
 }
 
+/// Whether any known drawing in `selected` belongs to another surface than `pane`. A selection
+/// stays on one surface: Command-clicking a drawing of another surface starts there instead of
+/// mixing the two (unknown ids from another chart keep the selection as before).
+fn selection_on_other_surface(frame: &DrawingFrame, selected: &[u64], pane: Option<u64>) -> bool {
+    selected.iter().any(|id| {
+        frame
+            .drawings
+            .iter()
+            .find(|drawing| drawing.id() == *id)
+            .is_some_and(|drawing| !drawing.is_on_pane(pane))
+    })
+}
+
 /// Whether a press at `press` that is let go at `release` drew from `from` to `to`: the pointer
 /// travelled, and the two ends are apart. Ends stand on bars, so their distance alone would take
 /// a wobble over the edge between two bars for a drag.
@@ -1285,6 +1298,8 @@ impl DrawingLayer {
         {
             self.begin_drag(point, modifiers, frame, proj);
         }
+        let pointer_on_pane =
+            pointer.is_some_and(|point| panes.iter().any(|pane| pane.plot.contains(point)));
         if (response.dragged_by(primary) || response.drag_stopped_by(primary))
             && let Some(point) = pointer
         {
@@ -1292,7 +1307,12 @@ impl DrawingLayer {
                 let point = proj.clamp(point);
                 self.continue_drag(point, modifiers, frame, proj);
             }
-            if let Some(main) = main {
+            // A measurement is the main chart's: pointer motion over a script pane never drives
+            // it, and a drag begun in a pane never puts it in the pressed phase.
+            if let Some(main) = main
+                && !pointer_on_pane
+                && self.measure_holds_press()
+            {
                 self.measure_to(main.clamp(point), modifiers, frame, main);
             }
         }
@@ -1304,8 +1324,15 @@ impl DrawingLayer {
                 self.finish_drag(at, held, frame, proj);
             }
             if let Some(main) = main {
-                let at = pointer.map(|point| main.clamp(point));
-                self.measure_drag_stopped(at, held, frame, main);
+                if pointer_on_pane {
+                    // A measure drag that ends over a pane is dropped, never completed there.
+                    if self.measure_holds_press() {
+                        self.measure = None;
+                    }
+                } else if self.measure_holds_press() {
+                    let at = pointer.map(|point| main.clamp(point));
+                    self.measure_drag_stopped(at, held, frame, main);
+                }
             }
         }
         if response.clicked()
@@ -1320,7 +1347,8 @@ impl DrawingLayer {
             // A fast third click (egui counts it as a triple) is still the second click of a double.
             let double = response.double_clicked() || response.triple_clicked();
             let held = button_event(ui, false).map_or(modifiers, |(_, held)| held);
-            let measured = main.is_some_and(|main| self.measure_click(point, held, frame, main));
+            let measured = proj.pane.is_none()
+                && main.is_some_and(|main| self.measure_click(point, held, frame, main));
             if !measured {
                 self.click(point, held, double, frame, proj);
             }
@@ -1329,8 +1357,10 @@ impl DrawingLayer {
             && let Some(point) = click::position(ui, response, PointerButton::Secondary).or(pointer)
             && let Some(proj) = surface_at(main, panes, point)
         {
-            // A right-click takes a measurement off and opens no menu.
-            if self.measure.take().is_none() {
+            // A right-click takes a main-chart measurement off and opens no menu; in a pane it
+            // leaves the measurement alone and opens the pane's/drawing's menu.
+            let consumed_measure = proj.pane.is_none() && self.measure.take().is_some();
+            if !consumed_measure {
                 self.secondary_click(point, frame, proj);
             }
         }
@@ -1513,7 +1543,9 @@ impl DrawingLayer {
         let measures = self.shift_measures(point, modifiers, frame, proj);
         match hit.filter(|_| !measures) {
             Some(hit) if !frame.is_selected(hit.id) => {
-                let mut selection = if modifiers.command {
+                let mut selection = if modifiers.command
+                    && !selection_on_other_surface(frame, &frame.selected, proj.pane)
+                {
                     frame.selected.clone()
                 } else {
                     Vec::new()
@@ -1559,7 +1591,9 @@ impl DrawingLayer {
             let selection = if frame.is_selected(hit.id) {
                 frame.selected.clone()
             } else {
-                let mut selection = if modifiers.command {
+                let mut selection = if modifiers.command
+                    && !selection_on_other_surface(frame, &frame.selected, proj.pane)
+                {
                     frame.selected.clone()
                 } else {
                     Vec::new()
@@ -1862,7 +1896,12 @@ impl DrawingLayer {
                 // the one drawing.
                 let selection = match (hit, modifiers.command) {
                     (Some(hit), true) => {
-                        let mut selection = before;
+                        let mut selection = if selection_on_other_surface(frame, &before, proj.pane)
+                        {
+                            Vec::new()
+                        } else {
+                            before
+                        };
                         if let Some(index) = selection.iter().position(|id| *id == hit.id) {
                             selection.remove(index);
                         } else {
@@ -1979,7 +2018,18 @@ impl DrawingLayer {
             return;
         };
         let ids = if frame.is_selected(hit.id) {
-            frame.selected.clone()
+            frame
+                .selected
+                .iter()
+                .copied()
+                .filter(|id| {
+                    frame
+                        .drawings
+                        .iter()
+                        .find(|drawing| drawing.id() == *id)
+                        .is_none_or(|drawing| drawing.is_on_pane(proj.pane))
+                })
+                .collect()
         } else {
             vec![hit.id]
         };
@@ -2011,8 +2061,10 @@ impl DrawingLayer {
                 if let Some(Gesture::Draft(draft)) = self.gesture.take() {
                     self.finish_open(draft, false, frame, proj);
                 }
-            } else if let Some(Gesture::Draft(draft)) = self.gesture.take() {
-                self.commit_draft(draft, false, frame, main.unwrap_or_else(|| &panes[0]));
+            } else {
+                // The surface the draft was begun on has gone: abandon it rather than commit it
+                // with another surface's projection.
+                self.gesture = None;
             }
             return;
         }
@@ -2210,11 +2262,28 @@ impl DrawingLayer {
         self.textures.end();
     }
 
-    /// Starts a frame's drawings pass over every surface: clears the axis tags and starts the
-    /// picture textures used by all surfaces.
-    pub(in crate::ui) fn begin_paint_frame(&mut self) {
+    /// Starts a frame's drawings pass over every surface: clears the axis tags, starts the
+    /// picture textures used by all surfaces, and drops the cached screen shapes and text boxes
+    /// of drawings whose surface is not in `active` this frame (a removed pane no longer keeps
+    /// its drawings' cache alive).
+    pub(in crate::ui) fn begin_paint_frame(
+        &mut self,
+        active: &[Option<u64>],
+        drawings: &[Drawing],
+    ) {
         self.tags.clear();
         self.textures.begin();
+        let active: HashSet<Option<u64>> = active.iter().copied().collect();
+        self.cache
+            .retain(|_, entry| active.contains(&entry.key.pane));
+        let on_active_surface = |id: u64| {
+            drawings
+                .iter()
+                .find(|drawing| drawing.id() == id)
+                .is_some_and(|drawing| active.contains(&drawing.pane()))
+        };
+        self.text_boxes.retain(|id, _| on_active_surface(*id));
+        self.plates.retain(|id, _| on_active_surface(*id));
     }
 
     /// Ends the drawings pass begun by [`Self::begin_paint_frame`].
@@ -2341,11 +2410,12 @@ impl DrawingLayer {
             let draft = self.is_measuring();
             self.paint_drawing(&clipped, proj, &measure, false, false, draft);
         }
-        // The picture waiting to be placed follows the pointer, faint, where a click would put it.
+        // The picture waiting to be placed follows the pointer, faint, where a click would put it
+        // on the main plot (never from a pointer resting over a script pane).
         if surface.is_none()
             && frame.tool.caps().has(Caps::CONTENT)
             && let Some(content) = &frame.pending_content
-            && let Some(point) = self.pointer
+            && let Some(point) = self.pointer.filter(|point| proj.plot.contains(*point))
         {
             match content {
                 crate::model::annotation::image_content::Content::Image(picture) => {
@@ -2474,6 +2544,7 @@ impl DrawingLayer {
         let Some(mut preview) = preview else {
             return;
         };
+        preview.set_pane(draft.pane);
         preview.smooth_stroke();
         // Handles on the placed anchors, except for a freehand stroke, which has none.
         let handles = tool.spec().placement != Placement::Freehand;

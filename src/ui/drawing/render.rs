@@ -106,6 +106,12 @@ impl RulerReadout {
         format!("{}{}", self.sign(), format.format(self.price_delta.abs()))
     }
 
+    /// The signed price move written with `format_value`, for a surface whose numbers use a
+    /// [`ValueFormat`](crate::model::chart::value_format::ValueFormat) other than a price format.
+    pub fn price_text_with(&self, format_value: &dyn Fn(f64) -> String) -> String {
+        format!("{}{}", self.sign(), format_value(self.price_delta.abs()))
+    }
+
     pub fn bars_text(&self) -> String {
         tr_n!(self.bars, "{count} bar", "{count} bars")
     }
@@ -167,19 +173,30 @@ impl ArrowReadout {
     }
 
     /// The text lines for the enabled statistics, price and percent first.
+    #[cfg(test)]
     pub fn lines(
         &self,
         stats: &crate::model::drawings::style::ArrowStats,
         format: PriceFormat,
     ) -> Vec<String> {
+        self.lines_with(stats, &|value| format.format(value))
+    }
+
+    /// The statistics lines with the price move written by `format_value` (a pane's own value
+    /// format, which may write `%` or a compact volume).
+    pub fn lines_with(
+        &self,
+        stats: &crate::model::drawings::style::ArrowStats,
+        format_value: &dyn Fn(f64) -> String,
+    ) -> Vec<String> {
         let mut lines = Vec::new();
         match (stats.price_range, stats.percent) {
             (true, true) => lines.push(format!(
                 "{} ({})",
-                self.ruler.price_text(format),
+                self.ruler.price_text_with(format_value),
                 self.ruler.percent_text()
             )),
-            (true, false) => lines.push(self.ruler.price_text(format)),
+            (true, false) => lines.push(self.ruler.price_text_with(format_value)),
             (false, true) => lines.push(self.ruler.percent_text()),
             (false, false) => {}
         }
@@ -451,6 +468,22 @@ pub fn hit_ruler(rect: Rect, pointer: Pos2) -> Option<RulerPart> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrow_lines_can_use_a_panes_value_format() {
+        use crate::model::chart::value_format::ValueFormat;
+        use crate::model::drawings::style::ArrowStats;
+        let readout = ArrowReadout::new(50.0, 52.5, 3, 2, 120, Pos2::ZERO, Pos2::new(10.0, -5.0));
+        let stats = ArrowStats {
+            price_range: true,
+            ..ArrowStats::default()
+        };
+        let lines = readout.lines_with(&stats, &|value| ValueFormat::Fixed(2).text(Some(value)));
+        assert_eq!(lines[0], "+2.50");
+        let percent = ValueFormat::Percent(1);
+        let lines = readout.lines_with(&stats, &|value| percent.text(Some(value)));
+        assert_eq!(lines[0], "+2.5%");
+    }
 
     #[test]
     fn readout_up_and_down() {

@@ -890,8 +890,24 @@ impl ChartWorkspace {
             tab: self.id,
             chart: chart_id,
         };
-        let screen = self.plot_map(chart).map_or_else(Vec::new, |map| {
-            clip.anchors().map(|anchor| map.fraction(anchor)).collect()
+        // Only main-chart anchors are placed on the main plot; a pane drawing's screen fraction
+        // is not used (its anchors stay on the pane's value scale), so give it a finite
+        // placeholder to keep the flat screen list aligned.
+        let screen: Vec<[f32; 2]> = self.plot_map(chart).map_or_else(Vec::new, |map| {
+            selected
+                .iter()
+                .flat_map(|drawing| {
+                    let pane = drawing.pane().is_some();
+                    let map = &map;
+                    drawing.anchors().into_iter().map(move |anchor| {
+                        if pane {
+                            [0.0, 0.0]
+                        } else {
+                            map.fraction(anchor)
+                        }
+                    })
+                })
+                .collect()
         });
         let clip = clip.taken_from(from, screen);
         let count = clip.count();

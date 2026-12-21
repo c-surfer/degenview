@@ -635,6 +635,87 @@ fn pasting_on_another_chart_of_the_same_market_keeps_time_and_price() {
     assert_eq!(anchors_of(&mut rig, target), original);
 }
 
+/// A drawing pinned to pane `9` at pane values (`price` is the pane's own scale value).
+fn pane_drawing(id: u64, time_ms: i64, price: f64) -> Drawing {
+    let mut drawing = Drawing::build(
+        Tool::TrendLine,
+        id,
+        &[
+            Anchor { time_ms, price },
+            Anchor {
+                time_ms: time_ms + 10,
+                price: price + 2.0,
+            },
+        ],
+        Tool::TrendLine.default_style(),
+    )
+    .expect("a trend line");
+    drawing.set_pane(Some(9));
+    drawing
+}
+
+#[test]
+fn a_pane_drawing_keeps_negative_pane_values_through_log_copy_and_paste() {
+    let mut rig = Rig::new();
+    let chart = rig.chart("BTCUSDT", 100.0);
+    draw_plot(&mut rig, chart, (0.0, 300.0));
+    {
+        let chart = rig.chart_mut(chart);
+        chart.scale_mode = crate::model::chart::price_scale::PriceScaleMode::Logarithmic;
+        // A MACD-like pane drawing with negative and zero values: log(main) would refuse it.
+        *chart.drawings.shown_mut() = vec![pane_drawing(1, 3 * DAY, -1.5)];
+    }
+
+    copy_and_paste(&mut rig, chart, chart);
+
+    assert!(
+        !rig.message().is_some_and(|(_, error)| error),
+        "pasting a pane drawing on a log chart is accepted: {:?}",
+        rig.message()
+    );
+    let pasted = rig
+        .chart_mut(chart)
+        .drawings
+        .last()
+        .expect("the pasted drawing")
+        .clone();
+    assert_eq!(pasted.pane(), Some(9));
+    assert_eq!(
+        pasted.anchors(),
+        pane_drawing(1, 3 * DAY, -1.5).anchors(),
+        "the pane anchors are kept as they are, not lifted on the main scale"
+    );
+}
+
+#[test]
+fn a_pane_drawing_keeps_its_rsi_value_when_pasted_on_another_market() {
+    let mut rig = Rig::new();
+    let source = rig.chart("BTCUSDT", 100.0);
+    let target = rig.chart("ETHUSDT", 50.0);
+    draw_plot(&mut rig, source, (0.0, 300.0));
+    draw_plot(&mut rig, target, (1_000.0, 1_600.0));
+    rig.chart_mut(target).scale_mode =
+        crate::model::chart::price_scale::PriceScaleMode::Logarithmic;
+    let original = pane_drawing(1, 3 * DAY, 50.0);
+    *rig.chart_mut(source).drawings.shown_mut() = vec![original.clone()];
+
+    copy_and_paste(&mut rig, source, target);
+
+    assert!(
+        !rig.message().is_some_and(|(_, error)| error),
+        "{:?}",
+        rig.message()
+    );
+    let pasted = rig
+        .chart_mut(target)
+        .drawings
+        .last()
+        .expect("the pasted drawing")
+        .clone();
+    assert_eq!(pasted.pane(), Some(9));
+    assert_eq!(pasted.anchors(), original.anchors(), "RSI ~50 stays ~50");
+}
+
 #[test]
 fn pasting_on_the_chart_it_came_from_keeps_the_times_and_lands_a_little_higher() {
     let mut rig = Rig::new();

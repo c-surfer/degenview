@@ -239,7 +239,9 @@ fn mcp_tool(tool: Option<Tool>) -> Option<McpDrawingTool> {
 /// One drawing as a client sees it. `None` for the transient ruler and for rows this version
 /// cannot read.
 pub fn drawing_info(drawing: &Drawing) -> Option<DrawingInfo> {
-    if drawing.is_ruler() {
+    // MCP is main-chart only: a drawing pinned to a script pane stores the pane's value, not a
+    // market price, and is not shown or changed as a main drawing.
+    if drawing.is_ruler() || drawing.pane().is_some() {
         return None;
     }
     let tool = drawing.tool()?;
@@ -503,6 +505,12 @@ pub fn plan_edit(
                 edit.drawing_id
             ))
         })?;
+    if current.pane().is_some() {
+        return Err(McpError::Unsupported(
+            "Drawings pinned to a script pane cannot be changed over MCP; edit them in DegenView"
+                .to_owned(),
+        ));
+    }
     let tool = mcp_tool(current.tool()).ok_or_else(|| {
         McpError::Unsupported(
             "Only trend lines, rectangles, rays, extended lines, arrows, Fibonacci retracements, horizontal and vertical lines, crosslines and text labels can be changed over MCP"
@@ -576,6 +584,11 @@ pub fn plan_remove(existing: &[Drawing], ids: &[u64]) -> Result<Vec<DrawingComma
                     "No drawing {id} on this chart (see degenview_list_drawings)"
                 ))
             })?;
+        if drawing.pane().is_some() {
+            return Err(McpError::Unsupported(format!(
+                "Drawing {id} is pinned to a script pane and cannot be changed over MCP; edit it in DegenView"
+            )));
+        }
         if drawing.locked() {
             return Err(McpError::Conflict(format!(
                 "Drawing {id} is locked; unlock it in DegenView first. Nothing was removed"
@@ -1214,6 +1227,41 @@ mod tests {
             plan_edit(&zone, &data, false, &flatten),
             Err(McpError::InvalidArgument(_))
         ));
+    }
+
+    #[test]
+    fn a_pane_drawing_is_hidden_and_read_only_in_mcp() {
+        let data = bars(10);
+        let mut pane = line(7, false);
+        pane.set_pane(Some(9));
+        let existing = vec![pane, line(8, false)];
+        let listed = drawings_result(1, 2, &existing);
+        assert_eq!(listed.total, 1, "only the main drawing is listed");
+        assert_eq!(listed.drawings.len(), 1);
+        assert_eq!(listed.drawings[0].drawing_id, "8");
+        assert!(drawing_info(&existing[0]).is_none());
+        let change = DrawingEdit {
+            patch: StylePatch {
+                color: Some([1, 2, 3, 255]),
+                ..StylePatch::default()
+            },
+            ..edit(7)
+        };
+        assert!(matches!(
+            plan_edit(&existing, &data, false, &change),
+            Err(McpError::Unsupported(_))
+        ));
+        assert!(matches!(
+            plan_remove(&existing, &[7]),
+            Err(McpError::Unsupported(_))
+        ));
+        // A missing pane drawing is still NotFound as any other unknown id.
+        assert!(matches!(
+            plan_edit(&existing, &data, false, &edit(99)),
+            Err(McpError::NotFound(_))
+        ));
+        let main = plan_remove(&existing, &[8]).unwrap();
+        assert_eq!(main, [DrawingCommand::Remove(8)]);
     }
 
     #[test]

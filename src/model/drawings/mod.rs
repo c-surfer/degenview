@@ -2036,15 +2036,15 @@ pub const FILED_FORMAT: u32 = 3;
 /// What every other drawing is written as.
 pub const MARKET_FORMAT: u32 = 2;
 
-/// Whether a stored drawing says it was written for a newer format than this build reads: a
-/// `since` number in its body (`{"Shape": {"id": 1, "since": 2, ...}}`) above [`DRAWING_FORMAT`].
-fn written_for_a_newer_format(value: &serde_json::Value) -> bool {
+/// Whether a stored drawing says it was written for a newer format than `format` reads: a
+/// `since` number in its body (`{"Shape": {"id": 1, "since": 2, ...}}`) above `format`.
+fn written_for_a_newer_format_at(value: &serde_json::Value, format: u32) -> bool {
     value
         .as_object()
         .and_then(|variant| variant.values().next())
         .and_then(|body| body.get("since"))
         .and_then(serde_json::Value::as_u64)
-        .is_some_and(|since| since > u64::from(DRAWING_FORMAT))
+        .is_some_and(|since| since > u64::from(format))
 }
 
 /// Serde adapter for a chart's stored drawings that decodes each one on its own. A row this
@@ -2054,6 +2054,7 @@ pub mod lenient {
     use super::Drawing;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn serialize<S: Serializer>(
         drawings: &[Drawing],
         serializer: S,
@@ -2080,7 +2081,18 @@ pub mod lenient {
     /// One stored drawing: as it was drawn, or [`Drawing::Unreadable`] when this build cannot
     /// draw it (a newer tool or format, damage).
     pub(super) fn read(value: serde_json::Value) -> Drawing {
-        if super::written_for_a_newer_format(&value) {
+        read_within(value, super::DRAWING_FORMAT)
+    }
+
+    /// A stored row read as a build supporting only `format` would: a test uses this to keep
+    /// the older build's `Unreadable` gate honest.
+    #[cfg(test)]
+    pub(crate) fn read_for_format(value: serde_json::Value, format: u32) -> Drawing {
+        read_within(value, format)
+    }
+
+    fn read_within(value: serde_json::Value, format: u32) -> Drawing {
+        if super::written_for_a_newer_format_at(&value, format) {
             return Drawing::Unreadable(value);
         }
         serde_json::from_value::<Drawing>(value.clone())
