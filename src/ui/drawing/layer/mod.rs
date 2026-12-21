@@ -45,6 +45,8 @@ use super::geometry as geo;
 use super::render::{
     self, HANDLE_REACH, HIT_TOLERANCE, RulerCorner, RulerPart, RulerReadout, TimeIndex,
 };
+use crate::model::chart::price_format::{MAX_DECIMALS, SmallPrices};
+use crate::model::chart::value_format::ValueFormat;
 use crate::model::chart::viewport::BarWidths;
 use crate::model::chart::viewport::zoom::Slots;
 use crate::model::drawings::style::DrawingStyle;
@@ -364,9 +366,16 @@ impl<'a> DrawingFrame<'a> {
             .unwrap_or_else(|| tool.default_style())
     }
 
-    /// Whether the drawing is shown and can be picked.
+    /// Whether the drawing is shown on the chart at all (timeframe visibility and Hide all).
     fn shows(&self, drawing: &Drawing) -> bool {
         !self.hide_all && drawing.is_visible(self.timeframe)
+    }
+
+    /// Whether the drawing is shown and can be picked on the surface `pane` (the main chart for
+    /// `None`, a script pane for `Some(id)`). A drawing pinned to a pane that is not among the
+    /// frame's surfaces matches none and stays in the data, unseen and unpicked.
+    fn shows_on(&self, drawing: &Drawing, pane: Option<u64>) -> bool {
+        self.shows(drawing) && drawing.is_on_pane(pane)
     }
 
     fn is_selected(&self, id: u64) -> bool {
@@ -399,11 +408,17 @@ pub(in crate::ui) struct Projection<'a> {
     pub widths: Option<Arc<BarWidths>>,
     /// Sizes text with the painting context, for the shapes sized to their text.
     pub measure: TextMeasure,
+    /// The surface this projection maps: `None` for the main price chart, `Some(id)` for the
+    /// script pane with that `PineInstance::id`. Anchors of a pane surface store the pane's own
+    /// value in `Anchor::price`.
+    pub pane: Option<u64>,
+    /// The script's declared value format in a pane; `None` on the main chart.
+    pub pane_format: Option<ValueFormat>,
 }
 
 /// Everything a projected shape depends on besides the drawing: when it changes, cached
 /// screen shapes are rebuilt.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct ProjectionKey {
     plot: Rect,
     slot_width: f32,
@@ -417,12 +432,16 @@ struct ProjectionKey {
     drawn: SeriesKey,
     /// Apart from `drawn`: on a price-based chart a tick can change the market's candle and no bar.
     market: SeriesKey,
+    /// The surface (main or script pane) and the number format its labels were built with.
+    pane: Option<u64>,
+    pane_format: Option<ValueFormat>,
+    format: PriceFormat,
 }
 
 /// A series' length, first and last times, and its newest bar's open, high, low, close and volume:
 /// a regression is fitted to prices, a VWAP and a profile to prices and volume, and the live bar
 /// changes them without changing the bars' count or times.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct SeriesKey {
     len: usize,
     times: (i64, i64),
@@ -474,6 +493,36 @@ impl Projection<'_> {
 
     pub(in crate::ui) fn point(&self, anchor: Anchor) -> Pos2 {
         Pos2::new(self.x(anchor.time_ms), self.scale.y(anchor.price))
+    }
+
+    /// A value written as this surface's numbers are: the pane's declared format in a script
+    /// pane, the chart's price format on the main chart.
+    pub(in crate::ui) fn value_text(&self, value: f64) -> String {
+        match self.pane_format {
+            Some(format) => format.text(Some(value)),
+            None => self.format.format(value),
+        }
+    }
+
+    /// A value on this surface's axis (a line's price tag): the pane's own tag format in a pane,
+    /// the price scale's tag label on the main chart.
+    pub(in crate::ui) fn axis_tag_label(&self, value: f64) -> String {
+        let Some(format) = self.pane_format else {
+            return self.scale.tag_label(self.format, value);
+        };
+        match format {
+            ValueFormat::Price(_) => {
+                let span = (self.scale.maximum - self.scale.minimum).abs();
+                let places = (3.0 - span.log10().floor()).clamp(0.0, f64::from(MAX_DECIMALS)) as u8;
+                let format = PriceFormat {
+                    decimals: Some(places),
+                    small: SmallPrices::Decimals,
+                    in_units: false,
+                };
+                self.scale.tag_label(format, value)
+            }
+            declared => declared.text(Some(value)),
+        }
     }
 
     pub(in crate::ui) fn anchor(&self, point: Pos2) -> Anchor {
@@ -566,6 +615,9 @@ impl Projection<'_> {
             ),
             drawn: SeriesKey::of(self.times.bars()),
             market: SeriesKey::of(self.market),
+            pane: self.pane,
+            pane_format: self.pane_format,
+            format: self.format,
         }
     }
 
@@ -599,6 +651,9 @@ struct Press {
 /// A drawing being placed.
 struct Draft {
     tool: Tool,
+    /// The surface it was begun on: `None` for the main chart, `Some(id)` for that script pane.
+    /// Its points are accepted only from this surface's plot and the commit carries the pane.
+    pane: Option<u64>,
     /// The anchors placed so far (for a freehand stroke, every sample).
     placed: Vec<Anchor>,
     /// Where the next anchor would land: follows the pointer.
@@ -607,6 +662,42 @@ struct Draft {
     dragging: bool,
     /// Where the button went down, while it is still the press that began this draft.
     opening_press: Option<Pos2>,
+}
+
+/// The surface under `point`: the main plot (`None`) or one script pane's plot (`Some(id)`).
+/// Axes, pane axes, the time axis and dividers lie outside every surface's plot.
+fn surface_at<'a, 'p>(
+    main: Option<&'a Projection<'p>>,
+    panes: &'a [Projection<'p>],
+    point: Pos2,
+) -> Option<&'a Projection<'p>> {
+    if let Some(main) = main
+        && main.plot.contains(point)
+    {
+        return Some(main);
+    }
+    panes.iter().find(|pane| pane.plot.contains(point))
+}
+
+/// The projection of the surface `pane` (`None` main) among this frame's surfaces.
+pub(super) fn projection_of<'a, 'p>(
+    main: Option<&'a Projection<'p>>,
+    panes: &'a [Projection<'p>],
+    pane: Option<u64>,
+) -> Option<&'a Projection<'p>> {
+    match pane {
+        None => main,
+        Some(id) => panes.iter().find(|pane| pane.pane == Some(id)),
+    }
+}
+
+/// The pane a drawing belongs to, looked up by id among `frame`'s drawings.
+pub(super) fn drawing_pane(frame: &DrawingFrame, id: u64) -> Option<u64> {
+    frame
+        .drawings
+        .iter()
+        .find(|drawing| drawing.id() == id || drawing.stored_id() == id)
+        .and_then(Drawing::pane)
 }
 
 /// Whether a press at `press` that is let go at `release` drew from `from` to `to`: the pointer
@@ -649,6 +740,13 @@ struct CacheEntry {
     screen: Option<Arc<Screen>>,
 }
 
+/// An axis tag and the surface whose axis it belongs to.
+#[derive(Clone, Copy)]
+struct SurfaceTag {
+    surface: Option<u64>,
+    tag: shape::Tag,
+}
+
 #[derive(Default)]
 pub(in crate::ui) struct DrawingLayer {
     gesture: Option<Gesture>,
@@ -669,8 +767,11 @@ pub(in crate::ui) struct DrawingLayer {
     /// Where each drawing's labels and statistics were last painted. They pick the drawing too,
     /// and like its text only the painter can size them.
     plates: HashMap<u64, Vec<Rect>>,
-    /// The axis tags of the drawings painted this frame, for the frame's label pass.
-    tags: Vec<shape::Tag>,
+    /// The surface a drawing is being painted on this call, for its tags.
+    painting_surface: Option<u64>,
+    /// The axis tags of the drawings painted this frame, with the surface each belongs to, for
+    /// the frame's label pass.
+    tags: Vec<SurfaceTag>,
     /// The text being edited in place.
     text_edit: Option<text_edit::TextEditing>,
     /// The drawings whose note is open (a pin's): view state, never saved or synced.
@@ -849,6 +950,11 @@ impl DrawingLayer {
         self.hover.is_some()
     }
 
+    /// Whether the layer's own right-click menu is open (a drawing's menu).
+    pub(in crate::ui) fn menu_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
     /// The drawings whose note is open, in no particular order.
     pub(in crate::ui) fn open_notes(&self) -> Vec<u64> {
         self.open_notes.iter().copied().collect()
@@ -929,7 +1035,8 @@ impl DrawingLayer {
             .into_iter()
             .flat_map(|selected| {
                 drawings.iter().rev().filter(move |drawing| {
-                    frame.shows(drawing) && frame.is_selected(drawing.id()) == selected
+                    frame.shows_on(drawing, proj.pane)
+                        && frame.is_selected(drawing.id()) == selected
                 })
             })
             .collect();
@@ -1011,7 +1118,10 @@ impl DrawingLayer {
                 .is_some_and(|text| text.contains(pointer, 0.0))
     }
 
-    /// Runs one frame of drawing input. Returns whether the plot drag is claimed.
+    /// Runs one frame of drawing input on the main chart alone. Returns whether the plot drag is
+    /// claimed. The card drives [`Self::update_with`] over all its surfaces; this is the one
+    /// surface form the layer's tests use.
+    #[cfg(test)]
     pub(in crate::ui) fn update(
         &mut self,
         ui: &egui::Ui,
@@ -1019,7 +1129,21 @@ impl DrawingLayer {
         proj: &Projection,
         frame: &mut DrawingFrame,
     ) -> bool {
-        let plot = proj.plot;
+        self.update_with(ui, response, Some(proj), &[], frame)
+    }
+
+    /// Runs one frame of drawing input over the chart's surfaces: the main plot when it has room
+    /// (`main`), and every readable script pane (`panes`, each with its `pane` set). Pointer
+    /// events are routed to the surface under the pointer; a gesture keeps the surface it began
+    /// on. Returns whether the plot drag is claimed.
+    pub(in crate::ui) fn update_with<'p>(
+        &mut self,
+        ui: &egui::Ui,
+        response: &Response,
+        main: Option<&Projection<'p>>,
+        panes: &[Projection<'p>],
+        frame: &mut DrawingFrame,
+    ) -> bool {
         let (pointer, press, modifiers, focused) = ui.input(|input| {
             (
                 input.pointer.latest_pos(),
@@ -1028,8 +1152,24 @@ impl DrawingLayer {
                 input.focused,
             )
         });
-
-        self.pointer = pointer.filter(|point| plot.contains(*point));
+        // The surface a gesture in progress belongs to: a draft's pane or the pane of the
+        // drawing(s) being edited.
+        let gesture_surface: Option<Option<u64>> = match &self.gesture {
+            Some(Gesture::Draft(draft)) => Some(draft.pane),
+            Some(Gesture::Edit(edit)) => Some(
+                edit.originals
+                    .first()
+                    .and_then(Drawing::pane)
+                    .or_else(|| edit.currents.first().and_then(Drawing::pane)),
+            ),
+            None => None,
+        };
+        let active_proj = gesture_surface.and_then(|pane| projection_of(main, panes, pane));
+        if self.gesture.is_some() && (gesture_surface.is_none() || active_proj.is_none()) {
+            self.abort();
+        }
+        let hover_surface = pointer.and_then(|point| surface_at(main, panes, point));
+        self.pointer = pointer.filter(|point| surface_at(main, panes, *point).is_some());
         self.landing = None;
         // A gesture must not outlive the conditions it began under: the card going unseen
         // (another tab), the window losing focus, or the tool being switched.
@@ -1042,31 +1182,36 @@ impl DrawingLayer {
         if matches!(&self.gesture, Some(Gesture::Draft(draft)) if draft.tool != frame.tool) {
             self.abort();
         }
-        // A measurement is the cursor's: another tool, a cursor that does not pick, or a window
-        // that loses focus while it is being made ends it.
+        // A measurement is the cursor's and the main chart's: another tool, a cursor that does
+        // not pick, or a window that loses focus while it is being made ends it.
         if frame.tool != Tool::Cursor
             || frame.erases()
             || frame.is_inert()
             || (!focused && self.is_measuring())
+            || main.is_none()
         {
             self.measure = None;
         }
         if !frame.is_inert()
             && response.middle_clicked()
             && let Some(point) = click::position(ui, response, PointerButton::Middle)
-                .filter(|point| plot.contains(*point))
+            && let Some(proj) = surface_at(main, panes, point)
         {
             self.middle_click(point, frame, proj);
         }
         if frame.erases() {
-            self.update_eraser(ui, response, proj, frame, pointer, unseen);
-            self.set_cursor(ui, pointer.filter(|_| response.hovered()), frame, plot);
+            self.update_eraser_with(ui, response, main, panes, frame, pointer, unseen);
+            let hovered_pointer = pointer.filter(|_| response.hovered());
+            let hover_pane = hovered_pointer
+                .and_then(|point| surface_at(main, panes, point))
+                .map(|proj| proj.pane);
+            self.set_cursor(ui, hovered_pointer, frame, hover_pane);
             return self.claims_drag();
         }
         self.sweep = None;
         self.erase_blocked = false;
         if frame.is_inert() {
-            self.update_inert(response, proj, frame, pointer);
+            self.update_inert_with(response, main, panes, frame, pointer);
             return false;
         }
         // A cell is selected only while its table is the one thing selected.
@@ -1079,10 +1224,26 @@ impl DrawingLayer {
             ui.ctx()
                 .data_mut(|data| data.insert_temp(egui::Id::unique(TABLE_CELL_FLAG), true));
         }
-        self.place_waiting_content(frame, proj);
+        if let Some(main) = main {
+            self.place_waiting_content(frame, main);
+        }
         self.replace_picture(frame);
-        self.handle_table_keys(ui, frame, proj);
-        self.handle_keys(ui, response, frame, proj);
+        // The projection a key-driven edit acts through: the gesture's surface, else the first
+        // selected drawing's surface, else the main chart.
+        let key_proj = active_proj
+            .or_else(|| {
+                let pane = frame
+                    .selected
+                    .first()
+                    .copied()
+                    .and_then(|id| drawing_pane(frame, id));
+                projection_of(main, panes, pane)
+            })
+            .or(main);
+        if let Some(key_proj) = key_proj {
+            self.handle_table_keys(ui, frame, key_proj);
+            self.handle_keys(ui, response, frame, key_proj);
+        }
 
         self.hover = None;
         // A drawing tool in hand picks nothing up, so nothing lights up under it.
@@ -1090,57 +1251,85 @@ impl DrawingLayer {
             && frame.tool == Tool::Cursor
             && !self.is_measuring()
             && response.hovered()
-            && let Some(point) = pointer.filter(|point| plot.contains(*point))
+            && let Some((point, proj)) = pointer.zip(hover_surface)
         {
             self.hover = self.hit_test(frame, point, proj, true);
         }
 
         let primary = PointerButton::Primary;
+        // A draft's clicks and drags belong to the surface it was begun on: a press elsewhere
+        // neither adds its point nor starts another surface's edit.
+        let draft_surface = match &self.gesture {
+            Some(Gesture::Draft(draft)) => Some((draft.pane, active_proj)),
+            _ => None,
+        };
+        let draft_allows = |point: Pos2| match draft_surface {
+            Some((_, Some(proj))) => proj.plot.contains(point),
+            Some((_, None)) => false,
+            None => true,
+        };
         if ui.input(|input| input.pointer.primary_pressed()) {
             self.pressed = None;
             // A press and release read in one frame holds nothing down any more: it is a click.
             if (response.is_pointer_button_down_on() || response.clicked())
                 && let Some((point, held)) = button_event(ui, true)
-                && plot.contains(point)
+                && draft_allows(point)
+                && let Some(proj) = surface_at(main, panes, point)
             {
                 self.press(point, held, frame, proj);
             }
         }
-        // Only a drag begun on the plot is the drawings': one on an axis or a pane is the chart's.
+        // Only a drag begun on a surface is the drawings': one on an axis, a pane axis or a
+        // divider is the chart's.
         if response.drag_started_by(primary)
-            && let Some(point) = press.filter(|point| plot.contains(*point))
+            && let Some(point) = press.filter(|point| draft_allows(*point))
+            && let Some(proj) = surface_at(main, panes, point)
         {
             self.begin_drag(point, modifiers, frame, proj);
         }
         if (response.dragged_by(primary) || response.drag_stopped_by(primary))
             && let Some(point) = pointer
         {
-            self.measure_to(proj.clamp(point), modifiers, frame, proj);
-            self.continue_drag(proj.clamp(point), modifiers, frame, proj);
+            if let Some(proj) = active_proj {
+                let point = proj.clamp(point);
+                self.continue_drag(point, modifiers, frame, proj);
+            }
+            if let Some(main) = main {
+                self.measure_to(main.clamp(point), modifiers, frame, main);
+            }
         }
         if response.drag_stopped_by(primary) {
             self.cancelled_drag = false;
-            let at = pointer.map(|point| proj.clamp(point));
             let held = button_event(ui, false).map_or(modifiers, |(_, held)| held);
-            self.measure_drag_stopped(at, held, frame, proj);
-            self.finish_drag(at, held, frame, proj);
+            if let Some(proj) = active_proj {
+                let at = pointer.map(|point| proj.clamp(point));
+                self.finish_drag(at, held, frame, proj);
+            }
+            if let Some(main) = main {
+                let at = pointer.map(|point| main.clamp(point));
+                self.measure_drag_stopped(at, held, frame, main);
+            }
         }
         if response.clicked()
-            && let Some(point) = click::position(ui, response, primary)
-                .or(pointer)
-                .filter(|point| plot.contains(*point))
+            && let Some(point) = click::position(ui, response, primary).or(pointer)
+            && draft_allows(point)
+            && let Some(proj) = if let Some((_, Some(proj))) = draft_surface {
+                Some(proj)
+            } else {
+                surface_at(main, panes, point)
+            }
         {
             // A fast third click (egui counts it as a triple) is still the second click of a double.
             let double = response.double_clicked() || response.triple_clicked();
             let held = button_event(ui, false).map_or(modifiers, |(_, held)| held);
-            if !self.measure_click(point, held, frame, proj) {
+            let measured = main.is_some_and(|main| self.measure_click(point, held, frame, main));
+            if !measured {
                 self.click(point, held, double, frame, proj);
             }
         }
         if frame.is_menu_click(response)
-            && let Some(point) = click::position(ui, response, PointerButton::Secondary)
-                .or(pointer)
-                .filter(|point| plot.contains(*point))
+            && let Some(point) = click::position(ui, response, PointerButton::Secondary).or(pointer)
+            && let Some(proj) = surface_at(main, panes, point)
         {
             // A right-click takes a measurement off and opens no menu.
             if self.measure.take().is_none() {
@@ -1149,14 +1338,17 @@ impl DrawingLayer {
         }
 
         // A measurement started by a click follows the pointer.
-        if let Some(point) = pointer.filter(|point| plot.contains(*point)) {
-            self.measure_to(point, modifiers, frame, proj);
+        if let Some(main) = main
+            && let Some(point) = pointer.filter(|point| main.plot.contains(*point))
+        {
+            self.measure_to(point, modifiers, frame, main);
         }
 
-        // A draft follows the pointer between clicks.
+        // A draft follows the pointer between clicks, within its own surface.
         if let Some(Gesture::Draft(draft)) = &mut self.gesture
             && !draft.dragging
-            && let Some(point) = pointer.filter(|point| plot.contains(*point))
+            && let Some(proj) = active_proj
+            && let Some(point) = pointer.filter(|point| proj.plot.contains(*point))
         {
             let first = baseline(&draft.placed, proj);
             let point = constrained(draft.tool, first, point, modifiers.shift, proj);
@@ -1165,15 +1357,21 @@ impl DrawingLayer {
 
         // With a tool in hand and nothing placed yet, the pointer's next point is known now: the
         // crosshair follows it, so the magnet (and Ctrl/⌘'s boost) is seen on the pointer itself
-        // before the first click lands, as it is on the rubber after it.
+        // before the first click lands, as it is on the rubber after it. A tool that does not
+        // belong in script panes offers nothing there.
         if self.gesture.is_none()
             && frame.tool != Tool::Cursor
-            && let Some(point) = pointer.filter(|point| plot.contains(*point))
+            && let Some((point, proj)) = pointer.zip(hover_surface)
+            && (proj.pane.is_none() || frame.tool.allowed_in_pane())
         {
             self.landing = Some(Self::anchor_for(frame.tool, point, modifiers, frame, proj));
         }
 
-        self.set_cursor(ui, pointer.filter(|_| response.hovered()), frame, plot);
+        let hovered_pointer = pointer.filter(|_| response.hovered());
+        let hover_pane = hovered_pointer
+            .and_then(|point| surface_at(main, panes, point))
+            .map(|proj| proj.pane);
+        self.set_cursor(ui, hovered_pointer, frame, hover_pane);
         self.claims_drag()
     }
 
@@ -1309,7 +1507,7 @@ impl DrawingLayer {
             || (self.measure.is_some() && !modifiers.shift)
             // The text place and the cells of the one selected drawing are part of it,
             // wherever they reach.
-            || self.text_at(frame, point).is_some()
+            || self.text_at(frame, point, proj.pane).is_some()
             || self.table_cell_at(frame, point, proj).is_some()
         {
             return;
@@ -1343,7 +1541,10 @@ impl DrawingLayer {
         // A drag is never followed by a click: the press ends here.
         let pressed = self.pressed.take();
         let modifiers = pressed.as_ref().map_or(modifiers, |press| press.modifiers);
-        if let Some(Gesture::Draft(_)) = &self.gesture {
+        if let Some(Gesture::Draft(draft)) = &self.gesture {
+            if proj.pane != draft.pane {
+                return;
+            }
             // A press while a draft waits for its next anchor: the anchor lands at release.
             self.begin_press_in_draft();
             return;
@@ -1382,13 +1583,14 @@ impl DrawingLayer {
                 .drawings
                 .iter()
                 .filter(|drawing| {
-                    if moving {
-                        selection.contains(&drawing.id())
-                            && !drawing.locked()
-                            && !(copies && drawing.is_ruler())
-                    } else {
-                        drawing.id() == hit.id
-                    }
+                    drawing.pane() == proj.pane
+                        && if moving {
+                            selection.contains(&drawing.id())
+                                && !drawing.locked()
+                                && !(copies && drawing.is_ruler())
+                        } else {
+                            drawing.id() == hit.id
+                        }
                 })
                 .cloned()
                 .collect();
@@ -1416,11 +1618,15 @@ impl DrawingLayer {
             return;
         }
         let tool = frame.tool;
+        if proj.pane.is_some() && !tool.allowed_in_pane() {
+            return;
+        }
         // The press's own modifiers, not `NONE`: a drawing placed by dragging is under the key
         // from the press on, and the anchor it starts from must be the boosted one too.
         let anchor = Self::anchor_for(tool, press, modifiers, frame, proj);
         self.gesture = Some(Gesture::Draft(Draft {
             tool,
+            pane: proj.pane,
             placed: vec![anchor],
             rubber: anchor,
             dragging: true,
@@ -1641,7 +1847,7 @@ impl DrawingLayer {
                 // A click on the text place of the drawing that was already the one selected
                 // edits its text, ahead of whatever line the text sits on.
                 if !modifiers.command
-                    && let Some(id) = self.text_at(frame, point)
+                    && let Some(id) = self.text_at(frame, point, proj.pane)
                     && before == [id]
                     && self.begin_text_edit(id, frame, proj)
                 {
@@ -1697,9 +1903,13 @@ impl DrawingLayer {
                 if Self::ends_measurement(frame) {
                     return;
                 }
+                if proj.pane.is_some() && !tool.allowed_in_pane() {
+                    return;
+                }
                 let anchor = Self::anchor_for(tool, point, modifiers, frame, proj);
                 let draft = Draft {
                     tool,
+                    pane: proj.pane,
                     placed: vec![anchor],
                     rubber: anchor,
                     dragging: false,
@@ -1781,13 +1991,34 @@ impl DrawingLayer {
     /// The held tool is being put down (a right-click on the plot or a script pane): an open
     /// shape (a polyline's documented alternative to a double-click) with two or more vertices
     /// is finished, and anything else half placed is let go.
+    #[cfg(test)]
     pub(in crate::ui) fn release(&mut self, frame: &mut DrawingFrame, proj: &Projection) {
-        if let Some(Gesture::Draft(draft)) = self.gesture.take()
+        self.release_with(frame, Some(proj), &[]);
+    }
+
+    /// [`Self::release`] over all the chart's surfaces: an open draft is finished with its own
+    /// surface's projection.
+    pub(in crate::ui) fn release_with<'p>(
+        &mut self,
+        frame: &mut DrawingFrame,
+        main: Option<&Projection<'p>>,
+        panes: &[Projection<'p>],
+    ) {
+        if let Some(Gesture::Draft(draft)) = &self.gesture
             && is_open(draft.tool)
             && draft.placed.len() >= 2
         {
-            self.finish_open(draft, false, frame, proj);
+            let pane = draft.pane;
+            if let Some(proj) = projection_of(main, panes, pane) {
+                if let Some(Gesture::Draft(draft)) = self.gesture.take() {
+                    self.finish_open(draft, false, frame, proj);
+                }
+            } else if let Some(Gesture::Draft(draft)) = self.gesture.take() {
+                self.commit_draft(draft, false, frame, main.unwrap_or_else(|| &panes[0]));
+            }
+            return;
         }
+        self.gesture = None;
     }
 
     /// Finishes a path or polyline: commits it when it has enough vertices, else drops it.
@@ -1876,6 +2107,7 @@ impl DrawingLayer {
         let Some(mut drawing) = built else {
             return;
         };
+        drawing.set_pane(draft.pane);
         drawing.smooth_stroke();
         if closed && let Some(Geometry::Polyline { closed, .. }) = drawing.geometry_mut() {
             *closed = true;
@@ -1929,18 +2161,26 @@ impl DrawingLayer {
         }
     }
 
-    fn set_cursor(&self, ui: &egui::Ui, pointer: Option<Pos2>, frame: &DrawingFrame, plot: Rect) {
-        let over_plot = pointer.is_some_and(|point| plot.contains(point));
+    fn set_cursor(
+        &self,
+        ui: &egui::Ui,
+        pointer: Option<Pos2>,
+        frame: &DrawingFrame,
+        hover_pane: Option<Option<u64>>,
+    ) {
         let icon = match &self.gesture {
             Some(Gesture::Edit(edit)) if edit.part == Part::Body => Some(CursorIcon::Grabbing),
             Some(Gesture::Edit(edit)) => Some(self.handle_cursor(edit.currents.first(), edit.part)),
             Some(Gesture::Draft(_)) => Some(CursorIcon::Crosshair),
-            None if !over_plot => None,
+            None if hover_pane.is_none() => None,
             None if self.is_measuring() => Some(CursorIcon::Crosshair),
             None if frame.erases() && self.erase_blocked => Some(CursorIcon::NotAllowed),
             None if frame.erases() => Some(CursorIcon::Crosshair),
             None if frame.tool != Tool::Cursor => Some(CursorIcon::Crosshair),
-            None if pointer.is_some_and(|point| self.text_at(frame, point).is_some()) => {
+            None if pointer.is_some_and(|point| {
+                hover_pane.is_some_and(|pane| self.text_at(frame, point, pane).is_some())
+            }) =>
+            {
                 Some(CursorIcon::Text)
             }
             // A locked drawing can only be picked, wherever on it the pointer is.
@@ -1956,18 +2196,60 @@ impl DrawingLayer {
 
     // MARK: Painting
 
-    /// Paints every drawing (the ones being edited at their live position) and any draft.
+    /// Paints every drawing of the main chart (the ones being edited at their live position) and
+    /// any draft there. The card uses [`Self::begin_paint_frame`], [`Self::paint_surface`] and
+    /// [`Self::end_paint_frame`] over every surface.
+    #[cfg(test)]
     pub(in crate::ui) fn paint(
         &mut self,
         painter: &Painter,
         proj: &Projection,
         frame: &DrawingFrame,
     ) {
+        self.tags.clear();
+        self.textures.begin();
+        self.paint_surface(painter, proj, frame);
+        self.textures.end();
+    }
+
+    /// Starts a frame's drawings pass over every surface: clears the axis tags and starts the
+    /// picture textures used by all surfaces.
+    pub(in crate::ui) fn begin_paint_frame(&mut self) {
+        self.tags.clear();
+        self.textures.begin();
+    }
+
+    /// Ends the drawings pass begun by [`Self::begin_paint_frame`].
+    pub(in crate::ui) fn end_paint_frame(&mut self) {
+        self.textures.end();
+    }
+
+    /// Paints one surface's drawings, its draft or edit and text preview, clipped to its plot.
+    /// Only drawings belonging to `proj.pane` are drawn; a drawing pinned to a pane with no
+    /// surface is never shown.
+    pub(in crate::ui) fn paint_surface(
+        &mut self,
+        painter: &Painter,
+        proj: &Projection,
+        frame: &DrawingFrame,
+    ) {
+        let surface = proj.pane;
         let clipped = painter.with_clip_rect(proj.plot);
         // The gesture is borrowed while painting, so it is lifted out and put back.
         let gesture = self.gesture.take();
+        let gesture_surface = match &gesture {
+            Some(Gesture::Draft(draft)) => Some(draft.pane),
+            Some(Gesture::Edit(edit)) => Some(
+                edit.originals
+                    .first()
+                    .and_then(Drawing::pane)
+                    .or_else(|| edit.currents.first().and_then(Drawing::pane)),
+            ),
+            None => None,
+        };
+        let on_surface = gesture_surface == Some(surface);
         let editing: HashMap<u64, &Drawing> = match &gesture {
-            Some(Gesture::Edit(edit)) => edit
+            Some(Gesture::Edit(edit)) if on_surface => edit
                 .currents
                 .iter()
                 .map(|drawing| (drawing.id(), drawing))
@@ -1977,8 +2259,7 @@ impl DrawingLayer {
         let hovered = self.hover.map(|hit| hit.id);
         let single = frame.selected.len() == 1;
         let mut live = HashSet::new();
-        self.tags.clear();
-        self.textures.begin();
+        self.painting_surface = surface;
         // Input queues commands before painting; the workspace persists them after the frame.
         // Paint that same resulting state so completing an edit is visually continuous.
         let resolved;
@@ -1991,12 +2272,14 @@ impl DrawingLayer {
             &resolved
         };
         for stored in drawings {
-            live.insert(stored.id());
-            if !frame.shows(stored) {
-                self.text_boxes.remove(&stored.id());
-                self.plates.remove(&stored.id());
+            if !frame.shows_on(stored, surface) {
+                if stored.is_on_pane(surface) {
+                    self.text_boxes.remove(&stored.id());
+                    self.plates.remove(&stored.id());
+                }
                 continue;
             }
+            live.insert(stored.id());
             let drawing = match (editing.get(&stored.id()), frame.preview) {
                 (Some(current), _) => *current,
                 (None, Some(preview)) if preview.id() == stored.id() => preview,
@@ -2028,25 +2311,42 @@ impl DrawingLayer {
         // The copies being dragged are not among the drawings until they are let go.
         if let Some(Gesture::Edit(edit)) = &gesture
             && edit.copies
+            && on_surface
         {
             for copy in &edit.currents {
                 live.insert(copy.id());
                 self.paint_drawing(&clipped, proj, copy, true, false, false);
             }
         }
-        self.cache.retain(|id, _| live.contains(id));
-        self.text_boxes.retain(|id, _| live.contains(id));
-        self.plates.retain(|id, _| live.contains(id));
+        // Remember what is drawn on other surfaces so this pass keeps its cache and boxes.
+        let belongs_elsewhere = |id: u64| {
+            drawings
+                .iter()
+                .find(|drawing| drawing.id() == id)
+                .is_some_and(|drawing| !drawing.is_on_pane(surface))
+        };
+        self.cache
+            .retain(|id, entry| live.contains(id) || entry.key.pane != surface);
+        self.text_boxes
+            .retain(|id, _| live.contains(id) || belongs_elsewhere(*id));
+        self.plates
+            .retain(|id, _| live.contains(id) || belongs_elsewhere(*id));
 
-        if let Some(Gesture::Draft(draft)) = &gesture {
+        if let Some(Gesture::Draft(draft)) = &gesture
+            && on_surface
+        {
             self.paint_draft(&clipped, proj, frame, draft);
         }
-        if let Some(measure) = self.measure_drawing() {
+        // A measurement belongs to the main chart.
+        if surface.is_none()
+            && let Some(measure) = self.measure_drawing()
+        {
             let draft = self.is_measuring();
             self.paint_drawing(&clipped, proj, &measure, false, false, draft);
         }
         // The picture waiting to be placed follows the pointer, faint, where a click would put it.
-        if frame.tool.caps().has(Caps::CONTENT)
+        if surface.is_none()
+            && frame.tool.caps().has(Caps::CONTENT)
             && let Some(content) = &frame.pending_content
             && let Some(point) = self.pointer
         {
@@ -2073,12 +2373,12 @@ impl DrawingLayer {
             .text_edit
             .as_ref()
             .and_then(text_edit::TextEditing::preview)
+            && preview.is_on_pane(surface)
         {
             self.paint_drawing(&clipped, proj, &preview, true, true, true);
         }
         drop(editing);
         self.gesture = gesture;
-        self.textures.end();
     }
 
     /// Paints the tags the drawings painted this frame asked for on the price and time axes. A
@@ -2096,12 +2396,15 @@ impl DrawingLayer {
     ) {
         let plot = proj.plot;
         let mut prices = Vec::new();
-        for tag in &self.tags {
-            match *tag {
+        for tagged in &self.tags {
+            if tagged.surface != proj.pane {
+                continue;
+            }
+            match tagged.tag {
                 Tag::Price { y, price, color } => prices.push((
                     y,
                     series::color(color).to_opaque(),
-                    proj.scale.tag_label(proj.format, price),
+                    proj.axis_tag_label(price),
                 )),
                 Tag::Time { x, time_ms, color } => time_tag::paint(
                     painter,
@@ -2167,6 +2470,7 @@ impl DrawingLayer {
                     hidden: false,
                     visibility: Default::default(),
                     filing: Default::default(),
+                    pane: draft.pane,
                 })
             }
         };
@@ -2232,7 +2536,13 @@ impl DrawingLayer {
                     return;
                 };
                 if !draft {
-                    self.tags.extend(screen.tags.iter().copied());
+                    let surface = proj.pane;
+                    self.tags.extend(
+                        screen
+                            .tags
+                            .iter()
+                            .map(|tag| SurfaceTag { surface, tag: *tag }),
+                    );
                 }
                 let text = if self
                     .text_edit
@@ -2323,6 +2633,7 @@ impl DrawingLayer {
         let at = proj.anchor(proj.plot.center() - size / 2.0);
         let draft = Draft {
             tool,
+            pane: None,
             placed: vec![at],
             rubber: at,
             dragging: false,

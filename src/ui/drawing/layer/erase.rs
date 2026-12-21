@@ -12,9 +12,11 @@ use super::*;
 /// thin line.
 const SAMPLE_STEP: f32 = 4.0;
 
-/// A sweep in progress: where the pointer was last tested and what it passed over.
+/// A sweep in progress: where the pointer was last tested and what it passed over, on the
+/// surface where it began.
 pub(super) struct Sweep {
     last: Pos2,
+    pane: Option<u64>,
     pub(super) ids: Vec<u64>,
 }
 
@@ -56,11 +58,14 @@ impl DrawingLayer {
     /// One frame of the Eraser. Takes the place of selecting, editing and drawing. `unseen` is
     /// that the card was not drawn since the last frame (another tab showed): a sweep begun
     /// before that is dropped, as a gesture is, so a release made while away erases nothing.
-    pub(super) fn update_eraser(
+    /// The Eraser over every surface of a frame.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn update_eraser_with<'p>(
         &mut self,
         ui: &egui::Ui,
         response: &Response,
-        proj: &Projection,
+        main: Option<&Projection<'p>>,
+        panes: &[Projection<'p>],
         frame: &mut DrawingFrame,
         pointer: Option<Pos2>,
         unseen: bool,
@@ -79,27 +84,31 @@ impl DrawingLayer {
         if !down {
             self.cancelled_drag = false;
         }
-        let inside = pointer.filter(|point| proj.plot.contains(*point));
+        let hover =
+            pointer.and_then(|point| surface_at(main, panes, point).map(|proj| (point, proj)));
 
         if let Some(mut sweep) = self.sweep.take() {
-            if escape || !focused || unseen {
+            let proj = projection_of(main, panes, sweep.pane);
+            if escape || !focused || unseen || proj.is_none() {
                 // Cancelled: nothing is erased, and the rest of the press does not pan.
                 frame.escape_consumed |= escape;
                 self.cancelled_drag = down;
-            } else if down {
-                if let Some(point) = pointer {
-                    self.sweep_to(&mut sweep, proj.clamp(point), frame, proj);
+            } else if let Some(proj) = proj {
+                if down {
+                    if let Some(point) = pointer {
+                        self.sweep_to(&mut sweep, proj.clamp(point), frame, proj);
+                    }
+                    self.sweep = Some(sweep);
+                } else {
+                    // The button came up this frame, possibly with the last of the move: that
+                    // stretch is tested too, or what it crossed would survive.
+                    if let Some(point) = pointer {
+                        self.sweep_to(&mut sweep, proj.clamp(point), frame, proj);
+                    }
+                    frame
+                        .commands
+                        .extend(sweep.ids.into_iter().map(DrawingCommand::Remove));
                 }
-                self.sweep = Some(sweep);
-            } else {
-                // The button came up this frame, possibly with the last of the move: that stretch
-                // is tested too, or what it crossed would survive.
-                if let Some(point) = pointer {
-                    self.sweep_to(&mut sweep, proj.clamp(point), frame, proj);
-                }
-                frame
-                    .commands
-                    .extend(sweep.ids.into_iter().map(DrawingCommand::Remove));
             }
             return;
         }
@@ -108,7 +117,7 @@ impl DrawingLayer {
         // pointer's (the move can arrive with it) and a press and release sharing the frame leave
         // no press origin and no held button for the response to report.
         if let Some(press) = press
-            && proj.plot.contains(press.origin)
+            && let Some(proj) = surface_at(main, panes, press.origin)
             && !self.cancelled_drag
             && (response.is_pointer_button_down_on()
                 // Over before the frame was out: the plot's own gesture if the pointer ended on the
@@ -117,6 +126,7 @@ impl DrawingLayer {
         {
             let mut sweep = Sweep {
                 last: press.origin,
+                pane: proj.pane,
                 ids: Vec::new(),
             };
             self.sweep_to(&mut sweep, press.origin, frame, proj);
@@ -132,7 +142,7 @@ impl DrawingLayer {
             }
             return;
         }
-        let Some(point) = inside.filter(|_| response.hovered()) else {
+        let Some((point, proj)) = hover.filter(|_| response.hovered()) else {
             return;
         };
         match self.hit_test(frame, point, proj, false) {
@@ -147,10 +157,11 @@ impl DrawingLayer {
 
     /// One frame with the drawings out of reach (Demonstration): nothing is hovered, picked or
     /// edited, and a right-click still opens the chart's own menu.
-    pub(super) fn update_inert(
+    pub(super) fn update_inert_with<'p>(
         &mut self,
         response: &Response,
-        proj: &Projection,
+        main: Option<&Projection<'p>>,
+        panes: &[Projection<'p>],
         frame: &mut DrawingFrame,
         pointer: Option<Pos2>,
     ) {
@@ -158,7 +169,7 @@ impl DrawingLayer {
         self.hover = None;
         self.cancelled_drag = false;
         if response.secondary_clicked()
-            && let Some(point) = pointer.filter(|point| proj.plot.contains(*point))
+            && let Some(point) = pointer.filter(|point| surface_at(main, panes, *point).is_some())
         {
             frame.background_click = Some(point);
         }

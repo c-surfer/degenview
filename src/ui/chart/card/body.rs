@@ -342,26 +342,38 @@ impl ChartCard {
         if replay.selecting || picking || zooming || self.snapshot_select {
             self.layer.end_unfinished_measure();
         }
-        if layout.main_visible
-            && let Some(view) = &view
-        {
-            if replay.selecting || held || picking || moving {
-                self.layer.clear_hover();
-            } else {
-                self.layer.update(
-                    ui,
-                    response,
-                    &view.projection(
-                        plot,
-                        bars,
-                        data.candles,
-                        self.price_format(),
-                        self.bar_calendar(data.chart_type, (data.symbol, data.source)),
-                        ui.ctx(),
-                    ),
-                    drawing,
-                );
-            }
+        // The drawings see every surface: the main plot when it has room, and each readable
+        // script pane (whose drawings are never reinterpreted on the main scale).
+        if replay.selecting || held || picking || moving {
+            self.layer.clear_hover();
+        } else if let Some(view) = &view {
+            let calendar = self.bar_calendar(data.chart_type, (data.symbol, data.source));
+            let pane_surfaces = self.drawing_pane_surfaces(data, layout, view);
+            let pane_projections = frame::drawing_pane_projections(
+                &pane_surfaces,
+                view,
+                layout.bars,
+                data.candles,
+                calendar,
+                ui.ctx(),
+            );
+            let main_projection = layout.main_visible.then(|| {
+                view.projection(
+                    plot,
+                    layout.bars,
+                    data.candles,
+                    self.price_format(),
+                    calendar,
+                    ui.ctx(),
+                )
+            });
+            self.layer.update_with(
+                ui,
+                response,
+                main_projection.as_ref(),
+                &pane_projections,
+                drawing,
+            );
         }
         let taken = replay.selecting || held || picking || moving;
         self.watch_indicators(ui, response, drawing, taken);
@@ -805,6 +817,15 @@ impl ChartCard {
         let format = self.price_format();
         let calendar = self.bar_calendar(chart_type, (symbol, source));
         let projection = view.projection(plot, bars, candles, format, calendar, ui.ctx());
+        let pane_surfaces = self.drawing_pane_surfaces(&data, &layout, &view);
+        let pane_projections = frame::drawing_pane_projections(
+            &pane_surfaces,
+            &view,
+            bars,
+            candles,
+            calendar,
+            ui.ctx(),
+        );
         pointer.context = self.context_request(
             &response,
             &regions,
@@ -812,6 +833,7 @@ impl ChartCard {
             &projection,
             &view.scale,
             drawing,
+            &pane_projections,
         );
         let mut layer = std::mem::take(&mut self.layer);
         let markers_enabled =
@@ -927,7 +949,7 @@ impl ChartCard {
         // Where the tool in hand would place its next point this frame, magnet and boost key
         // included: the crosshair follows it (see `report_hover`). The layer clears it on every
         // update, and with the hover when the input is bypassed, so it is never a stale frame's.
-        let landing = if layout.main_visible {
+        let landing = if layout.main_visible || !layout.pane_outputs.is_empty() {
             self.layer.landing()
         } else {
             None

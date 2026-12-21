@@ -115,7 +115,7 @@ fn label_text(proj: &Projection, fib: &FibStyle, ratio: f64, price: Option<f64>)
         .then(|| fib::level_label(ratio, fib.as_percent));
     let price = price
         .filter(|_| fib.show_prices)
-        .map(|price| proj.format.format(price));
+        .map(|price| proj.value_text(price));
     match (value, price) {
         (Some(value), Some(price)) => Some(format!("{value} ({price})")),
         (Some(text), None) | (None, Some(text)) => Some(text),

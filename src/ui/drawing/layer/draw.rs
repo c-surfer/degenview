@@ -427,7 +427,7 @@ fn draw_arrow_extras(
                 painter,
                 at,
                 align,
-                &[proj.format.format(anchor.price)],
+                &[proj.value_text(anchor.price)],
                 accent,
             ));
         }
@@ -906,7 +906,7 @@ pub(super) fn paint(
             painter,
             at,
             align,
-            &[proj.format.format(label.price)],
+            &[proj.value_text(label.price)],
             accent,
         ));
     }

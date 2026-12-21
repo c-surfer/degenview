@@ -498,7 +498,7 @@ fn forecast(
     // The source says where it starts; the target how far it goes and how long it takes.
     screen.labels.push(plate(
         from,
-        proj.format.format(source.price),
+        proj.value_text(source.price),
         plate_fill,
         style.text.color,
         LabelPlace::Beside,

@@ -93,7 +93,8 @@ impl DrawingLayer {
         frame: &DrawingFrame,
         proj: &Projection,
     ) -> bool {
-        modifiers.shift
+        proj.pane.is_none()
+            && modifiers.shift
             && frame.tool == Tool::Cursor
             && (frame.selected.is_empty() || self.hit_test(frame, point, proj, true).is_none())
     }

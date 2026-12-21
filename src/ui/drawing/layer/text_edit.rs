@@ -16,7 +16,7 @@
 //! is kept. Escape, or keeping nothing, leaves no drawing behind, no undo step and no sync entry.
 
 use super::shape::TextPlace;
-use super::{DrawingFrame, DrawingLayer, Projection, text};
+use super::{DrawingFrame, DrawingLayer, Projection, drawing_pane, text};
 use crate::i18n::tr;
 use crate::model::annotation::table::MAX_CELL_CHARS;
 use crate::model::drawings::style::{HorizontalAlign, TextStyle};
@@ -80,6 +80,15 @@ impl TextEditing {
         let mut drawing = self.draft.clone()?;
         drawing.set_text(&self.buffer);
         Some(drawing)
+    }
+
+    /// The pane the text being edited belongs to (`None` main): the draft's pane before it is
+    /// added, else the drawing's own.
+    pub(super) fn pane(&self, frame: &DrawingFrame) -> Option<u64> {
+        self.draft
+            .as_ref()
+            .and_then(Drawing::pane)
+            .or_else(|| drawing_pane(frame, self.id))
     }
 }
 
@@ -269,7 +278,7 @@ impl DrawingLayer {
             .drawings
             .iter()
             .find(|drawing| drawing.id() == id)
-            .filter(|drawing| !drawing.locked() && frame.shows(drawing))?;
+            .filter(|drawing| !drawing.locked() && frame.shows_on(drawing, proj.pane))?;
         if !matches!(drawing.geometry(), Some(Geometry::Table(_))) {
             return None;
         }
@@ -456,7 +465,12 @@ impl DrawingLayer {
 
     /// The selected drawing whose text place (its text, or the invitation to add some) is under
     /// `point`. Only a single selected drawing offers it, and only an unlocked one.
-    pub(super) fn text_at(&self, frame: &DrawingFrame, point: Pos2) -> Option<u64> {
+    pub(super) fn text_at(
+        &self,
+        frame: &DrawingFrame,
+        point: Pos2,
+        pane: Option<u64>,
+    ) -> Option<u64> {
         let [id] = frame.selected[..] else {
             return None;
         };
@@ -465,7 +479,7 @@ impl DrawingLayer {
             .iter()
             .find(|drawing| drawing.id() == id)
             .filter(|drawing| {
-                !drawing.locked() && drawing.edits_text_in_place() && frame.shows(drawing)
+                !drawing.locked() && drawing.edits_text_in_place() && frame.shows_on(drawing, pane)
             })?;
         self.text_boxes
             .get(&id)?

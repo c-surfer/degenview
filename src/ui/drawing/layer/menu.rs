@@ -3,7 +3,7 @@
 //! outputs); the workspace applies them through its undo stack like any other edit.
 
 use super::edit::{self, Part};
-use super::{DrawingFrame, DrawingLayer, Projection};
+use super::{DrawingFrame, DrawingLayer, Gesture, Projection, drawing_pane, projection_of};
 use crate::i18n::{tr, tr_c};
 use crate::model::chart::kind::LineDash;
 use crate::model::chart::template::{TemplateError, TemplateId, clean_name};
@@ -169,8 +169,51 @@ impl DrawingLayer {
         self.run(Action::Duplicate, &ids, None, frame, proj);
     }
 
-    /// Draws what floats over the chart: the toolbar and the open menu.
+    /// Draws what floats over the chart: the toolbar and the open menu on the main chart.
+    #[cfg(test)]
     pub(in crate::ui) fn overlay(&mut self, ui: &Ui, proj: &Projection, frame: &mut DrawingFrame) {
+        self.overlay_with(ui, Some(proj), &[], frame);
+    }
+
+    /// Draws what floats over the chart for the surface its selected drawing, open menu or text
+    /// editor belongs to (the main chart or a script pane).
+    pub(in crate::ui) fn overlay_with<'p>(
+        &mut self,
+        ui: &Ui,
+        main: Option<&Projection<'p>>,
+        panes: &[Projection<'p>],
+        frame: &mut DrawingFrame,
+    ) {
+        let pane: Option<u64> = self
+            .menu
+            .as_ref()
+            .and_then(|menu| drawing_pane(frame, menu.target.id))
+            .or_else(|| {
+                self.text_edit
+                    .as_ref()
+                    .and_then(|editing| editing.pane(frame))
+            })
+            .or_else(|| match &self.gesture {
+                Some(Gesture::Draft(draft)) => draft.pane,
+                Some(Gesture::Edit(edit)) => edit
+                    .originals
+                    .first()
+                    .and_then(Drawing::pane)
+                    .or_else(|| edit.currents.first().and_then(Drawing::pane)),
+                None => None,
+            })
+            .or_else(|| {
+                frame.selected.iter().find_map(|id| {
+                    frame
+                        .drawings
+                        .iter()
+                        .find(|d| d.id() == *id)
+                        .and_then(Drawing::pane)
+                })
+            });
+        let Some(proj) = projection_of(main, panes, pane) else {
+            return;
+        };
         // Asked for from outside the chart (the Object tree's Duplicate): the copies are set
         // beside their originals by this chart's scale, whatever the pointer holds.
         if let Some(ids) = self.pending_clone.take() {
@@ -207,7 +250,11 @@ impl DrawingLayer {
         let selected: Vec<&Drawing> = frame
             .drawings
             .iter()
-            .filter(|drawing| frame.is_selected(drawing.id()) && frame.shows(drawing))
+            .filter(|drawing| {
+                frame.is_selected(drawing.id())
+                    && frame.shows(drawing)
+                    && drawing.is_on_pane(proj.pane)
+            })
             .collect();
         if selected.is_empty() {
             return;
@@ -624,7 +671,18 @@ impl DrawingLayer {
         });
         let id = state.target.id;
         let ids = if frame.is_selected(id) {
-            frame.selected.clone()
+            frame
+                .selected
+                .iter()
+                .copied()
+                .filter(|selected| {
+                    frame
+                        .drawings
+                        .iter()
+                        .find(|drawing| drawing.id() == *selected)
+                        .is_none_or(|drawing| drawing.is_on_pane(proj.pane))
+                })
+                .collect()
         } else {
             vec![id]
         };
@@ -1055,7 +1113,7 @@ impl DrawingLayer {
         let targets: Vec<Drawing> = frame
             .drawings
             .iter()
-            .filter(|drawing| ids.contains(&drawing.id()))
+            .filter(|drawing| ids.contains(&drawing.id()) && drawing.is_on_pane(proj.pane))
             .cloned()
             .collect();
         let replace = |frame: &mut DrawingFrame, drawing: Drawing| {
@@ -1101,7 +1159,9 @@ impl DrawingLayer {
                 }
             }
             Action::Alert => {
-                if let [drawing] = &targets[..] {
+                if let [drawing] = &targets[..]
+                    && drawing.pane().is_none()
+                {
                     frame.alert_price = drawing.anchors().first().map(|anchor| anchor.price);
                 }
             }
@@ -1413,10 +1473,11 @@ fn prompt_row(
 /// Whether the drawing marks one price: a horizontal line or ray, or a crossline. An alert needs
 /// a price that does not change with time, so a sloped line offers none.
 pub(super) fn is_price_line(drawing: &Drawing) -> bool {
-    matches!(
-        drawing.tool(),
-        Some(Tool::HorizontalLine | Tool::HorizontalRay | Tool::Crossline)
-    )
+    drawing.pane().is_none()
+        && matches!(
+            drawing.tool(),
+            Some(Tool::HorizontalLine | Tool::HorizontalRay | Tool::Crossline)
+        )
 }
 
 /// The vertex limits of a path or polyline: its minimum and its current count.

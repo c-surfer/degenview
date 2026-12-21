@@ -65,6 +65,13 @@ struct Rig {
     put_downs: usize,
     /// The chart menu the last frame asked for.
     menu: Option<ContextRequest>,
+    /// Drawings added, replaced or styled and ids removed by commands since the test last
+    /// cleared them.
+    added: Vec<Drawing>,
+    replaced: Vec<Drawing>,
+    removed: Vec<u64>,
+    /// The shapes the last frame painted, for checking which surface was drawn on.
+    shapes: Vec<egui::epaint::ClippedShape>,
 }
 
 impl Rig {
@@ -94,6 +101,10 @@ impl Rig {
             keep_drawing: true,
             put_downs: 0,
             menu: None,
+            added: Vec::new(),
+            replaced: Vec::new(),
+            removed: Vec::new(),
+            shapes: Vec::new(),
         };
         rig.frames(&[]);
         rig
@@ -126,6 +137,8 @@ impl Rig {
         let mut picked = None;
         let mut consumed = false;
         let mut long_press = false;
+        let mut selected_now = None;
+        let mut frame_commands: Vec<crate::model::DrawingCommand> = Vec::new();
         let mut output = self.ctx.run_ui(input, |ui| {
             let mut frame = DrawingFrame::new(drawings, tool, None, 100)
                 .with_selection(selected.clone())
@@ -155,6 +168,8 @@ impl Rig {
             menu = pointer.context;
             put_down = frame.put_down;
             commands = frame.commands.len();
+            selected_now = frame.select.take();
+            frame_commands = std::mem::take(&mut frame.commands);
             picked = replay.picked_range;
             consumed = frame.escape_consumed;
             long_press = frame.long_press_values;
@@ -163,6 +178,21 @@ impl Rig {
         self.cursor = output.platform_output.cursor_icon;
         self.rect = rect;
         self.commands += commands;
+        self.shapes = output.shapes;
+        for command in frame_commands {
+            match command {
+                crate::model::DrawingCommand::Add(drawing) => self.added.push(drawing),
+                crate::model::DrawingCommand::Replace { drawing, .. }
+                | crate::model::DrawingCommand::Style { drawing, .. } => {
+                    self.replaced.push(drawing)
+                }
+                crate::model::DrawingCommand::Remove(id) => self.removed.push(id),
+                _ => {}
+            }
+        }
+        if let Some(selected_now) = selected_now {
+            self.selected = selected_now;
+        }
         self.long_press_values = long_press;
         self.menu = menu;
         if put_down {
@@ -3867,4 +3897,504 @@ fn a_real_drag_over_volume_sized_slots_reaches_the_oldest_bar_and_comes_back() {
     }
     rig.frames(&[]);
     assert!(rig.offset() < 0.0, "on into empty space: {}", rig.offset());
+}
+
+// MARK: Drawings in script panes
+
+/// A click through real pointer events at `at`.
+fn click_at(rig: &mut Rig, at: Pos2) {
+    rig.frame(vec![egui::Event::PointerMoved(at)]);
+    rig.frame(vec![rig.button(at, true)]);
+    rig.frame(vec![rig.button(at, false)]);
+}
+
+/// A right-click through real pointer events at `at`.
+fn right_click_at(rig: &mut Rig, at: Pos2) {
+    rig.frame(vec![egui::Event::PointerMoved(at)]);
+    for pressed in [true, false] {
+        rig.frame(vec![egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
+}
+
+/// The part of pane `index` its script and drawings are painted in.
+fn pane_plot(rig: &Rig, index: usize) -> Rect {
+    super::scripts::pane_plot(rig.probe().plot, rig.pane_rects()[index])
+}
+
+/// Where `value` sits in pane `id` of `index`, using the pane's resolved (manual, else auto)
+/// value range.
+fn pane_point(rig: &Rig, id: u64, index: usize, bar: usize, value: f64) -> Pos2 {
+    let plot = pane_plot(rig, index);
+    let auto = *rig
+        .card
+        .pane_auto_ranges
+        .get(&id)
+        .expect("the pane's auto range");
+    let range = rig.card.pane_viewport(id).resolve(auto);
+    let scale = PriceScale::linear(range.minimum, range.maximum, plot.top(), plot.height());
+    let probe = rig.probe();
+    let x =
+        probe.plot.left() + probe.slot_width * (bar as f32 - probe.start as f32 + 0.5 + probe.lead);
+    Pos2::new(x, scale.y(value))
+}
+
+/// A trend line on pane `id` between two visible bars, at values inside its auto range.
+fn pane_line(rig: &Rig, id: u64, index: usize, drawing_id: u64) -> (Drawing, Pos2, Pos2) {
+    let auto = *rig
+        .card
+        .pane_auto_ranges
+        .get(&id)
+        .expect("the pane's auto range");
+    let mid = (auto.minimum + auto.maximum) / 2.0;
+    let step = (auto.maximum - auto.minimum) * 0.15;
+    let visible = rig.card.viewport.horizontal.visible;
+    let (first, second) = (
+        rig.probe().start + visible / 4,
+        rig.probe().start + visible / 2,
+    );
+    let a = Anchor {
+        time_ms: rig.candles[first].open_time,
+        price: mid - step,
+    };
+    let b = Anchor {
+        time_ms: rig.candles[second].open_time,
+        price: mid + step,
+    };
+    let mut drawing = Drawing::build(
+        Tool::TrendLine,
+        drawing_id,
+        &[a, b],
+        Tool::TrendLine.default_style(),
+    )
+    .expect("a trend line");
+    drawing.set_pane(Some(id));
+    let from = pane_point(rig, id, index, first, a.price);
+    let to = pane_point(rig, id, index, second, b.price);
+    (drawing, from, to)
+}
+
+/// The shapes painted per clip rectangle, as the drawing layer clips to its surface's plot.
+fn shapes_per_clip(shapes: &[egui::epaint::ClippedShape]) -> Vec<(Rect, usize)> {
+    let mut counts: Vec<(Rect, usize)> = Vec::new();
+    for shape in shapes {
+        match counts.iter_mut().find(|(rect, _)| *rect == shape.clip_rect) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((shape.clip_rect, 1)),
+        }
+    }
+    counts
+}
+
+fn gained_clips(
+    without: &[egui::epaint::ClippedShape],
+    with: &[egui::epaint::ClippedShape],
+) -> Vec<Rect> {
+    let before = shapes_per_clip(without);
+    shapes_per_clip(with)
+        .into_iter()
+        .filter(|(rect, count)| {
+            before
+                .iter()
+                .find(|(other, _)| other == rect)
+                .is_none_or(|(_, was)| count > was)
+        })
+        .map(|(rect, _)| rect)
+        .collect()
+}
+
+#[test]
+fn a_trend_line_level_and_ray_are_drawn_in_a_script_pane_on_its_own_values() {
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane 2", PANE_PLOT_SCRIPT_2);
+    rig.frames(&[]);
+    let plot = pane_plot(&rig, 0);
+    let auto = *rig.card.pane_auto_ranges.get(&id).expect("pane range");
+    let p1 = Pos2::new(plot.left() + plot.width() * 0.35, plot.center().y - 10.0);
+    let p2 = Pos2::new(plot.left() + plot.width() * 0.65, plot.center().y + 12.0);
+
+    rig.tool = Tool::TrendLine;
+    rig.frames(&[]);
+    rig.added.clear();
+    click_at(&mut rig, p1);
+    click_at(&mut rig, p2);
+    assert_eq!(rig.added.len(), 1, "the trend line was committed");
+    let line = &rig.added[0];
+    assert_eq!(line.tool(), Some(Tool::TrendLine));
+    assert_eq!(line.pane(), Some(id), "pinned to the pane it was drawn in");
+    for anchor in line.anchors() {
+        assert!(
+            anchor.price >= auto.minimum - auto.maximum.abs() * 0.01
+                && anchor.price <= auto.maximum + auto.maximum.abs() * 0.01,
+            "the anchor stores the pane value, not the main price: {anchor:?} in {auto:?}"
+        );
+    }
+
+    for tool in [Tool::HorizontalLine, Tool::Ray] {
+        rig.tool = tool;
+        rig.frames(&[]);
+        rig.added.clear();
+        click_at(&mut rig, p1);
+        if tool != Tool::HorizontalLine {
+            click_at(&mut rig, p2);
+        }
+        assert_eq!(rig.added.len(), 1, "{tool:?} was committed");
+        assert_eq!(rig.added[0].pane(), Some(id), "{tool:?}");
+    }
+}
+
+#[test]
+fn dragging_a_tool_in_a_pane_draws_there_and_does_not_pan_the_chart() {
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+    rig.frames(&[]);
+    let plot = pane_plot(&rig, 0);
+    let from = Pos2::new(plot.left() + plot.width() * 0.3, plot.center().y - 15.0);
+    let to = Pos2::new(plot.left() + plot.width() * 0.6, plot.center().y + 18.0);
+    rig.tool = Tool::TrendLine;
+    rig.frames(&[]);
+    rig.added.clear();
+    let offset = rig.offset();
+    let viewport = rig.card.viewport;
+    rig.press(from);
+    rig.drag_to(from, to);
+    rig.release(to);
+    assert_eq!(rig.added.len(), 1, "the drag placed a trend line");
+    assert_eq!(rig.added[0].pane(), Some(id));
+    assert_eq!(rig.added[0].anchors().len(), 2);
+    assert_eq!(rig.offset(), offset, "drawing claimed the pane drag");
+    assert_eq!(rig.card.viewport, viewport);
+}
+
+#[test]
+fn a_pane_drawing_is_selected_moved_reshaped_and_erased_on_its_pane_only() {
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+    rig.frames(&[]);
+    let (drawing, from, to) = pane_line(&rig, id, 0, 77);
+    rig.drawings = vec![drawing.clone()];
+    rig.frames(&[]);
+
+    // A click on its body selects it.
+    let body = from.lerp(to, 0.5);
+    click_at(&mut rig, body);
+    assert_eq!(rig.selected, vec![77], "selected by clicking the pane line");
+
+    // Dragging its body moves it and keeps the pane.
+    rig.replaced.clear();
+    rig.drag(body, Vec2::new(50.0, 14.0));
+    assert_eq!(rig.replaced.len(), 1, "a move command");
+    assert_eq!(rig.replaced[0].pane(), Some(id));
+    assert_ne!(rig.replaced[0].anchors(), drawing.anchors());
+
+    // Dragging an end handle reshapes it and keeps the pane.
+    rig.replaced.clear();
+    rig.drag(from, Vec2::new(30.0, -20.0));
+    assert_eq!(rig.replaced.len(), 1, "a resize command");
+    assert_eq!(rig.replaced[0].pane(), Some(id));
+    assert_ne!(rig.replaced[0].anchors(), drawing.anchors());
+
+    // The Eraser removes it in its pane.
+    rig.cursor_mode = crate::model::CursorMode::Eraser;
+    rig.selected.clear();
+    rig.frames(&[]);
+    rig.removed.clear();
+    click_at(&mut rig, body);
+    assert_eq!(rig.removed, vec![77], "erased on its pane");
+}
+
+#[test]
+fn hit_testing_a_pane_ignores_a_main_drawing_that_would_project_there() {
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+    rig.frames(&[]);
+    let auto = *rig.card.pane_auto_ranges.get(&id).expect("pane range");
+    let visible = rig.card.viewport.horizontal.visible;
+    let first = rig.probe().start + visible / 4;
+    let second = rig.probe().start + visible / 2;
+    // A main drawing with the same time anchors and a "price" that lands under the pane click
+    // if the pane hit test wrongly used its own projection for main drawings.
+    let a = Anchor {
+        time_ms: rig.candles[first].open_time,
+        price: (auto.minimum + auto.maximum) / 2.0,
+    };
+    let b = Anchor {
+        time_ms: rig.candles[second].open_time,
+        price: (auto.minimum + auto.maximum) / 2.0,
+    };
+    let mut main_line = Drawing::build(
+        Tool::TrendLine,
+        78,
+        &[a, b],
+        Tool::TrendLine.default_style(),
+    )
+    .unwrap();
+    main_line.set_pane(None);
+    rig.drawings = vec![main_line];
+    rig.frames(&[]);
+    let at = pane_point(&rig, id, 0, first, a.price);
+    click_at(&mut rig, at);
+    assert!(
+        rig.selected.is_empty(),
+        "a main drawing is not picked in a pane"
+    );
+    let second_at = pane_point(&rig, id, 0, second, b.price);
+    click_at(&mut rig, second_at);
+    assert!(rig.selected.is_empty(), "nor clicked again there");
+}
+
+#[test]
+fn a_pane_drawing_with_no_such_pane_is_kept_but_never_painted_or_picked() {
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+    rig.frames(&[]);
+    let (drawing, _, _) = pane_line(&rig, id, 0, 88);
+    // With its pane present it paints in the pane.
+    rig.drawings = vec![drawing.clone()];
+    rig.frames(&[]);
+    let plot = pane_plot(&rig, 0);
+    let with_pane = {
+        rig.drawings.clear();
+        rig.frames(&[]);
+        let base = rig.shapes.clone();
+        rig.drawings = vec![drawing.clone()];
+        rig.frames(&[]);
+        gained_clips(&base, &rig.shapes)
+    };
+    assert!(
+        with_pane.contains(&plot),
+        "the pane drawing paints on its pane plot: {with_pane:?}"
+    );
+    // Removing its pane leaves the drawing in the data, hidden and out of reach.
+    rig.card.remove_pine_instance(id);
+    rig.drawings.clear();
+    rig.frames(&[]);
+    let base = rig.shapes.clone();
+    rig.drawings = vec![drawing.clone()];
+    rig.frames(&[]);
+    let gained = gained_clips(&base, &rig.shapes);
+    assert!(
+        gained.is_empty(),
+        "the orphaned pane drawing paints nothing: {gained:?}"
+    );
+    assert_eq!(rig.drawings.len(), 1, "the drawing stays in the data");
+    assert_eq!(
+        rig.drawings[0].pane(),
+        Some(id),
+        "it keeps its pane binding"
+    );
+    // It is not picked on the main chart even if its value would sit under the pointer.
+    let plot = rig.probe().plot;
+    let at = Pos2::new(
+        plot.left() + plot.width() * 0.4,
+        plot.top() + plot.height() * 0.5,
+    );
+    click_at(&mut rig, at);
+    assert!(rig.selected.is_empty());
+}
+
+#[test]
+fn a_draft_begun_in_a_pane_accepts_points_only_there_and_finishes_on_right_click() {
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+    rig.frames(&[]);
+    let plot = pane_plot(&rig, 0);
+    let p1 = Pos2::new(plot.left() + plot.width() * 0.3, plot.center().y - 12.0);
+    let p2 = Pos2::new(plot.left() + plot.width() * 0.5, plot.center().y + 10.0);
+    rig.tool = Tool::TrendLine;
+    rig.frames(&[]);
+    rig.added.clear();
+    click_at(&mut rig, p1);
+    // A click on the main plot belongs to no part of the pane draft.
+    let main_plot = rig.in_plot();
+    click_at(&mut rig, main_plot);
+    assert!(rig.added.is_empty(), "no point from the main plot");
+    click_at(&mut rig, p2);
+    assert_eq!(rig.added.len(), 1, "the second pane click completed it");
+    assert_eq!(rig.added[0].pane(), Some(id));
+    assert_eq!(rig.added[0].anchors().len(), 2);
+
+    // An open shape begun in a pane is finished by a right-click elsewhere too.
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+    rig.frames(&[]);
+    let plot = pane_plot(&rig, 0);
+    let p1 = Pos2::new(plot.left() + plot.width() * 0.3, plot.center().y - 12.0);
+    let p2 = Pos2::new(plot.left() + plot.width() * 0.5, plot.center().y + 10.0);
+    rig.tool = Tool::Polyline;
+    rig.frames(&[]);
+    rig.added.clear();
+    click_at(&mut rig, p1);
+    click_at(&mut rig, p2);
+    assert!(rig.added.is_empty(), "still open");
+    rig.menu = None;
+    let main_plot = rig.in_plot();
+    right_click_at(&mut rig, main_plot);
+    assert_eq!(rig.put_downs, 1);
+    assert_eq!(rig.added.len(), 1, "the open pane shape was committed");
+    assert_eq!(rig.added[0].pane(), Some(id));
+    assert!(
+        rig.menu.is_none(),
+        "an armed tool's right-click opens no menu"
+    );
+}
+
+#[test]
+fn data_driven_tools_place_nothing_in_a_pane() {
+    for tool in [
+        Tool::RegressionTrend,
+        Tool::BarsPattern,
+        Tool::PositionForecast,
+        Tool::LongPosition,
+        Tool::GhostFeed,
+        Tool::Sector,
+        Tool::AnchoredVwap,
+        Tool::FixedRangeVolumeProfile,
+        Tool::AnchoredVolumeProfile,
+        Tool::Table,
+        Tool::Image,
+        Tool::Post,
+        Tool::Ruler,
+    ] {
+        assert!(!tool.allowed_in_pane(), "{tool:?} is main-only");
+        let mut rig = Rig::new();
+        let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+        rig.frames(&[]);
+        let plot = pane_plot(&rig, 0);
+        let p1 = Pos2::new(plot.left() + plot.width() * 0.3, plot.center().y);
+        let p2 = Pos2::new(plot.left() + plot.width() * 0.6, plot.center().y + 12.0);
+        rig.tool = tool;
+        rig.frames(&[]);
+        rig.added.clear();
+        click_at(&mut rig, p1);
+        click_at(&mut rig, p2);
+        rig.drag(p1, p2 - p1);
+        assert!(rig.added.is_empty(), "{tool:?} placed a drawing in a pane");
+        assert!(
+            !rig.card.layer.is_measuring(),
+            "{tool:?} started something in a pane"
+        );
+        let _ = id;
+    }
+}
+
+#[test]
+fn a_pane_right_click_opens_the_drawing_menu_and_a_miss_opens_the_pane_menu() {
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+    rig.frames(&[]);
+    let (drawing, from, to) = pane_line(&rig, id, 0, 91);
+    rig.drawings = vec![drawing];
+    rig.frames(&[]);
+    let body = from.lerp(to, 0.5);
+    rig.menu = None;
+    right_click_at(&mut rig, body);
+    assert!(
+        rig.card.layer.menu_open(),
+        "the pane drawing's own menu opened"
+    );
+    assert!(rig.menu.is_none(), "not the pane's menu");
+
+    // A fresh chart with the same drawing: a right-click away from it opens the pane menu.
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+    rig.frames(&[]);
+    let (drawing, _, _) = pane_line(&rig, id, 0, 92);
+    rig.drawings = vec![drawing];
+    rig.frames(&[]);
+    let plot = pane_plot(&rig, 0);
+    let empty = Pos2::new(plot.left() + 10.0, plot.bottom() - 10.0);
+    rig.menu = None;
+    right_click_at(&mut rig, empty);
+    assert!(
+        matches!(rig.menu.as_ref().map(|request| &request.target), Some(crate::model::chart::context::Target::Pane { instance }) if *instance == id),
+        "the pane's menu: {:?}",
+        rig.menu
+    );
+}
+
+#[test]
+fn a_pane_drawing_follows_the_resolved_pane_scale_and_a_maximized_pane_still_shows_it() {
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+    rig.frames(&[]);
+    let auto = *rig.card.pane_auto_ranges.get(&id).expect("auto range");
+    let span = auto.maximum - auto.minimum;
+    let value = auto.minimum + span * 0.3;
+    let visible = rig.card.viewport.horizontal.visible;
+    let bar = rig.probe().start + visible / 2;
+    let at = Anchor {
+        time_ms: rig.candles[bar].open_time,
+        price: value,
+    };
+    let mut line = Drawing::build(
+        Tool::HorizontalLine,
+        93,
+        &[at],
+        Tool::HorizontalLine.default_style(),
+    )
+    .unwrap();
+    line.set_pane(Some(id));
+
+    let line_y = |rig: &Rig, plot: Rect| -> Option<f32> {
+        rig.shapes
+            .iter()
+            .filter(|shape| shape.clip_rect == plot)
+            .find_map(|shape| match &shape.shape {
+                egui::epaint::Shape::Path(path)
+                    if path.points.len() == 2
+                        && (path.points[0].y - path.points[1].y).abs() < 0.5
+                        && (path.points[0].x - path.points[1].x).abs() > plot.width() * 0.8 =>
+                {
+                    Some(path.points[0].y)
+                }
+                _ => None,
+            })
+    };
+
+    // Auto: the line sits at the midpoint of the auto range.
+    rig.drawings = vec![line.clone()];
+    rig.frames(&[]);
+    let plot = pane_plot(&rig, 0);
+    let y_auto = line_y(&rig, plot).expect("the pane horizontal line painted on the pane plot");
+    let auto_expected =
+        PriceScale::linear(auto.minimum, auto.maximum, plot.top(), plot.height()).y(value);
+    assert!(
+        (y_auto - auto_expected).abs() < 1.0,
+        "the auto pane scale places the value: {y_auto} vs {auto_expected}"
+    );
+
+    // A manual pane scale: the same stored value moves to the manual scale's position.
+    let manual = PriceRange::new(auto.minimum, auto.minimum + span * 0.6);
+    rig.card.set_pane_viewport(
+        id,
+        PaneViewport {
+            manual: Some(manual),
+        },
+    );
+    rig.frames(&[]);
+    let plot = pane_plot(&rig, 0);
+    let y_manual = line_y(&rig, plot).expect("the pane line still paints on the manual scale");
+    let expected =
+        PriceScale::linear(manual.minimum, manual.maximum, plot.top(), plot.height()).y(value);
+    assert!(
+        (y_manual - expected).abs() < 1.0,
+        "the line followed the resolved pane scale: {y_manual} vs {expected}"
+    );
+    assert!((y_manual - y_auto).abs() > 5.0, "the manual scale moved it");
+
+    // Maximized: the main chart is gone, the pane and its drawing show.
+    rig.card
+        .apply_pane_action(id, crate::ui::chart::buttons::PaneAction::ToggleMaximize);
+    rig.frames(&[]);
+    assert_eq!(rig.card.maximized_pane, Some(id));
+    let plot = pane_plot(&rig, 0);
+    assert!(
+        line_y(&rig, plot).is_some(),
+        "the drawing is painted in the maximized pane"
+    );
 }

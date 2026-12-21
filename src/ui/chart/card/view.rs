@@ -246,6 +246,8 @@ impl View {
             slot_width: self.slot_width,
             lead: self.lead,
             widths: self.widths.clone(),
+            pane: None,
+            pane_format: None,
         }
     }
 }

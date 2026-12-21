@@ -149,7 +149,7 @@ fn comment(style: &DrawingStyle, text: &str, proj: &Projection, at: Pos2) -> Scr
 /// anchor stands at. The price is worked out here, from the anchor, in the chart's own format,
 /// so it follows the anchor and is never stored.
 fn price_label(style: &DrawingStyle, proj: &Projection, at: Pos2, stored: Anchor) -> Screen {
-    let price = proj.format.format(stored.price);
+    let price = proj.value_text(stored.price);
     let size = dimensions(proj, &price, style, Width::Text);
     let rect = shapes::price_label_rect(at, size);
     let outline = shapes::bubble(rect, TAG_CORNER, Some(at), shapes::PRICE_LABEL_TAIL);
@@ -192,7 +192,7 @@ fn leader(
     [at, label]: [Pos2; 2],
     stored: Anchor,
 ) -> Screen {
-    let heading = (kind == LeaderKind::PriceNote).then(|| proj.format.format(stored.price));
+    let heading = (kind == LeaderKind::PriceNote).then(|| proj.value_text(stored.price));
     let shown = match (&heading, text.trim().is_empty()) {
         (Some(heading), true) => heading.clone(),
         (Some(heading), false) => format!("{heading}\n{text}"),

@@ -15,6 +15,7 @@ use super::*;
 use crate::i18n::tr;
 use crate::model::BuiltIn;
 use crate::model::chart::canvas::PaneHeights;
+use crate::model::chart::value_format::ValueFormat;
 use crate::model::labels;
 use crate::ui::chart::legend as legend_ui;
 use crate::ui::chart::time_tag;
@@ -122,6 +123,46 @@ impl FrameLayout<'_> {
     }
 }
 
+/// A readable script pane's drawing surface: its instance id, resolved value scale, plot and
+/// declared value format. One is built for every visible, non-waiting pane with a readable scale.
+pub(super) struct DrawingPaneSurface {
+    pub id: u64,
+    pub scale: PriceScale,
+    pub plot: Rect,
+    pub format: ValueFormat,
+}
+
+/// The drawing projections of the script panes in `surfaces`, sharing the main chart's times,
+/// slots and market, each with its own resolved pane scale, plot and value format.
+pub(super) fn drawing_pane_projections<'a>(
+    surfaces: &'a [DrawingPaneSurface],
+    view: &'a View,
+    bars: &'a [Kline],
+    market: &'a [Kline],
+    calendar: Option<degenview_market_core::market::bucket::Calendar>,
+    ctx: &egui::Context,
+) -> Vec<Projection<'a>> {
+    surfaces
+        .iter()
+        .map(|surface| Projection {
+            plot: surface.plot,
+            header_bottom: surface.plot.top(),
+            pixels_per_point: ctx.pixels_per_point(),
+            measure: TextMeasure::new(ctx),
+            format: surface.format.price_format(),
+            scale: &surface.scale,
+            times: TimeIndex::new(bars, calendar),
+            market,
+            start: view.start,
+            slot_width: view.slot_width,
+            lead: view.lead,
+            widths: view.widths.clone(),
+            pane: Some(surface.id),
+            pane_format: Some(surface.format),
+        })
+        .collect()
+}
+
 /// What only some frames show.
 pub(super) struct Decor<'a> {
     pub chart_id: u64,
@@ -162,6 +203,7 @@ pub(super) trait Overlays {
         _projection: &Projection,
         _drawing: &mut DrawingFrame,
         _layout: &FrameLayout,
+        _panes: &[Projection],
     ) {
     }
 
@@ -225,6 +267,47 @@ pub(super) trait Overlays {
 }
 
 impl ChartCard {
+    /// The drawing surfaces of the script panes this frame shows with a readable value scale.
+    pub(super) fn drawing_pane_surfaces(
+        &self,
+        data: &FrameData,
+        layout: &FrameLayout,
+        view: &View,
+    ) -> Vec<DrawingPaneSurface> {
+        let shown = &layout.bars[view.start..view.end];
+        let instances = data.scripts.unwrap_or(&self.instances);
+        let mut surfaces = Vec::new();
+        for (pane_rect, (id, pine)) in layout.pane_rects.iter().zip(&layout.pane_outputs) {
+            if !shows_values(*pane_rect) {
+                continue;
+            }
+            let hidden = instances
+                .iter()
+                .any(|script| script.id == *id && !script.visible);
+            let waiting = data.scripts.is_none() && self.pending_script(*id).is_some();
+            if hidden || waiting {
+                continue;
+            }
+            if let Some(scale) = self.readable_pane_scale(
+                *id,
+                pine,
+                view.visible,
+                shown,
+                layout.plot,
+                *pane_rect,
+                view.slot_width,
+            ) {
+                surfaces.push(DrawingPaneSurface {
+                    id: *id,
+                    scale,
+                    plot: scripts::pane_plot(layout.plot, *pane_rect),
+                    format: scripts::pane_format(pine),
+                });
+            }
+        }
+        surfaces
+    }
+
     /// Splits `rect` into the price chart, the script panes under it and the axes.
     pub(super) fn frame_layout<'a>(
         &self,
@@ -522,6 +605,15 @@ impl ChartCard {
         // The time labels, and the vertical grid that stands on them.
         let grid = self.grid(data.symbol, data.source);
         let calendar = self.bar_calendar(data.chart_type, (data.symbol, data.source));
+        let pane_surfaces = self.drawing_pane_surfaces(data, layout, view);
+        let pane_projections = drawing_pane_projections(
+            &pane_surfaces,
+            view,
+            bars,
+            data.candles,
+            calendar,
+            painter.ctx(),
+        );
         let time_labels = self.time_labels(painter, style, bars, view, plot, calendar, grid);
         let tick_xs: Vec<f32> = time_labels.iter().map(|label| x_for(label.index)).collect();
         let areas: Vec<Rect> = main_visible
@@ -724,11 +816,11 @@ impl ChartCard {
             projection.header_bottom += values_line::LINE_HEIGHT;
         }
         // A plot with no room can be inside out, which the drawings' geometry is not made for.
+        layer.begin_paint_frame();
         if main_visible {
-            layer.paint(&clipped, &projection, drawing);
+            layer.paint_surface(&clipped, &projection, drawing);
             Self::paint_event_markers(&clipped, &event_markers, style.fill.foot());
         }
-        overlays.after_drawings(layer, &projection, drawing, layout);
         let tables: Vec<Rect> = pine_layers
             .iter()
             .flat_map(|(pine_layer, _, _)| pine_layer.draw_tables(&clipped))
@@ -784,9 +876,9 @@ impl ChartCard {
         self.draw_time_axis(painter, rect, &time_labels, &x_for, plot.right(), style);
         // The tags of the lines at a price or a time sit on the axes, which the drawings'
         // clipped painter cannot reach.
+        let format = moment_format::active();
+        let time_text = |time_ms| time_tag::text(time_ms, self.timeframe, grid, format);
         if main_visible {
-            let format = moment_format::active();
-            let time_text = |time_ms| time_tag::text(time_ms, self.timeframe, grid, format);
             layer.paint_tags(
                 &main_painter,
                 rect,
@@ -881,6 +973,13 @@ impl ChartCard {
                 }
                 tooltip = tooltip.or(drawn.tooltip);
                 pane_tables = drawn.tables;
+                // The pane's drawings, over its script and under the axis tags, confined to its
+                // own time+value plot; a maximized pane shows them with the main chart collapsed.
+                if let Some(pane_proj) = pane_projections.iter().find(|pane| pane.pane == Some(*id))
+                {
+                    layer.paint_surface(painter, pane_proj, drawing);
+                    layer.paint_tags(painter, rect, pane_proj, style, &time_text, None);
+                }
             }
             // The price axis' edge runs on through the pane.
             canvas::vertical(
@@ -914,6 +1013,8 @@ impl ChartCard {
             }
         }
 
+        overlays.after_drawings(layer, &projection, drawing, layout, &pane_projections);
+        layer.end_paint_frame();
         if let Some(target) = &tooltip {
             overlays.pine_tooltip(target);
         }

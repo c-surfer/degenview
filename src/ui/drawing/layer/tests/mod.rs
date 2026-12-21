@@ -55,6 +55,8 @@ fn projection<'a>(data: &'a [Kline], scale: &'a PriceScale) -> Projection<'a> {
         widths: None,
         lead: 0.0,
         measure: super::TextMeasure::for_tests(),
+        pane: None,
+        pane_format: None,
     }
 }
 
@@ -2549,6 +2551,7 @@ fn shapes_survive_extreme_and_broken_anchors() {
             hidden: false,
             visibility: Visibility::ALL,
             filing: Default::default(),
+            pane: None,
         };
         rig.drawings = vec![drawing];
         // Painting and hit-testing must neither panic nor hang.
@@ -2568,6 +2571,7 @@ fn shapes_survive_extreme_and_broken_anchors() {
         hidden: false,
         visibility: Visibility::ALL,
         filing: Default::default(),
+        pane: None,
     };
     rig.drawings = vec![nan, Drawing::Unreadable(serde_json::Value::Null)];
     rig.click(POINTS[2]);
@@ -3708,4 +3712,165 @@ fn a_shape_held_square_on_a_wide_slot_keeps_a_bar_of_width() {
             "{toward}: {held:?}"
         );
     }
+}
+
+// MARK: Drawings on script panes
+
+fn pane_projection<'a>(data: &'a [Kline], scale: &'a PriceScale, pane: u64) -> Projection<'a> {
+    use crate::model::chart::value_format::ValueFormat;
+
+    let format = ValueFormat::Fixed(2);
+    Projection {
+        format: format.price_format(),
+        pane: Some(pane),
+        pane_format: Some(format),
+        ..projection(data, scale)
+    }
+}
+
+#[test]
+fn a_pane_projection_keys_on_its_surface_and_value_format() {
+    let data = candles();
+    let scale = scale(false);
+    let main = projection(&data, &scale);
+    let pane = pane_projection(&data, &scale, 7);
+    assert_ne!(main.key(), pane.key(), "the pane is part of the key");
+    let other = pane_projection(&data, &scale, 8);
+    assert_ne!(pane.key(), other.key(), "another pane is another key");
+    let fixed = {
+        use crate::model::chart::value_format::ValueFormat;
+        let format = ValueFormat::Fixed(4);
+        Projection {
+            format: format.price_format(),
+            pane_format: Some(format),
+            ..pane_projection(&data, &scale, 7)
+        }
+    };
+    assert_ne!(
+        pane.key(),
+        fixed.key(),
+        "the pane's format is part of the key"
+    );
+    assert_eq!(pane.value_text(12.345), "12.35");
+    assert_eq!(pane.axis_tag_label(12.345), "12.35");
+}
+
+#[test]
+fn the_magnet_in_a_pane_uses_the_pane_scale_without_snapping_to_candle_prices() {
+    let data = candles();
+    let scale = scale(false);
+    let pane = pane_projection(&data, &scale, 7);
+    // Bar 2's slot centre, at a value that is not any of its OHLC prices.
+    let point = pos2(250.0, scale.y(95.0));
+    let (anchor, snapped) = pane.bar_anchor(point, MagnetMode::Strong);
+    assert!(!snapped, "no OHLC magnet in a pane");
+    assert_eq!(
+        anchor.time_ms, 120_000,
+        "time still lands on the bar's slot"
+    );
+    assert!((anchor.price - 95.0).abs() < 1e-6, "{anchor:?}");
+    // A main projection still snaps to the bar's prices.
+    let main = projection(&data, &scale);
+    let (snapped_anchor, took) = main.bar_anchor(point, MagnetMode::Strong);
+    assert!(took);
+    assert!(
+        (snapped_anchor.price - 100.0).abs() < 1e-6,
+        "{snapped_anchor:?}"
+    );
+}
+
+#[test]
+fn hit_testing_and_painting_one_surface_leave_the_others_alone() {
+    let data = candles();
+    let scale = scale(false);
+    let main_proj = projection(&data, &scale);
+    let pane_proj = pane_projection(&data, &scale, 7);
+    let mut main_line = trend_line(8, false);
+    main_line.set_pane(None);
+    let mut pane_line = trend_line(7, false);
+    pane_line.set_pane(Some(7));
+    let stored = vec![main_line, pane_line];
+    let mut frame = DrawingFrame::new(&stored, Tool::Cursor, None, 9);
+    let mut layer = DrawingLayer::default();
+    let on_line = pos2(250.0, 200.0);
+    assert!(layer.hit_test(&frame, on_line, &pane_proj, true).is_some());
+    assert!(
+        layer.hit_test(&frame, on_line, &main_proj, true).is_some(),
+        "the main line is hit on main at its own screen place"
+    );
+    // On a projection they do not belong to, neither is picked.
+    frame.drawings = &stored[..1];
+    assert!(
+        layer.hit_test(&frame, on_line, &pane_proj, true).is_none(),
+        "a main drawing is never picked on a pane"
+    );
+    frame.drawings = &stored[1..];
+    assert!(
+        layer.hit_test(&frame, on_line, &main_proj, true).is_none(),
+        "a pane drawing is never picked on main"
+    );
+
+    // Painting a surface builds only that surface's screen shapes.
+    let ctx = egui::Context::default();
+    let mut frame = DrawingFrame::new(&stored, Tool::Cursor, None, 9);
+    let mut layer = DrawingLayer::default();
+    let mut output = ctx.run_ui(RawInput::default(), |ui| {
+        layer.begin_paint_frame();
+        layer.paint_surface(ui.painter(), &main_proj, &frame);
+        assert!(layer.cache.contains_key(&8));
+        assert!(
+            !layer.cache.contains_key(&7),
+            "no pane shape on the main pass"
+        );
+        layer.paint_surface(ui.painter(), &pane_proj, &frame);
+        layer.end_paint_frame();
+    });
+    output.textures_delta.clear();
+    assert!(layer.cache.contains_key(&7));
+    let _ = &mut frame;
+}
+
+#[test]
+fn a_pane_price_line_offers_no_alert_while_a_main_one_does() {
+    let data = candles();
+    let scale = scale(false);
+    let proj = projection(&data, &scale);
+    let make = |pane: Option<u64>| {
+        let mut line = Drawing::build(
+            Tool::HorizontalLine,
+            7,
+            &[anchor(120_000, 100.0)],
+            Tool::HorizontalLine.default_style(),
+        )
+        .unwrap();
+        line.set_pane(pane);
+        line
+    };
+    assert!(menu::is_price_line(&make(None)));
+    assert!(!menu::is_price_line(&make(Some(3))));
+
+    let pane_line = make(Some(3));
+    let stored = vec![pane_line.clone()];
+    let mut frame = DrawingFrame::new(&stored, Tool::Cursor, None, 8);
+    let mut layer = DrawingLayer::default();
+    layer.run(
+        menu::Action::Alert,
+        &[7],
+        None,
+        &mut frame,
+        &projection(&data, &scale),
+    );
+    // `run` filters by the projection's surface; on its own pane it still refuses the alert.
+    let pane_scale = scale.clone();
+    let pane_proj = pane_projection(&data, &pane_scale, 3);
+    layer.run(menu::Action::Alert, &[7], None, &mut frame, &pane_proj);
+    assert!(frame.alert_price.is_none(), "no alert from a pane drawing");
+    let _ = proj;
+
+    // A main horizontal line still asks for the alert editor.
+    let main_line = make(None);
+    let stored = vec![main_line];
+    let mut frame = DrawingFrame::new(&stored, Tool::Cursor, None, 8);
+    layer.run(menu::Action::Alert, &[7], None, &mut frame, &proj);
+    assert_eq!(frame.alert_price, Some(100.0));
 }

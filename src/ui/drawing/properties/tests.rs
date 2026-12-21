@@ -281,6 +281,21 @@ fn editing_a_coordinate_moves_that_anchor_and_refreshes_its_text() {
 }
 
 #[test]
+fn a_pane_drawing_keeps_its_pane_when_its_value_is_edited() {
+    let mut pane = drawing(Tool::TrendLine);
+    pane.set_pane(Some(7));
+    let mut dialog = DrawingProperties::new(1, &pane).expect("dialog");
+    assert!(dialog.tabs().contains(&Tab::Coordinates));
+    let moved = Anchor {
+        time_ms: 1_800_000_000_000,
+        price: 42.5,
+    };
+    dialog.move_anchor(0, moved);
+    assert_eq!(dialog.draft().anchors()[0], moved);
+    assert_eq!(dialog.draft().pane(), Some(7));
+}
+
+#[test]
 fn a_position_stop_follows_a_target_time_edited_in_the_dialog() {
     let mut dialog = DrawingProperties::new(1, &drawing(Tool::LongPosition)).expect("dialog");
     let before = dialog.draft().anchors();

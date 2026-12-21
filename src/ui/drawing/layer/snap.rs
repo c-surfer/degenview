@@ -20,7 +20,13 @@ pub(super) fn snap(
     proj: &Projection,
     mode: MagnetMode,
 ) -> Option<Anchor> {
-    if mode == MagnetMode::Off || proj.times.len() == 0 || !column.is_finite() {
+    // A script pane's values are not the market's OHLC prices: its X still lands on the shared
+    // bar slots, while Y stays the pane value under the pointer (no candle-price magnet).
+    if proj.pane.is_some()
+        || mode == MagnetMode::Off
+        || proj.times.len() == 0
+        || !column.is_finite()
+    {
         return None;
     }
     let index = proj.times.index_of(proj.time(column)).round();

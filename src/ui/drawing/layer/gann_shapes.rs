@@ -453,7 +453,7 @@ fn readout(
         ),
         plain(
             pos2(boxed.right() + LABEL_GAP, center.y),
-            proj.format.format(price_range),
+            proj.value_text(price_range),
             vec2(-1.0, 0.0),
         ),
     ];

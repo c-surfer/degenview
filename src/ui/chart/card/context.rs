@@ -86,6 +86,7 @@ impl ChartCard {
     /// (drawn last frame); an axis opens its menu whatever is armed. On the plot or a script pane
     /// with a drawing tool or Zoom In in hand the click puts it down (finishing an open shape,
     /// letting go of a half-placed one) and nothing opens: the menu is the next click's.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn context_request(
         &mut self,
         response: &egui::Response,
@@ -94,6 +95,7 @@ impl ChartCard {
         projection: &Projection,
         scale: &PriceScale,
         drawing: &mut DrawingFrame,
+        pane_projections: &[Projection],
     ) -> Option<ContextRequest> {
         // Every candidate is taken, so one that is not chosen cannot open on a later frame.
         let marker = self.paper.menu.take();
@@ -126,16 +128,28 @@ impl ChartCard {
             });
         }
         if let Some(at) = background {
-            return Some(request(at, Spot::Plot, projection, scale, &self.pane_ids));
+            // A right-click on an empty pane is the pane's own menu, as one on the plot is the
+            // chart's; the layer reports a click on any drawing surface it did not use.
+            let spot = spot(at, regions, panes).unwrap_or(Spot::Plot);
+            return Some(request(at, spot, projection, scale, &self.pane_ids));
         }
         if !drawing.is_menu_click(response) {
             return None;
         }
         let at = response.interact_pointer_pos()?;
         let spot = spot(at, regions, panes)?;
+        // A right-click inside a pane's plot that opened a drawing's menu is the drawing's:
+        // only a miss reaches the pane's own menu through `background_click` above.
+        if matches!(spot, Spot::Pane(_))
+            && matches!(regions.of(at), Region::Pane)
+            && self.layer.menu_open()
+        {
+            return None;
+        }
         let on_chart = matches!(spot, Spot::Plot | Spot::Pane(_));
         if on_chart && (drawing.tool != Tool::Cursor || self.is_zoom_armed()) {
-            self.layer.release(drawing, projection);
+            self.layer
+                .release_with(drawing, Some(projection), pane_projections);
             drawing.put_down = true;
             return None;
         }
