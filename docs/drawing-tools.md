@@ -279,8 +279,10 @@ under the pointer (the main plot or one readable pane's `pane_plot`), never to a
 the height divider or the time axis. Hit-testing, selection, moving, handles, the Eraser, the
 drawing's right-click menu, double-click properties and inline text editing only see the drawings
 of that surface. A draft keeps the surface it began on: its points are accepted only from that
-pane's plot (clamped there while dragging), a right-click anywhere still finishes an open shape
-there, and drawing claims the drag over navigation while its tool is armed or a draft is live.
+pane's plot (clamped there while dragging), a right-click on a drawing surface (the main plot or a
+script pane) still finishes an open shape there (a right-click on an axis or outside the chart
+opens that control's menu or nothing, as before), and drawing claims the drag over navigation
+while its tool is armed or a draft is live.
 With `Tool::Cursor` a right-click on a pane drawing opens the drawing's menu; a miss reports the
 background click to the chart, which opens the pane's own `Target::Pane` menu. Panes with nothing
 to scale, folded panes and the height divider keep their navigation gestures.
@@ -710,11 +712,18 @@ drawing keeps it on its pane and a new drawing placed in a pane gets the pane. I
 pane that is absent from the current chart (the script was removed, another chart/market or a synced
 copy lacks that id), the drawing is **kept in the data unchanged but never shown, hit-tested or
 reinterpreted on the main scale** until a pane with that id exists again; it stays listed in the
-Object tree (hidden/dangling drawings can still be deleted or edited through the tree/dialog, and
-their stored pane value is edited through the pane's scale when present). MCP and TradingView import
-remain main-only (they omit the optional field). The right-click menu's Edit/Settings work on pane
-drawings, and the Coordinates page edits the stored pane value (existing "Price" label reused, no
-new locale strings).
+Object tree (hidden/dangling drawings can still be deleted, duplicated or edited through the
+tree/dialog). A clipboard copy of a pane drawing keeps its anchors and pane values as they are: it
+is never placed through the target chart's main `PlotMap` (no screen-fraction placement or paste
+lift) and never tested against the main logarithmic price check, so negative MACD values or an
+RSI near 50 survive on the same chart, another market and a log chart; pasted onto a chart without
+that pane it is kept hidden like any missing-pane drawing. The properties dialog edits the stored
+value numbers as they are (it has no projection or pane scale of its own; the existing "Price"
+label is reused, no new locale strings); on the chart the pane value is read and written through
+the pane's resolved scale. MCP is strictly main-only: pane drawings are not listed, edited or
+removed over MCP (`drawing_info` hides them; `plan_edit`/`plan_remove` return `Unsupported`), and
+TradingView import remains main-only (they omit the optional field). The right-click menu's
+Edit/Settings work on pane drawings.
 
 ## Not done, approximate or unverified
 
