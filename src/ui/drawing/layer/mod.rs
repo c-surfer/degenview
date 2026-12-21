@@ -50,6 +50,7 @@ use crate::model::chart::price_format::{MAX_DECIMALS, SmallPrices};
 use crate::model::chart::value_format::ValueFormat;
 use crate::model::chart::viewport::BarWidths;
 use crate::model::chart::viewport::zoom::Slots;
+use crate::model::drawings::selection_bar::SelectionBarPrefs;
 use crate::model::drawings::style::DrawingStyle;
 use crate::model::drawings::synced::{FIRST_ID, Reach, SyncedDrawing};
 use crate::model::drawings::template::TemplateBook;
@@ -110,6 +111,12 @@ pub struct DrawingFrame<'a> {
     pub defaults: Option<&'a HashMap<Tool, DrawingStyle>>,
     /// The saved drawing templates, for the quick toolbar's Templates menu.
     pub templates: Option<&'a TemplateBook>,
+    /// Where the selected drawing's floating toolbar was last left on this device; `placement`
+    /// is `None` until the user drags the toolbar by its grip.
+    pub selection_bar: SelectionBarPrefs,
+    /// The id of the toolbar's area, with the drag state kept under it, so two cards or tabs
+    /// never share a drag in progress. The saved place itself is app-wide.
+    pub toolbar_id: egui::Id,
     /// The style the user copied, for the menu's Paste style.
     pub style_clipboard: Option<(Tool, DrawingStyle)>,
     /// A dialog or sheet has the keyboard: Return, Delete and the duplicate shortcut are its.
@@ -178,6 +185,9 @@ pub struct DrawingFrame<'a> {
     /// The quick toolbar's "Save as template…": the workspace saves the drawing's style and text
     /// under this name.
     pub template_save: Option<TemplateSaveRequest>,
+    /// The toolbar was dragged by its grip and let go: the workspace saves this place for every
+    /// chart, tab and surface.
+    pub selection_bar_moved: Option<SelectionBarPrefs>,
 }
 
 /// A drawing to save as a template, as asked for by the quick toolbar's Templates menu.
@@ -231,6 +241,8 @@ impl<'a> DrawingFrame<'a> {
             keep_drawing: true,
             defaults: None,
             templates: None,
+            selection_bar: SelectionBarPrefs::default(),
+            toolbar_id: egui::Id::unique("drawing-toolbar"),
             style_clipboard: None,
             keys_blocked: false,
             price_step: None,
@@ -259,6 +271,7 @@ impl<'a> DrawingFrame<'a> {
             link_request: None,
             alert_price: None,
             template_save: None,
+            selection_bar_moved: None,
         }
     }
 
@@ -306,6 +319,16 @@ impl<'a> DrawingFrame<'a> {
 
     pub fn with_templates(mut self, templates: &'a TemplateBook) -> Self {
         self.templates = Some(templates);
+        self
+    }
+
+    pub fn with_selection_bar(mut self, prefs: SelectionBarPrefs) -> Self {
+        self.selection_bar = prefs;
+        self
+    }
+
+    pub fn with_toolbar_id(mut self, id: egui::Id) -> Self {
+        self.toolbar_id = id;
         self
     }
 

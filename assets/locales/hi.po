@@ -10397,6 +10397,10 @@ msgstr "ऊपर ले जाएँ"
 msgid "Move down"
 msgstr "नीचे ले जाएँ"
 
+#: src/ui/drawing/layer/menu.rs
+msgid "Move drawing toolbar"
+msgstr "ड्रॉइंग टूलबार खिसकाएँ"
+
 #: src/ui/workspace/favorites_bar.rs
 msgid "Move favorites toolbar"
 msgstr "पसंदीदा टूलबार खिसकाएँ"

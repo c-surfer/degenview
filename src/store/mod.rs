@@ -37,6 +37,7 @@ pub mod pine;
 pub mod portfolio;
 pub mod script_settings;
 pub mod scripts;
+pub mod selection_bar;
 pub mod sync;
 pub mod synced_drawing;
 pub mod timeframe_picker;

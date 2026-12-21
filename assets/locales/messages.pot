@@ -12635,6 +12635,10 @@ msgstr ""
 msgid "Move down"
 msgstr ""
 
+#: src/ui/drawing/layer/menu.rs
+msgid "Move drawing toolbar"
+msgstr ""
+
 #: src/ui/workspace/favorites_bar.rs
 msgid "Move favorites toolbar"
 msgstr ""

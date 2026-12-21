@@ -10921,6 +10921,10 @@ msgstr "上移"
 msgid "Move down"
 msgstr "下移"
 
+#: src/ui/drawing/layer/menu.rs
+msgid "Move drawing toolbar"
+msgstr "移動繪圖工具列"
+
 #: src/ui/workspace/favorites_bar.rs
 msgid "Move favorites toolbar"
 msgstr "移動我的最愛工具列"

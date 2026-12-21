@@ -3,6 +3,7 @@
 //! counting undo steps) played by a small rig.
 
 use super::*;
+use crate::model::drawings::selection_bar::SelectionBarPrefs;
 use crate::model::{CursorMode, DrawingStyle, Visibility, VisibilityRow};
 use degenview_market_core::Kline;
 use eframe::egui::{Event, Key, Modifiers, RawInput, Sense, Vec2, pos2, vec2};
@@ -17,6 +18,7 @@ mod middle_click_tests;
 mod note_tests;
 mod nudge_tests;
 mod pointer_tests;
+mod selection_bar_tests;
 mod table_tests;
 
 const PLOT: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1000.0, 400.0));
@@ -1028,6 +1030,14 @@ struct Rig {
     defaults: HashMap<Tool, DrawingStyle>,
     templates: crate::model::drawings::template::TemplateBook,
     template_save: Option<TemplateSaveRequest>,
+    selection_bar: SelectionBarPrefs,
+    selection_bar_moved: Option<SelectionBarPrefs>,
+    /// The pane projection the toolbar is drawn in, for a pane drawing; `None` is the main plot.
+    toolbar_pane: Option<u64>,
+    /// The plot of that pane surface (or the main plot when `toolbar_pane` is `None`).
+    toolbar_plot: Rect,
+    /// Whether the main price chart is drawn this frame (`false` for a maximized pane).
+    toolbar_main_visible: bool,
     background_click: Option<Pos2>,
     keys_blocked: bool,
     price_step: Option<f64>,
@@ -1103,6 +1113,11 @@ impl Rig {
             defaults: HashMap::new(),
             templates: crate::model::drawings::template::TemplateBook::default(),
             template_save: None,
+            selection_bar: SelectionBarPrefs::default(),
+            selection_bar_moved: None,
+            toolbar_pane: None,
+            toolbar_plot: PLOT,
+            toolbar_main_visible: true,
             background_click: None,
             keys_blocked: false,
             price_step: None,
@@ -1158,6 +1173,7 @@ impl Rig {
             .with_behavior(self.magnet, self.keep_drawing)
             .with_defaults(&self.defaults)
             .with_templates(&self.templates)
+            .with_selection_bar(self.selection_bar)
             .with_style_clipboard(self.style_clipboard)
             .with_pending_content(self.pending.clone())
             .with_picture_work(std::mem::take(&mut self.place_now), self.replace.take())
@@ -1165,6 +1181,11 @@ impl Rig {
             .with_price_step(self.price_step)
             .with_cursor(self.cursor);
         let (layer, data, scale, cover) = (&mut self.layer, &self.data, &self.scale, self.cover);
+        let (toolbar_pane, toolbar_plot, toolbar_main_visible) = (
+            self.toolbar_pane,
+            self.toolbar_plot,
+            self.toolbar_main_visible,
+        );
         let release = std::mem::take(&mut self.release_next);
         let output = self.ctx.run_ui(input, |ui| {
             if let Some(cover) = cover {
@@ -1183,7 +1204,17 @@ impl Rig {
                 frame.put_down = true;
             }
             layer.paint(&ui.painter().clone(), &proj, &frame);
-            layer.overlay(ui, &proj, &mut frame);
+            if let Some(pane) = toolbar_pane {
+                let pane_proj = Projection {
+                    plot: toolbar_plot,
+                    pane: Some(pane),
+                    ..projection(data, scale)
+                };
+                let main = toolbar_main_visible.then_some(&proj);
+                layer.overlay_with(ui, main, &[pane_proj], &mut frame);
+            } else {
+                layer.overlay(ui, &proj, &mut frame);
+            }
         });
         self.icon = output.platform_output.cursor_icon;
         self.nodes.absorb(output);
@@ -1210,6 +1241,10 @@ impl Rig {
         }
         if let Some(request) = frame.template_save.take() {
             self.template_save = Some(request);
+        }
+        if let Some(moved) = frame.selection_bar_moved.take() {
+            self.selection_bar = moved;
+            self.selection_bar_moved = Some(moved);
         }
         self.background_click = self.background_click.or(frame.background_click);
         self.reveal_all |= frame.reveal_all;
@@ -2726,6 +2761,41 @@ impl Rig {
         self.click(pos2(300.0 + offset, 260.0));
         self.tool = Tool::Cursor;
         self.last().id()
+    }
+
+    /// The toolbar's area rect on the last frame, if it was drawn.
+    fn toolbar_rect(&self) -> Option<Rect> {
+        self.ctx
+            .memory(|memory| memory.area_rect(egui::Id::unique("drawing-toolbar")))
+    }
+
+    /// The room the toolbar is clamped into for the surface it is drawn on.
+    fn toolbar_area(&self) -> Rect {
+        if self.toolbar_pane.is_some() {
+            self.toolbar_plot.shrink(4.0)
+        } else {
+            PLOT.shrink(4.0)
+        }
+    }
+
+    /// The centre of the toolbar's grip, as the screen reader names it.
+    fn grip_center(&self) -> Pos2 {
+        self.label_center("Move drawing toolbar")
+    }
+
+    /// Drags the toolbar's grip by `delta` in small steps, with `button`, and lets go.
+    fn drag_grip_by(&mut self, delta: Vec2, button: PointerButton) {
+        let from = self.grip_center();
+        let steps = ((delta.length() / 8.0).ceil() as usize).max(3);
+        self.move_to(from);
+        self.frame(vec![self.button(from, true, button)]);
+        for step in 1..=steps {
+            let at = from + delta * (step as f32 / steps as f32);
+            self.move_to(at);
+        }
+        let to = from + delta;
+        self.frame(vec![self.button(to, false, button)]);
+        self.settle();
     }
 }
 

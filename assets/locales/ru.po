@@ -10395,6 +10395,10 @@ msgstr "Переместить вверх"
 msgid "Move down"
 msgstr "Переместить ниже"
 
+#: src/ui/drawing/layer/menu.rs
+msgid "Move drawing toolbar"
+msgstr "Переместить панель инструментов рисунка"
+
 #: src/ui/workspace/favorites_bar.rs
 msgid "Move favorites toolbar"
 msgstr "Переместить панель избранного"

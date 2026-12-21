@@ -7,6 +7,7 @@ use super::{DrawingFrame, DrawingLayer, Gesture, Projection, drawing_pane, proje
 use crate::i18n::{tr, tr_c};
 use crate::model::chart::kind::LineDash;
 use crate::model::chart::template::{TemplateError, TemplateId, clean_name};
+use crate::model::drawings::favorites::Region;
 use crate::model::drawings::style::DrawingStyle;
 use crate::model::drawings::synced::Reach;
 use crate::model::drawings::template::TemplateBook;
@@ -23,6 +24,13 @@ use eframe::egui::{
 const MENU_WIDTH: f32 = 220.0;
 /// A step past any stack: bring to front and send to back move by this much and are clamped.
 const TO_EXTREME: i32 = 1_000_000;
+/// The grip's width and height, and the radius of its dots: two columns of three, as on the
+/// favorites bar.
+const GRIP: f32 = 16.0;
+const GRIP_BUTTON: f32 = 26.0;
+const GRIP_DOT: f32 = 1.3;
+/// Space kept between the toolbar and the plot's edges.
+const TOOLBAR_INSET: f32 = 4.0;
 /// Font sizes the toolbar's size menu offers for a text box.
 const FONT_SIZES: [f32; 10] = [10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 32.0, 48.0];
 /// Stroke widths the toolbar's width menu offers.
@@ -33,6 +41,103 @@ const WIDTHS: [f32; 9] = [1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 20.0, 40.0];
 pub(super) struct MenuState {
     at: Pos2,
     target: Target,
+}
+
+/// The grip being dragged: where the toolbar's top-left is, and the last frame that moved it.
+#[derive(Clone, Copy)]
+pub(super) struct Drag {
+    at: Pos2,
+    frame: u64,
+}
+
+pub(super) fn keep_drag(ctx: &egui::Context, id: Id, at: Pos2) {
+    let drag = Drag {
+        at,
+        frame: ctx.cumulative_frame_nr(),
+    };
+    ctx.data_mut(|data| data.insert_temp(id, drag));
+}
+
+fn cancel_drag(ctx: &egui::Context, id: Id) {
+    ctx.data_mut(|data| data.remove::<Drag>(id));
+}
+
+/// Where the toolbar is in a drag that is still going on. A drag whose end was never seen (the
+/// toolbar was not drawn when the button was let go, or a frame was skipped) is dropped, or the
+/// toolbar would follow the pointer with no button held when it came back. The frame the button
+/// is let go is kept, for the grip to report where the toolbar was left.
+fn drag_in_progress(ctx: &egui::Context, id: Id) -> Option<Pos2> {
+    let drag: Drag = ctx.data(|data| data.get_temp(id))?;
+    let (down, released) = ctx.input(|input| {
+        (
+            input.pointer.primary_down(),
+            input.pointer.primary_released(),
+        )
+    });
+    let missed_a_frame = ctx.cumulative_frame_nr() > drag.frame + 1;
+    if missed_a_frame || !(down || released) {
+        cancel_drag(ctx, id);
+        return None;
+    }
+    Some(drag.at)
+}
+
+/// The toolbar's size, as it was laid out last frame, for placing it by its saved share.
+fn toolbar_size(ctx: &egui::Context, panel: Id) -> Option<egui::Vec2> {
+    ctx.data(|data| data.get_temp::<egui::Vec2>(panel.with("size")))
+}
+
+fn remember_toolbar_size(ctx: &egui::Context, panel: Id, size: egui::Vec2) {
+    ctx.data_mut(|data| data.insert_temp(panel.with("size"), size));
+}
+
+fn region(rect: Rect) -> Region {
+    Region {
+        origin: [rect.min.x, rect.min.y],
+        size: [rect.width(), rect.height()],
+    }
+}
+
+/// The room the toolbar may be moved in: the plot with a small inset at every edge. A plot
+/// without room left keeps its own outer edge rather than turning inside out.
+fn toolbar_area(plot: Rect) -> Rect {
+    let inset = plot.shrink(TOOLBAR_INSET);
+    if inset.is_positive() {
+        inset
+    } else {
+        Rect::from_min_max(
+            plot.min,
+            pos2(plot.max.x.max(plot.min.x), plot.max.y.max(plot.min.y)),
+        )
+    }
+}
+
+/// `position`, with the whole toolbar of `size` kept inside `area`. One bigger than the area sits
+/// at its left/top edge and stays visible.
+fn clamped_to_area(position: Pos2, area: Rect, size: egui::Vec2) -> Pos2 {
+    let far = pos2(
+        (area.right() - size.x).max(area.left()),
+        (area.bottom() - size.y).max(area.top()),
+    );
+    pos2(
+        position.x.clamp(area.left(), far.x),
+        position.y.clamp(area.top(), far.y),
+    )
+}
+
+/// The grip's two columns of three dots, lit while hovered or held.
+fn paint_grip(ui: &Ui, rect: Rect, active: bool) {
+    let color = if active {
+        theme::text_primary()
+    } else {
+        theme::text_tertiary()
+    };
+    for column in [-2.5_f32, 2.5] {
+        for line in [-5.0_f32, 0.0, 5.0] {
+            ui.painter()
+                .circle_filled(rect.center() + vec2(column, line), GRIP_DOT, color);
+        }
+    }
 }
 
 /// The name being asked for by the toolbar's Templates menu, while its popup is open.
@@ -282,6 +387,9 @@ impl DrawingLayer {
     }
 
     fn toolbar(&mut self, ui: &Ui, proj: &Projection, frame: &mut DrawingFrame) {
+        let ctx = ui.ctx();
+        let panel_id = frame.toolbar_id;
+        let drag_id = panel_id.with("drag");
         if self.gesture.is_some()
             || frame.preview.is_some()
             || frame.selected.is_empty()
@@ -289,6 +397,7 @@ impl DrawingLayer {
             || self.is_editing_text()
         {
             self.template_prompt = None;
+            cancel_drag(ctx, drag_id);
             return;
         }
         let selected: Vec<&Drawing> = frame
@@ -301,6 +410,7 @@ impl DrawingLayer {
             })
             .collect();
         if selected.is_empty() {
+            cancel_drag(ctx, drag_id);
             return;
         }
         let mut bounds: Option<Rect> = None;
@@ -314,20 +424,55 @@ impl DrawingLayer {
             .map(|rect| rect.intersect(proj.plot))
             .filter(|rect| rect.is_positive())
         else {
+            cancel_drag(ctx, drag_id);
             return;
         };
-        // Above the selection, or below it when there is no room.
+        // Above the selection, or below it when there is no room. This automatic place is used
+        // until the user drags the toolbar by its grip; the saved place then wins everywhere.
         let above = bounds.top() - 8.0 > proj.plot.top() + 40.0;
-        let (anchor, pivot) = if above {
-            (
-                pos2(bounds.center().x, bounds.top() - 8.0),
-                Align2::CENTER_BOTTOM,
-            )
+        let area = toolbar_area(proj.plot);
+        let prefs = frame.selection_bar;
+        let measured = toolbar_size(ctx, panel_id).unwrap_or(egui::Vec2::ZERO);
+        let mut live = drag_in_progress(ctx, drag_id);
+        if live.is_some()
+            && !egui::Popup::is_any_open(ctx)
+            && crate::ui::kit::focus::take_escape(ctx)
+        {
+            // Escape cancels the drag: the toolbar goes back to its saved (or automatic) place.
+            cancel_drag(ctx, drag_id);
+            live = None;
+            frame.escape_consumed = true;
+        }
+        if let Some(at) = live.as_mut() {
+            // Follows the pointer in this frame, not the next one.
+            let delta = ctx.input(|input| input.pointer.delta());
+            *at = clamped_to_area(*at + delta, area, measured);
+            keep_drag(ctx, drag_id, *at);
+        }
+        let dragging = live.is_some();
+        // Where the toolbar's top-left is when it is not following the selection; `None` in the
+        // automatic place above/below the bounds, where the area is positioned by its pivot.
+        let position: Option<Pos2>;
+        let (pivot, anchor) = if let Some(at) = live {
+            position = Some(at);
+            (Align2::LEFT_TOP, at)
+        } else if let Some(place) = prefs.resolve(region(area), [measured.x, measured.y]) {
+            let at = clamped_to_area(pos2(place[0], place[1]), area, measured);
+            position = Some(at);
+            (Align2::LEFT_TOP, at)
         } else {
-            (
-                pos2(bounds.center().x, bounds.bottom() + 8.0),
-                Align2::CENTER_TOP,
-            )
+            position = None;
+            if above {
+                (
+                    Align2::CENTER_BOTTOM,
+                    pos2(bounds.center().x, bounds.top() - 8.0),
+                )
+            } else {
+                (
+                    Align2::CENTER_TOP,
+                    pos2(bounds.center().x, bounds.bottom() + 8.0),
+                )
+            }
         };
         let single = (selected.len() == 1).then(|| selected[0].clone());
         let ids: Vec<u64> = selected.iter().map(|drawing| drawing.id()).collect();
@@ -347,14 +492,15 @@ impl DrawingLayer {
         let mut template_choice: Option<TemplateChoice> = None;
         let mut action: Option<Action> = None;
         let mut restyled: Option<Drawing> = None;
+        let mut grip_response: Option<egui::Response> = None;
 
-        egui::Area::new(Id::unique("drawing-toolbar"))
+        let area_response = egui::Area::new(panel_id)
             .order(Order::Foreground)
             .pivot(pivot)
             .fixed_pos(anchor)
-            .constrain_to(proj.plot.shrink(4.0))
+            .constrain_to(area)
             .interactable(true)
-            .show(ui.ctx(), |ui| {
+            .show(ctx, |ui| {
                 egui::Frame::new()
                     .fill(theme::with_alpha(theme::surface(), 0.97))
                     .stroke(Stroke::new(1.0, theme::border()))
@@ -369,6 +515,23 @@ impl DrawingLayer {
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing = vec2(3.0, 0.0);
                         ui.horizontal(|ui| {
+                            let (grip_rect, _) = ui
+                                .allocate_exact_size(vec2(GRIP, GRIP_BUTTON), egui::Sense::hover());
+                            let grip = ui
+                                .interact(
+                                    grip_rect,
+                                    panel_id.with("grip"),
+                                    egui::Sense::click_and_drag(),
+                                )
+                                .on_hover_cursor(if dragging {
+                                    egui::CursorIcon::Grabbing
+                                } else {
+                                    egui::CursorIcon::Grab
+                                });
+                            let grip =
+                                crate::ui::accessibility::label(grip, tr!("Move drawing toolbar"));
+                            paint_grip(ui, grip_rect, grip.hovered() || dragging);
+                            grip_response = Some(grip);
                             // A locked drawing resists edits: only the lock itself, hiding,
                             // copying and deleting are offered.
                             if let Some(drawing) = single.as_ref().filter(|d| !d.locked()) {
@@ -479,6 +642,43 @@ impl DrawingLayer {
                         });
                     });
             });
+        let actual_size = area_response.response.rect.size();
+        remember_toolbar_size(ctx, panel_id, actual_size);
+        if let Some(grip) = grip_response {
+            if grip.dragged_by(egui::PointerButton::Primary) {
+                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
+            if grip.drag_started_by(egui::PointerButton::Primary) {
+                // The drag starts once the pointer has moved a little: take that distance with
+                // it, from the place the toolbar was drawn at (its automatic one included).
+                let (pressed_at, now) =
+                    ctx.input(|input| (input.pointer.press_origin(), input.pointer.interact_pos()));
+                let travelled = pressed_at
+                    .zip(now)
+                    .map_or(egui::Vec2::ZERO, |(from, to)| to - from);
+                let from = position.unwrap_or(area_response.response.rect.min);
+                keep_drag(
+                    ctx,
+                    drag_id,
+                    clamped_to_area(from + travelled, area, actual_size),
+                );
+            }
+            if grip.drag_stopped_by(egui::PointerButton::Primary) {
+                cancel_drag(ctx, drag_id);
+                if dragging {
+                    let at = clamped_to_area(
+                        live.unwrap_or(area_response.response.rect.min),
+                        area,
+                        actual_size,
+                    );
+                    frame.selection_bar_moved = Some(prefs.moved_to(
+                        [at.x, at.y],
+                        region(area),
+                        [actual_size.x, actual_size.y],
+                    ));
+                }
+            }
+        }
 
         if let Some(choice) = template_choice {
             match choice {

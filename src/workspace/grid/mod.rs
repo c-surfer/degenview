@@ -11,6 +11,7 @@ use super::chart::displayed_candles;
 use super::{ChartWorkspace, events};
 use crate::host::paper::PaperHost;
 use crate::model::cursor::CursorMode;
+use crate::model::drawings::selection_bar::SelectionBarPrefs;
 use crate::model::watchlist::WatchlistError;
 use crate::model::{Drawing, DrawingCommand, DrawingStyle, Tool};
 use crate::ui::ViewMove;
@@ -174,6 +175,7 @@ impl ChartWorkspace {
         let mut drawing_share = None;
         let mut drawing_alert: Option<(u64, f64)> = None;
         let mut drawing_template_saves: Vec<ui::TemplateSaveRequest> = Vec::new();
+        let mut drawing_selection_bar: Option<SelectionBarPrefs> = None;
         self.reconcile_setups();
         self.reconcile_selection();
         // The point prompt floats above whatever it is drawn with: it steps aside for a sheet.
@@ -182,6 +184,7 @@ impl ChartWorkspace {
         let asking_chart = self.script_setups.asking_chart();
         let drawing_defaults = self.drawing_templates().defaults().clone();
         let drawing_templates = self.drawing_templates().book().clone();
+        let selection_bar = self.selection_bar();
         let drawing_preview: Option<(u64, Drawing)> = self.tools.previewed_draft();
         let mut drawing_escape = false;
         // A click on an empty part of a plot lets go of the selected indicator.
@@ -445,6 +448,8 @@ impl ChartWorkspace {
                             .with_cursor(cursor)
                             .with_defaults(&drawing_defaults)
                             .with_templates(&drawing_templates)
+                            .with_selection_bar(selection_bar)
+                            .with_toolbar_id(egui::Id::unique(("drawing-toolbar", chart_id)))
                             .with_preview(
                                 drawing_preview
                                     .as_ref()
@@ -553,6 +558,9 @@ impl ChartWorkspace {
                         }
                         if let Some(request) = frame.template_save.take() {
                             drawing_template_saves.push(request);
+                        }
+                        if let Some(moved) = frame.selection_bar_moved.take() {
+                            drawing_selection_bar = Some(moved);
                         }
                         if frame.style_copied.is_some() {
                             drawing_style_copied = frame.style_copied;
@@ -766,6 +774,9 @@ impl ChartWorkspace {
                     .drawing_templates()
                     .save(&request.name, tool, &style, text);
             }
+        }
+        if let Some(moved) = drawing_selection_bar {
+            self.save_selection_bar(moved);
         }
         if deselect_indicator {
             self.selected_indicator = None;

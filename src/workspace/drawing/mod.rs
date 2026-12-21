@@ -3,6 +3,7 @@
 pub(in crate::workspace) mod content;
 pub(in crate::workspace) mod favorites;
 pub(in crate::workspace) mod links;
+pub(in crate::workspace) mod selection_bar;
 pub(in crate::workspace) mod tool_rail;
 pub(in crate::workspace) mod tools;
 

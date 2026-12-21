@@ -13,6 +13,7 @@ pub mod layers;
 pub mod market;
 pub mod patch;
 pub mod regression;
+pub mod selection_bar;
 pub mod style;
 pub mod synced;
 pub mod template;

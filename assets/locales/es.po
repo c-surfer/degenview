@@ -9740,6 +9740,10 @@ msgstr "Mover arriba"
 msgid "Move down"
 msgstr "Bajar"
 
+#: src/ui/drawing/layer/menu.rs
+msgid "Move drawing toolbar"
+msgstr "Mover barra de herramientas del dibujo"
+
 #: src/ui/workspace/favorites_bar.rs
 msgid "Move favorites toolbar"
 msgstr "Mover barra de favoritos"
