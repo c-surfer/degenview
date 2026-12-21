@@ -6377,6 +6377,10 @@ msgstr ""
 msgid "Dark"
 msgstr ""
 
+#: src/ui/theme/mod.rs
+msgid "Dark (old)"
+msgstr ""
+
 #: src/ui/chart/symbol_picker/search.rs
 msgid "Dashboards"
 msgstr ""

@@ -5037,6 +5037,10 @@ msgstr "日K线"
 msgid "Dark"
 msgstr "深色"
 
+#: src/ui/theme/mod.rs
+msgid "Dark (old)"
+msgstr "深色（旧）"
+
 #: src/ui/chart/symbol_picker/search.rs
 msgid "Dashboards"
 msgstr "仪表盘"

@@ -95,6 +95,16 @@ fn track_opening(host: &DojiHost, state: &mut State) {
     state.was_open = shown;
 }
 
+/// What the floating Doji card is filled with. rc.56 used the app background; rc.57 lifted it
+/// to `floating()`, which the old dark theme keeps on the old `background()` instead.
+fn floating_fill() -> egui::Color32 {
+    if theme::is_old_dark() {
+        theme::background()
+    } else {
+        theme::floating()
+    }
+}
+
 /// Draws the floating card, or its ball, in `area` if the assistant is open and floats. `pending`
 /// is every open question of the tools.
 pub fn show(
@@ -133,7 +143,7 @@ pub fn show(
             let frame = kit::menu_frame()
                 .inner_margin(egui::Margin::ZERO)
                 .corner_radius(RADIUS)
-                .fill(theme::floating())
+                .fill(floating_fill())
                 .stroke(Stroke::new(1.0, theme::border()));
             let outer = frame
                 .show(ui, |ui| {

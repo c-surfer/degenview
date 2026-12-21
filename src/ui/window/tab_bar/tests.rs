@@ -515,7 +515,11 @@ fn contrast(foreground: egui::Color32, background: egui::Color32) -> f32 {
 #[test]
 fn an_idle_tabs_text_stays_readable_and_is_dimmer_than_the_showing_tabs() {
     let _restore = theme::RestoreDefaultTheme;
-    for app_theme in [theme::AppTheme::Light, theme::AppTheme::Dark] {
+    for app_theme in [
+        theme::AppTheme::Light,
+        theme::AppTheme::Dark,
+        theme::AppTheme::DarkOld,
+    ] {
         let ctx = egui::Context::default();
         theme::apply(&ctx, app_theme);
         let idle = contrast(theme::tab_idle_text(), theme::tab_strip());
@@ -526,6 +530,20 @@ fn an_idle_tabs_text_stays_readable_and_is_dimmer_than_the_showing_tabs() {
             "{app_theme:?}: the showing tab ({showing:.2}) barely stands out from the rest ({idle:.2})"
         );
     }
+}
+
+/// How many idle-logo veil circles a painted strip contains.
+fn logo_veils(shapes: &[egui::epaint::ClippedShape]) -> usize {
+    const VEIL_RADIUS: f32 = LOGO_SIZE / 2.0 + 0.75;
+    shapes
+        .iter()
+        .filter(|clipped| match &clipped.shape {
+            egui::Shape::Circle(circle) => {
+                (circle.radius - VEIL_RADIUS).abs() < 0.01 && circle.fill.a() == 128
+            }
+            _ => false,
+        })
+        .count()
 }
 
 /// The colour a tab's title is painted in.
@@ -546,6 +564,29 @@ fn only_the_showing_tab_is_written_at_full_strength() {
     let shapes = paint_strip(4, 1, 700.0, TabTitleStyle::Full);
     assert_eq!(title_color(&shapes, "Tab 1"), theme::text_primary());
     assert_eq!(title_color(&shapes, "Tab 3"), theme::tab_idle_text());
+    assert_eq!(logo_veils(&shapes), 2, "the two idle chart tabs are veiled");
+}
+
+/// The old dark theme restores the pre-rc57 idle tabs: secondary text and no new veil.
+#[test]
+fn the_old_dark_theme_keeps_the_pre_rc57_tab_text() {
+    let _restore = theme::RestoreDefaultTheme;
+    let ctx = egui::Context::default();
+    theme::apply(&ctx, theme::AppTheme::DarkOld);
+    assert_eq!(
+        theme::tab_idle_text(),
+        theme::text_secondary(),
+        "old idle text is text_secondary"
+    );
+    let shapes = paint_strip(4, 1, 700.0, TabTitleStyle::Full);
+    assert_eq!(title_color(&shapes, "Tab 1"), theme::text_primary());
+    assert_eq!(title_color(&shapes, "Tab 3"), theme::text_secondary());
+    assert_ne!(
+        title_color(&shapes, "Tab 3"),
+        egui::Color32::from_rgb(125, 129, 134),
+        "the new idle text is not used in the old dark theme"
+    );
+    assert_eq!(logo_veils(&shapes), 0, "no idle-logo veil in the old theme");
 }
 
 /// Pictures of the strip over its bar, written with `DEGENVIEW_GALLERY_DIR` set.

@@ -227,3 +227,16 @@ fn a_submenu_row_that_does_not_close_leaves_the_menu_open() {
     assert_eq!(rig.picked, 2);
     assert!(rig.open(), "toggling rows can be ticked again and again");
 }
+
+#[test]
+fn the_menu_fill_keeps_the_old_dark_grey_only_in_the_old_dark_theme() {
+    use crate::ui::theme::{self, AppTheme, RestoreDefaultTheme};
+    let _restore = RestoreDefaultTheme;
+    let ctx = egui::Context::default();
+    theme::apply(&ctx, AppTheme::DarkOld);
+    assert_eq!(super::menu_fill(), Color32::from_rgb(28, 34, 38));
+    theme::apply(&ctx, AppTheme::Dark);
+    assert_eq!(super::menu_fill(), Color32::from_rgb(15, 19, 22));
+    theme::apply(&ctx, AppTheme::Light);
+    assert_eq!(super::menu_fill(), Color32::from_rgb(250, 250, 251));
+}

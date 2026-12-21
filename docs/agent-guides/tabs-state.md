@@ -64,6 +64,12 @@
   device-local: the `tab` table and that key never sync.
 - Hairline (`theme::separator()`, `paint_separators`) only between two neighbours at rest: not the
   showing, dragged or hovered tab, not across an incoming-tab gap. It follows animated tab rects.
+- Idle tab styling: in Dark and Light an idle tab's title, layout name and price use
+  `theme::tab_idle_text()`, its logo gets 50% of the strip colour laid over it, its up/down colours
+  show at 90%, and the change eases over 0.12 s (`tab_bar::paint`). **Dark (old)** keeps the rc.56
+  look instead: idle tab text is `theme::text_secondary()`, while hovered and showing tabs use
+  `theme::text_primary()`, with no logo veil, no tone dimming and no animation; its strip is
+  `(21,25,28)`, the showing tab/feet `(24,29,32)`, and the page background `(18,22,25)`.
 - **No underline by default**, showing or not (no blue selection line; the showing tab joins the
   content). A Tab Linking colour (`PersistedWorkspace::link`, device-local; see
   [Tab Linking](../tab-linking.md)) underlines the tab in that colour, showing or not: data, not a

@@ -5069,6 +5069,10 @@ msgstr "Tageskerzen"
 msgid "Dark"
 msgstr "Dunkel"
 
+#: src/ui/theme/mod.rs
+msgid "Dark (old)"
+msgstr "Dunkel (alt)"
+
 #: src/ui/chart/symbol_picker/search.rs
 msgid "Dashboards"
 msgstr "Dashboards"
