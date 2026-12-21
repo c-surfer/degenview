@@ -114,6 +114,10 @@ pub struct DrawingFrame<'a> {
     /// Where the selected drawing's floating toolbar was last left on this device; `placement`
     /// is `None` until the user drags the toolbar by its grip.
     pub selection_bar: SelectionBarPrefs,
+    /// The room the selected drawing's toolbar may be moved in: the tab's chart grid (every card
+    /// and the gaps between them). `None` falls back to the selected surface's plot, for a layer
+    /// drawn on its own.
+    pub selection_bar_area: Option<Rect>,
     /// The id of the toolbar's area, with the drag state kept under it, so two cards or tabs
     /// never share a drag in progress. The saved place itself is app-wide.
     pub toolbar_id: egui::Id,
@@ -242,6 +246,7 @@ impl<'a> DrawingFrame<'a> {
             defaults: None,
             templates: None,
             selection_bar: SelectionBarPrefs::default(),
+            selection_bar_area: None,
             toolbar_id: egui::Id::unique("drawing-toolbar"),
             style_clipboard: None,
             keys_blocked: false,
@@ -324,6 +329,11 @@ impl<'a> DrawingFrame<'a> {
 
     pub fn with_selection_bar(mut self, prefs: SelectionBarPrefs) -> Self {
         self.selection_bar = prefs;
+        self
+    }
+
+    pub fn with_selection_bar_area(mut self, area: Rect) -> Self {
+        self.selection_bar_area = Some(area);
         self
     }
 

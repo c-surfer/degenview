@@ -3,14 +3,16 @@
 
 use crate::model::Tool;
 use crate::model::chart::price_scale::PriceScaleMode;
+use crate::model::drawings::favorites::BarPlacement;
 use crate::model::drawings::filing::GroupTag;
 use crate::model::portfolio::card::{CardKind, PortfolioCard};
+use crate::model::{Anchor, Drawing};
 use crate::workspace::ChartWorkspace;
 use crate::workspace::chart::snapshot::select_tests::{Rig, SIZE};
 use crate::workspace::test_support::{empty_workspace, rectangle};
 use degenview_chart_core::grid::{PRESETS, reading_order};
-use degenview_market_core::{DataSource, InstrumentId};
-use eframe::egui::{PointerButton, Pos2, pos2, vec2};
+use degenview_market_core::{DataSource, InstrumentId, Kline};
+use eframe::egui::{Event, Id, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 
 /// A drawn grid that a screen reader can be asked about.
 fn rig(symbols: &[&str]) -> Rig {
@@ -26,6 +28,139 @@ fn column_edge(rig: &Rig) -> Pos2 {
 
 fn widths(rig: &Rig) -> (f32, f32) {
     (rig.frame_of(0).width(), rig.frame_of(1).width())
+}
+
+/// A rectangle around the last bars, inside the price range the chart draws.
+fn visible_rectangle(candles: &[Kline], id: u64) -> Drawing {
+    let last = candles.last().expect("candles");
+    let start = candles[candles.len().saturating_sub(20)].open_time;
+    Drawing::build(
+        Tool::Rectangle,
+        id,
+        &[
+            Anchor {
+                time_ms: start,
+                price: last.close - 4.0,
+            },
+            Anchor {
+                time_ms: last.open_time,
+                price: last.close + 4.0,
+            },
+        ],
+        Tool::Rectangle.default_style(),
+    )
+    .expect("a rectangle")
+}
+
+#[test]
+fn the_selection_toolbar_lives_in_the_grid_and_leaves_the_cards_under_it_working() {
+    let mut rig = rig(&["BTCUSDT", "ETHUSDT"]);
+    let index0 = rig.workspace.chart_index(rig.ids[0]).expect("chart 0");
+    let drawing = visible_rectangle(&rig.workspace.charts[index0].candles, 1);
+    *rig.workspace.charts[index0].drawings.shown_mut() = vec![drawing];
+    rig.workspace.select_drawings(rig.ids[0], vec![1]);
+    rig.settle();
+
+    let id0 = Id::unique(("drawing-toolbar", rig.ids[0]));
+    let id1 = Id::unique(("drawing-toolbar", rig.ids[1]));
+    let before = rig
+        .ctx
+        .memory(|memory| memory.area_rect(id0))
+        .expect("the toolbar is shown for chart 0's selection");
+    assert!(rig.ctx.memory(|memory| memory.area_rect(id1)).is_none());
+    let grid = Rect::from_min_max(Pos2::ZERO, pos2(SIZE.x, SIZE.y)).shrink(4.0);
+    assert!(
+        before.min.x >= grid.left() - 1.0
+            && before.max.x <= grid.right() + 1.5
+            && before.min.y >= grid.top() - 1.0
+            && before.max.y <= grid.bottom() + 1.5,
+        "the automatic place is inside the tab's grid: {before:?} in {grid:?}"
+    );
+
+    // Drag the toolbar to the bottom-right corner of the grid: it leaves chart 0's plot.
+    rig.settle();
+    let grip = rig.label_at("Move drawing toolbar");
+    rig.drag(grip, pos2(SIZE.x - 10.0, SIZE.y - 10.0));
+    rig.settle();
+    let after = rig
+        .ctx
+        .memory(|memory| memory.area_rect(id0))
+        .expect("the toolbar is shown after the drag");
+    assert!(
+        (after.max.x - (SIZE.x - 4.0)).abs() < 1.5,
+        "{after:?} is not at the grid's right edge"
+    );
+    assert!(
+        (after.max.y - (SIZE.y - 4.0)).abs() < 1.5,
+        "{after:?} is not at the grid's bottom edge"
+    );
+    assert!(
+        after.min.x > rig.frame_of(1).left(),
+        "the toolbar is over the other card: {after:?}"
+    );
+    let saved = rig.workspace.selection_bar();
+    assert!(saved.in_grid());
+    assert_eq!(saved.placement, Some(BarPlacement { x: 1.0, y: 1.0 }));
+
+    // The wheel over the toolbar does not zoom the card beneath it.
+    let views = (rig.view_of(0), rig.view_of(1));
+    rig.frame(vec![Event::PointerMoved(after.center())]);
+    rig.frame(vec![Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, -5.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+        source: egui::MouseWheelSource::Unknown,
+    }]);
+    rig.frame(Vec::new());
+    assert_eq!((rig.view_of(0), rig.view_of(1)), views);
+
+    // A button on the toolbar still acts on chart 0's drawing over the other card and does not
+    // reach the card beneath.
+    rig.workspace.focus_chart(rig.ids[0]);
+    rig.settle();
+    let duplicate = rig.label_at("Duplicate");
+    rig.press(duplicate);
+    rig.release(duplicate);
+    rig.settle();
+    assert_eq!(rig.drawings_of(0), 2, "duplicated on chart 0");
+    assert_eq!(rig.drawings_of(1), 0, "chart 1 untouched");
+    assert_eq!(
+        rig.workspace.focused,
+        Some(rig.ids[0]),
+        "the click on the toolbar did not focus the card under it"
+    );
+
+    // A click on the other card away from the toolbar works as before: it focuses the card and
+    // lets go of the selection.
+    let card1 = rig.frame_of(1);
+    let spot = pos2(card1.left() + 30.0, card1.center().y);
+    let toolbar = rig
+        .ctx
+        .memory(|memory| memory.area_rect(id0))
+        .expect("still shown");
+    assert!(!toolbar.contains(spot));
+    rig.press(spot);
+    rig.release(spot);
+    rig.settle();
+    assert_eq!(rig.workspace.focused, Some(rig.ids[1]));
+    assert!(
+        rig.workspace.tools.selection().is_none(),
+        "selection let go"
+    );
+
+    // Selecting a drawing on chart 1 opens chart 1's own toolbar, not chart 0's.
+    let index1 = rig.workspace.chart_index(rig.ids[1]).expect("chart 1");
+    let drawing = visible_rectangle(&rig.workspace.charts[index1].candles, 1);
+    *rig.workspace.charts[index1].drawings.shown_mut() = vec![drawing];
+    rig.workspace.select_drawings(rig.ids[1], vec![1]);
+    rig.settle();
+    assert_ne!(id0, id1);
+    assert!(rig.ctx.memory(|memory| memory.area_rect(id1)).is_some());
+    assert_eq!(
+        rig.workspace.tools.selection(),
+        Some(&(rig.ids[1], vec![1]))
+    );
 }
 
 #[test]

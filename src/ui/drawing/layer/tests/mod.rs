@@ -45,8 +45,12 @@ fn scale(logarithmic: bool) -> PriceScale {
 }
 
 fn projection<'a>(data: &'a [Kline], scale: &'a PriceScale) -> Projection<'a> {
+    projection_in(PLOT, data, scale)
+}
+
+fn projection_in<'a>(plot: Rect, data: &'a [Kline], scale: &'a PriceScale) -> Projection<'a> {
     Projection {
-        plot: PLOT,
+        plot,
         header_bottom: scale.top,
         pixels_per_point: 2.0,
         format: PriceFormat::AUTO,
@@ -1038,6 +1042,10 @@ struct Rig {
     toolbar_plot: Rect,
     /// Whether the main price chart is drawn this frame (`false` for a maximized pane).
     toolbar_main_visible: bool,
+    /// The card's plot: the main chart's drawing surface.
+    plot: Rect,
+    /// The tab's chart grid: the room the toolbar may be moved in.
+    toolbar_grid: Rect,
     background_click: Option<Pos2>,
     keys_blocked: bool,
     price_step: Option<f64>,
@@ -1118,6 +1126,8 @@ impl Rig {
             toolbar_pane: None,
             toolbar_plot: PLOT,
             toolbar_main_visible: true,
+            plot: PLOT,
+            toolbar_grid: PLOT,
             background_click: None,
             keys_blocked: false,
             price_step: None,
@@ -1147,7 +1157,7 @@ impl Rig {
     }
 
     fn proj(&self) -> Projection<'_> {
-        projection(&self.data, &self.scale)
+        projection_in(self.plot, &self.data, &self.scale)
     }
 
     fn px(&self, anchor: Anchor) -> Pos2 {
@@ -1174,6 +1184,7 @@ impl Rig {
             .with_defaults(&self.defaults)
             .with_templates(&self.templates)
             .with_selection_bar(self.selection_bar)
+            .with_selection_bar_area(self.toolbar_grid)
             .with_style_clipboard(self.style_clipboard)
             .with_pending_content(self.pending.clone())
             .with_picture_work(std::mem::take(&mut self.place_now), self.replace.take())
@@ -1186,6 +1197,7 @@ impl Rig {
             self.toolbar_plot,
             self.toolbar_main_visible,
         );
+        let plot = self.plot;
         let release = std::mem::take(&mut self.release_next);
         let output = self.ctx.run_ui(input, |ui| {
             if let Some(cover) = cover {
@@ -1194,8 +1206,8 @@ impl Rig {
                     .fixed_pos(cover.min)
                     .show(ui.ctx(), |ui| ui.allocate_rect(cover, Sense::click()));
             }
-            let response = ui.allocate_rect(PLOT, Sense::click_and_drag());
-            let proj = projection(data, scale);
+            let response = ui.allocate_rect(plot, Sense::click_and_drag());
+            let proj = projection_in(plot, data, scale);
             // As the card does: the measurement's Escape comes first.
             frame.escape_consumed |= layer.cancel_measure_on_escape(ui, &response);
             layer.update(ui, &response, &proj, &mut frame);
@@ -1208,7 +1220,7 @@ impl Rig {
                 let pane_proj = Projection {
                     plot: toolbar_plot,
                     pane: Some(pane),
-                    ..projection(data, scale)
+                    ..projection_in(plot, data, scale)
                 };
                 let main = toolbar_main_visible.then_some(&proj);
                 layer.overlay_with(ui, main, &[pane_proj], &mut frame);
@@ -2769,13 +2781,9 @@ impl Rig {
             .memory(|memory| memory.area_rect(egui::Id::unique("drawing-toolbar")))
     }
 
-    /// The room the toolbar is clamped into for the surface it is drawn on.
+    /// The room the toolbar is clamped into: the tab's chart grid, inset by 4 px.
     fn toolbar_area(&self) -> Rect {
-        if self.toolbar_pane.is_some() {
-            self.toolbar_plot.shrink(4.0)
-        } else {
-            PLOT.shrink(4.0)
-        }
+        menu::toolbar_area(self.toolbar_grid)
     }
 
     /// The centre of the toolbar's grip, as the screen reader names it.
