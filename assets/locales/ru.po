@@ -28639,6 +28639,10 @@ msgstr ""
 msgid "Apply default template"
 msgstr "Применить шаблон по умолчанию"
 
+#: src/ui/settings/window.rs
+msgid "BCS"
+msgstr "БКС"
+
 #: src/service/provider_message.rs
 msgid ""
 "BCS refused your API token. Issue a new one in your BCS account and paste it "

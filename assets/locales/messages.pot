@@ -2684,6 +2684,10 @@ msgstr ""
 msgid "BB upper"
 msgstr ""
 
+#: src/ui/settings/window.rs
+msgid "BCS"
+msgstr ""
+
 #: src/service/provider_message.rs
 msgid ""
 "BCS refused your API token. Issue a new one in your BCS account and paste it "

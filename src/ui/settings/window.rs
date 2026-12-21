@@ -98,7 +98,7 @@ impl SettingsSection {
             Self::Alpaca => "Alpaca",
             Self::Oanda => "Oanda",
             Self::Tiingo => "Tiingo",
-            Self::Bcs => "БКС",
+            Self::Bcs => tr!("BCS"),
             Self::Bitpanda => "Bitpanda",
             Self::Brokers => tr!("Brokers"),
             Self::CoinMarketCap => "CoinMarketCap",
@@ -1526,6 +1526,27 @@ mod tests {
             SettingsSection::Notifications.tint(),
             SettingsSection::Webhooks.tint()
         );
+    }
+
+    /// The BCS section is named in Latin letters in every language and in Cyrillic only in Russian,
+    /// whichever language the interface is in.
+    #[test]
+    fn the_bcs_section_is_named_in_the_interface_language() {
+        use crate::i18n::{Locale, with_locale};
+        let russian = Locale::from_tag("ru").expect("Russian is offered");
+        for locale in Locale::all() {
+            let title = with_locale(locale, || SettingsSection::Bcs.title());
+            if locale == Locale::PSEUDO {
+                assert!(
+                    title.starts_with('[') && title.contains("BÇŠ"),
+                    "{title} went through tr!"
+                );
+            } else if locale == russian {
+                assert_eq!(title, "БКС", "{}", locale.tag());
+            } else {
+                assert_eq!(title, "BCS", "{}", locale.tag());
+            }
+        }
     }
 
     #[test]
