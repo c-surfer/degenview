@@ -26879,6 +26879,10 @@ msgstr "新增 BCS Trade API "
 msgid "Apply default template"
 msgstr "套用預設範本"
 
+#: src/ui/settings/window.rs
+msgid "BCS"
+msgstr "BCS"
+
 #: src/service/provider_message.rs
 msgid ""
 "BCS refused your API token. Issue a new one in your BCS account and paste it "

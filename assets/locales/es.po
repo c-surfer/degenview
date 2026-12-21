@@ -26940,6 +26940,10 @@ msgstr "Añade tu token de BCS Trade API para ver en gráficos futuros de la "
 msgid "Apply default template"
 msgstr "Aplicar plantilla predeterminada"
 
+#: src/ui/settings/window.rs
+msgid "BCS"
+msgstr "BCS"
+
 #: src/service/provider_message.rs
 msgid ""
 "BCS refused your API token. Issue a new one in your BCS account and paste it "
