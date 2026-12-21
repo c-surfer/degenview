@@ -12,6 +12,7 @@ use super::chart::template::default_look::DefaultTemplate;
 use crate::model::ChartAppearance;
 use crate::model::alert::pine::PineAlertSubscription;
 use crate::model::drawings::favorites::{BarPrefs, Favorite};
+use crate::model::drawings::selection_bar::SelectionBarPrefs;
 use crate::model::indicators::catalog::EntryKey;
 use crate::model::webhook::WebhookEndpoint;
 use crate::store::drawing_template::DrawingPrefs;
@@ -125,6 +126,8 @@ pub(crate) struct FrameCaches {
     drawing_prefs: ChangeCached<DrawingPrefs>,
     /// The favorites bar's place and hidden flag.
     favorites_bar: ChangeCached<BarPrefs>,
+    /// Where the selected drawing's floating toolbar was last left.
+    selection_bar: ChangeCached<SelectionBarPrefs>,
     /// The template new charts start from, which every added chart and the template manager read.
     default_chart_template: ChangeCached<DefaultTemplate>,
     /// The look new charts start from (the global appearance over the default template), which
@@ -226,6 +229,13 @@ impl Store {
         self.frame_caches
             .favorites_bar
             .get(self.change_stamp(), || self.favorites_bar())
+    }
+
+    /// `selection_bar`, read again only after a write.
+    pub fn selection_bar_cached(&self) -> Arc<SelectionBarPrefs> {
+        self.frame_caches
+            .selection_bar
+            .get(self.change_stamp(), || self.selection_bar())
     }
 
     /// `default_chart_template`, read again only after a write.

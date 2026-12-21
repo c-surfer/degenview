@@ -416,6 +416,33 @@ bar over the window: a grip of dots, then one button per favorite.
   other is clicked.
 - **Not done.** No keyboard way to reorder, no per-chart list, no star on the ruler or Zoom In.
 
+## Floating selection toolbar
+
+A selected drawing's toolbar floats over its surface: the same controls for colour, thickness, text,
+tables, pictures, templates, alerts, settings, lock, hide, duplicate and delete. A grip of two columns
+of three dots at its left moves the whole toolbar; only the grip drags it (a plain click does nothing,
+and another pointer button neither moves nor saves it). A drag with no button held any more, cut short
+by the selection or panel going away, or cancelled with Escape is dropped and the toolbar stays where
+it was saved.
+
+- **Place.** Until the toolbar is first dragged it keeps the automatic place above or below the
+  selected drawings' bounds, centred on them (above when 8 px clear of the bounds' top leaves room
+  under the header, else below). Letting go of the grip after moving it saves one place for the whole
+  app: every chart, card, tab, window and surface (the main plot and script panes, where it is the
+  pane's plot) opens the toolbar at that same share of the free room the toolbar has to move in
+  (`(corner - area.min) / (area.size - toolbar.size)`), whichever drawing or tool is selected. The
+  toolbar then no longer follows the selected drawing when it is moved, zoomed or panned. The place is
+  kept in the `setting` key `drawing.selectionBar` (`model::drawings::selection_bar`,
+  `store::selection_bar`), read each frame through `Store::selection_bar_cached` and written by the
+  workspace when the grip is let go; it is local to the device (`sync::record::policy`) and never
+  synced. An unreadable value falls back to the default (no saved place, the automatic one).
+- **Bounds.** Every frame the toolbar is clamped to the current surface's plot inset by 4 px
+  (`proj.plot.shrink(4.0)`, the script pane's `pane_plot` for a pane drawing, even when the main chart
+  is hidden behind a maximized pane). Its controls are laid out once in a hidden scratch pass before
+  the toolbar is placed, so the size used for the saved share is this frame's, not last frame's; a
+  differing measured size asks for another repaint. A toolbar bigger than the room it has sits at its
+  top-left corner and stays visible rather than being hidden.
+
 ## Points stand on bars
 
 The time of a placed or dragged point is the open of the bar under the pointer, empty space past

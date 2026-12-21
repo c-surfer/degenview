@@ -402,7 +402,7 @@ fn a_portable_setting_travels_and_local_ones_do_not() {
 }
 
 /// Keys this version keeps on the Mac, from security and consent state to a key it has never heard of.
-const LOCAL_ONLY_KEYS: [&str; 12] = [
+const LOCAL_ONLY_KEYS: [&str; 13] = [
     "mcp.settings",
     "mcp.permissions",
     "ai.prefs",
@@ -414,6 +414,7 @@ const LOCAL_ONLY_KEYS: [&str; 12] = [
     "update.channel",
     "content.prefs",
     "drawing.favoritesBar",
+    "drawing.selectionBar",
     "from.a.newer.version",
 ];
 

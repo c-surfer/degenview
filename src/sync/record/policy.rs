@@ -417,6 +417,8 @@ mod tests {
             "language",
             // Where the favorite drawing tools' bar sits suits this screen, not another Mac's.
             "drawing.favoritesBar",
+            // Where the selected drawing's floating toolbar sits suits this screen too.
+            "drawing.selectionBar",
             // Present mode and GPU backend are this machine's GPU and display, not another Mac's.
             "graphics.prefs",
             // The last window's frame names this Mac's displays.

@@ -7,6 +7,7 @@ use super::{DrawingFrame, DrawingLayer, Gesture, Projection, drawing_pane, proje
 use crate::i18n::{tr, tr_c};
 use crate::model::chart::kind::LineDash;
 use crate::model::chart::template::{TemplateError, TemplateId, clean_name};
+use crate::model::drawings::favorites::Region;
 use crate::model::drawings::style::DrawingStyle;
 use crate::model::drawings::synced::Reach;
 use crate::model::drawings::template::TemplateBook;
@@ -23,6 +24,13 @@ use eframe::egui::{
 const MENU_WIDTH: f32 = 220.0;
 /// A step past any stack: bring to front and send to back move by this much and are clamped.
 const TO_EXTREME: i32 = 1_000_000;
+/// The grip's width and height, and the radius of its dots: two columns of three, as on the
+/// favorites bar.
+const GRIP: f32 = 16.0;
+const GRIP_BUTTON: f32 = 26.0;
+const GRIP_DOT: f32 = 1.3;
+/// Space kept between the toolbar and the plot's edges.
+const TOOLBAR_INSET: f32 = 4.0;
 /// Font sizes the toolbar's size menu offers for a text box.
 const FONT_SIZES: [f32; 10] = [10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 32.0, 48.0];
 /// Stroke widths the toolbar's width menu offers.
@@ -33,6 +41,339 @@ const WIDTHS: [f32; 9] = [1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 20.0, 40.0];
 pub(super) struct MenuState {
     at: Pos2,
     target: Target,
+}
+
+/// The grip being dragged: where the toolbar's top-left is, and the last frame that moved it.
+#[derive(Clone, Copy)]
+pub(super) struct Drag {
+    at: Pos2,
+    frame: u64,
+}
+
+pub(super) fn keep_drag(ctx: &egui::Context, id: Id, at: Pos2) {
+    let drag = Drag {
+        at,
+        frame: ctx.cumulative_frame_nr(),
+    };
+    ctx.data_mut(|data| data.insert_temp(id, drag));
+}
+
+fn cancel_drag(ctx: &egui::Context, id: Id) {
+    ctx.data_mut(|data| data.remove::<Drag>(id));
+}
+
+/// Where the toolbar is in a drag that is still going on. A drag whose end was never seen (the
+/// toolbar was not drawn when the button was let go, or a frame was skipped) is dropped, or the
+/// toolbar would follow the pointer with no button held when it came back. The frame the button
+/// is let go is kept, for the grip to report where the toolbar was left.
+fn drag_in_progress(ctx: &egui::Context, id: Id) -> Option<Pos2> {
+    let drag: Drag = ctx.data(|data| data.get_temp(id))?;
+    let (down, released) = ctx.input(|input| {
+        (
+            input.pointer.primary_down(),
+            input.pointer.primary_released(),
+        )
+    });
+    let missed_a_frame = ctx.cumulative_frame_nr() > drag.frame + 1;
+    if missed_a_frame || !(down || released) {
+        cancel_drag(ctx, id);
+        return None;
+    }
+    Some(drag.at)
+}
+
+fn region(rect: Rect) -> Region {
+    Region {
+        origin: [rect.min.x, rect.min.y],
+        size: [rect.width(), rect.height()],
+    }
+}
+
+/// The room the toolbar may be moved in: the plot with a small inset at every edge. A plot
+/// without room left keeps its own outer edge rather than turning inside out.
+fn toolbar_area(plot: Rect) -> Rect {
+    let inset = plot.shrink(TOOLBAR_INSET);
+    if inset.is_positive() {
+        inset
+    } else {
+        Rect::from_min_max(
+            plot.min,
+            pos2(plot.max.x.max(plot.min.x), plot.max.y.max(plot.min.y)),
+        )
+    }
+}
+
+/// `position`, with the whole toolbar of `size` kept inside `area`. One bigger than the area sits
+/// at its left/top edge and stays visible.
+fn clamped_to_area(position: Pos2, area: Rect, size: egui::Vec2) -> Pos2 {
+    let far = pos2(
+        (area.right() - size.x).max(area.left()),
+        (area.bottom() - size.y).max(area.top()),
+    );
+    pos2(
+        position.x.clamp(area.left(), far.x),
+        position.y.clamp(area.top(), far.y),
+    )
+}
+
+/// What one layout of the toolbar's contents produced.
+struct ToolbarDrawn {
+    /// The frame's outer rect, including its margins: its size is the toolbar's size.
+    rect: Rect,
+    grip: Option<egui::Response>,
+    grip_rect: Option<Rect>,
+    action: Option<Action>,
+    restyled: Option<Drawing>,
+    template_choice: Option<TemplateChoice>,
+}
+
+/// Draws the toolbar's frame, grip and controls in `ui`. A `measure` pass takes the grip's room
+/// without interacting with or painting it, and is handed a scratch `Ui` so the width is known
+/// before the real toolbar is placed (a different drawing or tool has a different width).
+#[allow(clippy::too_many_arguments)]
+fn draw_toolbar_contents(
+    ui: &mut Ui,
+    panel_id: Id,
+    dragging: bool,
+    single: Option<&Drawing>,
+    all_locked: bool,
+    table_cell: Option<(u64, usize, usize)>,
+    templates: Option<&TemplateBook>,
+    prompt: &mut Option<TemplatePrompt>,
+    measure: bool,
+) -> ToolbarDrawn {
+    let mut template_choice: Option<TemplateChoice> = None;
+    let mut action: Option<Action> = None;
+    let mut restyled: Option<Drawing> = None;
+    let mut grip_response: Option<egui::Response> = None;
+    let mut grip_rect_out: Option<Rect> = None;
+    let frame = egui::Frame::new()
+        .fill(theme::with_alpha(theme::surface(), 0.97))
+        .stroke(Stroke::new(1.0, theme::border()))
+        .corner_radius(9.0)
+        .inner_margin(egui::Margin::symmetric(5, 4))
+        .shadow(egui::Shadow {
+            offset: [0, 4],
+            blur: 14,
+            spread: 0,
+            color: Color32::from_black_alpha(70),
+        })
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(3.0, 0.0);
+            ui.horizontal(|ui| {
+                let (grip_rect, _) =
+                    ui.allocate_exact_size(vec2(GRIP, GRIP_BUTTON), egui::Sense::hover());
+                grip_rect_out = Some(grip_rect);
+                if !measure {
+                    let grip = ui
+                        .interact(
+                            grip_rect,
+                            panel_id.with("grip"),
+                            egui::Sense::click_and_drag(),
+                        )
+                        .on_hover_cursor(if dragging {
+                            egui::CursorIcon::Grabbing
+                        } else {
+                            egui::CursorIcon::Grab
+                        });
+                    let grip = crate::ui::accessibility::label(grip, tr!("Move drawing toolbar"));
+                    paint_grip(ui, grip_rect, grip.hovered() || dragging);
+                    grip_response = Some(grip);
+                }
+                // A locked drawing resists edits: only the lock itself, hiding,
+                // copying and deleting are offered.
+                if let Some(drawing) = single.filter(|d| !d.locked()) {
+                    restyled = style_controls(ui, drawing);
+                    if has_style_controls(drawing) {
+                        divider(ui);
+                    }
+                    if drawing.edits_text_in_place()
+                        && icons::button(
+                            ui,
+                            Icon::TextFormat,
+                            26.0,
+                            theme::text_primary(),
+                            if drawing.text().is_empty() {
+                                tr!("Add text")
+                            } else {
+                                tr!("Edit text")
+                            },
+                        )
+                        .clicked()
+                    {
+                        action = Some(Action::EditText);
+                    }
+                    if let Some(op) = table_controls(
+                        ui,
+                        drawing,
+                        table_cell.is_some_and(|(id, ..)| id == drawing.id()),
+                    ) {
+                        action = Some(Action::Table(op));
+                    }
+                    if let Some(op) = image_controls(ui, drawing) {
+                        action = Some(Action::Image(op));
+                    }
+                    if let Some(request) = link_controls(ui, drawing) {
+                        action = Some(Action::Link(request));
+                    }
+                    if is_price_line(drawing)
+                        && icons::button(
+                            ui,
+                            Icon::Bell,
+                            26.0,
+                            theme::text_primary(),
+                            tr!("Add alert at this price"),
+                        )
+                        .clicked()
+                    {
+                        action = Some(Action::Alert);
+                    }
+                    template_controls(ui, drawing, templates, prompt, &mut template_choice);
+                    if icons::button(
+                        ui,
+                        Icon::Sliders,
+                        26.0,
+                        theme::text_primary(),
+                        tr!("Settings"),
+                    )
+                    .clicked()
+                    {
+                        action = Some(Action::Settings);
+                    }
+                }
+                let lock_icon = if all_locked {
+                    Icon::LockFill
+                } else {
+                    Icon::LockOpen
+                };
+                let lock_tip = if all_locked {
+                    tr!("Unlock")
+                } else {
+                    tr!("Lock")
+                };
+                let lock_color = if all_locked {
+                    kit::ACCENT
+                } else {
+                    theme::text_primary()
+                };
+                if icons::button(ui, lock_icon, 26.0, lock_color, lock_tip).clicked() {
+                    action = Some(Action::ToggleLock);
+                }
+                if icons::button(ui, Icon::EyeSlash, 26.0, theme::text_primary(), tr!("Hide"))
+                    .clicked()
+                {
+                    action = Some(Action::Hide);
+                }
+                if icons::button(
+                    ui,
+                    Icon::CopyDoc,
+                    26.0,
+                    theme::text_primary(),
+                    tr!("Duplicate"),
+                )
+                .clicked()
+                {
+                    action = Some(Action::Duplicate);
+                }
+                if icons::button(ui, Icon::Trash, 26.0, kit::RED, tr!("Delete")).clicked() {
+                    action = Some(Action::Delete);
+                }
+            });
+        });
+    ToolbarDrawn {
+        rect: frame.response.rect,
+        grip: grip_response,
+        grip_rect: grip_rect_out,
+        action,
+        restyled,
+        template_choice,
+    }
+}
+
+/// The toolbar's Templates button and its popup menu for `drawing`.
+fn template_controls(
+    ui: &mut Ui,
+    drawing: &Drawing,
+    templates: Option<&TemplateBook>,
+    prompt: &mut Option<TemplatePrompt>,
+    choice: &mut Option<TemplateChoice>,
+) {
+    let Some(tool) = drawing.tool().filter(|_| drawing.style().is_some()) else {
+        return;
+    };
+    ui.push_id(("drawing-templates", drawing.id()), |ui| {
+        quick_templates(ui, drawing, tool, templates, prompt, choice);
+    });
+}
+
+/// The toolbar's controls for a table: rows and columns to add, and (with a cell selected)
+/// to delete, and the pin. Returns the one pressed.
+fn table_controls(ui: &mut Ui, drawing: &Drawing, has_cell: bool) -> Option<TableOp> {
+    let Some(Geometry::Table(table)) = drawing.geometry() else {
+        return None;
+    };
+    let mut op = None;
+    let mut chip = |ui: &mut Ui, label: &str, selected: bool, enabled: bool, wanted: TableOp| {
+        if enabled && kit::value_chip(ui, label, selected).clicked() {
+            op = Some(wanted);
+        }
+    };
+    chip(
+        ui,
+        tr!("+ Row"),
+        false,
+        table.row_count() < crate::model::annotation::table::MAX_ROWS,
+        TableOp::AddRow,
+    );
+    chip(
+        ui,
+        tr!("+ Column"),
+        false,
+        table.column_count() < crate::model::annotation::table::MAX_COLUMNS,
+        TableOp::AddColumn,
+    );
+    chip(
+        ui,
+        tr!("− Row"),
+        false,
+        has_cell && table.row_count() > 1,
+        TableOp::DeleteRow,
+    );
+    chip(
+        ui,
+        tr!("− Column"),
+        false,
+        has_cell && table.column_count() > 1,
+        TableOp::DeleteColumn,
+    );
+    chip(
+        ui,
+        if table.screen.is_some() {
+            tr!("Pinned to screen")
+        } else {
+            tr!("Pin to screen")
+        },
+        table.screen.is_some(),
+        true,
+        TableOp::TogglePin,
+    );
+    divider(ui);
+    op
+}
+
+/// The grip's two columns of three dots, lit while hovered or held.
+fn paint_grip(ui: &Ui, rect: Rect, active: bool) {
+    let color = if active {
+        theme::text_primary()
+    } else {
+        theme::text_tertiary()
+    };
+    for column in [-2.5_f32, 2.5] {
+        for line in [-5.0_f32, 0.0, 5.0] {
+            ui.painter()
+                .circle_filled(rect.center() + vec2(column, line), GRIP_DOT, color);
+        }
+    }
 }
 
 /// The name being asked for by the toolbar's Templates menu, while its popup is open.
@@ -282,6 +623,9 @@ impl DrawingLayer {
     }
 
     fn toolbar(&mut self, ui: &Ui, proj: &Projection, frame: &mut DrawingFrame) {
+        let ctx = ui.ctx();
+        let panel_id = frame.toolbar_id;
+        let drag_id = panel_id.with("drag");
         if self.gesture.is_some()
             || frame.preview.is_some()
             || frame.selected.is_empty()
@@ -289,6 +633,7 @@ impl DrawingLayer {
             || self.is_editing_text()
         {
             self.template_prompt = None;
+            cancel_drag(ctx, drag_id);
             return;
         }
         let selected: Vec<&Drawing> = frame
@@ -301,6 +646,7 @@ impl DrawingLayer {
             })
             .collect();
         if selected.is_empty() {
+            cancel_drag(ctx, drag_id);
             return;
         }
         let mut bounds: Option<Rect> = None;
@@ -314,21 +660,26 @@ impl DrawingLayer {
             .map(|rect| rect.intersect(proj.plot))
             .filter(|rect| rect.is_positive())
         else {
+            cancel_drag(ctx, drag_id);
             return;
         };
-        // Above the selection, or below it when there is no room.
+        // Above the selection, or below it when there is no room. This automatic place is used
+        // until the user drags the toolbar by its grip; the saved place then wins everywhere.
         let above = bounds.top() - 8.0 > proj.plot.top() + 40.0;
-        let (anchor, pivot) = if above {
-            (
-                pos2(bounds.center().x, bounds.top() - 8.0),
-                Align2::CENTER_BOTTOM,
-            )
-        } else {
-            (
-                pos2(bounds.center().x, bounds.bottom() + 8.0),
-                Align2::CENTER_TOP,
-            )
-        };
+        let area = toolbar_area(proj.plot);
+        let prefs = frame.selection_bar;
+        let mut live = drag_in_progress(ctx, drag_id);
+        let mut escape_taken = false;
+        if live.is_some()
+            && !egui::Popup::is_any_open(ctx)
+            && crate::ui::kit::focus::take_escape(ctx)
+        {
+            // Escape cancels the drag: the toolbar goes back to its saved (or automatic) place.
+            cancel_drag(ctx, drag_id);
+            live = None;
+            frame.escape_consumed = true;
+            escape_taken = true;
+        }
         let single = (selected.len() == 1).then(|| selected[0].clone());
         let ids: Vec<u64> = selected.iter().map(|drawing| drawing.id()).collect();
         let all_locked = selected.iter().all(|drawing| drawing.locked());
@@ -344,141 +695,170 @@ impl DrawingLayer {
             self.template_prompt = None;
         }
         let templates = frame.templates;
-        let mut template_choice: Option<TemplateChoice> = None;
-        let mut action: Option<Action> = None;
-        let mut restyled: Option<Drawing> = None;
+        let table_cell = self.table_cell;
+        // Measure the controls before placing the toolbar: a different drawing or tool has
+        // different controls, so last frame's size would shift it by the saved share.
+        let scratch_id = Id::unique(("drawing-toolbar-measure", panel_id));
+        let mut scratch = Ui::new(
+            ctx.clone(),
+            scratch_id,
+            egui::UiBuilder::new()
+                .layer_id(egui::LayerId::new(Order::Background, scratch_id))
+                .max_rect(Rect::from_min_size(
+                    pos2(-100_000.0, -100_000.0),
+                    vec2(20_000.0, 2_000.0),
+                ))
+                .layout(egui::Layout::top_down(egui::Align::Min))
+                .invisible(),
+        );
+        let mut scratch_prompt = None;
+        let measured = draw_toolbar_contents(
+            &mut scratch,
+            panel_id,
+            false,
+            single.as_ref(),
+            all_locked,
+            table_cell,
+            templates,
+            &mut scratch_prompt,
+            true,
+        )
+        .rect
+        .size();
+        if let Some(at) = live.as_mut() {
+            // Follows the pointer in this frame, not the next one.
+            let delta = ctx.input(|input| input.pointer.delta());
+            *at = clamped_to_area(*at + delta, area, measured);
+            keep_drag(ctx, drag_id, *at);
+        }
+        let dragging = live.is_some();
+        // Where the toolbar's top-left is when it is not following the selection; `None` in the
+        // automatic place above/below the bounds, where the area is positioned by its pivot.
+        let position: Option<Pos2>;
+        let (pivot, anchor) = if let Some(at) = live {
+            position = Some(at);
+            (Align2::LEFT_TOP, at)
+        } else if let Some(place) = prefs.resolve(region(area), [measured.x, measured.y]) {
+            let at = clamped_to_area(pos2(place[0], place[1]), area, measured);
+            position = Some(at);
+            (Align2::LEFT_TOP, at)
+        } else {
+            position = None;
+            if above {
+                (
+                    Align2::CENTER_BOTTOM,
+                    pos2(bounds.center().x, bounds.top() - 8.0),
+                )
+            } else {
+                (
+                    Align2::CENTER_TOP,
+                    pos2(bounds.center().x, bounds.bottom() + 8.0),
+                )
+            }
+        };
 
-        egui::Area::new(Id::unique("drawing-toolbar"))
+        let shown = egui::Area::new(panel_id)
             .order(Order::Foreground)
             .pivot(pivot)
             .fixed_pos(anchor)
-            .constrain_to(proj.plot.shrink(4.0))
+            .constrain_to(area)
             .interactable(true)
-            .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(theme::with_alpha(theme::surface(), 0.97))
-                    .stroke(Stroke::new(1.0, theme::border()))
-                    .corner_radius(9.0)
-                    .inner_margin(egui::Margin::symmetric(5, 4))
-                    .shadow(egui::Shadow {
-                        offset: [0, 4],
-                        blur: 14,
-                        spread: 0,
-                        color: Color32::from_black_alpha(70),
-                    })
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing = vec2(3.0, 0.0);
-                        ui.horizontal(|ui| {
-                            // A locked drawing resists edits: only the lock itself, hiding,
-                            // copying and deleting are offered.
-                            if let Some(drawing) = single.as_ref().filter(|d| !d.locked()) {
-                                restyled = style_controls(ui, drawing);
-                                if has_style_controls(drawing) {
-                                    divider(ui);
-                                }
-                                if drawing.edits_text_in_place()
-                                    && icons::button(
-                                        ui,
-                                        Icon::TextFormat,
-                                        26.0,
-                                        theme::text_primary(),
-                                        if drawing.text().is_empty() {
-                                            tr!("Add text")
-                                        } else {
-                                            tr!("Edit text")
-                                        },
-                                    )
-                                    .clicked()
-                                {
-                                    action = Some(Action::EditText);
-                                }
-                                if let Some(op) = self.table_controls(ui, drawing) {
-                                    action = Some(Action::Table(op));
-                                }
-                                if let Some(op) = image_controls(ui, drawing) {
-                                    action = Some(Action::Image(op));
-                                }
-                                if let Some(request) = link_controls(ui, drawing) {
-                                    action = Some(Action::Link(request));
-                                }
-                                if is_price_line(drawing)
-                                    && icons::button(
-                                        ui,
-                                        Icon::Bell,
-                                        26.0,
-                                        theme::text_primary(),
-                                        tr!("Add alert at this price"),
-                                    )
-                                    .clicked()
-                                {
-                                    action = Some(Action::Alert);
-                                }
-                                self.template_controls(
-                                    ui,
-                                    drawing,
-                                    templates,
-                                    &mut template_choice,
-                                );
-                                if icons::button(
-                                    ui,
-                                    Icon::Sliders,
-                                    26.0,
-                                    theme::text_primary(),
-                                    tr!("Settings"),
-                                )
-                                .clicked()
-                                {
-                                    action = Some(Action::Settings);
-                                }
-                            }
-                            let lock_icon = if all_locked {
-                                Icon::LockFill
-                            } else {
-                                Icon::LockOpen
-                            };
-                            let lock_tip = if all_locked {
-                                tr!("Unlock")
-                            } else {
-                                tr!("Lock")
-                            };
-                            let lock_color = if all_locked {
-                                kit::ACCENT
-                            } else {
-                                theme::text_primary()
-                            };
-                            if icons::button(ui, lock_icon, 26.0, lock_color, lock_tip).clicked() {
-                                action = Some(Action::ToggleLock);
-                            }
-                            if icons::button(
-                                ui,
-                                Icon::EyeSlash,
-                                26.0,
-                                theme::text_primary(),
-                                tr!("Hide"),
-                            )
-                            .clicked()
-                            {
-                                action = Some(Action::Hide);
-                            }
-                            if icons::button(
-                                ui,
-                                Icon::CopyDoc,
-                                26.0,
-                                theme::text_primary(),
-                                tr!("Duplicate"),
-                            )
-                            .clicked()
-                            {
-                                action = Some(Action::Duplicate);
-                            }
-                            if icons::button(ui, Icon::Trash, 26.0, kit::RED, tr!("Delete"))
-                                .clicked()
-                            {
-                                action = Some(Action::Delete);
-                            }
-                        });
-                    });
+            .show(ctx, |ui| {
+                draw_toolbar_contents(
+                    ui,
+                    panel_id,
+                    dragging,
+                    single.as_ref(),
+                    all_locked,
+                    table_cell,
+                    templates,
+                    &mut self.template_prompt,
+                    false,
+                )
             });
+        let actual_size = shown.response.rect.size();
+        let auto_from = shown.response.rect.min;
+        if (actual_size - measured).length_sq() > 0.01 {
+            // The layout should match the measure pass; if egui constrained it to another
+            // width, draw again at the new size instead of leaving the toolbar shifted.
+            ctx.request_repaint();
+        }
+        let ToolbarDrawn {
+            grip: grip_response,
+            grip_rect,
+            action,
+            restyled,
+            template_choice,
+            ..
+        } = shown.inner;
+        if let Some(grip) = grip_response {
+            // Escape may have cancelled egui's own drag decision before this frame's grip
+            // response saw `drag_started_by`; a press on the grip that moved or was held long
+            // enough to be a drag is the same drag attempt, so it still takes the key and
+            // starts no drag.
+            let grip_drag_attempt = !escape_taken
+                && !egui::Popup::is_any_open(ctx)
+                && grip_rect.is_some_and(|rect| {
+                    let (max_click, max_duration) = ctx.options(|options| {
+                        (
+                            options.input_options.max_click_dist,
+                            options.input_options.max_click_duration,
+                        )
+                    });
+                    ctx.input(|input| {
+                        input.pointer.primary_down()
+                            && input.pointer.press_origin().is_some_and(|origin| {
+                                rect.contains(origin)
+                                    && (input.pointer.is_decidedly_dragging()
+                                        || input
+                                            .pointer
+                                            .press_start_time()
+                                            .is_some_and(|start| input.time - start > max_duration)
+                                        || input.pointer.latest_pos().is_some_and(|latest| {
+                                            !rect.contains(latest)
+                                                || latest.distance(origin) > max_click
+                                        }))
+                            })
+                    })
+                });
+            let escaped_start = grip_drag_attempt && crate::ui::kit::focus::take_escape(ctx);
+            if escaped_start {
+                // Escape in the frame the drag starts cancels it before it is kept.
+                cancel_drag(ctx, drag_id);
+                frame.escape_consumed = true;
+                escape_taken = true;
+            }
+            let started = grip.drag_started_by(egui::PointerButton::Primary);
+            if started && !escaped_start {
+                // The drag starts once the pointer has moved a little: take that distance with
+                // it, from the place the toolbar was drawn at (its automatic one included).
+                let (pressed_at, now) =
+                    ctx.input(|input| (input.pointer.press_origin(), input.pointer.interact_pos()));
+                let travelled = pressed_at
+                    .zip(now)
+                    .map_or(egui::Vec2::ZERO, |(from, to)| to - from);
+                let from = position.unwrap_or(auto_from);
+                keep_drag(
+                    ctx,
+                    drag_id,
+                    clamped_to_area(from + travelled, area, actual_size),
+                );
+            }
+            if grip.dragged_by(egui::PointerButton::Primary) && !escape_taken {
+                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
+            if grip.drag_stopped_by(egui::PointerButton::Primary) {
+                cancel_drag(ctx, drag_id);
+                if dragging {
+                    let at = clamped_to_area(live.unwrap_or(auto_from), area, actual_size);
+                    frame.selection_bar_moved = Some(prefs.moved_to(
+                        [at.x, at.y],
+                        region(area),
+                        [actual_size.x, actual_size.y],
+                    ));
+                }
+            }
+        }
 
         if let Some(choice) = template_choice {
             match choice {
@@ -544,80 +924,6 @@ impl DrawingLayer {
         if let Some(action) = action {
             self.run(action, &ids, None, frame, proj);
         }
-    }
-
-    /// The floating toolbar's Templates button and its popup menu for `drawing`.
-    fn template_controls(
-        &mut self,
-        ui: &mut Ui,
-        drawing: &Drawing,
-        templates: Option<&TemplateBook>,
-        choice: &mut Option<TemplateChoice>,
-    ) {
-        let Some(tool) = drawing.tool().filter(|_| drawing.style().is_some()) else {
-            return;
-        };
-        let prompt = &mut self.template_prompt;
-        ui.push_id(("drawing-templates", drawing.id()), |ui| {
-            quick_templates(ui, drawing, tool, templates, prompt, choice);
-        });
-    }
-
-    /// The toolbar's controls for a table: rows and columns to add, and (with a cell selected)
-    /// to delete, and the pin. Returns the one pressed.
-    fn table_controls(&self, ui: &mut Ui, drawing: &Drawing) -> Option<TableOp> {
-        let Some(Geometry::Table(table)) = drawing.geometry() else {
-            return None;
-        };
-        let has_cell = self.table_cell.is_some_and(|(id, ..)| id == drawing.id());
-        let mut op = None;
-        let mut chip =
-            |ui: &mut Ui, label: &str, selected: bool, enabled: bool, wanted: TableOp| {
-                if enabled && kit::value_chip(ui, label, selected).clicked() {
-                    op = Some(wanted);
-                }
-            };
-        chip(
-            ui,
-            tr!("+ Row"),
-            false,
-            table.row_count() < crate::model::annotation::table::MAX_ROWS,
-            TableOp::AddRow,
-        );
-        chip(
-            ui,
-            tr!("+ Column"),
-            false,
-            table.column_count() < crate::model::annotation::table::MAX_COLUMNS,
-            TableOp::AddColumn,
-        );
-        chip(
-            ui,
-            tr!("− Row"),
-            false,
-            has_cell && table.row_count() > 1,
-            TableOp::DeleteRow,
-        );
-        chip(
-            ui,
-            tr!("− Column"),
-            false,
-            has_cell && table.column_count() > 1,
-            TableOp::DeleteColumn,
-        );
-        chip(
-            ui,
-            if table.screen.is_some() {
-                tr!("Pinned to screen")
-            } else {
-                tr!("Pin to screen")
-            },
-            table.screen.is_some(),
-            true,
-            TableOp::TogglePin,
-        );
-        divider(ui);
-        op
     }
 
     /// `drawing`, a picture, after `op`; `None` when it changes nothing or has to be asked of
