@@ -29,8 +29,10 @@ const TO_EXTREME: i32 = 1_000_000;
 const GRIP: f32 = 16.0;
 const GRIP_BUTTON: f32 = 26.0;
 const GRIP_DOT: f32 = 1.3;
-/// Space kept between the toolbar and the plot's edges.
+/// Space kept between the toolbar and the chart grid's edges.
 const TOOLBAR_INSET: f32 = 4.0;
+/// Space kept between the top of the main plot and a pane drawing's toolbar before it is moved.
+const AUTO_TOP_GAP: f32 = 8.0;
 /// Font sizes the toolbar's size menu offers for a text box.
 const FONT_SIZES: [f32; 10] = [10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 32.0, 48.0];
 /// Stroke widths the toolbar's width menu offers.
@@ -89,16 +91,16 @@ fn region(rect: Rect) -> Region {
     }
 }
 
-/// The room the toolbar may be moved in: the plot with a small inset at every edge. A plot
-/// without room left keeps its own outer edge rather than turning inside out.
-fn toolbar_area(plot: Rect) -> Rect {
-    let inset = plot.shrink(TOOLBAR_INSET);
+/// The room the toolbar may be moved in: the tab's chart grid with a small inset at every edge.
+/// A grid without room left keeps its own outer edge rather than turning inside out.
+pub(super) fn toolbar_area(grid: Rect) -> Rect {
+    let inset = grid.shrink(TOOLBAR_INSET);
     if inset.is_positive() {
         inset
     } else {
         Rect::from_min_max(
-            plot.min,
-            pos2(plot.max.x.max(plot.min.x), plot.max.y.max(plot.min.y)),
+            grid.min,
+            pos2(grid.max.x.max(grid.min.x), grid.max.y.max(grid.min.y)),
         )
     }
 }
@@ -606,7 +608,7 @@ impl DrawingLayer {
         };
         self.start_pending_cell(frame, proj);
         self.show_text_editor(ui, proj, frame);
-        self.toolbar(ui, proj, frame);
+        self.toolbar(ui, proj, main.map(|main| main.plot), frame);
         self.show_menu(ui, proj, frame);
     }
 
@@ -622,7 +624,13 @@ impl DrawingLayer {
         }
     }
 
-    fn toolbar(&mut self, ui: &Ui, proj: &Projection, frame: &mut DrawingFrame) {
+    fn toolbar(
+        &mut self,
+        ui: &Ui,
+        proj: &Projection,
+        main_plot: Option<Rect>,
+        frame: &mut DrawingFrame,
+    ) {
         let ctx = ui.ctx();
         let panel_id = frame.toolbar_id;
         let drag_id = panel_id.with("drag");
@@ -666,7 +674,8 @@ impl DrawingLayer {
         // Above the selection, or below it when there is no room. This automatic place is used
         // until the user drags the toolbar by its grip; the saved place then wins everywhere.
         let above = bounds.top() - 8.0 > proj.plot.top() + 40.0;
-        let area = toolbar_area(proj.plot);
+        let surface_area = toolbar_area(proj.plot);
+        let area = frame.selection_bar_area.map_or(surface_area, toolbar_area);
         let prefs = frame.selection_bar;
         let mut live = drag_in_progress(ctx, drag_id);
         let mut escape_taken = false;
@@ -732,30 +741,37 @@ impl DrawingLayer {
             keep_drag(ctx, drag_id, *at);
         }
         let dragging = live.is_some();
-        // Where the toolbar's top-left is when it is not following the selection; `None` in the
-        // automatic place above/below the bounds, where the area is positioned by its pivot.
-        let position: Option<Pos2>;
-        let (pivot, anchor) = if let Some(at) = live {
-            position = Some(at);
-            (Align2::LEFT_TOP, at)
-        } else if let Some(place) = prefs.resolve(region(area), [measured.x, measured.y]) {
-            let at = clamped_to_area(pos2(place[0], place[1]), area, measured);
-            position = Some(at);
-            (Align2::LEFT_TOP, at)
+        // Where the toolbar's top-left is: following the pointer in a drag, at the saved share of
+        // the grid, or where the selection puts it. An older saved place is a share of its plot
+        // and is clamped into the grid. A pane drawing opens at the top centre of the main plot,
+        // or of the grid when the main chart is hidden (a maximized pane), rather than over its
+        // pane's own plot.
+        let auto = if proj.pane.is_some() {
+            let anchor = main_plot.unwrap_or(area);
+            pos2(
+                anchor.center().x - measured.x / 2.0,
+                anchor.top() + AUTO_TOP_GAP,
+            )
+        } else if above {
+            pos2(
+                bounds.center().x - measured.x / 2.0,
+                bounds.top() - 8.0 - measured.y,
+            )
         } else {
-            position = None;
-            if above {
-                (
-                    Align2::CENTER_BOTTOM,
-                    pos2(bounds.center().x, bounds.top() - 8.0),
-                )
-            } else {
-                (
-                    Align2::CENTER_TOP,
-                    pos2(bounds.center().x, bounds.bottom() + 8.0),
-                )
-            }
+            pos2(bounds.center().x - measured.x / 2.0, bounds.bottom() + 8.0)
         };
+        let position = if let Some(at) = live {
+            at
+        } else if let Some(place) = prefs.resolve(
+            region(area),
+            Some(region(surface_area)),
+            [measured.x, measured.y],
+        ) {
+            clamped_to_area(pos2(place[0], place[1]), area, measured)
+        } else {
+            clamped_to_area(auto, area, measured)
+        };
+        let (pivot, anchor) = (Align2::LEFT_TOP, position);
 
         let shown = egui::Area::new(panel_id)
             .order(Order::Foreground)
@@ -837,11 +853,10 @@ impl DrawingLayer {
                 let travelled = pressed_at
                     .zip(now)
                     .map_or(egui::Vec2::ZERO, |(from, to)| to - from);
-                let from = position.unwrap_or(auto_from);
                 keep_drag(
                     ctx,
                     drag_id,
-                    clamped_to_area(from + travelled, area, actual_size),
+                    clamped_to_area(position + travelled, area, actual_size),
                 );
             }
             if grip.dragged_by(egui::PointerButton::Primary) && !escape_taken {

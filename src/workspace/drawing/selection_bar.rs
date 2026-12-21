@@ -30,6 +30,7 @@ mod tests {
         assert_eq!(workspace.selection_bar(), SelectionBarPrefs::default());
         let prefs = SelectionBarPrefs {
             placement: Some(BarPlacement { x: 0.3, y: 0.4 }),
+            grid: true,
         };
         workspace.save_selection_bar(prefs);
         assert_eq!(workspace.selection_bar(), prefs);

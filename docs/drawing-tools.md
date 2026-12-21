@@ -418,30 +418,40 @@ bar over the window: a grip of dots, then one button per favorite.
 
 ## Floating selection toolbar
 
-A selected drawing's toolbar floats over its surface: the same controls for colour, thickness, text,
-tables, pictures, templates, alerts, settings, lock, hide, duplicate and delete. A grip of two columns
-of three dots at its left moves the whole toolbar; only the grip drags it (a plain click does nothing,
-and another pointer button neither moves nor saves it). A drag with no button held any more, cut short
-by the selection or panel going away, or cancelled with Escape is dropped and the toolbar stays where
-it was saved.
+A selected drawing's toolbar floats over the tab's chart grid: the same controls for colour,
+thickness, text, tables, pictures, templates, alerts, settings, lock, hide, duplicate and delete. A
+grip of two columns of three dots at its left moves the whole toolbar; only the grip drags it (a
+plain click does nothing, and another pointer button neither moves nor saves it). A drag with no
+button held any more, cut short by the selection or panel going away, or cancelled with Escape is
+dropped and the toolbar stays where it was saved. The toolbar is a foreground area over the cards:
+its controls take their own clicks and wheel, and clicks outside it reach the cards underneath as
+before (focusing another card or letting go of the selection on an empty plot).
 
-- **Place.** Until the toolbar is first dragged it keeps the automatic place above or below the
-  selected drawings' bounds, centred on them (above when 8 px clear of the bounds' top leaves room
-  under the header, else below). Letting go of the grip after moving it saves one place for the whole
-  app: every chart, card, tab, window and surface (the main plot and script panes, where it is the
-  pane's plot) opens the toolbar at that same share of the free room the toolbar has to move in
-  (`(corner - area.min) / (area.size - toolbar.size)`), whichever drawing or tool is selected. The
-  toolbar then no longer follows the selected drawing when it is moved, zoomed or panned. The place is
-  kept in the `setting` key `drawing.selectionBar` (`model::drawings::selection_bar`,
-  `store::selection_bar`), read each frame through `Store::selection_bar_cached` and written by the
-  workspace when the grip is let go; it is local to the device (`sync::record::policy`) and never
-  synced. An unreadable value falls back to the default (no saved place, the automatic one).
-- **Bounds.** Every frame the toolbar is clamped to the current surface's plot inset by 4 px
-  (`proj.plot.shrink(4.0)`, the script pane's `pane_plot` for a pane drawing, even when the main chart
-  is hidden behind a maximized pane). Its controls are laid out once in a hidden scratch pass before
-  the toolbar is placed, so the size used for the saved share is this frame's, not last frame's; a
-  differing measured size asks for another repaint. A toolbar bigger than the room it has sits at its
-  top-left corner and stays visible rather than being hidden.
+- **Place.** Until the toolbar is first dragged it follows the selection. A drawing on the main
+  chart keeps the automatic place above or below its bounds, centred on them (above when 8 px clear
+  of the bounds' top leaves room under the header, else below), clamped into the chart grid. A
+  drawing in a script pane opens at the top centre of the main plot (8 px below its top), clamped
+  into the chart grid; when the main chart is hidden behind a maximized pane it opens at the top
+  centre of the chart grid. Letting go of the grip after moving it saves one place for the whole
+  app: every chart, card, tab, window and surface (the main plot and script panes) opens the
+  toolbar at that same share of the free room the toolbar has to move in inside the tab's chart
+  grid (`(corner - area.min) / (area.size - toolbar.size)`), whichever drawing or tool is selected.
+  The toolbar then no longer follows the selected drawing when it is moved, zoomed or panned. The
+  place is kept in the `setting` key `drawing.selectionBar`
+  (`model::drawings::selection_bar`, `store::selection_bar`), read each frame through
+  `Store::selection_bar_cached` and written by the workspace when the grip is let go; it is local
+  to the device (`sync::record::policy`) and never synced. An unreadable value falls back to the
+  default (no saved place, the automatic one). A place saved before the toolbar could leave the
+  plot it was moved in (no `grid` flag) is a share of the current surface's plot: it comes back
+  where it was left, clamped into the chart grid, and the next drag saves a grid place.
+- **Bounds.** Every frame the toolbar is clamped to the tab's chart grid inset by 4 px
+  (`grid_rect.shrink(4.0)`): the central area holding every card of the tab and the gaps between
+  them, below the tab strip and toolbar and between the left tool rail and the side panels. The
+  toolbar may be dragged anywhere in that area, over any card, script pane or gap; it is not held
+  to the selected drawing's plot or to a pane's own plot. Its controls are laid out once in a
+  hidden scratch pass before the toolbar is placed, so the size used for the saved share is this
+  frame's, not last frame's; a differing measured size asks for another repaint. A toolbar bigger
+  than the grid sits at its top-left corner and stays visible rather than being hidden.
 
 ## Points stand on bars
 

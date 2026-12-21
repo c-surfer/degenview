@@ -35,6 +35,7 @@ mod tests {
         assert_eq!(store.selection_bar(), SelectionBarPrefs::default());
         let prefs = SelectionBarPrefs {
             placement: Some(BarPlacement { x: 0.25, y: 0.75 }),
+            grid: true,
         };
         store.set_selection_bar(prefs).unwrap();
         assert_eq!(store.selection_bar(), prefs);
@@ -52,12 +53,40 @@ mod tests {
     }
 
     #[test]
+    fn an_older_saved_place_still_reads_and_resolves_against_its_plot() {
+        let store = store();
+        store
+            .set_setting(KEY, &serde_json::json!({"placement":{"x":0.5,"y":0.25}}))
+            .unwrap();
+        let prefs = store.selection_bar();
+        assert!(!prefs.grid);
+        assert_eq!(prefs.placement, Some(BarPlacement { x: 0.5, y: 0.25 }));
+        let grid = crate::model::drawings::favorites::Region {
+            origin: [0.0, 0.0],
+            size: [1000.0, 600.0],
+        };
+        let plot = crate::model::drawings::favorites::Region {
+            origin: [100.0, 100.0],
+            size: [400.0, 200.0],
+        };
+        let bar = [200.0, 40.0];
+        assert_eq!(prefs.resolve(grid, Some(plot), bar), Some([200.0, 140.0]));
+        // The next drag saves a grid place, which survives a reload as one.
+        let moved = prefs.moved_to([700.0, 500.0], grid, bar);
+        store.set_selection_bar(moved).unwrap();
+        let read = store.selection_bar();
+        assert!(read.in_grid());
+        assert_eq!(read, moved);
+    }
+
+    #[test]
     fn the_cached_read_follows_a_write() {
         let store = store();
         let before = store.selection_bar_cached();
         assert!(Arc::ptr_eq(&before, &store.selection_bar_cached()));
         let prefs = SelectionBarPrefs {
             placement: Some(BarPlacement { x: 0.1, y: 0.2 }),
+            grid: true,
         };
         store.set_selection_bar(prefs).unwrap();
         let after = store.selection_bar_cached();

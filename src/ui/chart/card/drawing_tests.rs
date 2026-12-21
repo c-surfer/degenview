@@ -8,6 +8,7 @@ use crate::model::drawings::style::{Visibility, VisibilityRow};
 use crate::model::{Anchor, ChartType, Drawing, IndicatorConfig, Placement, Tool};
 use crate::ui::replay::overlay::ReplayChartFrame;
 use eframe::egui::epaint::ClippedShape;
+use eframe::egui::pos2;
 
 const HOUR: i64 = 3_600_000;
 const SIZE: Vec2 = Vec2::new(900.0, 560.0);
@@ -67,6 +68,8 @@ struct Chart {
     hide_all: bool,
     timeframe: Timeframe,
     selected: Vec<u64>,
+    /// The tab's chart grid the selection toolbar may be moved in.
+    grid_area: Option<Rect>,
 }
 
 impl Chart {
@@ -82,6 +85,7 @@ impl Chart {
             hide_all: false,
             timeframe: Timeframe::HOUR_1,
             selected: Vec::new(),
+            grid_area: None,
         }
     }
 
@@ -93,10 +97,14 @@ impl Chart {
         let (card, candles, scale_mode) = (&mut self.card, &self.candles, self.scale_mode);
         let (tool, hide_all, timeframe) = (self.tool, self.hide_all, self.timeframe);
         let selected = self.selected.clone();
+        let grid_area = self.grid_area;
         let mut output = self.ctx.run_ui(input, |ui| {
             let mut frame = DrawingFrame::new(drawings, tool, None, 100)
                 .with_selection(selected.clone())
                 .with_view(timeframe, hide_all);
+            if let Some(area) = grid_area {
+                frame = frame.with_selection_bar_area(area);
+            }
             let mut replay = ReplayChartFrame {
                 selecting: false,
                 active: false,
@@ -605,6 +613,36 @@ fn a_selected_drawing_floats_its_toolbar_and_a_hidden_chart_area_does_not() {
             .ctx
             .memory(|memory| memory.area_rect(egui::Id::unique("drawing-toolbar")))
             .is_some()
+    );
+}
+
+#[test]
+fn a_selected_drawings_toolbar_is_kept_inside_the_chart_grid() {
+    let grid = Rect::from_min_max(Pos2::ZERO, pos2(SIZE.x * 0.5, SIZE.y));
+    let mut chart = Chart::new();
+    chart.selected = vec![1];
+    chart.grid_area = Some(grid);
+    let drawings = [drawing(Tool::Rectangle, 1)];
+    chart.draw(&drawings);
+    let toolbar = chart
+        .ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing-toolbar")))
+        .expect("the toolbar is shown");
+    assert!(
+        toolbar.min.x >= grid.left() + 4.0 - 1.0,
+        "{toolbar:?} in {grid:?}"
+    );
+    assert!(
+        toolbar.max.x <= grid.right() - 4.0 + 1.0,
+        "{toolbar:?} in {grid:?}"
+    );
+    assert!(
+        toolbar.min.y >= grid.top() + 4.0 - 1.0,
+        "{toolbar:?} in {grid:?}"
+    );
+    assert!(
+        toolbar.max.y <= grid.bottom() - 4.0 + 1.0,
+        "{toolbar:?} in {grid:?}"
     );
 }
 
