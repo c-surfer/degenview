@@ -4,18 +4,22 @@ What changed for people who use DegenView, release by release, newest first. `to
 each section from the fragments in `changes/` when it cuts the release, and the app shows the
 sections between your version and the one on offer before it updates.
 
-## 0.6.0-rc.57 (2026-12-20)
+## 0.6.0-rc.57 (2026-12-21)
 
 ### New
 
 - Live trading on Bitpanda Fusion (experimental): market, limit and stop-limit orders, with your own Fusion API key.
 - Charts can mark important economic releases, such as inflation figures and rate decisions, with their actual, forecast and prior values. Turn them off or show past ones too in the chart settings under Events. Stock and stock index charts can switch them on there too. A release's popup opens a calendar listing the week's releases, filtered by importance, category and country.
 - Robinhood can be connected for live trading of its crypto markets in Settings ▸ Brokers. Robinhood offers this to US customers only. It is marked experimental: it has not been tried with a real key yet.
+- A fourth theme, Dark (old), brings back the dark look of the previous version: the previous panel and tab colours, idle tabs without dimming or animation, and new charts on the old #141A1C background. Pick it in Settings ▸ Appearance.
+- Drawing tools now work in an indicator's own pane: trend lines, levels, shapes, Fibonacci and Gann tools, annotations and brushes are drawn and edited on that pane's own value scale and are kept with the chart, through copy and paste, undo and templates. Alerts and AI tools stay on the main chart.
 - Bitpanda Fusion crypto markets: search, charts and watchlists. It needs a Bitpanda Fusion API key with the Read scope (Settings ▸ Bitpanda).
 - Settings ▸ AI Assistant and Doji can now connect to OpenCode's Go gateway, with the model list loaded from your API key.
 - Pine Studio tests scripts on any market a chart takes, such as a spread of two markets or a forex pair.
 - Robinhood crypto markets: search, charts and watchlists, with no API key. Robinhood states no volume, and charts reach back about a month in 1-minute bars, a year in hourly ones and to 2018 in daily ones.
+- An indicator pane's value axis can now be scaled like the price axis: drag it, use the mouse wheel or pinch over it, double-click to fit the data again, and pick Auto (fits data to screen) in the pane's menu. The scale is saved with the chart.
 - Arrow keys move selected drawings: Left and Right by one candle, Up and Down by one price tick. Holding a key is one undo step.
+- The floating toolbar of a selected drawing can now be dragged by its grip to any place on the tab's chart grid; one place is remembered for the whole app and the toolbar always stays inside the grid.
 - The AI assistant can use an OpenAI-compatible server on your local network over plain http://, at its IP address or .local name.
 - AI tools connected over MCP can change the symbol of the selected chart, or of any chart they name.
 - Searching for gold, XAU or XAUUSD now finds Hyperliquid's gold perpetuals, xyz:GOLD and PAXG.
@@ -36,6 +40,7 @@ sections between your version and the one on offer before it updates.
 - Pine scripts that use once as the name of a variable, parameter or function now compile, as they do on TradingView.
 - Charts of markets without volume data no longer show a volume of 0 in the indicator legend.
 - Undo pressed while dragging a drawing is no longer overwritten when you let go.
+- The BCS section in Settings now uses the interface language's own name instead of hard-coded Cyrillic letters.
 
 ### Fixed in release candidates
 

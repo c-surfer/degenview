@@ -2,7 +2,7 @@
   "versions": [
     {
       "version": "0.6.0-rc.57",
-      "date": "2026-12-20",
+      "date": "2026-12-21",
       "changes": [
         {
           "kind": "fixed",
@@ -58,6 +58,34 @@
             "ru": "Robinhood можно подключить для живой торговли на его крипторынках в Настройки ▸ Брокеры. Robinhood предоставляет это только клиентам из США. Функция помечена как экспериментальная: её ещё не проверяли с реальным ключом.",
             "zh": "现在可以在“设置 ▸ 券商”中连接 Robinhood，对其加密货币市场进行实盘交易。Robinhood 仅向美国客户提供此功能。该功能被标记为实验性：尚未用真实密钥试过。",
             "zh-Hant": "現在可以在「設定 ▸ 券商」中連接 Robinhood，對其加密貨幣市場進行實盤交易。Robinhood 僅向美國客戶提供此功能。此功能被標記為實驗性：尚未用真實金鑰試過。"
+          }
+        },
+        {
+          "kind": "new",
+          "rank": 7,
+          "text": {
+            "en": "A fourth theme, Dark (old), brings back the dark look of the previous version: the previous panel and tab colours, idle tabs without dimming or animation, and new charts on the old #141A1C background. Pick it in Settings ▸ Appearance.",
+            "de": "Ein viertes Design, Dunkel (alt), bringt das dunkle Aussehen der vorherigen Version zurück: die bisherigen Farben von Bedienfeldern und Tabs, inaktive Tabs ohne Abdunkelung oder Animation und neue Charts auf dem alten Hintergrund #141A1C. Du wählst es unter Einstellungen ▸ Erscheinungsbild.",
+            "es": "Un cuarto tema, Oscuro (antiguo), recupera el aspecto oscuro de la versión anterior: los colores anteriores de paneles y pestañas, pestañas inactivas sin atenuación ni animación y gráficos nuevos sobre el antiguo fondo #141A1C. Elígelo en Ajustes ▸ Apariencia.",
+            "ru": "Четвёртая тема Dark (old) («Тёмная (старая)») возвращает тёмное оформление предыдущей версии: прежние панели и вкладки, неактивные вкладки без приглушения и анимации, новые графики на старом фоне #141A1C. Выбирается в Настройки ▸ Вид.",
+            "zh": "第四个主题“深色（旧）”恢复了上一版本的深色外观：沿用之前的窗格与标签页配色，非活动标签页不再变暗或播放动画，新图表使用旧的 #141A1C 背景。可在“设置 ▸ 外观”中选择。",
+            "zh-Hant": "第四個主題「深色（舊）」恢復了上一版本的深色外觀：沿用之前的窗格與分頁配色，非使用中的分頁不再變暗或播放動畫，新圖表使用舊的 #141A1C 背景。可在「設定 ▸ 外觀」中選擇。",
+            "hi": "चौथी थीम डार्क (पुराना) पिछले संस्करण का गहरा रूप वापस लाती है: पैनल और टैब के पुराने रंग, निष्क्रिय टैब बिना धुंधलेपन या एनिमेशन के, और नए चार्ट पुराने #141A1C बैकग्राउंड पर। इसे सेटिंग्स ▸ दिखावट में चुनें।",
+            "pl": "Czwarty motyw Ciemny (stary) przywraca ciemny wygląd poprzedniej wersji: poprzednie kolory paneli i kart, nieaktywne karty bez przyciemnienia i animacji oraz nowe wykresy na starym tle #141A1C. Wybierz go w Ustawienia ▸ Wygląd."
+          }
+        },
+        {
+          "kind": "new",
+          "rank": 7,
+          "text": {
+            "en": "Drawing tools now work in an indicator's own pane: trend lines, levels, shapes, Fibonacci and Gann tools, annotations and brushes are drawn and edited on that pane's own value scale and are kept with the chart, through copy and paste, undo and templates. Alerts and AI tools stay on the main chart.",
+            "de": "Zeichenwerkzeuge funktionieren jetzt auch im eigenen Bereich eines Indikators: Trendlinien, Levels, Formen, Fibonacci- und Gann-Werkzeuge, Anmerkungen und Pinsel werden an der Werteskala dieses Bereichs gezeichnet und bearbeitet und mit dem Chart, beim Kopieren und Einfügen, beim Rückgängigmachen und in Vorlagen erhalten. Alarme und KI-Werkzeuge bleiben im Hauptchart.",
+            "es": "Las herramientas de dibujo ahora funcionan en el panel propio de un indicador: líneas de tendencia, niveles, formas, herramientas de Fibonacci y Gann, anotaciones y pinceles se dibujan y editan en la escala de valores de ese panel y se conservan con el gráfico, al copiar y pegar, al deshacer y en las plantillas. Las alertas y las herramientas de IA siguen en el gráfico principal.",
+            "ru": "Инструменты рисования теперь работают и в панели индикатора: линии, уровни, фигуры, Фибоначчи и Ганн, аннотации и кисти рисуются и редактируются на шкале этой панели, сохраняются с графиком, переживают копирование, отмену и шаблоны. Оповещения и ИИ-инструменты по-прежнему работают только с основным графиком.",
+            "zh": "绘图工具现在也能在指标自己的窗格中使用：趋势线、水平位、图形、斐波那契和江恩工具、注释与画笔都在该窗格自身的数值刻度上绘制和编辑，并随图表保存，也支持复制粘贴、撤销和模板。警报和 AI 工具仍只在主图表上工作。",
+            "zh-Hant": "繪圖工具現在也能在指標自己的窗格中使用：趨勢線、水平位、圖形、斐波那契與江恩工具、註解與畫筆都在該窗格自身的數值刻度上繪製和編輯，並隨圖表保存，也支援複製貼上、復原和範本。警示和 AI 工具仍只在主圖表上工作。",
+            "hi": "ड्रॉइंग टूल अब किसी इंडिकेटर के अपने पेन में भी काम करते हैं: ट्रेंड लाइन, लेवल, आकार, फ़िबोनाची और गैन टूल, एनोटेशन और ब्रश उसी पेन के मान स्केल पर बनाए और संपादित किए जाते हैं और चार्ट के साथ, कॉपी-पेस्ट, अनडू और टेम्पलेट में सुरक्षित रहते हैं। अलर्ट और AI टूल मुख्य चार्ट पर ही रहते हैं।",
+            "pl": "Narzędzia rysowania działają teraz także w panelu samego wskaźnika: linie trendu, poziomy, figury, narzędzia Fibonacciego i Ganna, adnotacje i pędzle są rysowane i edytowane na skali wartości tego panelu i są zachowywane z wykresem, przy kopiowaniu i wklejaniu, cofaniu oraz w szablonach. Alerty i narzędzia AI pozostają na głównym wykresie."
           }
         },
         {
@@ -132,6 +160,20 @@
         },
         {
           "kind": "new",
+          "rank": 6,
+          "text": {
+            "en": "An indicator pane's value axis can now be scaled like the price axis: drag it, use the mouse wheel or pinch over it, double-click to fit the data again, and pick Auto (fits data to screen) in the pane's menu. The scale is saved with the chart.",
+            "de": "Die Wertachse eines Indikator-Bereichs lässt sich jetzt wie die Preisachse skalieren: Ziehe sie, nutze das Mausrad oder eine Zwei-Finger-Geste darüber, doppelklicke, um die Daten wieder einzupassen, und wähle Auto (Daten an Bildschirm anpassen) im Menü des Bereichs. Die Skalierung wird mit dem Chart gespeichert.",
+            "es": "El eje de valores de un panel de indicador ahora se puede escalar como el eje de precios: arrástralo, usa la rueda del ratón o pellizca sobre él, haz doble clic para ajustar los datos de nuevo y elige Auto (ajustar datos a la pantalla) en el menú del panel. La escala se guarda con el gráfico.",
+            "ru": "Шкалу значений панели индикатора теперь можно масштабировать как ценовую ось: тяните её, используйте колесо мыши или трекпад, двойной клик возвращает автоподгонку, а в меню панели есть пункт «Авто (подгонять данные под экран)». Масштаб сохраняется с графиком.",
+            "zh": "指标窗格的数值轴现在可以像价格轴一样缩放：拖动它、在其上使用鼠标滚轮或双指缩放、双击重新适应数据，并在窗格菜单中选择“自动（数据适应屏幕）”。缩放比例随图表保存。",
+            "zh-Hant": "指標窗格的數值軸現在可以像價格軸一樣縮放：拖曳它、在其上使用滑鼠滾輪或雙指縮放、按兩下重新適應資料，並在窗格選單中選擇「自動（資料適應螢幕）」。縮放比例隨圖表保存。",
+            "hi": "किसी इंडिकेटर पेन की मान अक्ष को अब मूल्य अक्ष की तरह स्केल किया जा सकता है: उसे खींचें, उस पर माउस व्हील या पिंच इस्तेमाल करें, डेटा को फिर से फ़िट करने के लिए डबल-क्लिक करें, और पेन के मेन्यू में ऑटो (डेटा को स्क्रीन में फ़िट करें) चुनें। स्केल चार्ट के साथ सहेजा जाता है।",
+            "pl": "Oś wartości panelu wskaźnika można teraz skalować jak oś cen: przeciągnij ją, użyj kółka myszy lub gestu szczypania nad nią, kliknij dwukrotnie, aby ponownie dopasować dane, i wybierz Auto (dopasuj dane do ekranu) w menu panelu. Skala jest zapisywana z wykresem."
+          }
+        },
+        {
+          "kind": "new",
           "rank": 5,
           "text": {
             "en": "Arrow keys move selected drawings: Left and Right by one candle, Up and Down by one price tick. Holding a key is one undo step.",
@@ -156,6 +198,20 @@
             "zh-Hant": "繪圖範本現在也會儲存繪圖的文字，例如矩形上的「壓力位」。套用範本時，文字會與樣式一起設定。",
             "hi": "ड्रॉइंग टेम्पलेट अब ड्रॉइंग का टेक्स्ट भी सहेजते हैं, जैसे आयत पर “प्रतिरोध”। टेम्पलेट लागू करने पर टेक्स्ट और स्टाइल दोनों साथ में सेट होते हैं।",
             "pl": "Szablony rysunków zapisują teraz także tekst rysunku, na przykład „Opór” na prostokącie. Zastosowanie szablonu ustawia tekst razem ze stylem."
+          }
+        },
+        {
+          "kind": "new",
+          "rank": 5,
+          "text": {
+            "en": "The floating toolbar of a selected drawing can now be dragged by its grip to any place on the tab's chart grid; one place is remembered for the whole app and the toolbar always stays inside the grid.",
+            "de": "Die schwebende Leiste einer ausgewählten Zeichnung lässt sich jetzt an ihrem Griff an jede Stelle im Chartraster des Tabs ziehen; eine Position wird für die ganze App gemerkt und die Leiste bleibt immer innerhalb des Rasters.",
+            "es": "La barra flotante de un dibujo seleccionado ahora se puede arrastrar por su asa a cualquier lugar de la cuadrícula de gráficos de la pestaña; una posición se recuerda para toda la aplicación y la barra siempre permanece dentro de la cuadrícula.",
+            "ru": "Плавающую панель выделенного рисунка теперь можно перетаскивать за ручку в любое место сетки графиков вкладки; место запоминается для всего приложения, а панель всегда остаётся в пределах сетки.",
+            "zh": "选中绘图的浮动工具栏现在可以拖动其手柄，移到标签页图表网格的任意位置；整个应用会记住一个位置，且工具栏始终保持在网格内。",
+            "zh-Hant": "選取繪圖的浮動工具列現在可以拖曳其握柄，移到分頁圖表網格的任意位置；整個應用程式會記住一個位置，且工具列始終保持在網格內。",
+            "hi": "चुने गए ड्रॉइंग की तैरती पट्टी को अब उसके ग्रिप से खींचकर टैब के चार्ट ग्रिड में कहीं भी ले जाया जा सकता है; एक जगह पूरे ऐप के लिए याद रहती है और पट्टी हमेशा ग्रिड के भीतर रहती है।",
+            "pl": "Pływający pasek zaznaczonego rysunku można teraz przeciągać za uchwyt w dowolne miejsce siatki wykresów karty; jedno miejsce jest zapamiętywane dla całej aplikacji, a pasek zawsze pozostaje wewnątrz siatki."
           }
         },
         {
@@ -520,6 +576,20 @@
             "ru": "Отмена во время перетаскивания рисунка больше не перезаписывается, когда вы отпускаете кнопку.",
             "zh": "拖动绘图时按下撤销，松开后不会再被覆盖。",
             "zh-Hant": "拖曳繪圖時按下復原，放開後不會再被覆蓋。"
+          }
+        },
+        {
+          "kind": "fixed",
+          "rank": 2,
+          "text": {
+            "en": "The BCS section in Settings now uses the interface language's own name instead of hard-coded Cyrillic letters.",
+            "de": "Der Bereich BCS in den Einstellungen verwendet jetzt den Namen der Oberflächensprache statt fest eingetragener kyrillischer Buchstaben.",
+            "es": "La sección BCS en Ajustes ahora usa el nombre del idioma de la interfaz en lugar de letras cirílicas fijas.",
+            "ru": "Раздел БКС в Настройках теперь называется на языке интерфейса, а не кириллицей во всех языках.",
+            "zh": "“设置”中的 BCS 部分现在使用界面语言自身的名称，而不是写死的西里尔字母。",
+            "zh-Hant": "「設定」中的 BCS 部分現在使用介面語言本身的名稱，而不是寫死的西里爾字母。",
+            "hi": "सेटिंग्स में BCS अनुभाग अब स्थिर रूप से लिखे सिरिलिक अक्षरों के बजाय इंटरफ़ेस भाषा का अपना नाम इस्तेमाल करता है।",
+            "pl": "Sekcja BCS w Ustawieniach używa teraz nazwy w języku interfejsu zamiast wpisanych na stałe liter cyrylicy."
           }
         }
       ]
