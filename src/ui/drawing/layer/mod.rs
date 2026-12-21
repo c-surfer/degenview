@@ -767,8 +767,6 @@ pub(in crate::ui) struct DrawingLayer {
     /// Where each drawing's labels and statistics were last painted. They pick the drawing too,
     /// and like its text only the painter can size them.
     plates: HashMap<u64, Vec<Rect>>,
-    /// The surface a drawing is being painted on this call, for its tags.
-    painting_surface: Option<u64>,
     /// The axis tags of the drawings painted this frame, with the surface each belongs to, for
     /// the frame's label pass.
     tags: Vec<SurfaceTag>,
@@ -2259,7 +2257,6 @@ impl DrawingLayer {
         let hovered = self.hover.map(|hit| hit.id);
         let single = frame.selected.len() == 1;
         let mut live = HashSet::new();
-        self.painting_surface = surface;
         // Input queues commands before painting; the workspace persists them after the frame.
         // Paint that same resulting state so completing an edit is visually continuous.
         let resolved;

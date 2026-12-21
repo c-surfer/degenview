@@ -3865,7 +3865,6 @@ fn a_pane_price_line_offers_no_alert_while_a_main_one_does() {
     let pane_proj = pane_projection(&data, &pane_scale, 3);
     layer.run(menu::Action::Alert, &[7], None, &mut frame, &pane_proj);
     assert!(frame.alert_price.is_none(), "no alert from a pane drawing");
-    let _ = proj;
 
     // A main horizontal line still asks for the alert editor.
     let main_line = make(None);
