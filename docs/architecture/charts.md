@@ -31,9 +31,14 @@ changes through `set_chart_type`.
 ## Drawings and undo
 
 `Drawing` holds the brush and the ruler plus one `Shape` variant that
-carries a typed `Geometry` for every newer tool, all with time+price anchors. The interactive layer
-(`ui::drawing::layer`) is one controller driven by each tool's `Placement`; it reports
-`DrawingCommand`s and never mutates drawings. Lines, channels and pitchforks are projected by
+carries a typed `Geometry` for every newer tool, all with time+price anchors. `Shape` and `Brush`
+may also name a script pane (`pane: Option<u64>`, a `PineInstance::id`; `None` is the main price
+chart): its anchors then store that pane's value scale, are projected per pane with
+`scripts::pane_plot`/`readable_pane_scale`/`pane_format`, and are kept but hidden when the pane is
+absent (`PANE_FORMAT = 6`). The interactive layer (`ui::drawing::layer`) is one controller driven by
+each tool's `Placement`; it routes pointer input to the surface under the pointer (main or a
+readable pane plot), keys its screen cache by surface/scale/format and reports `DrawingCommand`s
+and never mutates drawings. Lines, channels and pitchforks are projected by
 `drawing_layer/line_shapes.rs` from the pure `ui::drawing::geometry::line` and `model::drawings::regression`, and a
 line's text is edited in place by `drawing_layer/text_edit.rs`. The chart patterns, Elliott waves
 and cycles are projected by `drawing_layer/pattern_shapes.rs` from `model::{pattern, elliott,

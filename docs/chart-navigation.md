@@ -51,7 +51,8 @@ measurement](drawing-tools.md) leaves the axes and panes to be dragged.
 | Drag the plot | Pan. Follows the pointer exactly (`PanGesture`: measured from the press, no rounding, no dead zone, no jump on release). |
 | Shift + drag, cursor in hand | On empty plot or an unselected drawing [measures](drawing-tools.md#measuring-with-shift) instead of panning; on a selected drawing [drags it held](drawing-tools.md#shift-on-lines-and-channels). |
 | … vertical part | While Auto is on, the price range stays the bars' and the drag changes nothing of it, as in TradingView. Once Auto is off (the price-axis menu), a drag that strays 4 pt vertically moves the manual range: the distance already travelled counts, so the chart never lags. A drag that stays horizontal leaves Auto on either way. |
-| Drag a script pane | Pans through time only: panes share the time window, and the vertical part of a drag in the pane changes no scale. |
+| Drag a script pane | Pans through time only: panes share the time window, and the vertical part of a drag in the pane changes no scale. With a drawing tool armed, a draft begun there claimed, or the pointer on a pane drawing (handle/body), the drawing layer claims the drag instead and the pane does not pan ([drawings in panes](drawing-tools.md#drawings-in-script-panes)). |
+| Right-click on a script pane | With the cursor over a pane drawing, the drawing's own menu opens; on an empty pane body, the pane's own menu (`Target::Pane`); on the pane value axis or divider, that control's menu/gesture as before. An armed tool or Zoom In is put down by the click, finishing an open shape on the surface it was drawn on. Pane value axis and the height divider keep priority over drawings. |
 | Drag a script pane's value axis | The right column of each pane (right of the plot, from the top to the bottom of `pane_rect`) is that pane's own value axis. On an expanded pane of a non-maximized chart the top ±3 px strip still belongs to the height divider (`card/pane_divider.rs`) and wins the pointer; with a maximized pane the dividers are off (`handle_pane_dividers`'s `no_lines`) and the top strip is the pane's axis. It turns the pane's Auto off and stretches the range that was on screen (`PaneViewport::stretch`, measured from where the drag began); never pans sideways and never touches the main price range or the time. |
 | Drag the price axis | Turns Auto off and stretches the range that was on screen: the manual range is that range scaled about its centre (`VerticalViewport::stretch`, measured from where the drag began). Never pans sideways. |
 | Drag the time axis | Stretches the bars (`visible`); the newest bar stays put. Dragging right spreads them. |
@@ -248,8 +249,12 @@ pinch and double-click all edit only that pane's viewport (never the main vertic
 viewport, and never another pane), and `scripts::pane_scale_with` is the one helper every reader of
 a pane's scale goes through: `draw_script_pane`, `pane_labels` (the axis width pass), crosshair
 tags and hover readouts, script point picking and dragging, and the hit testing that reads the
-painted surface. The pane's right menu `Auto (fits data to screen)` pins the range last drawn or
-puts the pane back to Automatic.
+painted surface. Drawings pinned to the pane (`Drawing::pane`) use the same resolved projection
+(`scripts::pane_plot`, `readable_pane_scale`, `pane_format`) for painting, hit-testing, handles,
+eraser, tags and value formatting; they follow a manual pane stretch, stay hidden if the pane is
+absent, and are shown when the pane is maximized even though the main chart then takes no input.
+The pane's right menu `Auto (fits data to screen)` pins the range last drawn or puts the pane back to
+Automatic.
 
 Percentage and indexed scales exist as [price scale modes](price-scale.md). They are linear in the
 price, so they change nothing here (the range, pan and zoom are the same), and a mode switch keeps a

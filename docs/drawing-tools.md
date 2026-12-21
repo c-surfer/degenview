@@ -274,6 +274,17 @@ the plot: it places no point. Measured on TradingView (web, signed in, 2026-12-0
 line half placed, both axes scale and the line stays half placed. **Different here:** there a drag
 of the plot also pans while it sets the second point; here the draft's drag does not pan.
 
+Script panes are drawing surfaces of their own (`Drawing::pane`): pointer events go to the surface
+under the pointer (the main plot or one readable pane's `pane_plot`), never to a pane's value axis,
+the height divider or the time axis. Hit-testing, selection, moving, handles, the Eraser, the
+drawing's right-click menu, double-click properties and inline text editing only see the drawings
+of that surface. A draft keeps the surface it began on: its points are accepted only from that
+pane's plot (clamped there while dragging), a right-click anywhere still finishes an open shape
+there, and drawing claims the drag over navigation while its tool is armed or a draft is live.
+With `Tool::Cursor` a right-click on a pane drawing opens the drawing's menu; a miss reports the
+background click to the chart, which opens the pane's own `Target::Pane` menu. Panes with nothing
+to scale, folded panes and the height divider keep their navigation gestures.
+
 A middle click removes the drawing under the pointer, with any tool held and with the Eraser; on a
 drawing that is part of the selection it removes the whole selection, by the same rule as Delete
 (saved drawings come back with one undo step; a Ruler is a measurement and undo does not bring it
@@ -433,7 +444,9 @@ placement, on a drawing placed by dragging from its first press, and on the hand
 yet, the crosshair itself sits on the bar's price the first click will take, so the key shows its
 magnet before that click and letting it go puts the crosshair back without one. Shift is the other
 momentary key, and it is the way to place without the magnet at all, while a freehand stroke never
-snaps. The magnet acts on placement and on handle drags, never on freehand samples or on moving a
+snaps. In a script pane the magnet's X still lands on the shared bar slots, while Y is the pane's
+value under the pointer read through its resolved scale: there is no OHLC snap, because the bars'
+prices are not the pane's values. The magnet acts on placement and on handle drags, never on freehand samples or on moving a
 whole drawing, and it reads the constructed bars the chart draws (Renko bricks…) cut at the replay
 cursor, so it cannot reach a bar replay has not shown.
 
@@ -660,16 +673,57 @@ the Minutes bit. A mask without it was saved before minutes existed (the old "ev
 on minutes if it showed on hours. The last visible row cannot be hidden.
 An anchor's time is edited through the shared date picker (`kit::date_picker`), which steps hours and minutes: on a chart of seconds an anchor nobody touched keeps its exact time, and one the user picks again lands on a whole minute. The picker has no seconds stepper.
 
-Drawings are main-pane only. Indicator panes are separate coordinate spaces and a drawing is never
-reinterpreted as a pane value.
+### Drawings in script panes
+
+A drawing can be pinned to a script pane (`Drawing::Shape` / `Drawing::Brush` `pane:
+Option<u64>`, the `PineInstance::id` of the pane; `None` is the main price chart). Its anchors are
+still `Anchor { time_ms, price }`, sharing the chart's timeline; in a pane `price` stores the value
+of that pane's own scale, never the main market's price. Main-chart drawings and pane drawings are
+never reinterpreted on the other's scale: every frame builds one `Projection` for the main plot and
+one per visible, non-waiting pane with a readable scale, using `scripts::pane_plot`,
+`ChartCard::readable_pane_scale` (the resolved manual or automatic pane range) and
+`scripts::pane_format`. The layer paints each drawing only on its surface, clipped to that
+surface's plot; a pane drawing follows the pane's manual scale like the script's own plot does, and
+is shown in a maximized pane even when the main chart has no height. Its price tags sit in the
+pane's right-hand axis column with the pane's format and scale; axis tags of vertical/cross lines
+use the shared time axis. Screen-shape cache keys include the surface id, format and pane scale.
+
+**Allowed tools.** Tools that place anchors in time+value coordinates work in a pane: trend lines,
+rays, info/extended lines, trend angle, horizontal/vertical levels, crossline, measured ranges
+(Price/Date/Date and price), channels, pitchforks, Fibonacci and Gann geometries, chart patterns,
+Elliott waves, cycles, annotations/leaders/text/notes, shapes/curves/paths/polylines and Brush /
+Highlighter. `ToolSpec.pane` marks them (`Tool::allowed_in_pane`). Data-driven tools stay main-only
+and place nothing in a pane: Regression trend, Position/Short/Long position, Position forecast,
+Bars pattern, Ghost feed, Sector, Anchored VWAP, Fixed-range/Anchored volume profile, Table and
+Image/Post content; the transient Ruler is main-only too. With one of those armed a click or drag in
+a pane is ignored (the pane still pans when navigation claims the drag), with no panic and no
+drawing. Shift-measure stays on the main chart. Alerts are main-only: a pane horizontal
+line/ray/crossline (`pane.is_some()`) offers no "Add alert at this price" row and creates none.
+
+**Persistence and missing panes.** The pane binding is written as an optional `pane` field (omitted
+for main) and raises the drawing format to `PANE_FORMAT = 6` (`DRAWING_FORMAT`): older builds keep
+such a drawing whole as `Drawing::Unreadable` instead of stripping the field; format-5 rows without
+`pane` read as main-chart drawings. Undo patches, clipboard copies (`DrawingClip`), object tree
+groups/layers, shared/iCloud rows (`MarketDrawings`/`SyncedDrawing`) and drawing templates keep the
+binding; templates carry only style/text and never coordinates or a pane, so applying one to a pane
+drawing keeps it on its pane and a new drawing placed in a pane gets the pane. If a drawing names a
+pane that is absent from the current chart (the script was removed, another chart/market or a synced
+copy lacks that id), the drawing is **kept in the data unchanged but never shown, hit-tested or
+reinterpreted on the main scale** until a pane with that id exists again; it stays listed in the
+Object tree (hidden/dangling drawings can still be deleted or edited through the tree/dialog, and
+their stored pane value is edited through the pane's scale when present). MCP and TradingView import
+remain main-only (they omit the optional field). The right-click menu's Edit/Settings work on pane
+drawings, and the Coordinates page edits the stored pane value (existing "Price" label reused, no
+new locale strings).
 
 ## Not done, approximate or unverified
 
-- **Drawing alerts.** A horizontal line, horizontal ray or crossline offers "Add alert at this
-  price" (toolbar and menu), which opens the alert editor on that price for the user to review; it
-  saves nothing itself. A sloped line needs a time-dependent condition in the alert engine (which
-  also runs in a separate agent process) and was left out rather than offering a button that does
-  nothing.
+- **Drawing alerts.** A main-chart horizontal line, horizontal ray or crossline offers "Add alert
+  at this price" (toolbar and menu), which opens the alert editor on that price for the user to
+  review; it saves nothing itself. Pane drawings never offer or create alerts (their value belongs
+  to the pane scale, not the market price). A sloped line needs a time-dependent condition in the
+  alert engine (which also runs in a separate agent process) and was left out rather than offering
+  a button that does nothing.
 - **The new tools against TradingView.** The geometry follows the documentation and the
   Charting Library defaults listed above; nothing was compared pixel for pixel. Alt+J, the
   unextended fork length, the Inside fork's levels, the disjoint channel's parallelism, the flat

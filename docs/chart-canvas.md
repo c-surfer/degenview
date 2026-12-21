@@ -294,13 +294,17 @@ rectangle (`navigation::Region::PaneAxis(id)`, right of the plot and inside the 
 Dragging, wheeling, pinching or double-clicking that column scales or resets only that pane
 (`PaneViewport`, keyed by `PineInstance::id`); the pane body still pans through time, the vertical
 part of a body drag never moves a scale, and the separator line above the pane keeps priority over
-the axis. The scale the painter, axis-width pass, crosshair, tooltips, script-point pick/drag and
+the axis. The scale the painter, axis-width pass, crosshair, tooltips, script-point pick/drag, drawings and
 hit tests read is the resolved one (`scripts::pane_scale_with`: the manual range if placed, else
 the automatic range fitted to the pane's visible script values); folded panes and panes with
-nothing to scale have no axis region and ignore axis gestures. A pane's right-click menu carries
-the same `Auto (fits data to screen)` row as the price axis. The placed ranges are saved with the
-chart (`SavedViewport::pane_ranges`) and follow the main price axis's rules on timeframe, market
-and reset changes; see [Chart navigation](chart-navigation.md#price-range).
+nothing to scale have no axis region and ignore axis gestures. Manual drawings may be pinned to a
+pane (`Drawing::pane = Some(id)`): their anchors store the pane's value and are projected with that
+same scale and format (`ChartCard::drawing_pane_surfaces`/`drawing_pane_projections`), painted in
+the pane's own `pane_plot` after its script and clipped there; a drawing whose pane id is not on the
+chart is kept but not shown. A pane's right-click menu carries the same `Auto (fits data to
+screen)` row as the price axis. The placed ranges are saved with the chart
+(`SavedViewport::pane_ranges`) and follow the main price axis's rules on timeframe, market and reset
+changes; see [Chart navigation](chart-navigation.md#price-range).
 
 The built-in indicators (volume, EMA, Bollinger, trend flips) are drawn inside the price plot, not in
 panes, so they have no pane buttons. RSI is not one of them: it is the bundled Pine indicator `rsi`,
