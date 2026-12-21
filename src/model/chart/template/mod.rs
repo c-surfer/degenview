@@ -362,6 +362,52 @@ fn presentation() -> ChartAppearance {
 /// The preset new charts start from until the user picks another look (or none): Default Dark.
 pub const DEFAULT_PRESET: TemplateId = 1;
 
+/// Whether the app's active theme is the pre-rc57 dark look (`AppTheme::DarkOld`), which keeps
+/// the old `#141A1C` background for the factory-default chart look. Set by `ui::theme::apply`
+/// (the UI layer owns the choice) so the store can resolve the factory default without importing
+/// the UI; a thread-local pair keeps tests that switch themes apart, like the theme's own state.
+#[cfg(not(test))]
+mod old_dark_theme {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+    pub(super) fn get() -> bool {
+        ACTIVE.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn set(active: bool) {
+        ACTIVE.store(active, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod old_dark_theme {
+    use std::cell::Cell;
+
+    thread_local! {
+        static ACTIVE: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(super) fn get() -> bool {
+        ACTIVE.with(Cell::get)
+    }
+
+    pub(super) fn set(active: bool) {
+        ACTIVE.with(|cell| cell.set(active));
+    }
+}
+
+/// Records whether the app's active theme is the pre-rc57 dark look; called by `ui::theme`.
+pub fn set_old_dark_theme(active: bool) {
+    old_dark_theme::set(active);
+}
+
+/// Whether the factory-default chart look keeps the pre-rc57 `#141A1C` background.
+pub fn old_dark_theme() -> bool {
+    old_dark_theme::get()
+}
+
 /// The presets, in the order the menu lists them. Their ids are small and fixed, below any id
 /// [`new_user_id`] hands out.
 pub const BUILT_INS: [BuiltIn; 5] = [

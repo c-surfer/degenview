@@ -5376,6 +5376,10 @@ msgstr "Дневные свечи"
 msgid "Dark"
 msgstr "Тёмная"
 
+#: src/ui/theme/mod.rs
+msgid "Dark (old)"
+msgstr "Тёмная (старая)"
+
 #: src/ui/chart/symbol_picker/search.rs
 msgid "Dashboards"
 msgstr "Дашборды"

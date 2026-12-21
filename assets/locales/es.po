@@ -5069,6 +5069,10 @@ msgstr "Velas diarias"
 msgid "Dark"
 msgstr "Oscuro"
 
+#: src/ui/theme/mod.rs
+msgid "Dark (old)"
+msgstr "Oscuro (antiguo)"
+
 #: src/ui/chart/symbol_picker/search.rs
 msgid "Dashboards"
 msgstr "Paneles"

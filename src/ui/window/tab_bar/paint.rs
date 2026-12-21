@@ -153,16 +153,34 @@ impl TabBar<'_> {
         }
 
         // An idle tab recedes: its title, logo and price are dimmed, and come back to full
-        // strength as the pointer reaches it or it becomes the showing tab.
-        let emphasis = ui.ctx().animate_bool_with_time(
-            self.id("emphasis").with(tab.id),
-            raised || look.hovered || look.close_hovered,
-            EMPHASIS_SECONDS,
-        );
-        let idle = theme::tab_idle_text();
-        let primary = fade(idle.lerp_to_gamma(theme::text_primary(), emphasis));
-        let secondary = fade(idle.lerp_to_gamma(theme::text_secondary(), emphasis));
-        let tone_strength = look.opacity * egui::lerp(IDLE_TONE..=1.0, emphasis);
+        // strength as the pointer reaches it or it becomes the showing tab. The old dark theme
+        // keeps the pre-rc57 look: secondary text at rest, no veil and no easing.
+        let old_dark = theme::is_old_dark();
+        let emphasis = (!old_dark).then(|| {
+            ui.ctx().animate_bool_with_time(
+                self.id("emphasis").with(tab.id),
+                raised || look.hovered || look.close_hovered,
+                EMPHASIS_SECONDS,
+            )
+        });
+        let (primary, secondary, tone_strength) = if let Some(emphasis) = emphasis {
+            let idle = theme::tab_idle_text();
+            (
+                fade(idle.lerp_to_gamma(theme::text_primary(), emphasis)),
+                fade(idle.lerp_to_gamma(theme::text_secondary(), emphasis)),
+                look.opacity * egui::lerp(IDLE_TONE..=1.0, emphasis),
+            )
+        } else {
+            (
+                fade(if raised || look.hovered {
+                    theme::text_primary()
+                } else {
+                    theme::text_secondary()
+                }),
+                fade(theme::text_secondary()),
+                look.opacity,
+            )
+        };
         let weight = if raised { kit::SEMIBOLD } else { kit::MEDIUM };
         let close_rect = close_rect(rect);
         let right = close_rect.left() - 6.0;
@@ -177,13 +195,15 @@ impl TabBar<'_> {
                 let logo =
                     Rect::from_center_size(pos2(x + LOGO_SIZE / 2.0, cy), Vec2::splat(LOGO_SIZE));
                 kit::chart_icon(ui, logo, &chart.symbol, chart.source, false);
-                let veil = (1.0 - emphasis) * IDLE_LOGO_VEIL;
-                if veil > 0.0 {
-                    painter.circle_filled(
-                        logo.center(),
-                        LOGO_SIZE / 2.0 + 0.75,
-                        fade(theme::with_alpha(theme::tab_strip(), veil)),
-                    );
+                if let Some(emphasis) = emphasis {
+                    let veil = (1.0 - emphasis) * IDLE_LOGO_VEIL;
+                    if veil > 0.0 {
+                        painter.circle_filled(
+                            logo.center(),
+                            LOGO_SIZE / 2.0 + 0.75,
+                            fade(theme::with_alpha(theme::tab_strip(), veil)),
+                        );
+                    }
                 }
                 x = logo.right() + 8.0;
                 if detail > Detail::Logo {

@@ -1589,4 +1589,73 @@ mod tests {
             last_rsi(&cut)
         );
     }
+
+    #[test]
+    fn new_charts_use_the_old_background_only_in_the_old_dark_theme() {
+        use crate::model::chart::canvas::BackgroundMode;
+        use crate::model::chart::template::BUILT_INS;
+        use crate::ui::theme::{self, AppTheme, RestoreDefaultTheme};
+        let _restore = RestoreDefaultTheme;
+        let ctx = egui::Context::default();
+        let workspace = empty_workspace(13);
+        let solid = |chart: &Chart| chart.chart.appearance().canvas.background.solid;
+
+        theme::apply(&ctx, AppTheme::Dark);
+        let dark = workspace.new_chart(1, "BTCUSDT", DataSource::Binance, &ctx);
+        assert_eq!(solid(&dark), Some([12, 16, 18, 255]));
+
+        theme::apply(&ctx, AppTheme::DarkOld);
+        let old = workspace.new_chart(2, "ETHUSDT", DataSource::Binance, &ctx);
+        assert_eq!(solid(&old), Some([20, 26, 28, 255]));
+
+        // An existing chart keeps its own background when the app theme changes.
+        theme::apply(&ctx, AppTheme::Dark);
+        assert_eq!(solid(&old), Some([20, 26, 28, 255]));
+        for (id, app_theme) in [(3, AppTheme::Light), (4, AppTheme::System)] {
+            theme::apply(&ctx, app_theme);
+            let chart = workspace.new_chart(id, "SOLUSDT", DataSource::Binance, &ctx);
+            assert_eq!(solid(&chart), Some([12, 16, 18, 255]), "{app_theme:?}");
+        }
+
+        // Explicit settings are respected under the old dark theme.
+        theme::apply(&ctx, AppTheme::DarkOld);
+        {
+            let store = degenview_market_core::lock::lock(&workspace.store);
+            store
+                .set_default_chart_template(Some(BUILT_INS[0].id))
+                .expect("explicit Default Dark");
+        }
+        let explicit_dark = workspace.new_chart(5, "BNBUSDT", DataSource::Binance, &ctx);
+        assert_eq!(solid(&explicit_dark), Some([12, 16, 18, 255]));
+        {
+            let store = degenview_market_core::lock::lock(&workspace.store);
+            store
+                .set_default_chart_template(Some(BUILT_INS[1].id))
+                .expect("explicit Default Light");
+        }
+        let explicit_light = workspace.new_chart(6, "XRPUSDT", DataSource::Binance, &ctx);
+        assert_eq!(solid(&explicit_light), Some([255, 255, 255, 255]));
+
+        let mut custom = crate::model::ChartAppearance::default();
+        custom.canvas.background.mode = BackgroundMode::Gradient;
+        custom.canvas.background.solid = Some([1, 2, 3, 255]);
+        custom.bullish = [9, 8, 7];
+        {
+            let store = degenview_market_core::lock::lock(&workspace.store);
+            store
+                .set_global_chart_appearance(&custom)
+                .expect("global appearance");
+        }
+        let global = workspace.new_chart(7, "ADAUSDT", DataSource::Binance, &ctx);
+        assert_eq!(global.chart.appearance().canvas, custom.canvas);
+        assert_eq!(global.chart.appearance().bullish, custom.bullish);
+
+        // Choosing the app's own look (no template) also sticks.
+        {
+            let store = degenview_market_core::lock::lock(&workspace.store);
+            store.set_default_chart_template(None).expect("app look");
+        }
+        let own = workspace.new_chart(8, "DOTUSDT", DataSource::Binance, &ctx);
+        assert_eq!(own.chart.appearance().canvas.background.solid, None);
+    }
 }

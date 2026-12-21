@@ -5117,6 +5117,10 @@ msgstr "दैनिक कैंडल"
 msgid "Dark"
 msgstr "डार्क"
 
+#: src/ui/theme/mod.rs
+msgid "Dark (old)"
+msgstr "डार्क (पुराना)"
+
 #: src/ui/chart/symbol_picker/search.rs
 msgid "Dashboards"
 msgstr "डैशबोर्ड"

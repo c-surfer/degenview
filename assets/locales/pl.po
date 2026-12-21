@@ -5686,6 +5686,10 @@ msgstr "Zmiana dzienna"
 msgid "Dark"
 msgstr "Ciemny"
 
+#: src/ui/theme/mod.rs
+msgid "Dark (old)"
+msgstr "Ciemny (stary)"
+
 #: src/ui/chart/symbol_picker/search.rs
 msgid "Dashboards"
 msgstr "Deski rozdzielcze"

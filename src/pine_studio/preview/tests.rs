@@ -721,3 +721,25 @@ fn the_preview_chart_follows_the_look_new_charts_get() {
     preview.follow_default_look();
     assert_eq!(canvas(&preview), global.canvas);
 }
+
+#[test]
+fn the_preview_chart_uses_the_old_chart_background_only_in_the_old_dark_theme() {
+    use crate::ui::theme::{self, AppTheme, RestoreDefaultTheme};
+    let _restore = RestoreDefaultTheme;
+    let ctx = egui::Context::default();
+    let shared: SharedStore = Arc::new(Mutex::new(Store::open_in_memory().unwrap()));
+    let mut preview = PreviewState::load(&shared);
+    let solid = |preview: &PreviewState| preview.card.appearance().canvas.background.solid;
+
+    theme::apply(&ctx, AppTheme::Dark);
+    preview.follow_default_look();
+    assert_eq!(solid(&preview), Some([12, 16, 18, 255]));
+
+    theme::apply(&ctx, AppTheme::DarkOld);
+    preview.follow_default_look();
+    assert_eq!(solid(&preview), Some([20, 26, 28, 255]));
+
+    theme::apply(&ctx, AppTheme::Dark);
+    preview.follow_default_look();
+    assert_eq!(solid(&preview), Some([12, 16, 18, 255]));
+}

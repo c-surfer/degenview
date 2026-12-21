@@ -1,7 +1,8 @@
 //! Which chart template new charts start from. It is one `setting` holding the template's id (a
 //! preset's or a saved one's), so renaming or updating the template changes what new charts get.
-//! No setting means the factory choice, the Default Dark preset; [`NO_TEMPLATE`] stored there is
-//! the user's choice of the app's own look.
+//! No setting means the factory choice, the Default Dark preset (with the pre-rc57 `#141A1C`
+//! background while the old dark app theme is selected); [`NO_TEMPLATE`] stored there is the
+//! user's choice of the app's own look.
 
 use crate::model::ChartAppearance;
 use crate::model::chart::template::{DEFAULT_PRESET, TemplateId, built_in};
@@ -26,6 +27,18 @@ pub struct DefaultTemplate {
     pub look: Option<ChartAppearance>,
 }
 
+/// The factory Default Dark look (the user has chosen no template): rc.57's Default Dark, except
+/// that while the old dark app theme is selected new charts keep the pre-rc57 `#141A1C` background.
+fn factory_default_look() -> ChartAppearance {
+    let mut look = built_in(DEFAULT_PRESET)
+        .expect("Default Dark is a built-in preset")
+        .appearance();
+    if crate::model::chart::template::old_dark_theme() {
+        look.canvas.background.solid = Some([20, 26, 28, 255]);
+    }
+    look
+}
+
 impl Store {
     /// The default template, resolved: the user's choice, Default Dark while they have made none,
     /// or nothing when the global chart appearance is set or they chose the app's own look. A
@@ -34,10 +47,16 @@ impl Store {
         if self.global_chart_appearance().is_some() {
             return DefaultTemplate::default();
         }
-        let id = self.setting::<TemplateId>(KEY).unwrap_or(DEFAULT_PRESET);
-        if id == NO_TEMPLATE {
-            return DefaultTemplate::default();
-        }
+        let id = match self.setting::<TemplateId>(KEY) {
+            Some(NO_TEMPLATE) => return DefaultTemplate::default(),
+            Some(id) => id,
+            None => {
+                return DefaultTemplate {
+                    id: Some(DEFAULT_PRESET),
+                    look: Some(factory_default_look()),
+                };
+            }
+        };
         let look = match built_in(id) {
             Some(preset) => Some(preset.appearance()),
             None => self
@@ -249,6 +268,72 @@ mod tests {
             .expect("set global third");
         store.set_default_chart_template(None).expect("clear all");
         assert_eq!(store.global_chart_appearance(), None);
+        assert_eq!(store.default_chart_appearance(), None);
+    }
+
+    #[test]
+    fn the_factory_default_chart_background_follows_the_old_dark_theme() {
+        use crate::ui::theme::{self, AppTheme, RestoreDefaultTheme};
+        let _restore = RestoreDefaultTheme;
+        let ctx = egui::Context::default();
+        let store = Store::open_in_memory().expect("open");
+        let solid = |appearance: ChartAppearance| appearance.canvas.background.solid;
+        for (app_theme, expected) in [
+            (AppTheme::Dark, [12, 16, 18, 255]),
+            (AppTheme::DarkOld, [20, 26, 28, 255]),
+            (AppTheme::Light, [12, 16, 18, 255]),
+            (AppTheme::System, [12, 16, 18, 255]),
+        ] {
+            theme::apply(&ctx, app_theme);
+            let template = store.default_chart_template();
+            assert_eq!(template.id, Some(DEFAULT_PRESET), "{app_theme:?}");
+            assert_eq!(solid(template.look.expect("a look")), Some(expected));
+            assert_eq!(
+                solid(store.default_chart_appearance().expect("a look")),
+                Some(expected)
+            );
+        }
+
+        // An explicit template choice, including Default Dark itself, is respected.
+        theme::apply(&ctx, AppTheme::DarkOld);
+        store
+            .set_default_chart_template(Some(DEFAULT_PRESET))
+            .expect("chosen");
+        assert_eq!(
+            solid(store.default_chart_template().look.expect("a look")),
+            Some([12, 16, 18, 255])
+        );
+        // Deleting/forgetting it goes back to the old dark factory look.
+        store.reset_default_chart_template().expect("forgotten");
+        assert_eq!(
+            solid(store.default_chart_template().look.expect("a look")),
+            Some([20, 26, 28, 255])
+        );
+
+        // A saved template or the global appearance wins over the factory look too.
+        let template = saved(2_000);
+        store
+            .replace_chart_templates(std::slice::from_ref(&template))
+            .expect("saved");
+        store
+            .set_default_chart_template(Some(2_000))
+            .expect("saved chosen");
+        assert_eq!(
+            store.default_chart_template().look,
+            Some(template.appearance)
+        );
+        let mut custom = ChartAppearance::default();
+        custom.canvas.background.solid = Some([1, 2, 3, 255]);
+        store.set_global_chart_appearance(&custom).expect("global");
+        assert_eq!(store.default_chart_appearance(), Some(custom));
+        assert_eq!(
+            store.default_chart_template(),
+            DefaultTemplate::default(),
+            "no star while the global appearance wins"
+        );
+        store
+            .set_default_chart_template(None)
+            .expect("app look chosen");
         assert_eq!(store.default_chart_appearance(), None);
     }
 }

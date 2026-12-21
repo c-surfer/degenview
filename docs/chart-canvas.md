@@ -33,9 +33,11 @@ Not stated by TradingView's documentation, so **inferred**, not claimed as Tradi
 - The defaults: top margin 10 %, bottom 8 %, right margin 10 bars, crosshair dashed, buttons
   "visible on mouse over". They match what the TradingView UI ships with as far as is known;
   there is no authoritative source.
-- The default colours: candles up `#089981`, down `#F23645`; background `#1A1A1A` on dark and white
-  on light (`theme::chart_surface`, only what a canvas leaves unset; the app's own `surface` is
-  unchanged). Candles sampled from a screenshot of TradingView's dark chart (logged out, 2026-12-02), within anti-aliasing. That chart was pure black; `#1A1A1A` is the default chosen for dark by the user, greyer than it. The light theme is recalled, not measured.
+- The default colours: candles up `#089981`, down `#F23645`; background `#141A1C` on dark (the
+  app's `surface`; `Dark (old)` keeps it too) and white on light (`theme::chart_surface`, only what
+  a canvas leaves unset). Candles sampled from a screenshot of TradingView's dark chart (logged out,
+  2026-12-02), within anti-aliasing. That chart was pure black; `#141A1C` is the default chosen for
+  dark by the user, greyer than it. The light theme is recalled, not measured.
   A saved chart or template keeps the colours it stored.
 - The option names "Always visible / Visible on mouse over / Never visible" and their meaning.
 - The scale text sizes (10, 11, 12, 13, 14, 16, 18 pt) and the margin limits (a margin is at most
@@ -475,9 +477,13 @@ market, not the look.
   layouts and duplicated charts keep their own look, and *Reset chart appearance* still returns to
   the app's own defaults. A Mac that has the choice but not yet the template (iCloud) starts
   charts from the app's look until it arrives. Default Dark keeps its colours in a light app, so
-  new charts there are dark until the user stars another look.
+  new charts there are dark until the user stars another look. With the **Dark (old)** app theme
+  (pre-rc57 dark look, Settings ▸ Appearance) the factory default keeps the old `#141A1C`
+  `[20,26,28,255]` chart background instead of rc.57 Default Dark's `[12,16,18,255]`; an explicit
+  `chart.defaultTemplate`, a saved template or `chart.globalAppearance` is never rewritten and wins.
   The Pine Studio preview chart follows the same choice (`PreviewState::follow_default_look`, colours
-  and canvas only: it keeps its own chart type) and restyles when the choice or the template changes.
+  and canvas only: it keeps its own chart type) and restyles when the choice, the template or the
+  app theme changes.
 - **Names** are trimmed, 1–48 characters, no control characters, unique ignoring case (presets
   included); descriptions are up to 200 characters.
 - **Storage**: the `chart_template` document table (`id/position/payload`). The sheet reads it

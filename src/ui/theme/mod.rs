@@ -23,16 +23,19 @@ pub enum AppTheme {
     Light,
     #[default]
     Dark,
+    /// The dark palette and tab strip before rc.57, kept as a choice for people who prefer it.
+    DarkOld,
 }
 
 impl AppTheme {
-    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+    pub const ALL: [Self; 4] = [Self::System, Self::Light, Self::Dark, Self::DarkOld];
 
     pub fn title(self) -> &'static str {
         match self {
             Self::System => crate::i18n::tr!("System"),
             Self::Light => crate::i18n::tr!("Light"),
             Self::Dark => crate::i18n::tr!("Dark"),
+            Self::DarkOld => crate::i18n::tr!("Dark (old)"),
         }
     }
 
@@ -40,7 +43,7 @@ impl AppTheme {
         match self {
             Self::System => egui::ThemePreference::System,
             Self::Light => egui::ThemePreference::Light,
-            Self::Dark => egui::ThemePreference::Dark,
+            Self::Dark | Self::DarkOld => egui::ThemePreference::Dark,
         }
     }
 }
@@ -54,6 +57,9 @@ struct Palette {
     /// The app's one surface: the page, the toolbars, the side panels, sheets and the showing
     /// tab. It is the colour of Doji's window.
     background: Color32,
+    /// The window's chrome, the bars and panels around a chart. Since rc.57 this is the same as
+    /// `background`; the old dark theme keeps it apart, as before.
+    chrome: Color32,
     /// What floats over the page: sheets, dialogs and the pickers that open over a dimmed chart.
     /// Lighter than `background` in dark so a sheet is told from the scrim behind it.
     floating: Color32,
@@ -78,6 +84,7 @@ struct Palette {
 
 const DARK: Palette = Palette {
     background: Color32::from_rgb(10, 13, 15),
+    chrome: Color32::from_rgb(10, 13, 15),
     floating: Color32::from_rgb(15, 19, 22),
     tab_strip: Color32::from_rgb(4, 6, 7),
     tab_idle_text: Color32::from_rgb(125, 129, 134),
@@ -97,6 +104,7 @@ const DARK: Palette = Palette {
 /// secondary/tertiary opacities over white.
 const LIGHT: Palette = Palette {
     background: Color32::from_rgb(246, 246, 247),
+    chrome: Color32::from_rgb(246, 246, 247),
     floating: Color32::from_rgb(236, 236, 238),
     tab_strip: Color32::from_rgb(219, 220, 224),
     tab_idle_text: Color32::from_rgb(88, 88, 94),
@@ -110,6 +118,26 @@ const LIGHT: Palette = Palette {
     separator: Color32::from_rgb(218, 219, 222),
     editor_background: Color32::from_rgb(255, 255, 255),
     ink: Color32::BLACK,
+};
+
+/// The dark palette before rc.57, chosen as `AppTheme::DarkOld`: the old app surface, lifted
+/// chrome and tab strip, and each idle tab written in `text_secondary` (no dimming veil).
+const DARK_OLD: Palette = Palette {
+    background: Color32::from_rgb(18, 22, 25),
+    chrome: Color32::from_rgb(24, 29, 32),
+    floating: Color32::from_rgb(24, 29, 32),
+    tab_strip: Color32::from_rgb(21, 25, 28),
+    tab_idle_text: Color32::from_rgb(152, 152, 157),
+    surface: Color32::from_rgb(20, 26, 28),
+    surface_selected: Color32::from_rgb(34, 41, 44),
+    border: Color32::from_rgb(44, 53, 57),
+    grid: Color32::from_rgb(36, 44, 48),
+    text_primary: Color32::from_rgb(235, 235, 240),
+    text_secondary: Color32::from_rgb(152, 152, 157),
+    text_tertiary: Color32::from_rgb(98, 98, 102),
+    separator: Color32::from_rgb(44, 53, 57),
+    editor_background: Color32::from_rgb(14, 19, 21),
+    ink: Color32::WHITE,
 };
 
 /// The two cells that say which theme is showing: whether the light palette is active (set from
@@ -176,6 +204,7 @@ impl Drop for RestoreDefaultTheme {
     fn drop(&mut self) {
         state::set_light(false);
         state::set_choice(DEFAULT_CHOICE);
+        crate::model::chart::template::set_old_dark_theme(false);
     }
 }
 
@@ -188,11 +217,22 @@ pub fn choice() -> AppTheme {
 }
 
 fn palette() -> &'static Palette {
-    if is_light() { &LIGHT } else { &DARK }
+    if is_light() {
+        &LIGHT
+    } else if is_old_dark() {
+        &DARK_OLD
+    } else {
+        &DARK
+    }
 }
 
 pub fn is_light() -> bool {
     state::light()
+}
+
+/// Whether the chosen app theme is the pre-rc57 dark look.
+pub fn is_old_dark() -> bool {
+    choice() == AppTheme::DarkOld
 }
 
 /// Picks `dark` or `light` for the active theme.
@@ -212,7 +252,7 @@ pub fn background() -> Color32 {
 /// so the page, its toolbars and the showing tab are one surface and only a hairline tells them
 /// apart. Named apart so a bar says what it is.
 pub fn chrome() -> Color32 {
-    background()
+    palette().chrome
 }
 /// The fill of a sheet, a dialog or a picker over a dimmed window.
 pub fn floating() -> Color32 {
@@ -463,12 +503,14 @@ fn install_styles(ctx: &egui::Context) {
             style.spacing.scroll.kinetic.rubber_band = false;
         });
     }
+    refresh_visuals(ctx);
 }
 
 /// Switches to `theme`; System follows the Mac's appearance.
 pub fn apply(ctx: &egui::Context, theme: AppTheme) {
     let index = AppTheme::ALL.iter().position(|each| *each == theme);
     state::set_choice(index.unwrap_or_default() as u8);
+    crate::model::chart::template::set_old_dark_theme(theme == AppTheme::DarkOld);
     ctx.set_theme(theme.preference());
     sync(ctx);
 }
@@ -476,6 +518,24 @@ pub fn apply(ctx: &egui::Context, theme: AppTheme) {
 /// Points the palette at the context's resolved theme. Called at the top of every frame.
 pub fn sync(ctx: &egui::Context) {
     state::set_light(ctx.theme() == egui::Theme::Light);
+    refresh_visuals(ctx);
+}
+
+/// Gives egui's dark style the palette of the chosen theme (the old dark palette for
+/// [`AppTheme::DarkOld`], the current one otherwise). Called whenever the choice or the resolved
+/// theme may have changed, so switching between `DarkOld` and the other themes never leaves stale
+/// window or panel fills behind.
+fn refresh_visuals(ctx: &egui::Context) {
+    let dark = if is_old_dark() { &DARK_OLD } else { &DARK };
+    let current = ctx.style_of(egui::Theme::Dark);
+    if current.visuals.panel_fill != dark.background || current.visuals.window_fill != dark.floating
+    {
+        ctx.set_visuals_of(egui::Theme::Dark, visuals(egui::Theme::Dark, dark));
+    }
+    let light = ctx.style_of(egui::Theme::Light);
+    if light.visuals.panel_fill != LIGHT.background || light.visuals.window_fill != LIGHT.floating {
+        ctx.set_visuals_of(egui::Theme::Light, visuals(egui::Theme::Light, &LIGHT));
+    }
 }
 
 fn visuals(theme: egui::Theme, palette: &Palette) -> egui::Visuals {
@@ -931,9 +991,10 @@ mod tests {
     #[test]
     fn the_theme_round_trips_under_the_swift_key_and_names() {
         assert_eq!(THEME_KEY, "appTheme");
-        for (theme, raw) in AppTheme::ALL
-            .into_iter()
-            .zip(["\"System\"", "\"Light\"", "\"Dark\""])
+        for (theme, raw) in
+            AppTheme::ALL
+                .into_iter()
+                .zip(["\"System\"", "\"Light\"", "\"Dark\"", "\"DarkOld\""])
         {
             assert_eq!(serde_json::to_string(&theme).unwrap(), raw);
             assert_eq!(serde_json::from_str::<AppTheme>(raw).unwrap(), theme);
@@ -956,5 +1017,86 @@ mod tests {
         assert_eq!(choice(), AppTheme::Dark);
         assert_eq!(text_primary(), DARK.text_primary);
         assert_eq!(ink(255), Color32::WHITE);
+        apply(&ctx, AppTheme::DarkOld);
+        assert!(!is_light());
+        assert!(is_old_dark());
+        assert_eq!(choice(), AppTheme::DarkOld);
+        assert_eq!(background(), DARK_OLD.background);
+        assert_eq!(chrome(), DARK_OLD.chrome);
+        assert_eq!(floating(), DARK_OLD.floating);
+        assert_eq!(tab_strip(), DARK_OLD.tab_strip);
+        assert_eq!(tab_idle_text(), DARK_OLD.text_secondary);
+        assert_eq!(chart_surface(), DARK_OLD.surface);
+        assert_eq!(ink(255), Color32::WHITE);
+    }
+
+    #[test]
+    fn the_old_dark_palette_restores_the_pre_rc57_colours_and_switches_back() {
+        let _theme = RestoreDefaultTheme;
+        let ctx = egui::Context::default();
+        install(&ctx, AppTheme::DarkOld);
+        assert!(!is_light());
+        assert!(is_old_dark());
+        assert_eq!(choice(), AppTheme::DarkOld);
+        assert_eq!(background(), Color32::from_rgb(18, 22, 25));
+        assert_eq!(chrome(), Color32::from_rgb(24, 29, 32));
+        assert_eq!(floating(), Color32::from_rgb(24, 29, 32));
+        assert_eq!(tab_strip(), Color32::from_rgb(21, 25, 28));
+        assert_eq!(tab_idle_text(), Color32::from_rgb(152, 152, 157));
+        assert_eq!(tab_idle_text(), text_secondary());
+        assert_eq!(surface(), Color32::from_rgb(20, 26, 28));
+        assert_eq!(chart_surface(), Color32::from_rgb(20, 26, 28));
+        assert_eq!(ink(255), Color32::WHITE);
+        let dark = ctx.style_of(egui::Theme::Dark);
+        assert_eq!(dark.visuals.panel_fill, Color32::from_rgb(18, 22, 25));
+        assert_eq!(dark.visuals.window_fill, Color32::from_rgb(24, 29, 32));
+
+        // Choosing Dark again drops the old palette and its egui visuals.
+        apply(&ctx, AppTheme::Dark);
+        assert!(!is_old_dark());
+        assert_eq!(background(), DARK.background);
+        assert_eq!(chrome(), DARK.chrome);
+        assert_eq!(chrome(), background());
+        assert_eq!(floating(), Color32::from_rgb(15, 19, 22));
+        assert_eq!(tab_strip(), Color32::from_rgb(4, 6, 7));
+        assert_eq!(tab_idle_text(), Color32::from_rgb(125, 129, 134));
+        let dark = ctx.style_of(egui::Theme::Dark);
+        assert_eq!(dark.visuals.panel_fill, Color32::from_rgb(10, 13, 15));
+        assert_eq!(dark.visuals.window_fill, Color32::from_rgb(15, 19, 22));
+
+        // And back again, then Light and System keep their own palettes.
+        apply(&ctx, AppTheme::DarkOld);
+        assert_eq!(
+            ctx.style_of(egui::Theme::Dark).visuals.panel_fill,
+            Color32::from_rgb(18, 22, 25)
+        );
+        apply(&ctx, AppTheme::Light);
+        assert!(is_light());
+        assert!(!is_old_dark());
+        assert_eq!(background(), LIGHT.background);
+        assert_eq!(floating(), LIGHT.floating);
+        assert_eq!(
+            ctx.style_of(egui::Theme::Dark).visuals.panel_fill,
+            DARK.background
+        );
+        apply(&ctx, AppTheme::DarkOld);
+        apply(&ctx, AppTheme::System);
+        assert!(!is_old_dark());
+        assert_eq!(
+            ctx.style_of(egui::Theme::Dark).visuals.panel_fill,
+            DARK.background
+        );
+    }
+
+    #[test]
+    fn an_offscreen_context_in_the_old_dark_theme_uses_the_old_visuals() {
+        let _theme = RestoreDefaultTheme;
+        let app = egui::Context::default();
+        apply(&app, AppTheme::DarkOld);
+        let offscreen = egui::Context::default();
+        install_offscreen(&offscreen);
+        let dark = offscreen.style_of(egui::Theme::Dark);
+        assert_eq!(dark.visuals.panel_fill, Color32::from_rgb(18, 22, 25));
+        assert_eq!(dark.visuals.window_fill, Color32::from_rgb(24, 29, 32));
     }
 }

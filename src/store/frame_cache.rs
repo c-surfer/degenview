@@ -28,7 +28,7 @@ pub(crate) type ChangeStamp = (u64, i64);
 
 /// One value derived from the database, rebuilt only when the stamp moved.
 pub(crate) struct ChangeCached<T> {
-    slot: RefCell<Option<(ChangeStamp, Arc<T>)>>,
+    slot: RefCell<Option<(ChangeStamp, u64, Arc<T>)>>,
 }
 
 impl<T> Default for ChangeCached<T> {
@@ -43,17 +43,29 @@ impl<T> ChangeCached<T> {
     /// The value for `stamp`, building it when the database changed since the last build. With no
     /// stamp (an open transaction, which may yet roll back) the value is built and not kept.
     pub(crate) fn get(&self, stamp: Option<ChangeStamp>, build: impl FnOnce() -> T) -> Arc<T> {
+        self.get_keyed(stamp, 0, build)
+    }
+
+    /// Like [`Self::get`], and rebuilt too when `key` changes: for a value that also depends on
+    /// an app choice outside the database, such as the active app theme.
+    pub(crate) fn get_keyed(
+        &self,
+        stamp: Option<ChangeStamp>,
+        key: u64,
+        build: impl FnOnce() -> T,
+    ) -> Arc<T> {
         let Some(stamp) = stamp else {
             return Arc::new(build());
         };
-        if let Some((seen, value)) = self.slot.borrow().as_ref()
+        if let Some((seen, seen_key, value)) = self.slot.borrow().as_ref()
             && *seen == stamp
+            && *seen_key == key
         {
             return Arc::clone(value);
         }
         // Built outside the borrow, so a build that reads another cached value cannot panic.
         let value = Arc::new(build());
-        *self.slot.borrow_mut() = Some((stamp, Arc::clone(&value)));
+        *self.slot.borrow_mut() = Some((stamp, key, Arc::clone(&value)));
         value
     }
 }
@@ -238,19 +250,30 @@ impl Store {
             .get(self.change_stamp(), || self.selection_bar())
     }
 
-    /// `default_chart_template`, read again only after a write.
+    /// The active theme's effect on the factory default chart look: the old dark theme keeps
+    /// the pre-rc57 chart background, the other choices share rc.57's Default Dark.
+    fn factory_default_theme_key() -> u64 {
+        u64::from(crate::model::chart::template::old_dark_theme())
+    }
+
+    /// `default_chart_template`, read again only after a write or a change of the factory default
+    /// chart look's app theme.
     pub fn default_chart_template_cached(&self) -> Arc<DefaultTemplate> {
-        self.frame_caches
-            .default_chart_template
-            .get(self.change_stamp(), || self.default_chart_template())
+        self.frame_caches.default_chart_template.get_keyed(
+            self.change_stamp(),
+            Self::factory_default_theme_key(),
+            || self.default_chart_template(),
+        )
     }
 
     /// `default_chart_appearance`, the global appearance over the default template, read again
-    /// only after a write.
+    /// only after a write or a change of the factory default chart look's app theme.
     pub fn default_chart_appearance_cached(&self) -> Arc<Option<ChartAppearance>> {
-        self.frame_caches
-            .default_chart_appearance
-            .get(self.change_stamp(), || self.default_chart_appearance())
+        self.frame_caches.default_chart_appearance.get_keyed(
+            self.change_stamp(),
+            Self::factory_default_theme_key(),
+            || self.default_chart_appearance(),
+        )
     }
 
     /// The saved half of `new_tab_animation_paused`, read again only after a write.
@@ -414,5 +437,40 @@ mod tests {
         let chosen = store.default_chart_template_cached();
         assert_eq!(chosen.id, Some(BUILT_INS[1].id));
         assert_eq!(chosen.look, Some(BUILT_INS[1].appearance()));
+    }
+
+    #[test]
+    fn the_factory_default_chart_cache_follows_the_old_dark_theme() {
+        use crate::ui::theme::{self, AppTheme, RestoreDefaultTheme};
+        let _restore = RestoreDefaultTheme;
+        let ctx = egui::Context::default();
+        let store = Store::open_in_memory().expect("open");
+        theme::apply(&ctx, AppTheme::Dark);
+        let fresh = store.default_chart_appearance_cached();
+        assert_eq!(
+            fresh.as_ref().expect("default").canvas.background.solid,
+            Some([12, 16, 18, 255])
+        );
+        assert!(Arc::ptr_eq(
+            &fresh,
+            &store.default_chart_appearance_cached()
+        ));
+
+        theme::apply(&ctx, AppTheme::DarkOld);
+        let old = store.default_chart_appearance_cached();
+        assert!(!Arc::ptr_eq(&fresh, &old), "rebuilt for the old theme");
+        assert_eq!(
+            old.as_ref().expect("default").canvas.background.solid,
+            Some([20, 26, 28, 255])
+        );
+        assert!(Arc::ptr_eq(&old, &store.default_chart_appearance_cached()));
+
+        theme::apply(&ctx, AppTheme::Dark);
+        let back = store.default_chart_appearance_cached();
+        assert!(!Arc::ptr_eq(&old, &back));
+        assert_eq!(
+            back.as_ref().expect("default").canvas.background.solid,
+            Some([12, 16, 18, 255])
+        );
     }
 }

@@ -133,7 +133,13 @@ pub fn show(
             let frame = kit::menu_frame()
                 .inner_margin(egui::Margin::ZERO)
                 .corner_radius(RADIUS)
-                .fill(theme::floating())
+                // rc.56 filled the floating Doji card with the app background, not the lifted
+                // floating surface; the old dark theme keeps that look.
+                .fill(if theme::is_old_dark() {
+                    theme::background()
+                } else {
+                    theme::floating()
+                })
                 .stroke(Stroke::new(1.0, theme::border()));
             let outer = frame
                 .show(ui, |ui| {
