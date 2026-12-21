@@ -1314,3 +1314,16 @@ fn nothing_doji_says_promises_an_order_it_cannot_place() {
         .collect();
     assert_eq!(promising, Vec::<String>::new());
 }
+
+#[test]
+fn the_floating_card_keeps_the_old_dark_background_in_the_old_dark_theme() {
+    use crate::ui::theme::{self, AppTheme, RestoreDefaultTheme};
+    let _restore = RestoreDefaultTheme;
+    let ctx = egui::Context::default();
+    theme::apply(&ctx, AppTheme::DarkOld);
+    assert_eq!(floating_fill(), egui::Color32::from_rgb(18, 22, 25));
+    theme::apply(&ctx, AppTheme::Dark);
+    assert_eq!(floating_fill(), egui::Color32::from_rgb(15, 19, 22));
+    theme::apply(&ctx, AppTheme::Light);
+    assert_eq!(floating_fill(), egui::Color32::from_rgb(236, 236, 238));
+}

@@ -67,8 +67,8 @@
 - Idle tab styling: in Dark and Light an idle tab's title, layout name and price use
   `theme::tab_idle_text()`, its logo gets 50% of the strip colour laid over it, its up/down colours
   show at 90%, and the change eases over 0.12 s (`tab_bar::paint`). **Dark (old)** keeps the rc.56
-  look instead: idle and hovered text is `theme::text_secondary()`, the showing tab
-  `theme::text_primary()`, no logo veil, no tone dimming and no animation; its strip is
+  look instead: idle tab text is `theme::text_secondary()`, while hovered and showing tabs use
+  `theme::text_primary()`, with no logo veil, no tone dimming and no animation; its strip is
   `(21,25,28)`, the showing tab/feet `(24,29,32)`, and the page background `(18,22,25)`.
 - **No underline by default**, showing or not (no blue selection line; the showing tab joins the
   content). A Tab Linking colour (`PersistedWorkspace::link`, device-local; see

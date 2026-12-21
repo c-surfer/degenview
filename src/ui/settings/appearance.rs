@@ -695,24 +695,34 @@ fn mini_window(painter: &egui::Painter, rect: Rect, tone: MiniTone, radius: Corn
 mod tests {
     use super::*;
     use crate::ui::render_tests::Clicker;
-    use crate::ui::settings::window::{MIN_SIZE, SIDEBAR_WIDTH, SettingsSection, page_shell};
+    use crate::ui::settings::window::{
+        INSET, MIN_SIZE, SIDEBAR_WIDTH, SettingsSection, WINDOW_SIZE, page_shell,
+    };
 
     fn page_size() -> Vec2 {
         MIN_SIZE - Vec2::new(SIDEBAR_WIDTH, 0.0)
     }
 
+    /// The content width `page_shell` gives the page inside a window `window_width` wide.
+    fn page_content_width(window_width: f32) -> f32 {
+        window_width - SIDEBAR_WIDTH - INSET * 2.0 - 8.0
+    }
+
     #[test]
     fn the_theme_tiles_fit_the_smallest_page() {
-        let narrow = theme_grid(239.0, AppTheme::ALL.len());
+        let narrow_width = page_content_width(MIN_SIZE.x);
+        assert_eq!(narrow_width, 240.0);
+        let narrow = theme_grid(narrow_width, AppTheme::ALL.len());
         assert_eq!(narrow.columns, 2, "two rows of two at the smallest page");
         let used = narrow.tile_width * 2.0 + TILE_GAP;
-        assert!(used <= 239.0 + 0.01, "{used}");
+        assert!(used <= narrow_width + 0.01, "{used}");
         assert!(narrow.tile_width >= MIN_TILE_WIDTH);
 
-        let wide = theme_grid(559.0, AppTheme::ALL.len());
+        let wide_width = page_content_width(WINDOW_SIZE.x);
+        let wide = theme_grid(wide_width, AppTheme::ALL.len());
         assert_eq!(wide.columns, 4, "all four themes in one row when they fit");
         let used = wide.tile_width * 4.0 + 3.0 * TILE_GAP;
-        assert!(used <= 559.0 + 0.01, "{used}");
+        assert!(used <= wide_width + 0.01, "{used}");
         assert!(wide.tile_width <= TILE_WIDTH);
     }
 

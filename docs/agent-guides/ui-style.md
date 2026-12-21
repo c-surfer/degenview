@@ -29,9 +29,10 @@ Limit restyling to the requested screens.
   (`AppTheme::ALL`; serde names `"System"`, `"Light"`, `"Dark"`, `"DarkOld"`). System follows the OS:
   a dark OS uses the new **Dark**, a light OS **Light**. **Dark** is the rc.57 surface described
   below; **Light** is unchanged. **Dark (old)** restores the pre-rc57 dark look: background
-  `(18,22,25)`, separate chrome/floating `(24,29,32)`, tab strip `(21,25,28)`, idle/showing text
-  `text_secondary` `(152,152,157)` without the new veil or easing, menus `kit::menu_fill()`
-  `(28,34,38)`, the floating Doji window on the background `(18,22,25)`, and new charts with no
+  `(18,22,25)`, separate chrome/floating `(24,29,32)`, tab strip `(21,25,28)`, idle tab text
+  `text_secondary` `(152,152,157)` with hovered/showing tabs `text_primary` and no new veil or
+  easing, menus `kit::menu_fill()` `(28,34,38)`, the floating Doji window on the background
+  `(18,22,25)`, and new charts with no
   explicit template or global appearance keep the old `#141A1C` `(20,26,28)` chart background
   instead of Default Dark's `(12,16,18)` `#0C1012`. Switching themes never rewrites saved charts,
   templates, `chart.defaultTemplate` or `chart.globalAppearance`.
@@ -40,12 +41,13 @@ Limit restyling to the requested screens.
   Doji's window is the same surface when docked). Panels and bars are told apart by a hairline, never
   by a lighter or darker fill. In **Dark (old)** `theme::chrome()` keeps its old lifted
   `(24,29,32)` for bars and the showing tab, as before rc.57.
-- **What floats is lifted.** Sheets, dialogs, pickers over a dimmed chart and the floating Doji window
-  are `theme::floating()` (`(15,19,22)` in Dark, `(24,29,32)` in Dark (old), light keeps its old
+- **What floats is lifted.** Sheets, dialogs and pickers over a dimmed chart are
+  `theme::floating()` (`(15,19,22)` in Dark, `(24,29,32)` in Dark (old), light keeps its old
   near-white), so they stand out from the scrim and the chart behind them (the same surface would
-  vanish into it). A scroll fade inside one fades to `floating()`, not `chrome()`. Menus and
-  popovers (`kit::menu_fill()`) share the dark floating colour in Dark; light and Dark (old) keep
-  their historical greys (`(28,34,38)` in Dark (old)).
+  vanish into it). The floating Doji window uses `floating()` in Dark and Light, but keeps the
+  pre-rc57 `background()` `(18,22,25)` in Dark (old). A scroll fade inside one fades to
+  `floating()`, not `chrome()`. Menus and popovers (`kit::menu_fill()`) share the dark floating
+  colour in Dark; light and Dark (old) keep their historical greys (`(28,34,38)` in Dark (old)).
 - **The showing tab is part of the bar under it.** The strip is `theme::tab_strip()` (`(4,6,7)` in
   Dark, `(21,25,28)` in Dark (old)), the showing tab `theme::chrome()` like the bar below, with
   curved feet. A hairline runs under the strip and round the showing tab, never between it and the

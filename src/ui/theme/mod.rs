@@ -492,12 +492,6 @@ fn install_styles(ctx: &egui::Context) {
             style.spacing.item_spacing = egui::vec2(8.0, 6.0);
             style.spacing.button_padding = egui::vec2(9.0, 5.0);
             style.spacing.interact_size.y = 26.0;
-            style.visuals.widgets.inactive.corner_radius = 6.0.into();
-            style.visuals.widgets.hovered.corner_radius = 6.0.into();
-            style.visuals.widgets.active.corner_radius = 6.0.into();
-            // egui 0.37 raised these two defaults (from 2); frames and open menus keep their shape.
-            style.visuals.widgets.noninteractive.corner_radius = 2.0.into();
-            style.visuals.widgets.open.corner_radius = 2.0.into();
             // New in egui 0.37 and on by default: with it a scroll position set from code past the
             // end is shown there and springs back, so a jump to the last row bounces.
             style.spacing.scroll.kinetic.rubber_band = false;
@@ -575,6 +569,14 @@ fn visuals(theme: egui::Theme, palette: &Palette) -> egui::Visuals {
     visuals.widgets.active.bg_fill = shade((77, 88, 94), (206, 208, 212));
     visuals.widgets.active.weak_bg_fill = shade((77, 88, 94), (206, 208, 212));
     visuals.widgets.active.fg_stroke.color = palette.text_primary;
+    // The radii belong to the visuals, not a one-time style patch: refresh_visuals replaces a
+    // palette's Visuals and must bring the same control and frame shapes with it.
+    visuals.widgets.inactive.corner_radius = 6.0.into();
+    visuals.widgets.hovered.corner_radius = 6.0.into();
+    visuals.widgets.active.corner_radius = 6.0.into();
+    // egui 0.37 raised these two defaults (from 2); frames and open menus keep their shape.
+    visuals.widgets.noninteractive.corner_radius = 2.0.into();
+    visuals.widgets.open.corner_radius = 2.0.into();
     visuals.window_corner_radius = 8.0.into();
     visuals
 }
@@ -1086,6 +1088,51 @@ mod tests {
             ctx.style_of(egui::Theme::Dark).visuals.panel_fill,
             DARK.background
         );
+    }
+
+    #[test]
+    fn switching_the_old_dark_theme_back_restores_the_installed_visuals_exactly() {
+        let _theme = RestoreDefaultTheme;
+        let ctx = egui::Context::default();
+        install(&ctx, AppTheme::Dark);
+        let dark = ctx.style_of(egui::Theme::Dark).visuals.clone();
+        let light = ctx.style_of(egui::Theme::Light).visuals.clone();
+        let control_radius = |visuals: &egui::Visuals| {
+            (
+                visuals.widgets.inactive.corner_radius,
+                visuals.widgets.hovered.corner_radius,
+                visuals.widgets.active.corner_radius,
+                visuals.widgets.noninteractive.corner_radius,
+                visuals.widgets.open.corner_radius,
+            )
+        };
+        let installed = (
+            egui::CornerRadius::same(6),
+            egui::CornerRadius::same(6),
+            egui::CornerRadius::same(6),
+            egui::CornerRadius::same(2),
+            egui::CornerRadius::same(2),
+        );
+        assert_eq!(control_radius(&dark), installed);
+        assert_eq!(control_radius(&light), installed);
+
+        apply(&ctx, AppTheme::DarkOld);
+        let old = ctx.style_of(egui::Theme::Dark).visuals.clone();
+        assert_eq!(control_radius(&old), installed, "DarkOld keeps the shapes");
+        assert_eq!(old.panel_fill, Color32::from_rgb(18, 22, 25));
+        apply(&ctx, AppTheme::Dark);
+        assert_eq!(
+            ctx.style_of(egui::Theme::Dark).visuals,
+            dark,
+            "Dark after DarkOld is identical to the installed Dark visuals"
+        );
+        apply(&ctx, AppTheme::Light);
+        assert_eq!(ctx.style_of(egui::Theme::Light).visuals, light);
+        apply(&ctx, AppTheme::System);
+        apply(&ctx, AppTheme::DarkOld);
+        apply(&ctx, AppTheme::Dark);
+        assert_eq!(ctx.style_of(egui::Theme::Dark).visuals, dark);
+        assert_eq!(ctx.style_of(egui::Theme::Light).visuals, light);
     }
 
     #[test]
