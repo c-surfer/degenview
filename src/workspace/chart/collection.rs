@@ -786,7 +786,6 @@ impl ChartWorkspace {
     }
 
     /// The watchlist row that stands for `chart`.
-    /// The watchlist row that stands for `chart`.
     pub(in crate::workspace) fn favorite_item(&self, chart: &Chart) -> WatchlistInstrument {
         if let Some(card) = chart.card {
             let scope = self

@@ -65,7 +65,7 @@ sections between your version and the one on offer before it updates.
 - Colombian shares and ETFs on the Bolsa de Valores de Colombia, such as ECOPETROL.CL, can be searched, charted and watched through Yahoo Finance, priced in Colombian pesos. Type ECOPETROL.CL or BVC:ECOPETROL.
 - Connected AI programs can now create a new Pine script in your library, not only edit the ones you have.
 - A stream data source can send a message of your choice every few seconds, so servers that close a silent connection, such as dxFeed's, stay connected.
-- Saved drawing templates now keep the drawing's text as well as its style, and the floating toolbar of a selected drawing has a Templates menu to save a template, apply the tool's default style or apply one of that tool's templates.
+- The floating toolbar of a selected drawing has a Templates menu to save a template, apply the tool's default style or apply one of that tool's templates.
 - Fibonacci and Gann tools can now hold up to 40 levels (20 for the secondary lists), so up to 16 more levels can be added to a retracement on top of its 24 default slots.
 
 ### Fixed

@@ -28,9 +28,12 @@ pub struct DefaultTemplate {
 
 impl Store {
     /// The default template, resolved: the user's choice, Default Dark while they have made none,
-    /// or nothing when they chose the app's own look. A table this version cannot read counts as
-    /// having none rather than failing a chart.
+    /// or nothing when the global chart appearance is set or they chose the app's own look. A
+    /// table this version cannot read counts as having none rather than failing a chart.
     pub fn default_chart_template(&self) -> DefaultTemplate {
+        if self.global_chart_appearance().is_some() {
+            return DefaultTemplate::default();
+        }
         let id = self.setting::<TemplateId>(KEY).unwrap_or(DEFAULT_PRESET);
         if id == NO_TEMPLATE {
             return DefaultTemplate::default();
@@ -203,12 +206,15 @@ mod tests {
         assert_eq!(store.default_chart_appearance(), Some(custom));
         assert_eq!(
             store.default_chart_template(),
-            DefaultTemplate {
-                id: Some(DEFAULT_PRESET),
-                look: Some(built_in(DEFAULT_PRESET).expect("a preset").appearance()),
-            },
-            "setting a global appearance clears the starred template"
+            DefaultTemplate::default(),
+            "with a global appearance set, no template is the default"
         );
+        assert_eq!(
+            store.default_chart_template_cached().id,
+            None,
+            "Manage Templates shows no star while the global appearance wins"
+        );
+        assert_eq!(*store.default_chart_appearance_cached(), Some(custom));
 
         // Explicit template pick clears the global override so the star choice wins.
         let other_preset = &BUILT_INS[0];
@@ -230,6 +236,11 @@ mod tests {
         assert_eq!(
             store.default_chart_appearance(),
             Some(built_in(DEFAULT_PRESET).expect("a preset").appearance())
+        );
+        assert_eq!(
+            store.default_chart_template_cached().id,
+            Some(DEFAULT_PRESET),
+            "without a choice Default Dark is offered again"
         );
 
         // Clearing the default template also clears any global appearance.

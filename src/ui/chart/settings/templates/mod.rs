@@ -686,6 +686,8 @@ fn manage_dialog(
     let entries = state.templates(store).book().entries();
     let load_error = state.templates(store).load_error().map(str::to_owned);
     let scope = state.scope;
+    // A global chart appearance leaves no template starred: the store reports no default
+    // template while it is set, matching `default_chart_appearance`.
     let new_charts = lock(store).default_chart_template_cached().id;
     let mut actions = RowActions {
         apply: None,
