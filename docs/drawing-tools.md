@@ -438,9 +438,10 @@ it was saved.
   synced. An unreadable value falls back to the default (no saved place, the automatic one).
 - **Bounds.** Every frame the toolbar is clamped to the current surface's plot inset by 4 px
   (`proj.plot.shrink(4.0)`, the script pane's `pane_plot` for a pane drawing, even when the main chart
-  is hidden behind a maximized pane). A saved place is resolved with the toolbar's measured size, so a
-  varying width (colour controls, text, a table, templates) stays inside; a toolbar bigger than the
-  room it has sits at its top-left corner and stays visible rather than being hidden.
+  is hidden behind a maximized pane). Its controls are laid out once in a hidden scratch pass before
+  the toolbar is placed, so the size used for the saved share is this frame's, not last frame's; a
+  differing measured size asks for another repaint. A toolbar bigger than the room it has sits at its
+  top-left corner and stays visible rather than being hidden.
 
 ## Points stand on bars
 

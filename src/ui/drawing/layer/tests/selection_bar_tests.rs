@@ -54,6 +54,52 @@ fn pane_rig(prefs: SelectionBarPrefs, pane_plot: Rect) -> (Rig, u64) {
 }
 
 #[test]
+fn a_new_selection_with_a_different_toolbar_width_is_placed_for_its_own_size_on_the_first_frame() {
+    let mut rig = Rig::new();
+    let rect_id = rig.rect_with(0.0);
+    let line = Drawing::build(
+        Tool::HorizontalLine,
+        2,
+        &[anchor(60_000, 95.0)],
+        Tool::HorizontalLine.default_style(),
+    )
+    .expect("a horizontal line");
+    rig.drawings.push(line);
+    let line_id = 2;
+    rig.selection_bar = SelectionBarPrefs {
+        placement: Some(BarPlacement { x: 0.3, y: 0.4 }),
+    };
+    rig.selected = vec![rect_id];
+    rig.settle();
+    let rectangle_bar = rig.toolbar_rect().expect("shown for the rectangle");
+
+    // One frame only: the new selection's own width must place it at its saved share at once.
+    rig.selected = vec![line_id];
+    rig.frame(Vec::new());
+    let line_bar = rig.toolbar_rect().expect("shown for the line");
+    assert_ne!(
+        rectangle_bar.width(),
+        line_bar.width(),
+        "the two tools do not share a width"
+    );
+    let area = rig.toolbar_area();
+    let expected = rig
+        .selection_bar
+        .resolve(region(area), [line_bar.width(), line_bar.height()])
+        .expect("a saved place");
+    assert!(
+        (line_bar.min.x - expected[0]).abs() < 1.0,
+        "{line_bar:?}, expected x {}",
+        expected[0]
+    );
+    assert!(
+        (line_bar.min.y - expected[1]).abs() < 1.0,
+        "{line_bar:?}, expected y {}",
+        expected[1]
+    );
+}
+
+#[test]
 fn before_a_drag_the_toolbar_floats_above_the_selection_and_a_grip_click_does_nothing() {
     let mut rig = Rig::new();
     let id = rig.rect_with(0.0);
@@ -241,6 +287,49 @@ fn escape_cancels_a_grip_drag_and_puts_the_toolbar_back() {
     rig.settle();
     assert_eq!(rig.toolbar_rect(), Some(before), "the toolbar came back");
     assert!(rig.escape_consumed, "Escape was spent on the drag");
+    assert!(rig.selection_bar.placement.is_none());
+    assert!(rig.selection_bar_moved.is_none());
+    assert_eq!(rig.selected, vec![id]);
+}
+
+#[test]
+fn escape_in_the_frame_the_drag_starts_cancels_it_and_keeps_the_selection() {
+    let mut rig = Rig::new();
+    let id = rig.rect_with(0.0);
+    rig.selected = vec![id];
+    rig.settle();
+    let before = rig.toolbar_rect().expect("shown");
+    let grip = rig.grip_center();
+    rig.move_to(grip);
+    rig.frame(vec![rig.button(grip, true, PointerButton::Primary)]);
+    let at = grip + vec2(80.0, 40.0);
+    rig.escape_consumed = false;
+    rig.frame(vec![
+        Event::PointerMoved(at),
+        Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        },
+    ]);
+    assert!(rig.escape_consumed, "Escape was spent on the drag");
+    assert_eq!(rig.selected, vec![id], "the selection stayed");
+    assert_eq!(rig.toolbar_rect(), Some(before));
+    assert!(rig.selection_bar.placement.is_none());
+    assert!(rig.selection_bar_moved.is_none());
+    assert!(
+        !rig.ctx.input(|input| input.key_pressed(Key::Escape)),
+        "Escape was taken from the frame"
+    );
+
+    // Further movement with the button still held does not start a drag afterwards.
+    let later = at + vec2(40.0, 20.0);
+    rig.move_to(later);
+    rig.frame(vec![rig.button(later, false, PointerButton::Primary)]);
+    rig.settle();
+    assert_eq!(rig.toolbar_rect(), Some(before));
     assert!(rig.selection_bar.placement.is_none());
     assert!(rig.selection_bar_moved.is_none());
     assert_eq!(rig.selected, vec![id]);
