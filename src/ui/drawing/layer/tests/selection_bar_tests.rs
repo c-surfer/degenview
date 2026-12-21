@@ -336,6 +336,50 @@ fn escape_in_the_frame_the_drag_starts_cancels_it_and_keeps_the_selection() {
 }
 
 #[test]
+fn escape_in_the_frame_a_long_hold_starts_the_drag_cancels_it() {
+    let mut rig = Rig::new();
+    let id = rig.rect_with(0.0);
+    rig.selected = vec![id];
+    rig.settle();
+    let before = rig.toolbar_rect().expect("shown");
+    let grip = rig.grip_center();
+    rig.move_to(grip);
+    let press_time = rig.time + 0.1;
+    rig.frame(vec![rig.button(grip, true, PointerButton::Primary)]);
+    // Held still, the pointer becomes decidedly a drag after `max_click_duration` (0.8 s).
+    // Keep the earlier frames inside that duration, then cross it in the Escape frame.
+    for _ in 0..7 {
+        rig.frame(Vec::new());
+    }
+    assert_eq!(rig.toolbar_rect(), Some(before));
+    rig.time = press_time + 0.75;
+    rig.escape_consumed = false;
+    rig.frame(vec![Event::Key {
+        key: Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    assert!(rig.escape_consumed, "Escape was spent on the held drag");
+    assert_eq!(rig.selected, vec![id], "the selection stayed");
+    assert_eq!(rig.toolbar_rect(), Some(before));
+    assert!(rig.selection_bar.placement.is_none());
+    assert!(rig.selection_bar_moved.is_none());
+    assert!(
+        !rig.ctx.input(|input| input.key_pressed(Key::Escape)),
+        "Escape was taken from the frame"
+    );
+
+    rig.frame(vec![rig.button(grip, false, PointerButton::Primary)]);
+    rig.settle();
+    assert_eq!(rig.toolbar_rect(), Some(before));
+    assert!(rig.selection_bar.placement.is_none());
+    assert!(rig.selection_bar_moved.is_none());
+    assert_eq!(rig.selected, vec![id]);
+}
+
+#[test]
 fn a_drag_cut_short_by_the_selection_or_the_panel_going_away_is_not_saved() {
     // The selection is let go while the grip is held.
     let mut rig = Rig::new();

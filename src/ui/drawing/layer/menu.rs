@@ -793,20 +793,31 @@ impl DrawingLayer {
         } = shown.inner;
         if let Some(grip) = grip_response {
             // Escape may have cancelled egui's own drag decision before this frame's grip
-            // response saw `drag_started_by`; a press that started on the grip and moved is the
-            // same drag attempt, so it still takes the key and starts no drag.
+            // response saw `drag_started_by`; a press on the grip that moved or was held long
+            // enough to be a drag is the same drag attempt, so it still takes the key and
+            // starts no drag.
             let grip_drag_attempt = !escape_taken
                 && !egui::Popup::is_any_open(ctx)
                 && grip_rect.is_some_and(|rect| {
-                    let max_click = ctx.options(|options| options.input_options.max_click_dist);
+                    let (max_click, max_duration) = ctx.options(|options| {
+                        (
+                            options.input_options.max_click_dist,
+                            options.input_options.max_click_duration,
+                        )
+                    });
                     ctx.input(|input| {
                         input.pointer.primary_down()
                             && input.pointer.press_origin().is_some_and(|origin| {
                                 rect.contains(origin)
-                                    && input.pointer.latest_pos().is_some_and(|latest| {
-                                        !rect.contains(latest)
-                                            || latest.distance(origin) > max_click
-                                    })
+                                    && (input.pointer.is_decidedly_dragging()
+                                        || input
+                                            .pointer
+                                            .press_start_time()
+                                            .is_some_and(|start| input.time - start > max_duration)
+                                        || input.pointer.latest_pos().is_some_and(|latest| {
+                                            !rect.contains(latest)
+                                                || latest.distance(origin) > max_click
+                                        }))
                             })
                     })
                 });
