@@ -620,6 +620,49 @@ fn anchors_of(rig: &mut Rig, chart: u64) -> Vec<Anchor> {
 }
 
 #[test]
+fn a_copy_with_a_ruler_and_an_unreadable_row_keeps_its_screen_map_aligned() {
+    let mut rig = Rig::new();
+    let source = rig.chart("BTCUSDT", 100.0);
+    let target = rig.chart("ETHUSDT", 50.0);
+    draw_plot(&mut rig, source, (0.0, 300.0));
+    draw_plot(&mut rig, target, (1_000.0, 1_600.0));
+    let ruler = Drawing::Ruler {
+        id: 2,
+        a: Anchor {
+            time_ms: 1,
+            price: 1.0,
+        },
+        b: Anchor {
+            time_ms: 2,
+            price: 2.0,
+        },
+    };
+    let unreadable =
+        Drawing::Unreadable(serde_json::json!({"Shape": {"id": 3, "geometry": {"hologram": {}}}}));
+    *rig.chart_mut(source).drawings.shown_mut() = vec![rectangle(1, 3 * DAY), ruler, unreadable];
+    rig.workspace.tools.select(source, vec![1, 2, 3]);
+    rig.workspace.copy_selection(&rig.ctx);
+    let text = rig.copied().remove(0);
+    rig.workspace.note_hover(
+        target,
+        Some(Anchor {
+            time_ms: 7_000,
+            price: 55.0,
+        }),
+    );
+    rig.workspace.paste_text(&rig.ctx, &text);
+
+    assert_eq!(
+        rig.drawing_ids(target).len(),
+        1,
+        "only the rectangle is copied"
+    );
+    let pasted = anchors_of(&mut rig, target);
+    assert!((pasted[0].price - 1_280.0).abs() < 0.01, "{pasted:?}");
+    assert!((pasted[1].price - 1_300.0).abs() < 0.01, "{pasted:?}");
+}
+
+#[test]
 fn pasting_on_another_chart_of_the_same_market_keeps_time_and_price() {
     let mut rig = Rig::new();
     let source = rig.chart("BTCUSDT", 100.0);

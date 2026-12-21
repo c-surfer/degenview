@@ -153,6 +153,12 @@ impl DrawingClip {
         self.from.as_ref()
     }
 
+    /// The drawings this copy actually carries (rulers and unreadable rows already left out),
+    /// in the same order [`Self::anchors`] and [`Self::placed`] use.
+    pub fn drawings(&self) -> &[Drawing] {
+        &self.drawings
+    }
+
     /// Every anchor of every drawing, in the order [`Self::placed`] numbers them.
     pub fn anchors(&self) -> impl Iterator<Item = Anchor> + '_ {
         self.drawings

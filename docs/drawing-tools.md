@@ -267,22 +267,26 @@ Esc, switching tool, losing window focus, or the card going unseen (another tab)
 without a command, so a cancelled drawing is never an undo entry. A press and release within two
 pixels of each other makes no shape. Only the primary button draws and pans.
 
-A draft holds the pointer only while a press is held on the plot (`Gesture::holds_press`, which is
-what `claims_drag` asks). Between two clicks the price axis, the time axis and the script panes are
-dragged as ever and the draft stays. A drag begun off the plot is the chart's even when it ends on
-the plot: it places no point. Measured on TradingView (web, signed in, 2026-12-05): with a trend
-line half placed, both axes scale and the line stays half placed. **Different here:** there a drag
-of the plot also pans while it sets the second point; here the draft's drag does not pan.
+A draft holds the pointer only while a press is held on the draft's own plot (`Gesture::holds_press`,
+which is what `claims_drag` asks). Between two clicks the price axis, the time axis and every
+surface other than the draft's own are dragged as ever and the draft stays; a drag on the draft's
+own plot (main plot or its pane) is the draft's and never pans the chart or pane. A drag begun off
+the plot is the chart's even when it ends on the plot: it places no point. Measured on TradingView
+(web, signed in, 2026-12-05): with a trend line half placed, both axes scale and the line stays
+half placed. **Different here:** there a drag of the plot also pans while it sets the second
+point; here the draft's drag does not pan.
 
 Script panes are drawing surfaces of their own (`Drawing::pane`): pointer events go to the surface
 under the pointer (the main plot or one readable pane's `pane_plot`), never to a pane's value axis,
 the height divider or the time axis. Hit-testing, selection, moving, handles, the Eraser, the
 drawing's right-click menu, double-click properties and inline text editing only see the drawings
 of that surface. A draft keeps the surface it began on: its points are accepted only from that
-pane's plot (clamped there while dragging), a right-click on a drawing surface (the main plot or a
-script pane) still finishes an open shape there (a right-click on an axis or outside the chart
-opens that control's menu or nothing, as before), and drawing claims the drag over navigation
-while its tool is armed or a draft is live.
+pane's plot (clamped there while dragging), and a right-click on a drawing surface (the main plot
+or a script pane body) still finishes an open shape there. On the price and time axes a right-click
+opens the axis menu and leaves the tool armed; on a pane's value axis `Spot::Pane` classifies it as
+the pane body, so with `Tool::Cursor` the pane menu (`Target::Pane`) opens, while an armed tool or
+draft is released/finished (`release_with`) and put down; outside the chart right-click opens
+nothing. Drawing claims the drag over navigation while its tool is armed or a draft is live.
 With `Tool::Cursor` a right-click on a pane drawing opens the drawing's menu; a miss reports the
 background click to the chart, which opens the pane's own `Target::Pane` menu. Panes with nothing
 to scale, folded panes and the height divider keep their navigation gestures.

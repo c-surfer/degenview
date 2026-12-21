@@ -164,10 +164,11 @@ with no levels still shows them. Nothing derived (a pixel, a radius, a ray) is s
 
 - **Older builds**: a new tool is a new `Geometry` variant, so an older build keeps the drawing as
   `Unreadable` and syncs it byte for byte (no `DRAWING_FORMAT` change). A drawing whose fib lists
-  exceed the older build's 24/12 capacities writes `"since": 5` (`EXTENDED_LEVELS_FORMAT`), so an
-  older build keeps it as `Unreadable` instead of truncating the levels; drawings within 24/12
-  keep their earlier format. (`DRAWING_FORMAT` is now `PANE_FORMAT = 6` for the newer pane
-  binding; these lists still write their own `since: 5` marker.) A default style or a template
+  exceed the older build's 24/12 capacities writes `"since": 5` (`EXTENDED_LEVELS_FORMAT`) for a
+  main-chart drawing, so an older build keeps it as `Unreadable` instead of truncating the levels;
+  drawings within 24/12 keep their earlier format. A drawing with extended levels **and** a pane
+  binding writes `since: 6`: `required_format()` is `max(5, 6)` (`PANE_FORMAT = DRAWING_FORMAT = 6`).
+  A default style or a template
   saved for one of these tools makes `drawing.defaults` and the templates unreadable to an older
   build, as for every new tool ([iCloud Sync](icloud-sync.md#newer-versions)).
 - **Sync**: no record kind of its own; the drawing record carries the levels. A test sends every tool,

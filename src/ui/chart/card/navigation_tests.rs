@@ -4292,8 +4292,13 @@ fn data_driven_tools_place_nothing_in_a_pane() {
         rig.added.clear();
         click_at(&mut rig, p1);
         click_at(&mut rig, p2);
+        let offset = rig.offset();
         rig.drag(p1, p2 - p1);
         assert!(rig.added.is_empty(), "{tool:?} placed a drawing in a pane");
+        assert!(
+            rig.offset() > offset,
+            "{tool:?} drag in a pane must still pan the pane"
+        );
         assert!(
             !rig.card.layer.is_measuring(),
             "{tool:?} started something in a pane"
@@ -4616,4 +4621,127 @@ fn shift_measurement_starts_and_stays_on_main_and_pane_events_work_normally() {
     click_at(&mut rig, main_at);
     assert!(!rig.card.layer.is_measuring(), "finished on main");
     rig.modifiers = Modifiers::NONE;
+}
+
+/// The platform's primary modifier for keyboard shortcuts.
+fn primary_key() -> Modifiers {
+    if cfg!(target_os = "macos") {
+        Modifiers {
+            mac_cmd: true,
+            command: true,
+            ..Modifiers::default()
+        }
+    } else {
+        Modifiers::CTRL
+    }
+}
+
+/// A trend line pinned to pane 99, which is not on the rig's chart.
+fn dangling_pane_line(rig: &Rig, id: u64) -> Drawing {
+    let anchors = [
+        Anchor {
+            time_ms: rig.candles[300].open_time,
+            price: -1.5,
+        },
+        Anchor {
+            time_ms: rig.candles[310].open_time,
+            price: 0.0,
+        },
+    ];
+    let mut drawing = Drawing::build(
+        Tool::TrendLine,
+        id,
+        &anchors,
+        Tool::TrendLine.default_style(),
+    )
+    .expect("a trend line");
+    drawing.set_pane(Some(99));
+    drawing
+}
+
+/// Sends one shortcut chord (`Key` + primary modifier) through real key events.
+fn press_shortcut(rig: &mut Rig, key: egui::Key) {
+    let modifiers = primary_key();
+    rig.modifiers = modifiers;
+    let event = |pressed| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    rig.frame(vec![event(true)]);
+    rig.frame(vec![event(false)]);
+    rig.modifiers = Modifiers::NONE;
+    rig.frames(&[]);
+}
+
+#[test]
+fn duplicating_a_mixed_main_and_pane_selection_copies_each_on_its_own_surface() {
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+    rig.frames(&[]);
+    let (pane_line, _, _) = pane_line(&rig, id, 0, 77);
+    let main_line = trend_line_id(78);
+    rig.drawings = vec![main_line.clone(), pane_line.clone()];
+    rig.frames(&[]);
+    rig.added.clear();
+    rig.card.clone_drawings(vec![78, 77]);
+    rig.frames(&[]);
+    assert_eq!(rig.added.len(), 2, "both surfaces' drawings are copied");
+    let main_copy = rig
+        .added
+        .iter()
+        .find(|drawing| drawing.pane().is_none())
+        .expect("a main copy");
+    let pane_copy = rig
+        .added
+        .iter()
+        .find(|drawing| drawing.pane() == Some(id))
+        .expect("a pane copy");
+    assert_ne!(main_copy.anchors(), main_line.anchors(), "main copy offset");
+    assert_ne!(pane_copy.anchors(), pane_line.anchors(), "pane copy offset");
+    assert_eq!(rig.selected.len(), 2, "both copies are selected");
+}
+
+#[test]
+fn duplicating_a_main_and_dangling_pane_selection_keeps_both_copies() {
+    let mut rig = Rig::new();
+    let main_line = trend_line_id(78);
+    let dangling = dangling_pane_line(&rig, 77);
+    rig.drawings = vec![main_line.clone(), dangling.clone()];
+    rig.frames(&[]);
+    rig.added.clear();
+    rig.card.clone_drawings(vec![78, 77]);
+    rig.frames(&[]);
+    assert_eq!(rig.added.len(), 2);
+    let main_copy = rig
+        .added
+        .iter()
+        .find(|drawing| drawing.pane().is_none())
+        .expect("the main copy was not lost");
+    assert_ne!(main_copy.anchors(), main_line.anchors());
+    let dangling_copy = rig
+        .added
+        .iter()
+        .find(|drawing| drawing.pane() == Some(99))
+        .expect("the dangling pane copy");
+    assert_eq!(dangling_copy.anchors(), dangling.anchors());
+    assert_eq!(rig.selected.len(), 2);
+}
+
+#[test]
+fn the_duplicate_shortcut_copies_a_dangling_pane_drawing_as_a_hidden_copy() {
+    let mut rig = Rig::new();
+    let dangling = dangling_pane_line(&rig, 77);
+    rig.drawings = vec![dangling.clone()];
+    rig.selected = vec![77];
+    rig.frames(&[]);
+    rig.added.clear();
+    press_shortcut(&mut rig, egui::Key::D);
+    assert_eq!(rig.added.len(), 1, "the shortcut copied the hidden drawing");
+    assert_eq!(rig.added[0].pane(), Some(99));
+    assert_eq!(rig.added[0].anchors(), dangling.anchors());
+    assert_ne!(rig.added[0].id(), 77);
+    assert_eq!(rig.selected, vec![rig.added[0].id()]);
 }

@@ -1253,7 +1253,7 @@ impl DrawingLayer {
             .or(main);
         if let Some(key_proj) = key_proj {
             self.handle_table_keys(ui, frame, key_proj);
-            self.handle_keys(ui, response, frame, key_proj);
+            self.handle_keys(ui, response, frame, key_proj, main, panes);
         }
 
         self.hover = None;
@@ -1422,12 +1422,14 @@ impl DrawingLayer {
         proj.bar_anchor(point, magnet).0
     }
 
-    fn handle_keys(
+    fn handle_keys<'p>(
         &mut self,
         ui: &egui::Ui,
         response: &Response,
         frame: &mut DrawingFrame,
         proj: &Projection,
+        main: Option<&Projection<'p>>,
+        panes: &[Projection<'p>],
     ) {
         // A press already spent (on a measurement, a script's point) is not spent twice.
         let escape = !frame.escape_consumed && crate::ui::kit::focus::escape_below_popups(ui.ctx());
@@ -1496,7 +1498,7 @@ impl DrawingLayer {
             && !frame.selected.is_empty()
             && ui.input_mut(|input| crate::ui::shortcut::DUPLICATE_DRAWING.consume(input))
         {
-            self.duplicate_selection(frame, proj);
+            self.duplicate_selection(frame, main, panes);
             return;
         }
         if self.gesture.is_none() && !typing {

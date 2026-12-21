@@ -3828,7 +3828,18 @@ fn hit_testing_and_painting_one_surface_leave_the_others_alone() {
     output.textures_delta.clear();
     assert!(layer.cache.contains_key(&7));
 
-    // A later frame without that pane drops its cache and text-box entries at the frame start.
+    // A later frame without that pane drops its cache, text-box and plate entries at the frame
+    // start, while the main surface's entries stay.
+    layer.text_boxes.insert(
+        7,
+        super::draw::TextBox {
+            center: pos2(0.0, 0.0),
+            size: vec2(1.0, 1.0),
+            angle: 0.0,
+        },
+    );
+    layer.plates.insert(7, vec![Rect::NOTHING]);
+    assert!(layer.text_boxes.contains_key(&7) && layer.plates.contains_key(&7));
     let mut output = ctx.run_ui(RawInput::default(), |ui| {
         layer.begin_paint_frame(&[None], &stored);
         layer.end_paint_frame();
@@ -3839,7 +3850,62 @@ fn hit_testing_and_painting_one_surface_leave_the_others_alone() {
         !layer.cache.contains_key(&7),
         "a vanished pane's cached shape is dropped"
     );
+    assert!(
+        !layer.text_boxes.contains_key(&7) && !layer.plates.contains_key(&7),
+        "a vanished pane's text boxes and plates are dropped"
+    );
+    assert!(
+        layer.cache.contains_key(&8),
+        "another active surface's cached shape stays"
+    );
     let _ = &mut frame;
+}
+
+#[test]
+fn pending_content_does_not_preview_when_the_pointer_is_over_a_pane() {
+    use crate::model::chart::value_format::ValueFormat;
+    for tool in [Tool::Image, Tool::Post] {
+        let data = candles();
+        let scale = scale(false);
+        let main_proj = projection(&data, &scale);
+        let pane_scale = PriceScale::linear(0.0, 100.0, 410.0, 90.0);
+        let pane_proj = Projection {
+            plot: Rect::from_min_max(pos2(0.0, 410.0), pos2(1000.0, 500.0)),
+            scale: &pane_scale,
+            pane: Some(7),
+            format: ValueFormat::Fixed(2).price_format(),
+            pane_format: Some(ValueFormat::Fixed(2)),
+            ..projection(&data, &scale)
+        };
+        let stored: Vec<Drawing> = Vec::new();
+        let mut frame = DrawingFrame::new(&stored, tool, None, 1)
+            .with_pending_content(Some(sample_content(tool)));
+        let mut layer = DrawingLayer::default();
+        let ctx = egui::Context::default();
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 500.0))),
+            events: vec![Event::PointerMoved(pos2(250.0, 450.0))],
+            ..Default::default()
+        };
+        let panes = [pane_proj];
+        let mut output = ctx.run_ui(input, |ui| {
+            let response = ui.allocate_rect(
+                Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 500.0)),
+                Sense::click_and_drag(),
+            );
+            layer.update_with(ui, &response, Some(&main_proj), &panes, &mut frame);
+        });
+        output.textures_delta.clear();
+        let mut painted = ctx.run_ui(RawInput::default(), |ui| {
+            layer.paint_surface(ui.painter(), &main_proj, &frame);
+        });
+        painted.textures_delta.clear();
+        assert!(
+            painted.shapes.is_empty(),
+            "{tool:?} preview must not paint on main while the pointer is over a pane: {:?}",
+            painted.shapes
+        );
+    }
 }
 
 #[test]

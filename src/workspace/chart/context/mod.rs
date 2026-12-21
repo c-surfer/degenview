@@ -892,9 +892,11 @@ impl ChartWorkspace {
         };
         // Only main-chart anchors are placed on the main plot; a pane drawing's screen fraction
         // is not used (its anchors stay on the pane's value scale), so give it a finite
-        // placeholder to keep the flat screen list aligned.
+        // placeholder to keep the flat screen list aligned. Walk the drawings the clip actually
+        // carries (rulers and unreadable rows are already filtered out), so `screen` keeps the
+        // same length as `clip.anchors()`.
         let screen: Vec<[f32; 2]> = self.plot_map(chart).map_or_else(Vec::new, |map| {
-            selected
+            clip.drawings()
                 .iter()
                 .flat_map(|drawing| {
                     let pane = drawing.pane().is_some();

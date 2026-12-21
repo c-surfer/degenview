@@ -164,9 +164,51 @@ impl DrawingLayer {
         self.pending_clone = None;
     }
 
-    pub(super) fn duplicate_selection(&mut self, frame: &mut DrawingFrame, proj: &Projection) {
+    /// Duplicates `ids` each on its own surface: drawings whose pane projection exists are
+    /// offset with that projection, while a drawing pinned to a missing pane is copied directly
+    /// with its anchors and `pane` binding intact (a hidden copy). One batch of redoable adds.
+    pub(super) fn duplicate_ids<'p>(
+        &mut self,
+        ids: &[u64],
+        main: Option<&Projection<'p>>,
+        panes: &[Projection<'p>],
+        frame: &mut DrawingFrame,
+    ) {
+        let targets: Vec<Drawing> = frame
+            .drawings
+            .iter()
+            .filter(|drawing| {
+                ids.contains(&drawing.id()) && !drawing.is_ruler() && drawing.tool().is_some()
+            })
+            .cloned()
+            .collect();
+        let mut created = Vec::new();
+        for drawing in targets {
+            let id = frame.copy_id(drawing.id());
+            let copy = match projection_of(main, panes, drawing.pane()) {
+                Some(proj) => edit::duplicate(&drawing, id, proj),
+                None => {
+                    let mut copy = drawing.with_id(id);
+                    copy.set_locked(false);
+                    copy
+                }
+            };
+            frame.commands.push(DrawingCommand::Add(copy));
+            created.push(id);
+        }
+        if !created.is_empty() {
+            frame.select = Some(created);
+        }
+    }
+
+    pub(super) fn duplicate_selection<'p>(
+        &mut self,
+        frame: &mut DrawingFrame,
+        main: Option<&Projection<'p>>,
+        panes: &[Projection<'p>],
+    ) {
         let ids = frame.selected.clone();
-        self.run(Action::Duplicate, &ids, None, frame, proj);
+        self.duplicate_ids(&ids, main, panes, frame);
     }
 
     /// Draws what floats over the chart: the toolbar and the open menu on the main chart.
@@ -184,45 +226,11 @@ impl DrawingLayer {
         panes: &[Projection<'p>],
         frame: &mut DrawingFrame,
     ) {
-        // Asked for from outside the chart (the Object tree's Duplicate). A copy of a drawing
-        // pinned to a pane that is absent has no projection to offset by: keep its anchors and
-        // pane binding and add the hidden copy directly. The rest are placed by this chart's
-        // scale, whatever the pointer holds.
-        let mut unplaced_clones = Vec::new();
+        // Asked for from outside the chart (the Object tree's Duplicate): every drawing takes
+        // the projection of its own surface; a drawing pinned to a missing pane gets a hidden
+        // copy with the same anchors and pane binding.
         if let Some(ids) = self.pending_clone.take() {
-            let orphan_ids: Vec<u64> = frame
-                .drawings
-                .iter()
-                .filter(|drawing| {
-                    ids.contains(&drawing.id())
-                        && drawing.pane().is_some_and(|pane| {
-                            !panes.iter().any(|projection| projection.pane == Some(pane))
-                        })
-                })
-                .map(crate::model::Drawing::id)
-                .collect();
-            if !orphan_ids.is_empty() {
-                let orphans: Vec<Drawing> = frame
-                    .drawings
-                    .iter()
-                    .filter(|drawing| orphan_ids.contains(&drawing.id()))
-                    .cloned()
-                    .collect();
-                for drawing in orphans {
-                    let id = frame.copy_id(drawing.id());
-                    let mut copy = drawing.with_id(id);
-                    copy.set_locked(false);
-                    frame.commands.push(DrawingCommand::Add(copy));
-                    unplaced_clones.push(id);
-                }
-                let remaining: Vec<u64> = ids
-                    .into_iter()
-                    .filter(|id| !orphan_ids.contains(id))
-                    .collect();
-                self.pending_clone = (!remaining.is_empty()).then_some(remaining);
-            } else {
-                self.pending_clone = Some(ids);
-            }
+            self.duplicate_ids(&ids, main, panes, frame);
         }
         let pane: Option<u64> = self
             .menu
@@ -250,30 +258,10 @@ impl DrawingLayer {
                         .find(|d| d.id() == *id)
                         .and_then(Drawing::pane)
                 })
-            })
-            .or_else(|| {
-                self.pending_clone
-                    .as_ref()
-                    .and_then(|ids| ids.iter().find_map(|id| drawing_pane(frame, *id)))
             });
         let Some(proj) = projection_of(main, panes, pane) else {
-            if !unplaced_clones.is_empty() {
-                frame.select = Some(unplaced_clones);
-            }
             return;
         };
-        if let Some(ids) = self.pending_clone.take() {
-            self.run(Action::Duplicate, &ids, None, frame, proj);
-            if !unplaced_clones.is_empty() {
-                let mut selection = unplaced_clones;
-                if let Some(placed) = frame.select.take() {
-                    selection.extend(placed);
-                }
-                frame.select = Some(selection);
-            }
-        } else if !unplaced_clones.is_empty() {
-            frame.select = Some(unplaced_clones);
-        }
         self.start_pending_cell(frame, proj);
         self.show_text_editor(ui, proj, frame);
         self.toolbar(ui, proj, frame);

@@ -27,8 +27,12 @@ nothing; the next right-click opens the menu. Keep drawing changes nothing about
 the same act as Esc (`DrawingTools::put_down`), requested through `DrawingFrame::put_down`. In the same
 click a polyline or path with two or more vertices is finished and a half-placed drawing is
 abandoned, on the plot and on a script pane alike: `ChartCard::context_request` is the one place
-that decides, and calls `DrawingLayer::release` before it asks to put the tool down.
-The axes open their menu at once and leave the tool armed. Under any cursor (Cross, Dot, Arrow,
+that decides, and calls `DrawingLayer::release_with` (over the main and pane surfaces, so an open
+pane draft finishes with its own projection) before it asks to put the tool down.
+The price and time axes open their menu at once and leave the tool armed. A pane's value axis is
+classified as the pane body (`Region::PaneAxis(_)` maps to `Spot::Pane`): with the cursor it opens
+the pane menu (`Target::Pane`), with a tool or draft armed the same release/put-down applies.
+Under any cursor (Cross, Dot, Arrow,
 Demonstration, Eraser) the first right-click opens the menu. Observed on TradingView (Measure and
 Zoom In armed, Stay in drawing mode on and off, mid-measure): plot puts the tool down, the next click
 opens the menu; both axes open theirs with the tool still armed. Inferred, not seen: script panes
