@@ -125,6 +125,9 @@ impl ChartWorkspace {
             Some(Output::OpenOandaSettings) => actions.push(WorkspaceAction::OpenOandaSettings),
             Some(Output::OpenTiingoSettings) => actions.push(WorkspaceAction::OpenTiingoSettings),
             Some(Output::OpenBcsSettings) => actions.push(WorkspaceAction::OpenBcsSettings),
+            Some(Output::OpenBitpandaSettings) => {
+                actions.push(WorkspaceAction::OpenBitpandaSettings)
+            }
             None => {}
         }
         if !self.symbol_picker.is_open() {

@@ -14,6 +14,7 @@ pub struct KeychainCredentials<'a> {
     oanda: &'a OandaCredentialsStore,
     cmc: &'a ApiKeyStore,
     tiingo: &'a ApiKeyStore,
+    bitpanda: &'a ApiKeyStore,
     env: fn(&str) -> Option<String>,
 }
 
@@ -26,6 +27,7 @@ impl KeychainCredentials<'static> {
             OandaCredentialsStore::shared(),
             ApiKeyStore::cmc(),
             ApiKeyStore::tiingo(),
+            ApiKeyStore::bitpanda(),
             |name| std::env::var(name).ok(),
         )
     }
@@ -38,6 +40,7 @@ impl<'a> KeychainCredentials<'a> {
         oanda: &'a OandaCredentialsStore,
         cmc: &'a ApiKeyStore,
         tiingo: &'a ApiKeyStore,
+        bitpanda: &'a ApiKeyStore,
         env: fn(&str) -> Option<String>,
     ) -> Self {
         Self {
@@ -46,6 +49,7 @@ impl<'a> KeychainCredentials<'a> {
             oanda,
             cmc,
             tiingo,
+            bitpanda,
             env,
         }
     }
@@ -85,6 +89,10 @@ impl Credentials for KeychainCredentials<'_> {
 
     fn cmc(&self) -> Option<String> {
         api_keys::cmc_api_key_with(self.cmc, &self.env)
+    }
+
+    fn bitpanda(&self) -> Option<String> {
+        api_keys::bitpanda_api_key_with(self.bitpanda, &self.env)
     }
 
     fn tiingo(&self) -> Option<String> {

@@ -191,6 +191,9 @@ impl Rig {
                 | crate::model::DrawingCommand::Style { drawing, .. } => {
                     self.replaced.push(drawing)
                 }
+                crate::model::DrawingCommand::ReplaceUnchanged(moved) => {
+                    self.replaced.extend(moved.into_iter().map(|(_, to)| to));
+                }
                 crate::model::DrawingCommand::Remove(id) => self.removed.push(id),
                 _ => {}
             }

@@ -27,6 +27,7 @@ const OANDA_ACCOUNT: &str = "credentials-v1";
 const CMC_SERVICE: &str = "es.nico.degenview.coinmarketcap";
 const TIINGO_SERVICE: &str = "es.nico.degenview.tiingo";
 const BCS_SERVICE: &str = "es.nico.degenview.bcs";
+const BITPANDA_SERVICE: &str = "es.nico.degenview.bitpanda-data";
 /// The account every single-key item is saved under.
 const API_KEY_ACCOUNT: &str = "api-key-v1";
 
@@ -452,6 +453,12 @@ pub const CMC_KEY: ApiKeyItem = ApiKeyItem(Scope {
     shared_group: false,
 });
 
+/// Bitpanda Fusion's key for market data, apart from the one a broker connection trades with.
+pub const BITPANDA_KEY: ApiKeyItem = ApiKeyItem(Scope {
+    service: BITPANDA_SERVICE,
+    shared_group: false,
+});
+
 /// Tiingo's API token.
 pub const TIINGO_KEY: ApiKeyItem = ApiKeyItem(Scope {
     service: TIINGO_SERVICE,
@@ -473,7 +480,7 @@ struct KeyCache {
     exists: Option<bool>,
 }
 
-/// A provider's one API key (CoinMarketCap, Tiingo, BCS's refresh token).
+/// A provider's one API key (CoinMarketCap, Tiingo, Bitpanda, BCS's refresh token).
 pub struct ApiKeyStore {
     item: ApiKeyItem,
     backend: Box<dyn KeyBackend>,
@@ -502,6 +509,12 @@ impl ApiKeyStore {
     pub fn cmc() -> &'static Self {
         static STORE: OnceLock<ApiKeyStore> = OnceLock::new();
         STORE.get_or_init(|| Self::with_backend(CMC_KEY, default_backend()))
+    }
+
+    /// Bitpanda's key, as the app saves it.
+    pub fn bitpanda() -> &'static Self {
+        static STORE: OnceLock<ApiKeyStore> = OnceLock::new();
+        STORE.get_or_init(|| Self::with_backend(BITPANDA_KEY, default_backend()))
     }
 
     /// Tiingo's token, as the app saves it.
@@ -593,6 +606,7 @@ pub const CMC_API_KEY_ENV: &str = "DEGENVIEW_CMC_API_KEY";
 pub const TIINGO_API_KEY_ENV: &str = "DEGENVIEW_TIINGO_API_KEY";
 /// A BCS Trade API refresh token, for a developer with no Keychain item saved.
 pub const BCS_REFRESH_TOKEN_ENV: &str = "DEGENVIEW_BCS_REFRESH_TOKEN";
+pub const BITPANDA_API_KEY_ENV: &str = "DEGENVIEW_BITPANDA_API_KEY";
 
 fn non_empty(value: Option<String>) -> Option<String> {
     value
@@ -672,6 +686,7 @@ fn holder(source: DataSource) -> Option<&'static dyn KeyHolder> {
         DataSource::CoinMarketCap => Some(ApiKeyStore::cmc()),
         DataSource::Tiingo => Some(ApiKeyStore::tiingo()),
         DataSource::Bcs => Some(ApiKeyStore::bcs()),
+        DataSource::Bitpanda => Some(ApiKeyStore::bitpanda()),
         _ => None,
     }
 }
@@ -873,6 +888,18 @@ pub fn cmc_api_key_with(
     saved_or_env(store, env, CMC_API_KEY_ENV)
 }
 
+/// The Bitpanda key to send: the saved one, else the environment.
+pub fn bitpanda_api_key_with(
+    store: &ApiKeyStore,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    saved_or_env(store, env, BITPANDA_API_KEY_ENV)
+}
+
+pub fn bitpanda_api_key() -> Option<String> {
+    bitpanda_api_key_with(ApiKeyStore::bitpanda(), &|name| std::env::var(name).ok())
+}
+
 /// The Tiingo token to send: the saved one, else the environment.
 pub fn tiingo_api_key_with(
     store: &ApiKeyStore,
@@ -899,6 +926,7 @@ fn from_environment_with(source: DataSource, env: &dyn Fn(&str) -> Option<String
         DataSource::CoinMarketCap => non_empty(env(CMC_API_KEY_ENV)).is_some(),
         DataSource::Tiingo => non_empty(env(TIINGO_API_KEY_ENV)).is_some(),
         DataSource::Bcs => non_empty(env(BCS_REFRESH_TOKEN_ENV)).is_some(),
+        DataSource::Bitpanda => non_empty(env(BITPANDA_API_KEY_ENV)).is_some(),
         _ => false,
     }
 }
@@ -1673,6 +1701,7 @@ mod tests {
             DataSource::CoinMarketCap,
             DataSource::Tiingo,
             DataSource::Bcs,
+            DataSource::Bitpanda,
         ] {
             assert!(key_stamp(source).is_some(), "{source:?}");
             assert!(
@@ -1688,6 +1717,7 @@ mod tests {
                     | DataSource::CoinMarketCap
                     | DataSource::Tiingo
                     | DataSource::Bcs
+                    | DataSource::Bitpanda
             );
             assert_eq!(key_stamp(source).is_some(), needs, "{source:?}");
         }

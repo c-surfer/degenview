@@ -42,6 +42,7 @@ pub enum SettingsSection {
     Oanda,
     Tiingo,
     Bcs,
+    Bitpanda,
     Brokers,
     CoinMarketCap,
     SecEdgar,
@@ -58,7 +59,7 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Appearance,
         Self::PineStudio,
         Self::Graphics,
@@ -66,6 +67,7 @@ impl SettingsSection {
         Self::Oanda,
         Self::Tiingo,
         Self::Bcs,
+        Self::Bitpanda,
         Self::Brokers,
         Self::CoinMarketCap,
         Self::SecEdgar,
@@ -97,6 +99,7 @@ impl SettingsSection {
             Self::Oanda => "Oanda",
             Self::Tiingo => "Tiingo",
             Self::Bcs => "БКС",
+            Self::Bitpanda => "Bitpanda",
             Self::Brokers => tr!("Brokers"),
             Self::CoinMarketCap => "CoinMarketCap",
             Self::SecEdgar => "SEC EDGAR",
@@ -123,6 +126,7 @@ impl SettingsSection {
             Self::Oanda => Color32::from_rgb(0, 166, 81),
             Self::Tiingo => Color32::from_rgb(88, 86, 214),
             Self::Bcs => Color32::from_rgb(196, 30, 58),
+            Self::Bitpanda => Color32::from_rgb(39, 174, 96),
             Self::Brokers => Color32::from_rgb(255, 112, 67),
             Self::CoinMarketCap => Color32::from_rgb(10, 132, 255),
             Self::SecEdgar => Color32::from_rgb(125, 150, 185),
@@ -149,6 +153,7 @@ impl SettingsSection {
             Self::Oanda => "oanda",
             Self::Tiingo => "tiingo",
             Self::Bcs => "bcs",
+            Self::Bitpanda => "bitpanda",
             Self::Brokers => "brokers",
             Self::CoinMarketCap => "coinmarketcap",
             Self::SecEdgar => "secedgar",
@@ -403,6 +408,7 @@ impl SettingsSection {
             Self::Oanda => Icon::OandaMark,
             Self::Tiingo => Icon::TiingoMark,
             Self::Bcs => Icon::BcsMark,
+            Self::Bitpanda => Icon::BitpandaMark,
             Self::Brokers => Icon::ArrowLeftRight,
             Self::CoinMarketCap => Icon::CoinMarketCapMark,
             Self::SecEdgar => Icon::SecEdgarMark,
@@ -594,6 +600,16 @@ pub fn show(
                     "Chart MOEX shares and FORTS futures in real time through BCS Trade API. Without a token shares come from MOEX ISS, fifteen minutes late; futures need a BCS token."
                 ),
                 |ui| api_keys::bcs_body(ui, &mut forms.api_keys),
+            );
+        }
+        SettingsSection::Bitpanda => {
+            page_shell(
+                &mut page,
+                section,
+                tr!(
+                    "Connect a Bitpanda Fusion API key to search and chart the crypto markets Bitpanda trades."
+                ),
+                |ui| api_keys::bitpanda_body(ui, &mut forms.api_keys),
             );
         }
         SettingsSection::Brokers => {
@@ -816,8 +832,10 @@ fn ask_to_restart(
 }
 
 /// The rows of icon-and-title sections: flat, the selected one lightly filled.
-/// From one sidebar row's top to the next: every section fits the smallest window.
-pub(super) const SIDEBAR_ROW: f32 = 29.0;
+/// From one sidebar row's top to the next: every section fits the smallest window. With the
+/// fork's BCS page beside the author's Bitpanda one there are 21 rows: 10 + 21 × 28 = 598, inside
+/// the 600-point minimum.
+pub(super) const SIDEBAR_ROW: f32 = 28.0;
 pub(super) const SIDEBAR_TOP: f32 = 10.0;
 
 fn sidebar(ui: &mut egui::Ui, state: &mut SettingsState) {

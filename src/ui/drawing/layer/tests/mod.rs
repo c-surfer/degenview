@@ -15,6 +15,7 @@ mod inert_tests;
 mod measure_tests;
 mod middle_click_tests;
 mod note_tests;
+mod nudge_tests;
 mod pointer_tests;
 mod table_tests;
 
@@ -1029,6 +1030,7 @@ struct Rig {
     template_save: Option<TemplateSaveRequest>,
     background_click: Option<Pos2>,
     keys_blocked: bool,
+    price_step: Option<f64>,
     /// The next frame puts the held tool down, as the chart does for a right-click on it.
     release_next: bool,
     /// The cursor the pointer rests on.
@@ -1103,6 +1105,7 @@ impl Rig {
             template_save: None,
             background_click: None,
             keys_blocked: false,
+            price_step: None,
             release_next: false,
             cursor: CursorMode::Cross,
             reveal_all: false,
@@ -1159,6 +1162,7 @@ impl Rig {
             .with_pending_content(self.pending.clone())
             .with_picture_work(std::mem::take(&mut self.place_now), self.replace.take())
             .with_keys_blocked(self.keys_blocked)
+            .with_price_step(self.price_step)
             .with_cursor(self.cursor);
         let (layer, data, scale, cover) = (&mut self.layer, &self.data, &self.scale, self.cover);
         let release = std::mem::take(&mut self.release_next);
@@ -2940,8 +2944,15 @@ fn the_quick_templates_menu_lists_one_tools_templates_and_applies_style_and_text
     rect_style.stroke.width = 8.0;
     rect_style.fill.color = [1, 2, 3, 40];
     let mut book = TemplateBook::default();
-    book.save(1, "Support", Tool::Rectangle, rect_style, "Demand zone", 0)
-        .unwrap();
+    book.save(
+        1,
+        "Support",
+        Tool::Rectangle,
+        rect_style,
+        Some("Demand zone".into()),
+        0,
+    )
+    .unwrap();
     let mut ellipse_style = Tool::Ellipse.default_style();
     ellipse_style.stroke.width = 5.0;
     book.save(
@@ -2949,7 +2960,7 @@ fn the_quick_templates_menu_lists_one_tools_templates_and_applies_style_and_text
         "Halo",
         Tool::Ellipse,
         ellipse_style,
-        "not for rectangles",
+        Some("not for rectangles".into()),
         0,
     )
     .unwrap();
@@ -3060,13 +3071,13 @@ fn the_quick_templates_prompt_saves_the_drawings_style_and_text_to_the_store() {
             &request.name,
             request.drawing.tool().expect("a tool"),
             request.drawing.style().expect("a style"),
-            request.drawing.text(),
+            Some(request.drawing.text().to_owned()),
         )
         .expect("saved");
     let restarted = DrawingTemplateStore::new(shared);
     let saved = restarted.book().get(saved_id).expect("saved template");
     assert_eq!(saved.name, "My rectangle");
-    assert_eq!(saved.text, "Zone words");
+    assert_eq!(saved.text.as_deref(), Some("Zone words"));
     assert_eq!(saved.style.stroke.width, 9.0);
     assert_eq!(saved.style.fill.color, [9, 8, 7, 60]);
 }
@@ -3084,7 +3095,7 @@ fn the_quick_templates_prompt_refuses_a_name_in_use_without_overwriting() {
         "Taken",
         Tool::Rectangle,
         Tool::Rectangle.default_style(),
-        "old words",
+        Some("old words".into()),
         0,
     )
     .unwrap();
@@ -3116,7 +3127,7 @@ fn the_quick_templates_prompt_refuses_a_name_in_use_without_overwriting() {
     assert!(rig.layer.template_prompt.is_none());
     assert!(rig.nodes.find("Save as template…").is_some());
     let kept = rig.templates.get(1).expect("kept");
-    assert_eq!(kept.text, "old words");
+    assert_eq!(kept.text.as_deref(), Some("old words"));
 }
 
 #[test]
@@ -3799,12 +3810,12 @@ fn hit_testing_and_painting_one_surface_leave_the_others_alone() {
         "the main line is hit on main at its own screen place"
     );
     // On a projection they do not belong to, neither is picked.
-    frame.drawings = &stored[..1];
+    frame.drawings = std::borrow::Cow::Borrowed(&stored[..1]);
     assert!(
         layer.hit_test(&frame, on_line, &pane_proj, true).is_none(),
         "a main drawing is never picked on a pane"
     );
-    frame.drawings = &stored[1..];
+    frame.drawings = std::borrow::Cow::Borrowed(&stored[1..]);
     assert!(
         layer.hit_test(&frame, on_line, &main_proj, true).is_none(),
         "a pane drawing is never picked on main"

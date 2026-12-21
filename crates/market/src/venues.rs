@@ -5,6 +5,7 @@ use super::bcs::Bcs;
 use super::binance::Binance;
 use super::biquote::Biquote;
 use super::bitget::Bitget;
+use super::bitpanda::Bitpanda;
 use super::bitstamp::Bitstamp;
 use super::bitvavo::Bitvavo;
 use super::bybit::Bybit;
@@ -27,6 +28,7 @@ use super::oanda::Oanda;
 use super::okx::Okx;
 use super::polymarket::Polymarket;
 use super::ports::context::MarketContext;
+use super::robinhood::Robinhood;
 use super::tiingo::Tiingo;
 use super::vci::Vci;
 use super::venue::Venue;
@@ -42,6 +44,8 @@ pub struct Venues {
     pub biquote: Biquote,
     pub bitget: Bitget,
     pub bitstamp: Bitstamp,
+    pub bitpanda: Bitpanda,
+    pub robinhood: Robinhood,
     pub bitvavo: Bitvavo,
     pub bybit: Bybit,
     pub cmc: CoinMarketCap,
@@ -78,6 +82,8 @@ impl Venues {
             biquote: Biquote::new(context),
             bitget: Bitget::new(context),
             bitstamp: Bitstamp::new(context),
+            bitpanda: Bitpanda::new(context),
+            robinhood: Robinhood::new(context),
             bitvavo: Bitvavo::new(context),
             bybit: Bybit::new(context),
             cmc: CoinMarketCap::new(context),
@@ -127,6 +133,8 @@ impl Venues {
             DataSource::Biquote => &self.biquote,
             DataSource::Bitget => &self.bitget,
             DataSource::Bitstamp => &self.bitstamp,
+            DataSource::Bitpanda => &self.bitpanda,
+            DataSource::Robinhood => &self.robinhood,
             DataSource::Bitvavo => &self.bitvavo,
             DataSource::Bybit => &self.bybit,
             DataSource::CoinGecko => &self.coingecko,

@@ -115,6 +115,7 @@ pub(super) enum SettingsPage {
     Oanda,
     Tiingo,
     Bcs,
+    Bitpanda,
 }
 
 impl SettingsPage {
@@ -124,6 +125,7 @@ impl SettingsPage {
             DataSource::Oanda => Some(Self::Oanda),
             DataSource::Tiingo => Some(Self::Tiingo),
             DataSource::Bcs => Some(Self::Bcs),
+            DataSource::Bitpanda => Some(Self::Bitpanda),
             _ => None,
         }
     }
@@ -136,6 +138,7 @@ impl SettingsPage {
             Self::Tiingo => api_keys::tiingo_api_key().is_some(),
             // What the app already knows, without a Keychain read in a frame.
             Self::Bcs => api_keys::bcs_configured_looked_up(),
+            Self::Bitpanda => api_keys::bitpanda_api_key().is_some(),
         }
     }
 
@@ -146,7 +149,7 @@ impl SettingsPage {
     pub(super) fn search_failure_title(self) -> Option<&'static str> {
         match self {
             Self::Alpaca => Some(tr!("Stocks could not be searched")),
-            Self::Oanda | Self::Tiingo | Self::Bcs => None,
+            Self::Oanda | Self::Tiingo | Self::Bcs | Self::Bitpanda => None,
         }
     }
 
@@ -185,6 +188,10 @@ impl SettingsPage {
             Self::Bcs => (
                 tr!("Set up BCS to chart MOEX markets"),
                 tr!("Set up BCS in Settings to chart MOEX markets in real time."),
+            ),
+            Self::Bitpanda => (
+                tr!("Set up Bitpanda to search its markets"),
+                tr!("Add a Bitpanda Fusion API key to search and chart Bitpanda's markets."),
             ),
         };
         Notice::missing_key(title, detail.to_owned(), self)

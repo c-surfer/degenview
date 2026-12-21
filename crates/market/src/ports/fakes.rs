@@ -53,6 +53,8 @@ pub struct FakeHttp {
     sent: Mutex<Vec<Sent>>,
     /// The addresses answered through [`Http::get_slow`], in the order asked.
     slow: Mutex<Vec<String>>,
+    /// How many threads ran what [`Http::inherit`] gave them.
+    inherited: Arc<AtomicUsize>,
 }
 
 impl FakeHttp {
@@ -107,6 +109,10 @@ impl FakeHttp {
     /// [`Http::get`] is not among them.
     pub fn slow_urls(&self) -> Vec<String> {
         lock(&self.slow).clone()
+    }
+
+    pub fn inherited(&self) -> usize {
+        self.inherited.load(Ordering::SeqCst)
     }
 }
 
@@ -169,6 +175,13 @@ impl Http for FakeHttp {
     fn post_json(&self, request: &Request<'_>, body: &str) -> Result<Answer, Error> {
         self.answer(request, Some(body), false)
     }
+
+    fn inherit(&self) -> Box<dyn Fn() + Send + Sync> {
+        let inherited = Arc::clone(&self.inherited);
+        Box::new(move || {
+            inherited.fetch_add(1, Ordering::SeqCst);
+        })
+    }
 }
 
 /// A clock that stands where it was put.
@@ -201,6 +214,7 @@ pub struct FakeCredentials {
     /// What the exchange of the BCS token failed with, when a test wants a dead token: `bcs`
     /// answers it instead of the saved one.
     bcs_error: Mutex<Option<ProviderError>>,
+    bitpanda: Mutex<Option<String>>,
     alpaca_lookups: AtomicUsize,
     alpaca_changes: AtomicUsize,
     oanda_lookups: AtomicUsize,
@@ -227,6 +241,10 @@ impl FakeCredentials {
 
     pub fn save_oanda(&self, login: OandaCredentials) {
         *lock(&self.oanda) = Some(login);
+    }
+
+    pub fn save_bitpanda(&self, key: &str) {
+        *lock(&self.bitpanda) = Some(key.to_owned());
     }
 
     pub fn save_tiingo(&self, token: &str) {
@@ -288,6 +306,10 @@ impl Credentials for FakeCredentials {
     fn cmc(&self) -> Option<String> {
         self.cmc_lookups.fetch_add(1, Ordering::SeqCst);
         lock(&self.cmc).clone()
+    }
+
+    fn bitpanda(&self) -> Option<String> {
+        lock(&self.bitpanda).clone()
     }
 
     fn tiingo(&self) -> Option<String> {

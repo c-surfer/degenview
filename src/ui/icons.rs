@@ -103,6 +103,8 @@ pub enum Icon {
     FolderPlus,
     Exchange,
     Banknote,
+    /// Bitpanda's stand-in mark: a lowercase b.
+    BitpandaMark,
     /// Tiingo's mark: two leaning bars crossing into a heart-like check.
     TiingoMark,
     /// BCS Trade API's mark: a rounded square with three rising bars, the mark of its token.
@@ -565,6 +567,18 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         // The two leaning bars of `assets/source_logos/tiingo.svg` as one outline, with the edge
         // where the long bar lies over the short one. Drawn each whole, their lower edges sit
         // closer than a stroke and fill in.
+        Icon::BitpandaMark => {
+            line(&[p(4.4, 2.2), p(4.4, 13.6)]);
+            closed(&[
+                p(4.4, 7.6),
+                p(7.0, 6.2),
+                p(9.8, 6.2),
+                p(12.2, 8.4),
+                p(12.2, 11.4),
+                p(9.8, 13.6),
+                p(4.4, 13.6),
+            ]);
+        }
         Icon::TiingoMark => {
             closed(&[
                 p(1.6, 6.6),
@@ -2774,6 +2788,7 @@ mod tests {
             SecEdgarMark,
             TiingoMark,
             BcsMark,
+            BitpandaMark,
             RectLeft,
             RectTop,
             RectBottom,
@@ -3072,6 +3087,7 @@ mod tests {
             Icon::OandaMark,
             Icon::TiingoMark,
             Icon::BcsMark,
+            Icon::BitpandaMark,
             Icon::CoinMarketCapMark,
             Icon::SecEdgarMark,
             Icon::ArrowLeftRight,

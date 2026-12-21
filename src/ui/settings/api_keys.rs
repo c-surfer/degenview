@@ -51,9 +51,11 @@ pub enum KeyOwner {
     Tiingo,
     /// Required: BCS Trade API answers nothing without a refresh token.
     Bcs,
+    /// Required: every Bitpanda Fusion endpoint needs one.
+    Bitpanda,
 }
 
-/// The form of a provider's one API key (CoinMarketCap, Tiingo, BCS).
+/// The form of a provider's one API key (CoinMarketCap, Tiingo, BCS, Bitpanda).
 pub struct KeyForm {
     owner: KeyOwner,
     pub api_key: String,
@@ -73,6 +75,7 @@ pub struct ApiKeysState {
     pub cmc: KeyForm,
     pub tiingo: KeyForm,
     pub bcs: KeyForm,
+    pub bitpanda: KeyForm,
 }
 
 impl Default for ApiKeysState {
@@ -84,6 +87,7 @@ impl Default for ApiKeysState {
             cmc: KeyForm::new(KeyOwner::CoinMarketCap),
             tiingo: KeyForm::new(KeyOwner::Tiingo),
             bcs: KeyForm::new(KeyOwner::Bcs),
+            bitpanda: KeyForm::new(KeyOwner::Bitpanda),
         }
     }
 }
@@ -253,7 +257,9 @@ impl KeyForm {
         match (self.configured, self.owner) {
             (true, _) => (tr!("API key configured"), Tone::Good),
             (false, KeyOwner::CoinMarketCap) => (tr!("Public API mode"), Tone::Neutral),
-            (false, KeyOwner::Tiingo | KeyOwner::Bcs) => (tr!("Not configured"), Tone::Neutral),
+            (false, KeyOwner::Tiingo | KeyOwner::Bcs | KeyOwner::Bitpanda) => {
+                (tr!("Not configured"), Tone::Neutral)
+            }
         }
     }
 
@@ -299,7 +305,9 @@ impl KeyForm {
                 }
                 StatusMessage::ok(match self.owner {
                     KeyOwner::CoinMarketCap => tr!("Key removed. Public API mode is active."),
-                    KeyOwner::Tiingo | KeyOwner::Bcs => tr!("Key removed."),
+                    KeyOwner::Tiingo | KeyOwner::Bcs | KeyOwner::Bitpanda => {
+                        tr!("Key removed.")
+                    }
                 })
             }
             Err(error) => {
@@ -355,6 +363,7 @@ pub(in crate::ui) enum KeyPage {
     CoinMarketCap,
     Tiingo,
     Bcs,
+    Bitpanda,
 }
 
 /// What the page's badge says. It loads the form first, as `credentials` would later in the frame:
@@ -384,6 +393,10 @@ pub(in crate::ui) fn badge(keys: &mut ApiKeysState, page: KeyPage) -> (&'static 
         KeyPage::Bcs => {
             keys.bcs.load(ApiKeyStore::bcs());
             keys.bcs.badge()
+        }
+        KeyPage::Bitpanda => {
+            keys.bitpanda.load(ApiKeyStore::bitpanda());
+            keys.bitpanda.badge()
         }
     }
 }
@@ -416,6 +429,12 @@ pub(in crate::ui) fn credentials(ui: &mut egui::Ui, keys: &mut ApiKeysState, pag
             &mut keys.bcs,
             ApiKeyStore::bcs(),
             crate::service::bcs_test_connection,
+        ),
+        KeyPage::Bitpanda => key_credentials(
+            ui,
+            &mut keys.bitpanda,
+            ApiKeyStore::bitpanda(),
+            crate::service::bitpanda_test_connection,
         ),
     }
 }
@@ -488,6 +507,24 @@ fn how_to_steps(ui: &mut egui::Ui, page: KeyPage) {
                 Some(Opens {
                     label: tr!("Open Tiingo\u{2019}s API page"),
                     url: TIINGO_KEY_URL,
+                }),
+            );
+        }),
+        KeyPage::Bitpanda => section(ui, tr!("Getting your key"), None, |ui| {
+            kit::steps(
+                ui,
+                &[
+                    Step::new(tr!(
+                        "Sign in to Bitpanda and open API keys in your account settings."
+                    )),
+                    Step::new(tr!(
+                        "On the Fusion tab, create a key with the Read scope. A Bitpanda Public API key does not work."
+                    )),
+                    Step::new(tr!("Paste it here.")),
+                ],
+                Some(Opens {
+                    label: tr!("Open Bitpanda\u{2019}s API keys page"),
+                    url: BITPANDA_KEY_URL,
                 }),
             );
         }),
@@ -791,6 +828,11 @@ fn oanda_credentials(ui: &mut egui::Ui, form: &mut OandaForm, store: &OandaCrede
 const CMC_KEY_URL: &str = "https://pro.coinmarketcap.com/signup/";
 const TIINGO_KEY_URL: &str = "https://www.tiingo.com/account/api/token";
 const BCS_KEY_URL: &str = "https://lk.bcs.ru/";
+const BITPANDA_KEY_URL: &str = "https://app.bitpanda.com/my-account/apikey?tab=Fusion";
+
+pub fn bitpanda_body(ui: &mut egui::Ui, keys: &mut ApiKeysState) {
+    page_body(ui, keys, KeyPage::Bitpanda);
+}
 
 pub fn tiingo_body(ui: &mut egui::Ui, keys: &mut ApiKeysState) {
     page_body(ui, keys, KeyPage::Tiingo);
@@ -840,6 +882,7 @@ fn key_credentials(
                         KeyOwner::CoinMarketCap => "cmc-key",
                         KeyOwner::Tiingo => "tiingo-key",
                         KeyOwner::Bcs => "bcs-key",
+                        KeyOwner::Bitpanda => "bitpanda-key",
                     },
                     title,
                     Some(hint),
@@ -875,7 +918,9 @@ fn key_credentials(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::service::keychain::api_keys::{BCS_KEY, CMC_KEY, MemoryBackend, TIINGO_KEY};
+    use crate::service::keychain::api_keys::{
+        BCS_KEY, BITPANDA_KEY, CMC_KEY, MemoryBackend, TIINGO_KEY,
+    };
     use crate::service::work_queue::wait_until;
 
     fn alpaca_store() -> AlpacaCredentialsStore {
@@ -1195,6 +1240,7 @@ mod tests {
                 ("oanda", SettingsSection::Oanda, KeyPage::Oanda),
                 ("tiingo", SettingsSection::Tiingo, KeyPage::Tiingo),
                 ("bcs", SettingsSection::Bcs, KeyPage::Bcs),
+                ("bitpanda", SettingsSection::Bitpanda, KeyPage::Bitpanda),
                 (
                     "coinmarketcap",
                     SettingsSection::CoinMarketCap,
@@ -1211,6 +1257,8 @@ mod tests {
                 let tiingo =
                     ApiKeyStore::with_backend(TIINGO_KEY, Box::new(MemoryBackend::default()));
                 let bcs = ApiKeyStore::with_backend(BCS_KEY, Box::new(MemoryBackend::default()));
+                let bitpanda =
+                    ApiKeyStore::with_backend(BITPANDA_KEY, Box::new(MemoryBackend::default()));
                 let mut keys = ApiKeysState::default();
                 let mut last = None;
                 for _ in 0..3 {
@@ -1240,6 +1288,12 @@ mod tests {
                                     &mut keys.bcs,
                                     &bcs,
                                     crate::service::bcs_test_connection,
+                                ),
+                                KeyPage::Bitpanda => key_credentials(
+                                    ui,
+                                    &mut keys.bitpanda,
+                                    &bitpanda,
+                                    crate::service::bitpanda_test_connection,
                                 ),
                             }
                             how_to(ui, page);

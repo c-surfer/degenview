@@ -9,7 +9,7 @@ use super::*;
 use crate::i18n::tr;
 use crate::model::MagnetMode;
 use crate::model::chart::session_choice;
-use crate::model::chart::sync::TimeAxis;
+use crate::model::chart::sync::BarPeriod;
 use crate::service::provider_message;
 use crate::ui::chart::time_tag;
 use crate::ui::kit::{click, loading};
@@ -555,6 +555,11 @@ impl ChartCard {
         self.event_pin = events.pinned;
         self.event_hits = events.hits;
         self.financials_requested = events.financials.or(self.financials_requested);
+        self.events_settings_requested |= events.settings;
+        self.calendar_requested = events.calendar.or(self.calendar_requested);
+        if let Some(shown) = events.shown {
+            self.appearance_mut().canvas.events = shown;
+        }
         for (id, action) in pane_actions {
             self.apply_pane_action(id, action);
         }
@@ -586,7 +591,7 @@ impl ChartCard {
 /// Where the pointer is on the chart, for the workspace's crosshair and the other charts'. The
 /// price plot and the script panes under it share the time axis, so either gives a column; each
 /// gives a level on its own scale. The time shared is the period of the bar under the pointer.
-/// `time` is the chart's time scale, given only when its slots are time (see [`ChartCard::takes_part_in_sync`]): the other charts find the pointer's column by it.
+/// `period_at` names the time of a slot (see [`ChartCard::shared_period`]): the other charts find the pointer's column by it.
 ///
 /// `landing` is where a tool in hand would place its next point, magnet and boost key included:
 /// the crosshair's level follows it, so the magnet is seen on the pointer before the first click
@@ -599,7 +604,7 @@ pub(super) fn report_hover(
     layout: &FrameLayout,
     view: &View,
     projection: &Projection,
-    time: Option<TimeAxis>,
+    period_at: &dyn Fn(f64) -> Option<BarPeriod>,
     landing: Option<Anchor>,
 ) {
     let Some(position) = response.hover_pos() else {
@@ -616,12 +621,10 @@ pub(super) fn report_hover(
         return;
     }
     pointer.hover_x_fraction = Some(((position.x - plot.left()) / plot.width()) as f64);
-    pointer.hover_time = time.and_then(|axis| {
-        let slots = view.geometry(plot, axis.len()).slots();
-        // The slot the column stands on, which at an edge of the plot is not always the pointer's.
-        let column = slots.middle_under(position.x, (plot.left(), plot.right()));
-        axis.bar_period(slots.at(column))
-    });
+    let slots = view.geometry(plot, layout.bars.len()).slots();
+    // The slot the column stands on, which at an edge of the plot is not always the pointer's.
+    let column = slots.middle_under(position.x, (plot.left(), plot.right()));
+    pointer.hover_time = period_at(slots.at(column));
     if on_plot {
         // A tool in hand knows where its point goes: the crosshair's line and its price tag sit
         // where the click will land, not where the hand is.
@@ -961,9 +964,6 @@ impl ChartCard {
             );
         }
         self.paint_markers(&painter, &layout, &view, &projection);
-        let time = self
-            .takes_part_in_sync(source)
-            .then(|| self.sync_axis((symbol, source), bars));
         // Where the tool in hand would place its next point this frame, magnet and boost key
         // included: the crosshair follows it (see `report_hover`). The layer clears it on every
         // update, and with the hover when the input is bypassed, so it is never a stale frame's.
@@ -979,7 +979,7 @@ impl ChartCard {
             &layout,
             &view,
             &projection,
-            time,
+            &|at| self.shared_period((symbol, source), bars, at),
             landing,
         );
 

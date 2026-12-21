@@ -322,6 +322,8 @@ fn only_sources_with_utc_candles_count_down() {
             DataSource::Mexc,
             DataSource::Bitvavo,
             DataSource::Bitstamp,
+            DataSource::Bitpanda,
+            DataSource::Robinhood,
             DataSource::Hyperliquid,
             DataSource::DexScreener,
             DataSource::Bcs,

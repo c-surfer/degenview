@@ -770,16 +770,17 @@ impl ChartCard {
         if main_visible && let Some(raised) = overlays.raised(&stack, &clipped, plot) {
             stack.raise(raised);
         }
-        stack.paint(&clipped);
-        // A strategy's trades stay in front, wherever its plots are.
-        for (pine_layer, _, _) in &pine_layers {
-            pine_layer.draw_trades_in_front(&clipped);
-        }
         let event_markers = if main_visible {
             self.event_markers(data, view, plot)
         } else {
             Vec::new()
         };
+        self.paint_release_breaks(&clipped, &event_markers, plot);
+        stack.paint(&clipped);
+        // A strategy's trades stay in front, wherever its plots are.
+        for (pine_layer, _, _) in &pine_layers {
+            pine_layer.draw_trades_in_front(&clipped);
+        }
         let click = overlays.indicator_click();
         if let Some((at, click)) = click.filter(|(at, _)| main_visible && plot.contains(*at)) {
             let traded = pine_layers.iter().rev().find(|(pine_layer, _, _)| {
@@ -813,10 +814,10 @@ impl ChartCard {
             .into_iter()
             .chain(pane_projections.iter().map(|proj| proj.pane))
             .collect();
-        layer.begin_paint_frame(&active_surfaces, drawing.drawings);
+        layer.begin_paint_frame(&active_surfaces, drawing.drawings.as_ref());
         if main_visible {
             layer.paint_surface(&clipped, &projection, drawing);
-            Self::paint_event_markers(&clipped, &event_markers, style.fill.foot());
+            self.paint_event_markers(&clipped, &event_markers, style.fill.foot());
         }
         let tables: Vec<Rect> = pine_layers
             .iter()
@@ -1073,42 +1074,36 @@ impl ChartCard {
                 .map(|(_, output)| &***output)
                 .collect(),
         };
-        let hovered_slot = decor
-            .crosshair
-            .and_then(|crosshair| {
-                let slots = view.geometry(plot, bars.len()).slots();
-                self.crosshair_column(
-                    crosshair,
-                    decor.chart_id,
-                    (data.symbol, data.source),
-                    plot,
-                    slots,
-                    bars,
-                )
-                .map(|x| (crosshair, x))
-            })
-            .and_then(|(crosshair, x)| {
-                self.draw_crosshair(
-                    painter,
-                    plot,
-                    rect,
-                    &layout.pane_rects,
-                    &layout.pane_outputs,
-                    view.visible,
-                    crosshair,
-                    decor.chart_id,
-                    x,
-                    scale,
-                    shown,
-                    slot_width,
-                    &slots,
-                    view.start,
-                    style,
-                    main_visible,
-                    &info,
-                )
-                .map(|index| (crosshair, index))
-            });
+        let hovered_slot = decor.crosshair.and_then(|crosshair| {
+            let column = self.crosshair_column(
+                crosshair,
+                decor.chart_id,
+                (data.symbol, data.source),
+                plot,
+                view.geometry(plot, bars.len()).slots(),
+                bars,
+            );
+            self.draw_crosshair(
+                painter,
+                plot,
+                rect,
+                &layout.pane_rects,
+                &layout.pane_outputs,
+                view.visible,
+                crosshair,
+                decor.chart_id,
+                column,
+                scale,
+                shown,
+                slot_width,
+                &slots,
+                view.start,
+                style,
+                main_visible,
+                &info,
+            )
+            .map(|index| (crosshair, index))
+        });
 
         // The line says the volume only while no legend row does.
         let volume_listed = !legend.collapsed

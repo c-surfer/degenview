@@ -568,7 +568,7 @@ fn ask(
 /// The app's transport: the proxy in force, the Russian roots, the usual timeout.
 fn net_exchange(form: &str) -> Result<Raw, http::Error> {
     // The token endpoint is part of the account's ten requests a second.
-    rate_limit::bcs().count();
+    rate_limit::bcs().count(1);
     http::post_form_raw(
         TOKEN_URL,
         &[("Accept", "application/json")],

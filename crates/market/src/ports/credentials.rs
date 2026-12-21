@@ -99,4 +99,7 @@ pub trait Credentials: Send + Sync {
     fn has_bcs(&self) -> bool {
         false
     }
+
+    /// Bitpanda Fusion's API key.
+    fn bitpanda(&self) -> Option<String>;
 }

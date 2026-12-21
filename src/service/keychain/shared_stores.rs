@@ -45,6 +45,10 @@ impl SharedStores {
         ApiKeyStore::cmc()
     }
 
+    pub fn bitpanda(&self) -> &'static ApiKeyStore {
+        ApiKeyStore::bitpanda()
+    }
+
     pub fn tiingo(&self) -> &'static ApiKeyStore {
         ApiKeyStore::tiingo()
     }
@@ -61,6 +65,7 @@ impl SharedStores {
         let _ = self.coinmarketcap().remove();
         let _ = self.tiingo().remove();
         let _ = self.bcs().remove();
+        let _ = self.bitpanda().remove();
     }
 }
 
