@@ -1313,6 +1313,10 @@ pub enum Drawing {
         visibility: Visibility,
         #[serde(default, skip_serializing_if = "Filing::is_empty")]
         filing: Filing,
+        /// The script pane (`PineInstance::id`) this stroke is pinned to, `None` for the main
+        /// price chart. A stroke whose pane is absent from the chart is kept but never shown.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<u64>,
         /// A stroke sampled on bars and drawn along TradingView's curve. Strokes saved before
         /// have thinned samples that curve would pull out of shape, and keep their own rounding.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1339,6 +1343,11 @@ pub enum Drawing {
         visibility: Visibility,
         #[serde(default, skip_serializing_if = "Filing::is_empty")]
         filing: Filing,
+        /// The script pane (`PineInstance::id`) whose value scale the anchors' `price` belongs
+        /// to, `None` for the main price chart. A drawing whose pane is absent from the chart is
+        /// kept but never shown, picked or reinterpreted on the main scale.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<u64>,
     },
     /// A stored drawing this version cannot decode (a newer tool, or damage). It is kept and
     /// written back byte for byte, never drawn, edited or counted, so nothing a newer build
@@ -1446,6 +1455,7 @@ impl Drawing {
             hidden: false,
             visibility: Visibility::ALL,
             filing: Filing::default(),
+            pane: None,
         })
     }
 
@@ -1461,6 +1471,7 @@ impl Drawing {
             hidden: false,
             visibility: Visibility::ALL,
             filing: Filing::default(),
+            pane: None,
         })
     }
 
@@ -1492,6 +1503,7 @@ impl Drawing {
                     hidden: false,
                     visibility: Visibility::ALL,
                     filing: Filing::default(),
+                    pane: None,
                     smooth: false,
                 }
             }
@@ -1504,6 +1516,7 @@ impl Drawing {
                 hidden: false,
                 visibility: Visibility::ALL,
                 filing: Filing::default(),
+                pane: None,
             },
         })
     }
@@ -1547,6 +1560,31 @@ impl Drawing {
             Self::Brush { hidden, .. } | Self::Shape { hidden, .. } => *hidden,
             Self::Ruler { .. } | Self::Unreadable(_) => false,
         }
+    }
+
+    /// The script pane this drawing belongs to (`PineInstance::id`), `None` for the main price
+    /// chart. A transient ruler and an unreadable row have no pane.
+    pub fn pane(&self) -> Option<u64> {
+        match self {
+            Self::Brush { pane, .. } | Self::Shape { pane, .. } => *pane,
+            Self::Ruler { .. } | Self::Unreadable(_) => None,
+        }
+    }
+
+    /// Pins the drawing to `pane` (a script pane's instance id), or back to the main chart with
+    /// `None`. Rulers and unreadable rows are unchanged.
+    pub fn set_pane(&mut self, value: Option<u64>) {
+        match self {
+            Self::Brush { pane, .. } | Self::Shape { pane, .. } => *pane = value,
+            Self::Ruler { .. } | Self::Unreadable(_) => {}
+        }
+    }
+
+    /// Whether this drawing belongs on the surface `pane`: the main chart for `None`, or the
+    /// script pane with that instance id. A pane id absent from the chart matches no surface, so
+    /// such a drawing is kept but never shown or picked.
+    pub fn is_on_pane(&self, pane: Option<u64>) -> bool {
+        self.pane() == pane
     }
 
     pub fn visibility(&self) -> Visibility {
@@ -1694,17 +1732,21 @@ impl Drawing {
     /// The newest drawing format this drawing needs, so an older build that would drop a new
     /// field keeps the row whole instead. Zero for a drawing the market format already holds.
     pub(crate) fn required_format(&self) -> u32 {
-        let extended_levels = self
+        let mut format = 0;
+        if self
             .style()
             .and_then(|style| style.fib.as_ref())
-            .is_some_and(|fib| fib.exceeds_legacy_levels());
-        if extended_levels {
-            return EXTENDED_LEVELS_FORMAT;
+            .is_some_and(|fib| fib.exceeds_legacy_levels())
+        {
+            format = format.max(EXTENDED_LEVELS_FORMAT);
         }
-        match self.geometry() {
-            Some(Geometry::Bars(pattern)) if pattern.is_scaled() => SCALED_BARS_FORMAT,
-            _ => 0,
+        if matches!(self.geometry(), Some(Geometry::Bars(pattern)) if pattern.is_scaled()) {
+            format = format.max(SCALED_BARS_FORMAT);
         }
+        if self.pane().is_some() {
+            format = format.max(PANE_FORMAT);
+        }
+        format
     }
 
     /// Moves anchor `index` to `anchor`, keeping the drawing what its tool can be (see
@@ -1981,7 +2023,10 @@ fn repair_scale(after: f64, before: f64, min: f64, max: f64) -> f64 {
 /// [`BarsPattern::price_scale`]); only a scaled one says so.
 /// 5: a Fibonacci or Gann drawing may hold more levels than the older 24/12 capacities; only one
 /// that does says so.
-pub const DRAWING_FORMAT: u32 = EXTENDED_LEVELS_FORMAT;
+/// 6: a drawing may be pinned to a script pane ([`Drawing::pane`]); only one with a pane says so.
+pub const DRAWING_FORMAT: u32 = PANE_FORMAT;
+/// What a drawing pinned to a script pane is written as.
+pub const PANE_FORMAT: u32 = 6;
 /// What a drawing with more than the older 24/12 fib levels is written as.
 pub const EXTENDED_LEVELS_FORMAT: u32 = 5;
 /// What a resized bars pattern is written as.
@@ -2710,7 +2755,8 @@ mod tests {
     fn a_scaled_bars_pattern_round_trips_and_needs_the_scaled_format() {
         assert_eq!(SCALED_BARS_FORMAT, 4);
         assert_eq!(EXTENDED_LEVELS_FORMAT, 5);
-        assert_eq!(DRAWING_FORMAT, EXTENDED_LEVELS_FORMAT);
+        assert_eq!(PANE_FORMAT, 6);
+        assert_eq!(DRAWING_FORMAT, PANE_FORMAT);
         assert_eq!((FILED_FORMAT, MARKET_FORMAT), (3, 2));
         let anchors = [anchor(0, 1.0), anchor(60_000, 1.0), anchor(60_000, 3.0)];
         let mut drawing =
@@ -2736,6 +2782,73 @@ mod tests {
         let holder: Holder =
             serde_json::from_value(serde_json::json!({"drawings": [newer]})).unwrap();
         assert!(matches!(holder.drawings[0], Drawing::Unreadable(_)));
+    }
+
+    #[test]
+    fn a_pane_drawing_round_trips_needs_the_pane_format_and_old_rows_stay_on_main() {
+        let anchors = [anchor(0, 1.0), anchor(60_000, 2.0)];
+        let style = Tool::TrendLine.default_style();
+        let mut drawing = Drawing::build(Tool::TrendLine, 21, &anchors, style).unwrap();
+        assert_eq!(drawing.pane(), None);
+        assert_eq!(drawing.required_format(), 0);
+        let bare = serde_json::to_value(&drawing).unwrap();
+        assert!(bare["Shape"].get("pane").is_none(), "main omits pane");
+        drawing.set_pane(Some(7));
+        assert_eq!(drawing.pane(), Some(7));
+        assert_eq!(drawing.required_format(), PANE_FORMAT);
+        let value = market::versioned(&drawing).unwrap();
+        assert_eq!(value["Shape"]["since"], PANE_FORMAT);
+        assert_eq!(value["Shape"]["pane"], 7);
+        // Directly and through the lenient stored-row reader it comes back on its pane.
+        let back: Drawing = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(back, drawing);
+        assert_eq!(back.pane(), Some(7));
+        let holder: Holder =
+            serde_json::from_value(serde_json::json!({"drawings": [value]})).unwrap();
+        assert_eq!(holder.drawings[0], drawing);
+        // A brush carries its pane too.
+        let mut brush = Drawing::build(
+            Tool::Brush,
+            22,
+            &[anchor(0, 1.0)],
+            Tool::Brush.default_style(),
+        )
+        .unwrap();
+        brush.set_pane(Some(7));
+        assert_eq!(brush.required_format(), PANE_FORMAT);
+        assert_eq!(serde_json::to_value(&brush).unwrap()["Brush"]["pane"], 7);
+        // A drawing from format 5 has no pane field and reads as a main-chart drawing.
+        let old = serde_json::json!({"Shape": {
+            "id": 23, "since": 5, "market": "BINANCE:BTCUSDT",
+            "geometry": {"trend_line": {
+                "a": {"time_ms": 0, "price": 1.0}, "b": {"time_ms": 60_000, "price": 2.0}
+            }}
+        }});
+        let back: Drawing = serde_json::from_value(old).unwrap();
+        assert_eq!(back.pane(), None);
+        assert_eq!(back.required_format(), 0);
+        assert!(back.is_on_pane(None) && !back.is_on_pane(Some(7)));
+        // The pane marker is above the older build's format: that build must keep it whole.
+        assert!(u64::from(PANE_FORMAT) > u64::from(EXTENDED_LEVELS_FORMAT));
+    }
+
+    #[test]
+    fn a_pane_binding_to_an_absent_pane_matches_no_surface() {
+        let mut drawing = Drawing::build(
+            Tool::HorizontalLine,
+            31,
+            &[anchor(0, 1.5)],
+            Tool::HorizontalLine.default_style(),
+        )
+        .unwrap();
+        drawing.set_pane(Some(9));
+        assert!(drawing.is_on_pane(Some(9)));
+        assert!(!drawing.is_on_pane(None));
+        assert!(!drawing.is_on_pane(Some(8)));
+        // Changing the binding changes the format predicate too.
+        drawing.set_pane(None);
+        assert_eq!(drawing.required_format(), 0);
+        assert!(drawing.is_on_pane(None));
     }
 
     #[test]

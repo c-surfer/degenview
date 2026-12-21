@@ -138,6 +138,21 @@ mod tests {
     }
 
     #[test]
+    fn a_pane_binding_survives_a_shared_row_round_trip() {
+        use crate::model::drawings::PANE_FORMAT;
+
+        let mut row = shared(FIRST_ID + 9);
+        row.drawing.set_pane(Some(7));
+        let value = serde_json::to_value(&row).unwrap();
+        assert_eq!(value["drawing"]["Shape"]["since"], PANE_FORMAT);
+        assert_eq!(value["drawing"]["Shape"]["pane"], 7);
+        let back: SyncedDrawing = serde_json::from_value(value).unwrap();
+        assert_eq!(back, row);
+        assert_eq!(back.drawing.pane(), Some(7));
+        assert!(back.is_sound());
+    }
+
+    #[test]
     fn a_newer_builds_drawing_is_kept_as_it_was() {
         let mut value = serde_json::to_value(shared(FIRST_ID)).unwrap();
         let body = &mut value["drawing"]["Shape"];

@@ -352,6 +352,35 @@ mod tests {
     }
 
     #[test]
+    fn applying_a_template_keeps_a_pane_binding() {
+        let mut book = TemplateBook::default();
+        let style = Tool::TrendLine.default_style();
+        book.save(1, "Mine", Tool::TrendLine, style, "level", 10)
+            .unwrap();
+        let template = book.get(1).unwrap();
+        let mut drawing = Drawing::build(
+            Tool::TrendLine,
+            5,
+            &[
+                crate::model::Anchor {
+                    time_ms: 0,
+                    price: 1.0,
+                },
+                crate::model::Anchor {
+                    time_ms: 60_000,
+                    price: 2.0,
+                },
+            ],
+            style,
+        )
+        .unwrap();
+        drawing.set_pane(Some(7));
+        assert!(template.apply_to(&mut drawing));
+        assert_eq!(drawing.pane(), Some(7));
+        assert_eq!(drawing.text(), "level");
+    }
+
+    #[test]
     fn applying_a_template_sets_the_style_and_text_of_its_own_tool_only() {
         use crate::model::Anchor;
         let mut book = TemplateBook::default();

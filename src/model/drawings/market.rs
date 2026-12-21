@@ -390,6 +390,25 @@ mod tests {
     }
 
     #[test]
+    fn a_pane_drawing_is_marked_with_the_pane_format_and_reads_back() {
+        use crate::model::drawings::PANE_FORMAT;
+
+        let mut pane_line = line(4);
+        pane_line.set_pane(Some(7));
+        let mut drawings = MarketDrawings::default();
+        drawings.put("BINANCE:BTCUSDT", vec![pane_line.clone(), line(5)]);
+        let values = stored(&drawings);
+        assert_eq!(values[0]["Shape"]["since"], PANE_FORMAT);
+        assert_eq!(values[0]["Shape"]["pane"], 7);
+        assert_eq!(values[1]["Shape"]["since"], MARKET_FORMAT);
+        assert!(values[1]["Shape"].get("pane").is_none());
+        let back: MarketDrawings =
+            serde_json::from_value(serde_json::to_value(&drawings).unwrap()).unwrap();
+        assert_eq!(back, drawings);
+        assert_eq!(back.get("BINANCE:BTCUSDT")[0].pane(), Some(7));
+    }
+
+    #[test]
     fn an_empty_set_leaves_no_entry() {
         let mut drawings = MarketDrawings::default();
         drawings.put("BINANCE:BTCUSDT", vec![line(1)]);

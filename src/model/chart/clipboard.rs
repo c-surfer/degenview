@@ -339,6 +339,20 @@ mod tests {
     }
 
     #[test]
+    fn a_pane_binding_survives_copy_and_paste() {
+        let mut pane_line = line(7, anchor(1_000, 100.0), anchor(2_000, 110.0));
+        pane_line.set_pane(Some(9));
+        let clip = DrawingClip::copy("BTCUSDT", &[pane_line]).unwrap();
+        let text = clip.encode().unwrap();
+        let pasted = DrawingClip::decode(&text)
+            .unwrap()
+            .placed(false, 20, |_, a| a)
+            .unwrap();
+        assert_eq!(pasted[0].pane(), Some(9));
+        assert_eq!(pasted[0].tool(), Some(crate::model::Tool::TrendLine));
+    }
+
+    #[test]
     fn rulers_and_nothing_are_not_copied() {
         let ruler = Drawing::Ruler {
             id: 1,

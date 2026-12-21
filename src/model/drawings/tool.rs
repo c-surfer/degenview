@@ -282,6 +282,10 @@ pub struct ToolSpec {
     pub group: ToolGroup,
     pub placement: Placement,
     pub caps: Caps,
+    /// Whether the tool draws in a script pane's own time+value coordinates. Tools that read
+    /// the main market's candles, price range or bars (positions, forecasts, VWAP, profiles,
+    /// bars pattern, ghost feed, sector, regression, tables and content) stay on the main chart.
+    pub pane: bool,
 }
 
 const fn spec(group: ToolGroup, placement: Placement, caps: Caps) -> ToolSpec {
@@ -289,6 +293,16 @@ const fn spec(group: ToolGroup, placement: Placement, caps: Caps) -> ToolSpec {
         group,
         placement,
         caps,
+        pane: true,
+    }
+}
+
+const fn main_spec(group: ToolGroup, placement: Placement, caps: Caps) -> ToolSpec {
+    ToolSpec {
+        group,
+        placement,
+        caps,
+        pane: false,
     }
 }
 
@@ -487,7 +501,7 @@ impl Tool {
             .with(Caps::TEXT)
             .with(Caps::AUTO_TEXT);
         match self {
-            Self::Cursor => spec(Pointer, Single, Caps::NONE),
+            Self::Cursor => main_spec(Pointer, Single, Caps::NONE),
             Self::TrendLine => spec(TrendLines, Points(2), line),
             Self::Ray => spec(TrendLines, Points(2), line),
             Self::InfoLine => spec(TrendLines, Points(2), line),
@@ -512,7 +526,7 @@ impl Tool {
                 Points(3),
                 channel.with(Caps::MIDDLE_LINE).with(Caps::LEVELS),
             ),
-            Self::RegressionTrend => spec(
+            Self::RegressionTrend => main_spec(
                 Channels,
                 Points(2),
                 Caps::FILL.with(Caps::EXTEND).with(Caps::REGRESSION),
@@ -545,9 +559,9 @@ impl Tool {
             ),
             Self::PriceNote => spec(TextNotes, Points(2), note.with(Caps::COLOR)),
             Self::Callout => spec(TextNotes, Points(2), note.with(Caps::TEXT_FIRST)),
-            Self::Image => spec(Content, Single, Caps::CONTENT),
-            Self::Post => spec(Content, Single, Caps::CONTENT),
-            Self::Table => spec(
+            Self::Image => main_spec(Content, Single, Caps::CONTENT),
+            Self::Post => main_spec(Content, Single, Caps::CONTENT),
+            Self::Table => main_spec(
                 TextNotes,
                 Single,
                 Caps::BOX
@@ -579,7 +593,7 @@ impl Tool {
             Self::GannSquareFixed => spec(Gann, Points(2), Caps::FILL.with(Caps::FIB)),
             Self::GannSquare => spec(Gann, Points(2), Caps::FILL.with(Caps::FIB)),
             Self::GannFan => spec(Gann, Points(2), Caps::FILL.with(Caps::FIB)),
-            Self::Ruler => spec(Measure, Points(2), Caps::NONE),
+            Self::Ruler => main_spec(Measure, Points(2), Caps::NONE),
             Self::Brush => spec(Brushes, Freehand, Caps::STROKE),
             Self::Highlighter => spec(Brushes, Freehand, Caps::STROKE),
             Self::ArrowMarker => spec(Arrows, Points(2), Caps::STROKE.with(Caps::TEXT)),
@@ -638,19 +652,19 @@ impl Tool {
             Self::CyclicLines => spec(Cycles, Points(2), Caps::LINE),
             Self::TimeCycles => spec(Cycles, Points(2), Caps::LINE.with(Caps::FILL)),
             Self::SineLine => spec(Cycles, Points(2), Caps::LINE),
-            Self::LongPosition => spec(Forecasting, Single, position),
-            Self::ShortPosition => spec(Forecasting, Single, position),
-            Self::PositionForecast => spec(
+            Self::LongPosition => main_spec(Forecasting, Single, position),
+            Self::ShortPosition => main_spec(Forecasting, Single, position),
+            Self::PositionForecast => main_spec(
                 Forecasting,
                 Points(2),
                 Caps::LINE.with(Caps::AUTO_TEXT).with(Caps::FORECAST),
             ),
-            Self::BarsPattern => spec(Forecasting, Points(3), Caps::COLOR.with(Caps::BARS)),
-            Self::GhostFeed => spec(Forecasting, Points(2), Caps::GHOST),
-            Self::Sector => spec(Forecasting, Points(3), shape_line),
-            Self::AnchoredVwap => spec(VolumeBased, Single, Caps::LINE.with(Caps::VWAP)),
-            Self::FixedRangeVolumeProfile => spec(VolumeBased, Points(2), Caps::PROFILE),
-            Self::AnchoredVolumeProfile => spec(VolumeBased, Single, Caps::PROFILE),
+            Self::BarsPattern => main_spec(Forecasting, Points(3), Caps::COLOR.with(Caps::BARS)),
+            Self::GhostFeed => main_spec(Forecasting, Points(2), Caps::GHOST),
+            Self::Sector => main_spec(Forecasting, Points(3), shape_line),
+            Self::AnchoredVwap => main_spec(VolumeBased, Single, Caps::LINE.with(Caps::VWAP)),
+            Self::FixedRangeVolumeProfile => main_spec(VolumeBased, Points(2), Caps::PROFILE),
+            Self::AnchoredVolumeProfile => main_spec(VolumeBased, Single, Caps::PROFILE),
             Self::PriceRange => spec(Measurers, Points(2), measure),
             Self::DateRange => spec(Measurers, Points(2), measure),
             Self::DateAndPriceRange => spec(Measurers, Points(2), measure),
@@ -754,6 +768,11 @@ impl Tool {
 
     pub const fn caps(self) -> Caps {
         self.spec().caps
+    }
+
+    /// Whether the tool can be placed in a script pane's time+value coordinates.
+    pub const fn allowed_in_pane(self) -> bool {
+        self.spec().pane
     }
 
     /// The most characters of text a drawing by this tool may carry.

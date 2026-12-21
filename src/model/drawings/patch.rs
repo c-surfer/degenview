@@ -353,6 +353,38 @@ mod tests {
     }
 
     #[test]
+    fn a_pane_binding_is_part_of_an_edit_and_its_undo() {
+        let mut before = rectangle(1, 100);
+        before.set_pane(Some(7));
+        let mut drawings = vec![before.clone()];
+        let mut after = rectangle(1, 200);
+        after.set_pane(Some(7));
+        let step = edit(
+            &mut drawings,
+            vec![DrawingCommand::Replace {
+                id: 1,
+                drawing: after.clone(),
+            }],
+        );
+        assert_eq!(drawings[0].pane(), Some(7));
+        step.revert(&mut drawings).expect("undone");
+        assert_eq!(drawings, [before]);
+        // Moving a drawing back to the main chart is an edit too, and undone like any other.
+        let mut main = after.clone();
+        main.set_pane(None);
+        let step = edit(
+            &mut drawings,
+            vec![DrawingCommand::Replace {
+                id: 1,
+                drawing: main,
+            }],
+        );
+        assert_eq!(drawings[0].pane(), None);
+        step.revert(&mut drawings).expect("back on its pane");
+        assert_eq!(drawings[0].pane(), Some(7));
+    }
+
+    #[test]
     fn a_ruler_stays_through_an_undo() {
         let mut drawings = list(&[1]);
         let step = edit(&mut drawings, vec![moved(1, 500)]);

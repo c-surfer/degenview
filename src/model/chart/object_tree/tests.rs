@@ -421,6 +421,20 @@ fn a_drawing_from_a_newer_version_is_listed_by_the_id_it_was_saved_with_and_noth
 }
 
 #[test]
+fn a_pane_drawing_is_listed_in_the_tree_like_any_other() {
+    let config = IndicatorConfig::default();
+    let mut pane = line(7);
+    pane.set_pane(Some(3));
+    let rows = rows(&inputs(&config, &[], &[pane]), "");
+    let row = rows
+        .iter()
+        .find(|row| row.key == Key::Drawing(7))
+        .expect("a pane drawing is listed");
+    assert_eq!(row.tool, Some(Tool::TrendLine));
+    assert!(row.shown.is_some());
+}
+
+#[test]
 fn rulers_and_rows_that_are_not_drawings_are_not_objects() {
     let config = IndicatorConfig::default();
     let ruler = Drawing::Ruler {

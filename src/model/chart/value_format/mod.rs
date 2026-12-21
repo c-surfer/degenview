@@ -5,6 +5,7 @@
 mod tests;
 
 use crate::model::PriceFormat;
+use crate::model::chart::price_format::{MAX_DECIMALS, SmallPrices};
 use crate::model::watchlist::quote::compact_number;
 
 /// What a value reads where the indicator has none on the bar.
@@ -50,6 +51,20 @@ impl ValueFormat {
         match self {
             Self::Price(format) => format.format_tick(value, step),
             _ => self.text(Some(value)),
+        }
+    }
+
+    /// A [`PriceFormat`] for the shapes that measure a tick or print a bare number (ruler, arrow
+    /// stats, measure tools) while the visible labels use [`Self::text`] and [`Self::tick`].
+    pub fn price_format(self) -> PriceFormat {
+        match self {
+            Self::Price(format) => format,
+            Self::Fixed(places) | Self::Percent(places) => PriceFormat {
+                decimals: Some(places.min(MAX_DECIMALS)),
+                small: SmallPrices::Decimals,
+                in_units: false,
+            },
+            Self::Volume => PriceFormat::AUTO,
         }
     }
 }
