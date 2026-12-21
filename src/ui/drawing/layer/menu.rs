@@ -675,7 +675,8 @@ impl DrawingLayer {
         // until the user drags the toolbar by its grip; the saved place then wins everywhere.
         let above = bounds.top() - 8.0 > proj.plot.top() + 40.0;
         let surface_area = toolbar_area(proj.plot);
-        let area = frame.selection_bar_area.map_or(surface_area, toolbar_area);
+        let grid = frame.selection_bar_area.unwrap_or(proj.plot);
+        let area = toolbar_area(grid);
         let prefs = frame.selection_bar;
         let mut live = drag_in_progress(ctx, drag_id);
         let mut escape_taken = false;
@@ -744,10 +745,10 @@ impl DrawingLayer {
         // Where the toolbar's top-left is: following the pointer in a drag, at the saved share of
         // the grid, or where the selection puts it. An older saved place is a share of its plot
         // and is clamped into the grid. A pane drawing opens at the top centre of the main plot,
-        // or of the grid when the main chart is hidden (a maximized pane), rather than over its
-        // pane's own plot.
+        // or of the grid when the main chart is hidden (a maximized pane), 8 px below its top
+        // and clamped into the grid, rather than over its pane's own plot.
         let auto = if proj.pane.is_some() {
-            let anchor = main_plot.unwrap_or(area);
+            let anchor = main_plot.unwrap_or(grid);
             pos2(
                 anchor.center().x - measured.x / 2.0,
                 anchor.top() + AUTO_TOP_GAP,

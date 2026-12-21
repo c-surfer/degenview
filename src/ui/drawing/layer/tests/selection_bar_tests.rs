@@ -1,5 +1,6 @@
 //! The selected drawing's floating toolbar: its grip, the remembered app-wide place, and how
-//! it stays inside the surface it is drawn on (the main plot or a script pane).
+//! it moves in the tab's chart grid (every card and the gaps between them), so it may leave the
+//! selected drawing's plot or pane and sit over another card.
 
 use super::*;
 use crate::model::drawings::favorites::{BarPlacement, Region};
@@ -735,10 +736,14 @@ fn a_saved_grid_place_is_used_on_another_layout_card_and_tool() {
 
 #[test]
 fn an_unmoved_pane_drawings_toolbar_opens_at_the_top_centre_of_the_main_plot() {
-    let pane_plot = Rect::from_min_max(pos2(100.0, 220.0), pos2(900.0, 380.0));
+    let pane_plot = Rect::from_min_max(pos2(100.0, 220.0), pos2(700.0, 380.0));
     let (rig, _) = pane_rig(SelectionBarPrefs::default(), pane_plot);
     let main_plot = rig.plot;
     let area = rig.toolbar_area();
+    assert!(
+        (pane_plot.center().x - main_plot.center().x).abs() > 50.0,
+        "the pane and the main plot have different centres"
+    );
     let rect = rig.toolbar_rect().expect("shown for the pane drawing");
     assert!(
         (rect.center().x - main_plot.center().x).abs() < 1.5,
@@ -777,7 +782,7 @@ fn an_unmoved_pane_drawings_toolbar_opens_at_the_top_centre_of_the_main_plot() {
 
 #[test]
 fn an_unmoved_pane_toolbar_opens_at_the_top_centre_of_the_grid_when_the_main_chart_is_hidden() {
-    let pane_plot = Rect::from_min_max(pos2(100.0, 220.0), pos2(900.0, 380.0));
+    let pane_plot = Rect::from_min_max(pos2(100.0, 220.0), pos2(700.0, 380.0));
     let (mut rig, _) = pane_rig(SelectionBarPrefs::default(), pane_plot);
     let grid = Rect::from_min_max(pos2(60.0, 80.0), pos2(960.0, 360.0));
     rig.toolbar_grid = grid;
@@ -790,8 +795,8 @@ fn an_unmoved_pane_toolbar_opens_at_the_top_centre_of_the_grid_when_the_main_cha
         "{rect:?} not centred on the grid {grid:?}"
     );
     assert!(
-        (rect.top() - (area.top() + 8.0)).abs() < 1.5,
-        "{rect:?} not near the top of the grid {grid:?}"
+        (rect.top() - (grid.top() + 8.0)).abs() < 1.5,
+        "{rect:?} not 8 px below the top of the grid {grid:?}"
     );
     assert!(
         rect.min.x >= area.left() - 1.0 && rect.max.x <= area.right() + 1.5,

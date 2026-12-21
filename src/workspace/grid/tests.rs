@@ -12,7 +12,7 @@ use crate::workspace::chart::snapshot::select_tests::{Rig, SIZE};
 use crate::workspace::test_support::{empty_workspace, rectangle};
 use degenview_chart_core::grid::{PRESETS, reading_order};
 use degenview_market_core::{DataSource, InstrumentId, Kline};
-use eframe::egui::{Event, Id, Modifiers, PointerButton, Pos2, pos2, vec2};
+use eframe::egui::{Event, Id, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 
 /// A drawn grid that a screen reader can be asked about.
 fn rig(symbols: &[&str]) -> Rig {
@@ -68,9 +68,13 @@ fn the_selection_toolbar_lives_in_the_grid_and_leaves_the_cards_under_it_working
         .memory(|memory| memory.area_rect(id0))
         .expect("the toolbar is shown for chart 0's selection");
     assert!(rig.ctx.memory(|memory| memory.area_rect(id1)).is_none());
+    let grid = Rect::from_min_max(Pos2::ZERO, pos2(SIZE.x, SIZE.y)).shrink(4.0);
     assert!(
-        before.min.x < rig.frame_of(1).left(),
-        "the automatic place is centred on chart 0's drawing: {before:?}"
+        before.min.x >= grid.left() - 1.0
+            && before.max.x <= grid.right() + 1.5
+            && before.min.y >= grid.top() - 1.0
+            && before.max.y <= grid.bottom() + 1.5,
+        "the automatic place is inside the tab's grid: {before:?} in {grid:?}"
     );
 
     // Drag the toolbar to the bottom-right corner of the grid: it leaves chart 0's plot.

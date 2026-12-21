@@ -432,8 +432,9 @@ before (focusing another card or letting go of the selection on an empty plot).
   of the bounds' top leaves room under the header, else below), clamped into the chart grid. A
   drawing in a script pane opens at the top centre of the main plot (8 px below its top), clamped
   into the chart grid; when the main chart is hidden behind a maximized pane it opens at the top
-  centre of the chart grid. Letting go of the grip after moving it saves one place for the whole
-  app: every chart, card, tab, window and surface (the main plot and script panes) opens the
+  centre of the chart grid (8 px below its top), clamped into the grid. Letting go of the grip
+  after moving it saves one place for the whole app: every chart, card, tab, window and surface
+  (the main plot and script panes) opens the
   toolbar at that same share of the free room the toolbar has to move in inside the tab's chart
   grid (`(corner - area.min) / (area.size - toolbar.size)`), whichever drawing or tool is selected.
   The toolbar then no longer follows the selected drawing when it is moved, zoomed or panned. The
