@@ -15,7 +15,7 @@ permissions:
 
 env:
   RUST_TOOLCHAIN: "1.100.0"
-  TAG: "v0.6.0-rc.57+ru"
+  TAG: "v0.6.0-rc.58+ru"
 
 jobs:
   guard:
@@ -266,7 +266,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/flatpak.yml
     with:
-      bundle-prefix: DegenView-v0.6.0-rc.57+ru-linux
+      bundle-prefix: DegenView-v0.6.0-rc.58+ru-linux
       branch: beta
       arm64: false
 
@@ -314,28 +314,24 @@ jobs:
         run: |
           cat << 'EOF' > release-notes.md
           ## Что нового и исправлено / Custom Improvements
-          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.57`.
-          * **Bitpanda Fusion — торги**: экспериментальные живые торги (рыночные, лимитные и стоп-лимитные ордера); API-ключ брокера вводится в Настройки ▸ Брокеры и требует прав Read + Trade (без Transfer).
-          * **Bitpanda Fusion — крипторынки**: поиск, графики и watchlist; нужен API-ключ Fusion с правом Read в Настройки ▸ Bitpanda.
-          * **Robinhood**: экспериментальные живые торги для клиентов из США и крипторынки без API-ключа — поиск, графики и watchlist.
-          * **Экономический календарь**: важные события на графиках с фактическими, прогнозными и предыдущими значениями, раздел «События» в настройках графика и календарь недели из всплывающего окна события.
-          * **OpenCode**: в Настройки ▸ AI Ассистент и Doji добавлен шлюз Go OpenCode (модель `deepseek-v4.1-flash`), список моделей загружается по API-ключу.
-          * **Рисование и графики**: стрелки двигают выделенные рисунки, кроссхэйр синхронизируется по цене и вертикали в сетке, шаблоны сохраняют текст рисунка, запросы к Binance соблюдают лимиты, даты Renko/Line Break и другие улучшения.
-          * **Прочее от автора**: Pine Studio на любом рынке графика, локальный http для AI-сервера, смена символа через MCP, золото Hyperliquid (XAU), исправления работы с текстом на хинди, арабском, персидском и иврите (включая сбой при удалении слова) и отображения ряда письменностей, поиска, ордеров и другое.
-          * **Наши доработки**: масштаб шкалы подвальных индикаторов по правой шкале (drag/колесо/пинч/двойной клик и пункт «Авто (подгонять данные под экран)» в меню подвала, сохраняется с графиком); рисование в подвалах (линии, уровни, фигуры, Фибоначчи/Ганн, аннотации, кисти — на шкале подвала, сохраняются с графиком, копированием, отменой и шаблонами; алерты и ИИ-инструменты только основной график); перемещаемая панель выделенного рисунка (ручка, одна запоминаемая позиция на приложение в пределах сетки графиков вкладки); тема `Dark (old)` / «Тёмная (старая)» (возвращает тёмное оформление rc.56 и старый фон новых графиков, Настройки ▸ Вид); имя раздела BCS в интерфейсе (BCS/БКС по языку); сохранены наши доработки: меню цены без `Scale price chart only`, лимиты Fibonacci/Gann 40/20, чистый график без логотипа, значения O/H/L/C по направлению свечи, MOEX/BCS, мультичарт и Sync Symbol.
+          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.58`.
+          * **Темы приложения**: больше встроенных тем (Midnight, Dracula, Nord, Solarized) и свои темы — продублируйте тему в Настройки ▸ Вид, измените цвета и поделитесь файлом; новые графики следуют светлой или тёмной теме приложения.
+          * **Экономический календарь**: Doji и подключённые ИИ-приложения читают экономические события с фактическими, прогнозными и предыдущими значениями.
+          * **Графики**: быстрый ввод таймфрейма числом прямо на графике (как в TradingView); магнитный кроссхэйр при рисовании привязывается к OHLC свечи по Ctrl/Cmd; предпросмотр Pine Studio получил логотип, название, изменение рынка, легенду и перекрестие; исправления фоновых алертов на Mac, палитры, читаемости названия символа, дневных лимитов риска форекса/фьючерсов, Tiingo для Doji и другое.
+          * **Наши доработки**: «Перейти к дате» (кнопка с календарём на панели и Alt+G / ⌥G: вкладки «Дата» и «Задать диапазон», график прокручивается к моменту или диапазону и помечает бар); сохранение монитора, позиции, размера и режима окна (обычный, развёрнутый, полноэкранный) между запусками, F11 для полноэкранного режима в Windows и Linux; выбор звука (Перезвон, Колокол, Тик), прослушивание и повторов (1/2/3/5) для оповещений скриптов; адаптивный цвет линий, плашек и колокольчика оповещений на светлом, белом и градиентном фоне графика; сохранены наши доработки: меню цены без `Scale price chart only`, лимиты Fibonacci/Gann 40/20, чистый график без логотипа, значения O/H/L/C по направлению свечи, MOEX/BCS, мультичарт и Sync Symbol.
 
           ### Downloads
 
           | Platform | Arch | Link |
           | --- | --- | --- |
-          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.57+ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.57+ru/DegenView-v0.6.0-rc.57+ru-macos-arm64.dmg) |
-          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.57+ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.57+ru/DegenView-v0.6.0-rc.57+ru-macos-x64.dmg) |
-          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.57+ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.57+ru/DegenView-v0.6.0-rc.57+ru-macos-arm64.zip) |
-          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.57+ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.57+ru/DegenView-v0.6.0-rc.57+ru-macos-x64.zip) |
-          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.57+ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.57+ru/DegenView-v0.6.0-rc.57+ru-windows-x64-setup.exe) |
-          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.57+ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.57+ru/DegenView-v0.6.0-rc.57+ru-windows-x64.zip) |
-          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.57+ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.57+ru/DegenView-v0.6.0-rc.57+ru-linux-x64.tar.gz) |
-          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.57+ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.57+ru/DegenView-v0.6.0-rc.57+ru-linux-x64.flatpak) |
+          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.58+ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.58+ru/DegenView-v0.6.0-rc.58+ru-macos-arm64.dmg) |
+          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.58+ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.58+ru/DegenView-v0.6.0-rc.58+ru-macos-x64.dmg) |
+          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.58+ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.58+ru/DegenView-v0.6.0-rc.58+ru-macos-arm64.zip) |
+          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.58+ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.58+ru/DegenView-v0.6.0-rc.58+ru-macos-x64.zip) |
+          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.58+ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.58+ru/DegenView-v0.6.0-rc.58+ru-windows-x64-setup.exe) |
+          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.58+ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.58+ru/DegenView-v0.6.0-rc.58+ru-windows-x64.zip) |
+          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.58+ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.58+ru/DegenView-v0.6.0-rc.58+ru-linux-x64.tar.gz) |
+          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.58+ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.58+ru/DegenView-v0.6.0-rc.58+ru-linux-x64.flatpak) |
           EOF
 
           # The repository page must show this release as "Latest": GitHub gives that badge only

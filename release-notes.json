@@ -2,7 +2,7 @@
   "versions": [
     {
       "version": "0.6.0-rc.58",
-      "date": "2026-12-21",
+      "date": "2026-12-22",
       "changes": [
         {
           "kind": "new",
@@ -90,6 +90,20 @@
         },
         {
           "kind": "new",
+          "rank": 5,
+          "text": {
+            "en": "Go to date: the new calendar button on the toolbar and Alt+G (⌥G on a Mac) open a sheet where you pick a date and time or a custom range, and the chart scrolls straight to that moment with a short bar marker.",
+            "de": "Gehe zu Datum: Die neue Kalenderschaltfläche in der Symbolleiste und Alt+G (⌥G auf dem Mac) öffnen ein Fenster, in dem du ein Datum und eine Uhrzeit oder einen benutzerdefinierten Bereich wählst; der Chart scrollt direkt zu diesem Zeitpunkt und markiert den Balken kurz.",
+            "es": "Ir a la fecha: el nuevo botón de calendario de la barra de herramientas y Alt+G (⌥G en Mac) abren un panel donde eliges una fecha y una hora o un rango personalizado; el gráfico se desplaza directamente a ese momento y marca brevemente la barra.",
+            "hi": "तिथि पर जाएँ: टूलबार पर नया कैलेंडर बटन और Alt+G (Mac पर ⌥G) एक शीट खोलते हैं जहाँ आप तारीख़ और समय या कस्टम रेंज चुनते हैं, और चार्ट सीधे उस क्षण पर स्क्रॉल होकर बार को थोड़ी देर चिह्नित करता है।",
+            "pl": "Przejdź do daty: nowy przycisk kalendarza na pasku narzędzi i Alt+G (⌥G na Macu) otwierają okno, w którym wybierasz datę i godzinę lub zakres niestandardowy, a wykres przewija się prosto do tego momentu i na chwilę oznacza świecę.",
+            "ru": "Перейти к дате: новая кнопка с календарём на панели инструментов и сочетание Alt+G (⌥G на Mac) открывают окно, где можно выбрать дату и время или диапазон, а график сразу прокручивается к этому моменту и ненадолго помечает бар.",
+            "zh": "转到日期：工具栏上新增的日历按钮和 Alt+G（Mac 上为 ⌥G）会打开一个面板，可选择日期和时间或自定义范围，图表会直接滚动到该时刻并短暂标记该柱。",
+            "zh-Hant": "前往日期：工具列上新增的日曆按鈕和 Alt+G（Mac 上為 ⌥G）會開啟一個面板，可選擇日期與時間或自訂範圍，圖表會直接捲動到該時刻並短暫標記該柱。"
+          }
+        },
+        {
+          "kind": "new",
           "rank": 4,
           "text": {
             "en": "New charts follow the app's light or dark theme, and charts without colors of their own have the darker background.",
@@ -156,6 +170,48 @@
             "ru": "Дневные лимиты риска стратегии теперь считают торговый день форекса и фьючерсов, который начинается в 17:00 по Нью-Йорку: вечер воскресенья относится к понедельнику, и день больше не делится надвое в полночь по UTC.",
             "zh": "策略的每日风控限额现在按外汇和期货的交易日计算，该交易日从纽约时间 17:00 开始：周日晚间计入周一，一天也不再在 UTC 午夜被分成两段。",
             "zh-Hant": "策略的每日風控限額現在依外匯和期貨的交易日計算，該交易日從紐約時間 17:00 開始：週日晚間計入週一，一天也不再於 UTC 午夜被分成兩段。"
+          }
+        },
+        {
+          "kind": "new",
+          "rank": 4,
+          "text": {
+            "en": "DegenView remembers the window's size, position, monitor and mode (normal, maximized or fullscreen) and restores them on the next launch. On Windows and Linux, F11 toggles fullscreen.",
+            "de": "DegenView merkt sich Größe, Position, Monitor und Modus des Fensters (normal, maximiert oder Vollbild) und stellt sie beim nächsten Start wieder her. Unter Windows und Linux schaltet F11 den Vollbildmodus um.",
+            "es": "DegenView recuerda el tamaño, la posición, el monitor y el modo de la ventana (normal, maximizado o pantalla completa) y los restaura en el siguiente inicio. En Windows y Linux, F11 activa y desactiva la pantalla completa.",
+            "hi": "DegenView विंडो का आकार, स्थान, मॉनिटर और मोड (सामान्य, मैक्सिमाइज़्ड या फ़ुलस्क्रीन) याद रखता है और अगली बार खुलने पर उन्हें बहाल करता है। Windows और Linux पर F11 फ़ुलस्क्रीन बदलता है।",
+            "pl": "DegenView zapamiętuje rozmiar, położenie, monitor i tryb okna (zwykły, zmaksymalizowany lub pełnoekranowy) i przywraca je przy następnym uruchomieniu. W systemach Windows i Linux F11 przełącza pełny ekran.",
+            "ru": "DegenView запоминает размер, положение, монитор и режим окна (обычный, развёрнутый или полноэкранный) и восстанавливает их при следующем запуске. В Windows и Linux полноэкранный режим включается и выключается клавишей F11.",
+            "zh": "DegenView 会记住窗口的大小、位置、显示器和模式（普通、最大化或全屏），并在下次启动时恢复。在 Windows 和 Linux 上，F11 可切换全屏。",
+            "zh-Hant": "DegenView 會記住視窗的大小、位置、螢幕和模式（一般、最大化或全螢幕），並在下次啟動時恢復。在 Windows 和 Linux 上，F11 可切換全螢幕。"
+          }
+        },
+        {
+          "kind": "new",
+          "rank": 4,
+          "text": {
+            "en": "Script alerts can now play a chosen sound (Chime, Bell or Tick), repeat it up to five times (1, 2, 3 or 5), and preview it with Play, just like price alerts.",
+            "de": "Skript-Alarme können jetzt wie Preisalarme einen eigenen Ton (Klang, Glocke oder Ticken) abspielen, ihn bis zu fünfmal (1, 2, 3 oder 5) wiederholen und mit Abspielen anhören.",
+            "es": "Las alertas de script ahora pueden reproducir un sonido elegido (Campanilla, Campana o Tictac), repetirlo hasta cinco veces (1, 2, 3 o 5) y escucharlo con Reproducir, igual que las alertas de precio.",
+            "hi": "स्क्रिप्ट अलर्ट अब कीमत अलर्ट की तरह चुनी हुई ध्वनि (झंकार, घंटी या टिक) बजा सकते हैं, उसे अधिकतम पाँच बार (1, 2, 3 या 5) दोहरा सकते हैं और चलाएँ से सुन सकते हैं।",
+            "pl": "Alerty skryptu mogą teraz, podobnie jak alerty cenowe, odtwarzać wybrany dźwięk (Dzwonek, Dzwon lub Tyk), powtarzać go do pięciu razy (1, 2, 3 lub 5) i odsłuchać go przyciskiem Odtwarzaj.",
+            "ru": "Оповещения скриптов теперь, как и оповещения о цене, могут воспроизводить выбранный звуковой сигнал (Перезвон, Колокол или Тик), повторять его до пяти раз (1, 2, 3 или 5) и прослушивать кнопкой «Воспроизвести».",
+            "zh": "脚本提醒现在可以像价格提醒一样播放所选声音（铃声、钟声或滴答），最多重复 5 次（1、2、3 或 5），并通过“播放”试听。",
+            "zh-Hant": "腳本提醒現在可以像價格提醒一樣播放所選聲音（鈴聲、鐘聲或滴答），最多重複 5 次（1、2、3 或 5），並透過「播放」試聽。"
+          }
+        },
+        {
+          "kind": "fixed",
+          "rank": 4,
+          "text": {
+            "en": "Alert lines, alert tabs and the alert bell now stay readable on light, white and gradient chart backgrounds: their colour adapts to the chart behind them.",
+            "de": "Alarmlinien, Alarm-Tabs und die Alarmglocke bleiben jetzt auf hellen, weißen und verlaufenden Chart-Hintergründen lesbar: Ihre Farbe passt sich an den Hintergrund an.",
+            "es": "Las líneas de alerta, las pestañas de alerta y la campana de alerta ahora siguen siendo legibles sobre fondos de gráfico claros, blancos y degradados: su color se adapta al fondo.",
+            "hi": "अलर्ट लाइनें, अलर्ट टैब और अलर्ट की घंटी अब हल्के, सफ़ेद और ग्रेडिएंट चार्ट बैकग्राउंड पर भी पढ़ी जा सकती हैं: उनका रंग पीछे के बैकग्राउंड के अनुसार बदलता है।",
+            "pl": "Linie alertów, karty alertów i dzwonek alertu pozostają teraz czytelne na jasnym, białym i gradientowym tle wykresu: ich kolor dopasowuje się do tła.",
+            "ru": "Линии оповещений, их плашки и колокольчик теперь остаются читаемыми на светлом, белом и градиентном фоне графика: их цвет подстраивается под фон.",
+            "zh": "提醒线、提醒标签和提醒铃铛现在在浅色、白色和渐变图表背景上都清晰可读：它们的颜色会随背景自动调整。",
+            "zh-Hant": "提醒線、提醒分頁和提醒鈴鐺現在在淺色、白色和漸層圖表背景上都清晰可讀：它們的顏色會隨背景自動調整。"
           }
         },
         {

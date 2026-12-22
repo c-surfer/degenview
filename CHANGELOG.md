@@ -4,7 +4,7 @@ What changed for people who use DegenView, release by release, newest first. `to
 each section from the fragments in `changes/` when it cuts the release, and the app shows the
 sections between your version and the one on offer before it updates.
 
-## 0.6.0-rc.58 (2026-12-21)
+## 0.6.0-rc.58 (2026-12-22)
 
 ### New
 
@@ -12,8 +12,11 @@ sections between your version and the one on offer before it updates.
 - Doji and connected AI apps can read the economic calendar: upcoming and past releases such as rate decisions and inflation, with their actual, forecast and prior figures.
 - Type a number on a chart to change its timeframe, as on TradingView: 5 for five minutes, then Return. Add a letter for other units, like 2h, 1D or 1W.
 - Pine Studio's preview chart shows the market's logo, name and change like the other charts, and its legend lets you hide the script and change its inputs and style.
+- Go to date: the new calendar button on the toolbar and Alt+G (⌥G on a Mac) open a sheet where you pick a date and time or a custom range, and the chart scrolls straight to that moment with a short bar marker.
 - New charts follow the app's light or dark theme, and charts without colors of their own have the darker background.
 - Doji and connected AI apps can read the pre-market, post-market and overnight prices of US stocks.
+- DegenView remembers the window's size, position, monitor and mode (normal, maximized or fullscreen) and restores them on the next launch. On Windows and Linux, F11 toggles fullscreen.
+- Script alerts can now play a chosen sound (Chime, Bell or Tick), repeat it up to five times (1, 2, 3 or 5), and preview it with Play, just like price alerts.
 - Pine Studio's preview chart has the crosshair of the other charts, with the date, time and weekday on its time axis.
 
 ### Fixed
@@ -23,6 +26,7 @@ sections between your version and the one on offer before it updates.
 - The symbol name and its star can be read on a light chart in a dark app, and on a dark chart in a light one.
 - The color picker no longer loses a color when its opacity goes to zero, and changing the opacity no longer moves the chosen point.
 - A strategy's daily risk limits now count the trading day of forex and futures, which starts at 17:00 New York time: Sunday evening is part of Monday, and a day is no longer split in two at midnight UTC.
+- Alert lines, alert tabs and the alert bell now stay readable on light, white and gradient chart backgrounds: their colour adapts to the chart behind them.
 - The color picker in chart settings no longer closes when you pick the first color of your own.
 
 ### Fixed in release candidates
