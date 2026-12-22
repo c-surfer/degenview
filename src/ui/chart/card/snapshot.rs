@@ -164,6 +164,10 @@ impl Overlays for SnapshotOverlays<'_> {
         lines::paint(
             &painter,
             layout.plot,
+            lines::Backdrop {
+                fill: layout.style.fill,
+                rect: layout.full_rect,
+            },
             &view.scale,
             &self.card.alert_lines,
             self.card.price_format(),

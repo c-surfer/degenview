@@ -14,6 +14,7 @@ use crate::i18n::tr;
 use crate::model::PriceFormat;
 use crate::model::alert::line::{AlertLine, dropped_level, way_after_drag};
 use crate::model::alert::{AlertId, Way};
+use crate::ui::chart::canvas::Fill;
 use crate::ui::chart::card::PriceScale;
 use crate::ui::icons::{self, Icon};
 use crate::ui::kit::RED;
@@ -172,17 +173,69 @@ struct Hover {
     bin: bool,
 }
 
-/// The alert's colour: the app's yellow on dark, a deeper amber on light, where yellow is too
-/// pale to read as a thin dashed line.
-fn alert_color() -> Color32 {
-    theme::pick(theme::YELLOW, Color32::from_rgb(196, 118, 0))
+/// The colour of a line's dashes on `fill`, the chart's own background at that height: the
+/// app's yellow on dark, a deep amber on light, where yellow is too pale for a thin dashed line.
+fn line_color(line: &AlertLine, fill: Color32) -> Color32 {
+    if line.paused {
+        theme::muted_on(fill)
+    } else {
+        theme::alert_on(fill)
+    }
 }
 
-fn tint_of(line: &AlertLine) -> Color32 {
+/// The opacity of the tab and pill plates over the chart background.
+const TAB_CHROME: f32 = 0.94;
+const PILL_CHROME: f32 = 0.96;
+
+/// `top` laid over `bottom` in straight sRGB, as the painter blends a translucent plate.
+fn over(top: Color32, bottom: Color32) -> Color32 {
+    let [tr, tg, tb, ta] = top.to_srgba_unmultiplied();
+    let [br, bg, bb, _] = bottom.to_srgba_unmultiplied();
+    let alpha = f32::from(ta) / 255.0;
+    let mix = |top: u8, bottom: u8| {
+        (f32::from(top) * alpha + f32::from(bottom) * (1.0 - alpha)).round() as u8
+    };
+    Color32::from_rgb(mix(tr, br), mix(tg, bg), mix(tb, bb))
+}
+
+/// The tab's painted fill over the chart background.
+fn tab_surface(fill: Color32) -> Color32 {
+    over(theme::chrome().gamma_multiply(TAB_CHROME), fill)
+}
+
+/// The pill's painted fill over the chart background.
+fn pill_surface(fill: Color32) -> Color32 {
+    over(theme::chrome().gamma_multiply(PILL_CHROME), fill)
+}
+
+/// The colour of the tab and pill outlines and the bell: they sit on the app's chrome laid over
+/// the chart's own background (a white chart on a dark window, or the reverse).
+fn chrome_color(line: &AlertLine, surface: Color32) -> Color32 {
     if line.paused {
-        theme::text_tertiary()
+        theme::muted_on(surface)
     } else {
-        alert_color()
+        theme::alert_on(surface)
+    }
+}
+
+/// The chart's backdrop: the fill and the rectangle the canvas paints it over. That rectangle is
+/// the whole card, scales and script panes included, not just the plot.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::ui) struct Backdrop {
+    pub fill: Fill,
+    pub rect: Rect,
+}
+
+impl Backdrop {
+    /// The background at height `y`, a gradient interpolated by its place in the whole card.
+    fn at(self, y: f32) -> Color32 {
+        let height = self.rect.height();
+        let fraction = if height.is_finite() && height > 0.0 {
+            ((y - self.rect.top()) / height).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.fill.at(fraction)
     }
 }
 
@@ -195,6 +248,7 @@ fn place(
     line: &AlertLine,
     format: PriceFormat,
     open: bool,
+    backdrop: Backdrop,
 ) -> Option<Placed> {
     if !y.is_finite() || !plot.y_range().contains(y) {
         return None;
@@ -205,7 +259,7 @@ fn place(
     );
     let pill = open.then(|| {
         let color = if line.paused {
-            theme::text_tertiary()
+            theme::muted_on(pill_surface(backdrop.at(y)))
         } else {
             theme::text_primary()
         };
@@ -224,12 +278,28 @@ fn place(
 }
 
 /// Paints a line's dashes, arrow and pill where `placed` says, lit as `hover` says.
-fn draw(painter: &egui::Painter, plot: Rect, line: &AlertLine, placed: &Placed, hover: Hover) {
-    let tint = tint_of(line);
+fn draw(
+    painter: &egui::Painter,
+    plot: Rect,
+    line: &AlertLine,
+    placed: &Placed,
+    hover: Hover,
+    backdrop: Backdrop,
+) {
     let y = placed.handle.center().y;
+    let fill = backdrop.at(y);
+    let tint = line_color(line, fill);
+    let tab_fill = tab_surface(fill);
+    let pill_fill = pill_surface(fill);
+    let tab_ink = chrome_color(line, tab_fill);
+    let pill_ink = chrome_color(line, pill_fill);
     let stroke = Stroke::new(
         theme::pick_value(1.0, 1.25),
-        tint.gamma_multiply(theme::pick_value(0.75, 0.95)),
+        if line.paused {
+            tint
+        } else {
+            tint.gamma_multiply(theme::alert_weight(fill))
+        },
     );
     for dash in Shape::dashed_line(
         &[Pos2::new(plot.left(), y), Pos2::new(placed.line_end(), y)],
@@ -242,13 +312,17 @@ fn draw(painter: &egui::Painter, plot: Rect, line: &AlertLine, placed: &Placed, 
 
     let open = placed.pill.is_some();
     let tab = placed.handle.shrink2(Vec2::new(0.5, 2.0));
-    painter.rect_filled(tab, 4.0, theme::chrome().gamma_multiply(0.94));
+    painter.rect_filled(tab, 4.0, theme::chrome().gamma_multiply(TAB_CHROME));
     painter.rect_stroke(
         tab,
         4.0,
         Stroke::new(
             1.0,
-            tint.gamma_multiply(if hover.handle { 0.95 } else { 0.4 }),
+            if line.paused {
+                tab_ink
+            } else {
+                tab_ink.gamma_multiply(if hover.handle { 0.95 } else { 0.4 })
+            },
         ),
         egui::StrokeKind::Inside,
     );
@@ -256,8 +330,8 @@ fn draw(painter: &egui::Painter, plot: Rect, line: &AlertLine, placed: &Placed, 
         painter,
         tab.center(),
         open,
-        if line.paused && !hover.handle {
-            theme::text_tertiary()
+        if line.paused {
+            tab_ink
         } else {
             theme::text_primary()
         },
@@ -267,7 +341,11 @@ fn draw(painter: &egui::Painter, plot: Rect, line: &AlertLine, placed: &Placed, 
         return;
     };
     let lit = hover.body || hover.bin;
-    painter.rect_filled(pill.body, PILL_RADIUS, theme::chrome().gamma_multiply(0.96));
+    painter.rect_filled(
+        pill.body,
+        PILL_RADIUS,
+        theme::chrome().gamma_multiply(PILL_CHROME),
+    );
     if hover.bin {
         painter.rect_filled(
             pill.bin.shrink(1.0),
@@ -283,7 +361,14 @@ fn draw(painter: &egui::Painter, plot: Rect, line: &AlertLine, placed: &Placed, 
     painter.rect_stroke(
         pill.body,
         PILL_RADIUS,
-        Stroke::new(1.0, tint.gamma_multiply(if lit { 0.95 } else { 0.7 })),
+        Stroke::new(
+            1.0,
+            if line.paused {
+                pill_ink
+            } else {
+                pill_ink.gamma_multiply(if lit { 0.95 } else { 0.7 })
+            },
+        ),
         egui::StrokeKind::Inside,
     );
     painter.line_segment(
@@ -305,7 +390,7 @@ fn draw(painter: &egui::Painter, plot: Rect, line: &AlertLine, placed: &Placed, 
         } else {
             Icon::BellFill
         },
-        tint,
+        pill_ink,
     );
     let direction = pill.body.left() + PAD + ICON + ICON_GAP;
     icons::paint(
@@ -316,7 +401,7 @@ fn draw(painter: &egui::Painter, plot: Rect, line: &AlertLine, placed: &Placed, 
         ),
         direction_icon(line),
         if line.paused {
-            theme::text_tertiary()
+            pill_ink
         } else {
             theme::text_secondary()
         },
@@ -366,6 +451,7 @@ fn arrow(painter: &egui::Painter, centre: Pos2, open: bool, color: Color32) {
 pub(in crate::ui) fn paint(
     painter: &egui::Painter,
     plot: Rect,
+    backdrop: Backdrop,
     scale: &PriceScale,
     lines: &[AlertLine],
     format: PriceFormat,
@@ -379,8 +465,9 @@ pub(in crate::ui) fn paint(
             line,
             format,
             open.contains(&line.id),
+            backdrop,
         ) {
-            draw(painter, plot, line, &placed, Hover::default());
+            draw(painter, plot, line, &placed, Hover::default(), backdrop);
         }
     }
 }
@@ -409,9 +496,11 @@ fn landed(
 
 /// Draws the alert lines over `plot` and returns what the user did to them this frame: the arrows
 /// clicked, the bins clicked, the tag right-clicked and the ones dropped on a new level.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::ui) fn show(
     ui: &mut egui::Ui,
     plot: Rect,
+    backdrop: Backdrop,
     scale: &PriceScale,
     lines: &[AlertLine],
     format: PriceFormat,
@@ -450,7 +539,15 @@ pub(in crate::ui) fn show(
             ),
             (None, None) => at_rest,
         };
-        let Some(placed) = place(&painter, plot, y, &drawn, format, open.contains(&line.id)) else {
+        let Some(placed) = place(
+            &painter,
+            plot,
+            y,
+            &drawn,
+            format,
+            open.contains(&line.id),
+            backdrop,
+        ) else {
             continue;
         };
         if hold.is_some() {
@@ -487,7 +584,7 @@ pub(in crate::ui) fn show(
             body: body.as_ref().is_some_and(|r| r.hovered() || r.dragged()),
             bin: bin.as_ref().is_some_and(|r| r.hovered()),
         };
-        draw(&painter, plot, &drawn, &placed, hover);
+        draw(&painter, plot, &drawn, &placed, hover, backdrop);
 
         let tips = if line.editable {
             (
@@ -634,6 +731,10 @@ mod tests {
 
     fn plot() -> Rect {
         Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 400.0))
+    }
+
+    fn backdrop(fill: Fill) -> Backdrop {
+        Backdrop { fill, rect: plot() }
     }
 
     #[test]
@@ -865,6 +966,7 @@ mod tests {
                 shown = show(
                     ui,
                     plot(),
+                    backdrop(Fill::Solid(theme::chart_surface())),
                     &scale(),
                     line,
                     PriceFormat::AUTO,
@@ -1056,7 +1158,15 @@ mod tests {
             };
             let mut output = ctx.run_ui(raw, |ui| {
                 let painter = ui.painter().clone();
-                paint(&painter, plot(), &scale(), &lines, PriceFormat::AUTO, &open);
+                paint(
+                    &painter,
+                    plot(),
+                    backdrop(Fill::Solid(theme::chart_surface())),
+                    &scale(),
+                    &lines,
+                    PriceFormat::AUTO,
+                    &open,
+                );
             });
             output.textures_delta.clear();
             let mut found = Vec::new();
@@ -1074,6 +1184,236 @@ mod tests {
         }
         assert!(texts(false).is_empty());
         assert_eq!(texts(true), ["110.00"]);
+    }
+
+    /// The colour a line's dashes are painted in over `backdrop` on `plot`.
+    fn dash_color_on(
+        alert: &AlertLine,
+        backdrop: Backdrop,
+        plot: Rect,
+        scale: &PriceScale,
+    ) -> Color32 {
+        let ctx = egui::Context::default();
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
+            ..Default::default()
+        };
+        let lines = [alert.clone()];
+        let open = HashSet::new();
+        let mut output = ctx.run_ui(raw, |ui| {
+            let painter = ui.painter().clone();
+            paint(
+                &painter,
+                plot,
+                backdrop,
+                scale,
+                &lines,
+                PriceFormat::AUTO,
+                &open,
+            );
+        });
+        output.textures_delta.clear();
+        fn find(shape: &Shape) -> Option<Color32> {
+            match shape {
+                Shape::LineSegment { stroke, .. } => Some(stroke.color),
+                Shape::Vec(shapes) => shapes.iter().find_map(find),
+                _ => None,
+            }
+        }
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| find(&clipped.shape))
+            .expect("the dashed line is painted")
+    }
+
+    fn dash_color(background: Fill) -> Color32 {
+        dash_color_on(&line(false), backdrop(background), plot(), &scale())
+    }
+
+    #[test]
+    fn the_alert_line_reads_on_light_and_dark_chart_backgrounds() {
+        use crate::model::editor_theme::{Rgba, contrast::contrast_ratio};
+        let contrast = |ink: Color32, background: Color32| {
+            let rgba = |color: Color32| {
+                let [r, g, b, a] = color.to_srgba_unmultiplied();
+                Rgba::new(r, g, b, a)
+            };
+            contrast_ratio(rgba(ink), rgba(background))
+        };
+        for background in [Color32::from_rgb(20, 26, 28), Color32::BLACK] {
+            let ink = dash_color(Fill::Solid(background));
+            assert_eq!(
+                ink,
+                theme::alert_on(background).gamma_multiply(theme::alert_weight(background))
+            );
+            assert_eq!(ink, theme::YELLOW.gamma_multiply(0.75));
+            assert!(
+                contrast(ink, background) >= 3.0,
+                "{ink:?} on {background:?}"
+            );
+        }
+        for background in [
+            Color32::WHITE,
+            Color32::from_rgb(246, 246, 247),
+            Color32::from_rgb(250, 245, 230),
+        ] {
+            let ink = dash_color(Fill::Solid(background));
+            assert_ne!(ink, theme::YELLOW, "not yellow on {background:?}");
+            assert!(
+                contrast(ink, background) >= 3.0,
+                "{ink:?} on {background:?}: {}",
+                contrast(ink, background)
+            );
+            // The bell and borders are chosen against the plate as painted over the chart.
+            let pill_fill = pill_surface(background);
+            assert_eq!(
+                chrome_color(&line(false), pill_fill),
+                theme::alert_on(pill_fill)
+            );
+        }
+        // A gradient is sampled at the line's height: a white top gives amber, a dark foot yellow.
+        let gradient = Fill::Gradient {
+            top: Color32::WHITE,
+            bottom: Color32::from_rgb(12, 16, 18),
+        };
+        let gradient_backdrop = backdrop(gradient);
+        assert_eq!(gradient_backdrop.at(plot().top()), Color32::WHITE);
+        assert_ne!(
+            theme::alert_on(gradient_backdrop.at(plot().top())),
+            theme::YELLOW
+        );
+        assert_eq!(
+            theme::alert_on(gradient_backdrop.at(plot().bottom())),
+            theme::YELLOW
+        );
+        // Mid-light backgrounds and the middle of a white-to-black gradient get the dark
+        // fallback, with enough contrast for a thin line.
+        for background in [
+            Color32::from_rgb(0x97, 0x97, 0x97),
+            Color32::from_rgb(0xC0, 0xC0, 0xC0),
+            Color32::from_gray(128),
+        ] {
+            let ink = dash_color(Fill::Solid(background));
+            assert_ne!(ink, theme::YELLOW, "not yellow on {background:?}");
+            assert!(
+                contrast(ink, background) >= 3.0,
+                "{ink:?} on {background:?}: {}",
+                contrast(ink, background)
+            );
+        }
+        // A gradient in the middle of the card is also covered.
+        let mid_card = Backdrop {
+            fill: gradient,
+            rect: plot(),
+        };
+        let mid_ink = dash_color_on(&line(false), mid_card, plot(), &scale());
+        assert!(
+            contrast(mid_ink, mid_card.at(scale().y(110.0))) >= 3.0,
+            "{mid_ink:?} on the middle of the gradient"
+        );
+    }
+
+    #[test]
+    fn a_gradient_is_sampled_over_the_whole_card_not_only_the_plot() {
+        // The canvas fills the whole card: the plot is only its top half here, with the time axis
+        // and a script pane below it.
+        let card = Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 600.0));
+        let chart_plot = Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 300.0));
+        let gradient = Fill::Gradient {
+            top: Color32::WHITE,
+            bottom: Color32::BLACK,
+        };
+        let backdrop = Backdrop {
+            fill: gradient,
+            rect: card,
+        };
+        // At the foot of the plot the card is only half way down its gradient: mid-grey, not
+        // black, so the line takes the dark fallback instead of yellow.
+        let at_bottom = backdrop.at(chart_plot.bottom());
+        assert_eq!(at_bottom, Color32::from_gray(128));
+        assert_ne!(theme::alert_on(at_bottom), theme::YELLOW);
+
+        // The painted dashes use the card's fraction too: the line at y = 75 is 12.5% down
+        // the card (light, amber), not 25% down the plot (mid-grey fallback).
+        let small_scale = PriceScale::linear(80.0, 120.0, 0.0, 300.0);
+        let alert = line(false);
+        let y = small_scale.y(alert.price);
+        let expected_fill = backdrop.at(y);
+        assert_eq!(expected_fill, Color32::from_gray(223));
+        let ink = dash_color_on(&alert, backdrop, chart_plot, &small_scale);
+        assert_eq!(
+            ink,
+            theme::alert_on(expected_fill).gamma_multiply(theme::alert_weight(expected_fill))
+        );
+        let plot_only_fill = gradient.at(y / chart_plot.height());
+        assert_ne!(
+            theme::alert_on(expected_fill),
+            theme::alert_on(plot_only_fill)
+        );
+    }
+
+    #[test]
+    fn a_paused_alert_reads_on_dark_light_and_custom_backgrounds_in_both_themes() {
+        use crate::model::editor_theme::{Rgba, contrast::contrast_ratio};
+        use crate::ui::theme::AppTheme;
+        let contrast = |ink: Color32, background: Color32| {
+            let rgba = |color: Color32| {
+                let [r, g, b, a] = color.to_srgba_unmultiplied();
+                Rgba::new(r, g, b, a)
+            };
+            contrast_ratio(rgba(ink), rgba(background))
+        };
+        let _restore = theme::RestoreDefaultTheme;
+        let ctx = egui::Context::default();
+        let paused = AlertLine {
+            paused: true,
+            ..line(false)
+        };
+        for app in [AppTheme::Dark, AppTheme::Light] {
+            theme::apply(&ctx, app);
+            for fill in [
+                Color32::WHITE,
+                Color32::from_rgb(246, 246, 247),
+                Color32::from_rgb(250, 245, 230),
+                Color32::from_rgb(20, 26, 28),
+                Color32::BLACK,
+                Color32::from_rgb(80, 208, 16),
+                Color32::from_rgb(208, 0, 32),
+                Color32::from_gray(108),
+            ] {
+                let line_ink = line_color(&paused, fill);
+                assert!(
+                    contrast(line_ink, fill) >= 3.0,
+                    "{app:?} line on {fill:?}: {line_ink:?}"
+                );
+                // Paused dashes are drawn at full weight, not faded again.
+                let ink = dash_color_on(
+                    &paused,
+                    Backdrop {
+                        fill: Fill::Solid(fill),
+                        rect: plot(),
+                    },
+                    plot(),
+                    &scale(),
+                );
+                assert_eq!(ink, line_ink, "{app:?} dash on {fill:?}");
+                assert!(
+                    contrast(ink, fill) >= 3.0,
+                    "{app:?} dash on {fill:?}: {ink:?}"
+                );
+                // The tab and pill are translucent chrome over the chart: their ink is chosen
+                // against that composited surface, not opaque chrome.
+                for surface in [tab_surface(fill), pill_surface(fill)] {
+                    let plate_ink = chrome_color(&paused, surface);
+                    assert_eq!(plate_ink, theme::muted_on(surface));
+                    assert!(
+                        contrast(plate_ink, surface) >= 3.0,
+                        "{app:?} plate {surface:?} on {fill:?}: {plate_ink:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -1222,7 +1562,19 @@ mod tests {
                             },
                         );
                     }
-                    show(ui, rect, &scale(), &lines, PriceFormat::AUTO, market, &open);
+                    show(
+                        ui,
+                        rect,
+                        Backdrop {
+                            fill: Fill::Solid(theme::background()),
+                            rect,
+                        },
+                        &scale(),
+                        &lines,
+                        PriceFormat::AUTO,
+                        market,
+                        &open,
+                    );
                 }));
             }
             screen.save(name, last.unwrap());

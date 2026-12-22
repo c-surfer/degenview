@@ -216,6 +216,10 @@ impl Overlays for LiveOverlays<'_> {
         let alerts = lines::show(
             self.ui,
             plot,
+            lines::Backdrop {
+                fill: layout.style.fill,
+                rect: layout.full_rect,
+            },
             scale,
             &self.card.alert_lines,
             self.card.price_format(),

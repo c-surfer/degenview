@@ -246,6 +246,12 @@ fn is_light_fill(fill: Color32) -> bool {
     let [r, g, b, _] = fill.to_array();
     u32::from(r) * 299 + u32::from(g) * 587 + u32::from(b) * 114 > 150_000
 }
+
+fn rgba(color: Color32) -> Rgba {
+    let [r, g, b, a] = color.to_srgba_unmultiplied();
+    Rgba::new(r, g, b, a)
+}
+
 /// Text and glyphs on [`selected_plate`].
 pub fn on_selected_plate() -> Color32 {
     if is_light_fill(selected_plate()) {
@@ -254,21 +260,106 @@ pub fn on_selected_plate() -> Color32 {
         Color32::WHITE
     }
 }
-/// Strong text and glyphs painted straight on `fill`, a chart's own background, which need not
-/// be as light or as dark as the window: [`text_primary`] where it reads there.
-pub fn text_on(fill: Color32) -> Color32 {
-    let rgba = |color: Color32| {
-        let [r, g, b, a] = color.to_srgba_unmultiplied();
-        Rgba::new(r, g, b, a)
-    };
-    if contrast_ratio(rgba(text_primary()), rgba(fill)) >= 3.0 {
-        text_primary()
-    } else if is_light_fill(fill) {
+/// Strong ink that reads on `fill`: dark or white, whichever has more contrast. One of the two
+/// is always above 4:1, even on a mid-tone or saturated background.
+fn ink_on(fill: Color32) -> Color32 {
+    let dark = Color32::from_gray(22);
+    let white = Color32::WHITE;
+    let dark = contrast_ratio(rgba(dark), rgba(fill));
+    let white = contrast_ratio(rgba(white), rgba(fill));
+    if dark >= white {
         Color32::from_gray(22)
     } else {
         Color32::WHITE
     }
 }
+/// Strong text and glyphs painted straight on `fill`, a chart's own background, which need not
+/// be as light or as dark as the window: [`text_primary`] where it reads there.
+pub fn text_on(fill: Color32) -> Color32 {
+    if contrast_ratio(rgba(text_primary()), rgba(fill)) >= 3.0 {
+        text_primary()
+    } else {
+        ink_on(fill)
+    }
+}
+
+/// The deep amber the alert line takes on a light surface, where [`YELLOW`] is too pale for a
+/// thin dashed line. Dark enough to read on white (about 5.3:1).
+const ALERT_AMBER: Color32 = Color32::from_rgb(153, 94, 0);
+
+/// The near-black brown the alert line falls back to on a mid-light surface, where neither the
+/// yellow nor the amber reaches 3:1.
+const ALERT_DARK: Color32 = Color32::from_rgb(48, 34, 16);
+
+/// The alert line's colour and the opacity its dashes keep on `fill`: [`YELLOW`] on dark,
+/// [`ALERT_AMBER`] on light, [`ALERT_DARK`] where neither reads, and an opaque/black-or-white
+/// fallback so every background still gets at least 3:1.
+fn alert_choice(fill: Color32) -> (Color32, f32) {
+    let drawn = |color: Color32, weight: f32| {
+        contrast_ratio(rgba(color.gamma_multiply(weight)), rgba(fill))
+    };
+    let yellow = drawn(YELLOW, 0.75);
+    let amber = drawn(ALERT_AMBER, 0.95);
+    let (color, weight, primary) = if yellow >= amber {
+        (YELLOW, 0.75, yellow)
+    } else {
+        (ALERT_AMBER, 0.95, amber)
+    };
+    if primary >= 3.0 {
+        return (color, weight);
+    }
+    let dark = drawn(ALERT_DARK, 0.95);
+    if dark >= 3.0 {
+        return (ALERT_DARK, 0.95);
+    }
+    let mut best = (color, weight, primary);
+    for candidate in [YELLOW, ALERT_AMBER, ALERT_DARK] {
+        let ratio = drawn(candidate, 1.0);
+        if ratio > best.2 {
+            best = (candidate, 1.0, ratio);
+        }
+    }
+    if best.2 >= 3.0 {
+        return (best.0, best.1);
+    }
+    let black = contrast_ratio(rgba(Color32::BLACK), rgba(fill));
+    let white = contrast_ratio(rgba(Color32::WHITE), rgba(fill));
+    if black > white {
+        (Color32::BLACK, 1.0)
+    } else {
+        (Color32::WHITE, 1.0)
+    }
+}
+
+/// The alert accent on `fill`, a chart's own background or a pill's chrome: [`YELLOW`] on dark
+/// surfaces, [`ALERT_AMBER`] on light ones, [`ALERT_DARK`] where neither reads at 3:1, and black
+/// or white only as a last resort.
+pub fn alert_on(fill: Color32) -> Color32 {
+    alert_choice(fill).0
+}
+
+/// How strongly a thin alert line is laid on `fill`: a little lighter on dark where [`YELLOW`]
+/// glares, nearly solid on the light accents, opaque where the background needs it.
+pub fn alert_weight(fill: Color32) -> f32 {
+    alert_choice(fill).1
+}
+
+/// Muted strong ink painted straight on `fill`, a chart's own background: the app's tertiary
+/// text where it reads at 3:1, else a dimmed [`text_on`] or [`text_on`] itself when even the
+/// dimmed ink is too faint (a mid-tone or saturated fill).
+pub fn muted_on(fill: Color32) -> Color32 {
+    let tertiary = text_tertiary();
+    if contrast_ratio(rgba(tertiary), rgba(fill)) >= 3.0 {
+        return tertiary;
+    }
+    let dim = text_on(fill).gamma_multiply(0.65);
+    if contrast_ratio(rgba(dim), rgba(fill)) >= 3.0 {
+        dim
+    } else {
+        text_on(fill)
+    }
+}
+
 /// Text and glyphs on a fill of [`text_primary`].
 pub fn on_primary() -> Color32 {
     if is_light_fill(text_primary()) {
@@ -1150,5 +1241,108 @@ mod tests {
         let dark = offscreen.style_of(egui::Theme::Dark);
         assert_eq!(dark.visuals.panel_fill, Color32::from_rgb(18, 22, 25));
         assert_eq!(dark.visuals.window_fill, Color32::from_rgb(24, 29, 32));
+    }
+
+    #[test]
+    fn the_alert_accent_follows_the_chart_background_not_only_the_app_theme() {
+        let contrast = |fill| contrast_ratio(rgba(alert_on(fill)), rgba(fill));
+        // Dark charts keep the familiar yellow; light ones get the deep amber instead of a
+        // yellow that washes out.
+        for dark in [
+            Color32::from_rgb(20, 26, 28), // default chart surface
+            Color32::BLACK,
+            Color32::from_rgb(10, 30, 60), // custom dark blue
+        ] {
+            let ink = alert_on(dark);
+            assert_eq!(ink, YELLOW, "{dark:?}");
+            assert!(contrast(dark) >= 4.0, "{dark:?}: {}", contrast(dark));
+            assert_eq!(alert_weight(dark), 0.75);
+        }
+        for light in [
+            Color32::WHITE,
+            Color32::from_rgb(246, 246, 247), // app background
+            Color32::from_rgb(250, 245, 230), // custom cream
+        ] {
+            let ink = alert_on(light);
+            assert_ne!(ink, YELLOW, "{light:?}");
+            assert_eq!(ink, ALERT_AMBER, "{light:?}");
+            assert!(contrast(light) >= 4.5, "{light:?}: {}", contrast(light));
+            assert_eq!(alert_weight(light), 0.95);
+        }
+        // Mid-light backgrounds get the dark fallback; dark greys keep yellow and light greys
+        // take amber.
+        assert_eq!(alert_on(Color32::from_gray(40)), YELLOW);
+        assert_eq!(alert_on(Color32::from_rgb(0x97, 0x97, 0x97)), ALERT_DARK);
+        assert_eq!(alert_on(Color32::from_rgb(0xC0, 0xC0, 0xC0)), ALERT_DARK);
+        assert_eq!(alert_on(Color32::from_gray(128)), ALERT_DARK);
+        assert_eq!(alert_on(Color32::from_gray(200)), ALERT_AMBER);
+        assert_ne!(alert_on(Color32::WHITE), YELLOW);
+        for mid in [
+            Color32::from_rgb(0x97, 0x97, 0x97),
+            Color32::from_rgb(0xC0, 0xC0, 0xC0),
+            Color32::from_gray(128),
+        ] {
+            let ink = alert_on(mid).gamma_multiply(alert_weight(mid));
+            let ratio = contrast_ratio(rgba(ink), rgba(mid));
+            assert!(ratio >= 3.0, "{mid:?}: {ink:?} {ratio}");
+        }
+    }
+
+    #[test]
+    fn the_alert_line_always_reaches_three_to_one_on_any_background() {
+        let check = |fill: Color32| {
+            let ink = alert_on(fill).gamma_multiply(alert_weight(fill));
+            let ratio = contrast_ratio(rgba(ink), rgba(fill));
+            assert!(ratio >= 3.0, "{fill:?}: {ink:?} -> {ratio}");
+        };
+        for gray in 0..=255u8 {
+            check(Color32::from_gray(gray));
+        }
+        for fill in [
+            Color32::from_rgb(208, 0, 32),
+            Color32::from_rgb(80, 208, 16),
+            Color32::from_rgb(16, 80, 208),
+            Color32::from_rgb(208, 16, 208),
+            Color32::from_rgb(255, 255, 0),
+            Color32::from_rgb(0, 255, 255),
+        ] {
+            check(fill);
+        }
+        for r in [0u8, 64, 128, 192, 255] {
+            for g in [0u8, 64, 128, 192, 255] {
+                for b in [0u8, 64, 128, 192, 255] {
+                    check(Color32::from_rgb(r, g, b));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn muted_ink_always_reaches_three_to_one_on_any_background() {
+        let check = |fill: Color32| {
+            let ink = muted_on(fill);
+            let ratio = contrast_ratio(rgba(ink), rgba(fill));
+            assert!(ratio >= 3.0, "{fill:?}: {ink:?} -> {ratio}");
+        };
+        for gray in 0..=255u8 {
+            check(Color32::from_gray(gray));
+        }
+        for fill in [
+            Color32::from_rgb(208, 0, 32),
+            Color32::from_rgb(80, 208, 16),
+            Color32::from_rgb(16, 80, 208),
+            Color32::from_rgb(208, 16, 208),
+            Color32::from_rgb(255, 255, 0),
+            Color32::from_rgb(0, 255, 255),
+        ] {
+            check(fill);
+        }
+        for r in [0u8, 64, 128, 192, 255] {
+            for g in [0u8, 64, 128, 192, 255] {
+                for b in [0u8, 64, 128, 192, 255] {
+                    check(Color32::from_rgb(r, g, b));
+                }
+            }
+        }
     }
 }

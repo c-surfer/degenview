@@ -39,6 +39,32 @@ impl Fill {
             Self::Gradient { bottom, .. } => bottom,
         }
     }
+
+    /// The colour at `fraction` of the way down the plot (0 at the top, 1 at the bottom), a
+    /// gradient interpolated between its stops; values outside are clamped.
+    pub fn at(self, fraction: f32) -> Color32 {
+        match self {
+            Self::Solid(color) => color,
+            Self::Gradient { top, bottom } => {
+                let t = if fraction.is_finite() {
+                    fraction.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                if t <= 0.0 {
+                    return top;
+                }
+                if t >= 1.0 {
+                    return bottom;
+                }
+                let [tr, tg, tb, ta] = top.to_srgba_unmultiplied();
+                let [br, bg, bb, ba] = bottom.to_srgba_unmultiplied();
+                let mix =
+                    |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
+                Color32::from_rgba_unmultiplied(mix(tr, br), mix(tg, bg), mix(tb, bb), mix(ta, ba))
+            }
+        }
+    }
 }
 
 /// One kind of line, resolved: its stroke and how it is broken up.
@@ -569,6 +595,24 @@ mod tests {
             watermark: Color32::from_black_alpha(22),
             crosshair: Color32::from_gray(135).gamma_multiply(0.6),
         }
+    }
+
+    #[test]
+    fn a_fill_samples_its_colour_at_any_height() {
+        let solid = Fill::Solid(Color32::from_rgb(10, 20, 30));
+        assert_eq!(solid.at(0.0), Color32::from_rgb(10, 20, 30));
+        assert_eq!(solid.at(0.5), Color32::from_rgb(10, 20, 30));
+        let gradient = Fill::Gradient {
+            top: Color32::WHITE,
+            bottom: Color32::BLACK,
+        };
+        assert_eq!(gradient.at(0.0), Color32::WHITE);
+        assert_eq!(gradient.at(1.0), Color32::BLACK);
+        assert_eq!(gradient.at(0.5), Color32::from_gray(128));
+        // Out of range and non-finite fractions stay at the nearest stop.
+        assert_eq!(gradient.at(-1.0), Color32::WHITE);
+        assert_eq!(gradient.at(2.0), Color32::BLACK);
+        assert_eq!(gradient.at(f32::NAN), Color32::WHITE);
     }
 
     #[test]

@@ -247,10 +247,14 @@ the choices below are inferred.
   crossed above or below, straight up or down for a rise or fall by a percentage;
   `AlertLine::percent`), the
   level at the chart's price format, a divider and a bin. There is no word "alert" and no "paused"
-  text: the tooltips and the screen-reader labels carry them. The line and bell are the app's
-  yellow on dark and a deeper amber on light (`alert_color`), where yellow is too pale for a thin
-  dashed line. The bin deletes the alert at once (`WorkspaceAction::DeleteAlert`, as the
-  menu's Delete does), and turns red under the pointer.
+  text: the tooltips and the screen-reader labels carry them. The line, bell and borders take the
+  app's yellow on a dark surface, a deeper amber on a light one and a dark fallback on mid-light
+  backgrounds (`theme::alert_on`), chosen against the chart canvas background at the line's
+  height (including a custom or gradient background) for the dashes and against the chrome laid
+  over that background for the tab and pill, so a white chart in either app theme stays readable.
+  Paused elements use `theme::muted_on` against the same surfaces. The bin deletes the alert at
+  once (`WorkspaceAction::DeleteAlert`, as the menu's Delete does), and turns red under the
+  pointer.
 - Which pills are open is `ChartCard::alert_open`: card state, never saved, never in a template.
   Every alert starts shut, also after a restart. It is read by the snapshot painter too, so a
   snapshot shows the chart as it is. The view only reports `Shown::toggled` and `Shown::deleted`;
