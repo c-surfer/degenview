@@ -1,10 +1,10 @@
 //! The chart window's toolbar, on the shared flat bar (`ui::kit::bar`). Left to right: the symbol
-//! of the focused chart, the timeframe, Indicators, the chart type, Replay and Alert (the last two
-//! icon only), Undo and Redo, in groups divided by separators. On the right: the layout menu,
-//! then the chart grid menu (presets and linking), chart settings, the snapshot menu, Portfolio,
-//! Pine Studio and the watchlist toggle. The replay
-//! bar under it (`replay_bar.rs`) uses the same flat style. The symbol, chart type, Indicators and
-//! chart settings act on the focused chart.
+//! of the focused chart, the timeframe, Indicators, the chart type, Replay, Alert and Go to date
+//! (the last three icon only), Undo and Redo, in groups divided by separators. On the right: the
+//! layout menu, then the chart grid menu (presets and linking), chart settings, the snapshot menu,
+//! Portfolio, Pine Studio and the watchlist toggle. The replay bar under it (`replay_bar.rs`) uses
+//! the same flat style. The symbol, chart type, Indicators, Alert, Go to date and chart settings
+//! act on the focused chart; Go to date also opens on Alt+G.
 
 use crate::i18n::tr;
 use crate::model::{ChartSyncSettings, ChartType};
@@ -129,6 +129,8 @@ pub enum ToolbarAction {
     ToggleReplay,
     /// Start a price alert on the focused chart's market.
     CreateAlert,
+    /// Open the Go to date sheet for the focused chart.
+    GoToDate,
     /// Take this snapshot of the focused chart.
     Snapshot(crate::model::chart::snapshot::SnapshotAction),
     /// Start choosing which part of the charts to capture.
@@ -331,6 +333,12 @@ fn left_items(input: &ToolbarInput) -> Vec<Item> {
                     .is_some_and(|chart| crate::ui::supports_alerts(chart.source)),
             )
             .on_click(ToolbarAction::CreateAlert),
+    ));
+    items.push(Item::Button(
+        Button::new("go-to-date", tr!("Go to date"))
+            .icon(Icon::CalendarArrow)
+            .enabled(input.chart.is_some())
+            .on_click(ToolbarAction::GoToDate),
     ));
     items.push(Item::Separator);
 
@@ -1343,6 +1351,27 @@ mod tests {
     }
 
     #[test]
+    fn the_go_to_date_button_sits_right_after_alert_before_the_separator() {
+        let layouts = Vec::new();
+        let input = input(&layouts, true);
+        let items = left_items(&input);
+        let buttons: Vec<Option<ToolbarAction>> = items
+            .into_iter()
+            .map(|item| match item {
+                Item::Button(button) => button.action,
+                Item::Separator => None,
+            })
+            .collect();
+        let alert = buttons
+            .iter()
+            .position(|action| *action == Some(ToolbarAction::CreateAlert))
+            .expect("Alert on the bar");
+        assert_eq!(buttons[alert + 1], Some(ToolbarAction::GoToDate));
+        assert_eq!(buttons[alert + 2], None, "then the separator");
+        assert_eq!(buttons[alert + 3], Some(ToolbarAction::Undo));
+    }
+
+    #[test]
     fn each_new_button_asks_for_its_action() {
         let layouts = Vec::new();
         let mut input = input(&layouts, true);
@@ -1353,6 +1382,7 @@ mod tests {
             ToolbarAction::Redo,
             ToolbarAction::ToggleReplay,
             ToolbarAction::CreateAlert,
+            ToolbarAction::GoToDate,
             ToolbarAction::CompareSymbol,
             ToolbarAction::OpenIndicators,
             ToolbarAction::OpenChartSettings,
@@ -1388,6 +1418,7 @@ mod tests {
             ToolbarAction::Redo,
             ToolbarAction::ToggleReplay,
             ToolbarAction::CreateAlert,
+            ToolbarAction::GoToDate,
             ToolbarAction::CompareSymbol,
             ToolbarAction::OpenIndicators,
             ToolbarAction::OpenChartSettings,
@@ -1495,7 +1526,7 @@ mod tests {
         let at = centre_of(&input, width, ToolbarAction::OpenIndicators);
         let _ = at;
         let (_, buttons) = layout_at(&input, width);
-        // The left run is symbol | timeframe | Indicators | chart type | Replay, Alert | undo, redo; a
+        // The left run is symbol | timeframe | Indicators | chart type | Replay, Alert, Go to date | undo, redo; a
         // separator is the only gap wider than a button gap.
         let left_run: Vec<_> = buttons.iter().filter(|button| button.0 < 700.0).collect();
         let starts: Vec<usize> = std::iter::once(0)

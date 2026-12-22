@@ -29899,6 +29899,80 @@ msgstr "Z tokenem notowania i świece akcji MOEX oraz kontraktów terminowych "
 msgid "[s]RSI"
 msgstr "[s]RSI"
 
+
+msgid "Go to date"
+msgstr "Przejdź do daty"
+
+msgid "Custom range"
+msgstr "Zakres niestandardowy"
+
+msgid "Chart time zone: {zone}"
+msgstr "Strefa czasowa wykresu: {zone}"
+
+msgid "Time is ignored on daily and higher timeframes."
+msgstr "W interwałach dziennych i wyższych godzina jest ignorowana."
+
+msgid "Jump to a date or a range on the chart"
+msgstr "Przejdź do daty lub zakresu na wykresie"
+
+msgid "Date, {date}"
+msgstr "Data, {date}"
+
+
+msgid "Enter a valid date."
+msgstr "Wprowadź prawidłową datę."
+
+msgid "Enter a valid date and time."
+msgstr "Wprowadź prawidłową datę i godzinę."
+
+msgid "The chart has no bars loaded."
+msgstr "Wykres nie ma wczytanych świec."
+
+msgid "Earlier than the loaded history; the oldest bar will be shown."
+msgstr "Wcześniej niż wczytana historia; zostanie pokazana najstarsza świeca."
+
+msgid "Later than the newest bar; snaps to the newest bar at {moment}"
+msgstr "Później niż najnowsza świeca; przechodzi do najnowszej świecy: {moment}"
+
+msgid "Snaps to the bar at {moment}"
+msgstr "Przechodzi do świecy: {moment}"
+
+msgid "The start must be on or before the end."
+msgstr "Początek musi być równy końcowi lub wcześniejszy."
+
+msgid "No bars in this range."
+msgstr "Brak świec w tym zakresie."
+
+msgid "The range starts before the loaded history."
+msgstr "Zakres zaczyna się przed wczytaną historią."
+
+msgid "The range ends after the newest bar."
+msgstr "Zakres kończy się po najnowszej świecy."
+
+msgid "Selected date is before the loaded history; showing the oldest bar."
+msgstr "Wybrana data jest wcześniejsza niż wczytana historia; pokazywana jest najstarsza świeca."
+
+msgid "Selected date is after the newest bar; showing the newest bar."
+msgstr "Wybrana data jest późniejsza niż najnowsza świeca; pokazywana jest najnowsza świeca."
+
+msgid "{count} bar in this range"
+msgid_plural "{count} bars in this range"
+msgstr[0] "{count} świeca w tym zakresie"
+msgstr[1] "{count} świece w tym zakresie"
+msgstr[2] "{count} świec w tym zakresie"
+
+
+
+msgid "Enter a valid time."
+msgstr "Wprowadź prawidłową godzinę."
+
+msgid "Time presets"
+msgstr "Presety godziny"
+
+msgid "The range was trimmed to the loaded bars."
+msgstr "Zakres został przycięty do wczytanych świec."
+
+
 #~ #: src/ui/workspace/toolbar.rs
 #~ msgid "Chart grid"
 #~ msgstr "Siatka wykresu"

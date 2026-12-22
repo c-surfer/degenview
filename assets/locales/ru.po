@@ -29023,6 +29023,80 @@ msgstr ""
 msgid "[s]RSI"
 msgstr "[s]RSI"
 
+
+msgid "Go to date"
+msgstr "Перейти к дате"
+
+msgid "Custom range"
+msgstr "Задать диапазон"
+
+msgid "Chart time zone: {zone}"
+msgstr "Часовой пояс графика: {zone}"
+
+msgid "Time is ignored on daily and higher timeframes."
+msgstr "На дневных и старших таймфреймах время не учитывается."
+
+msgid "Jump to a date or a range on the chart"
+msgstr "Переместиться к дате или диапазону на графике"
+
+msgid "Date, {date}"
+msgstr "Дата, {date}"
+
+
+msgid "Enter a valid date."
+msgstr "Введите корректную дату."
+
+msgid "Enter a valid date and time."
+msgstr "Введите корректные дату и время."
+
+msgid "The chart has no bars loaded."
+msgstr "На графике нет загруженных баров."
+
+msgid "Earlier than the loaded history; the oldest bar will be shown."
+msgstr "Раньше загруженной истории; будет показан самый старый бар."
+
+msgid "Later than the newest bar; snaps to the newest bar at {moment}"
+msgstr "Позже самого нового бара; привязка к новому бару: {moment}"
+
+msgid "Snaps to the bar at {moment}"
+msgstr "Привязка к бару: {moment}"
+
+msgid "The start must be on or before the end."
+msgstr "Начало должно быть не позже конца."
+
+msgid "No bars in this range."
+msgstr "В этом диапазоне нет баров."
+
+msgid "The range starts before the loaded history."
+msgstr "Диапазон начинается раньше загруженной истории."
+
+msgid "The range ends after the newest bar."
+msgstr "Диапазон заканчивается позже самого нового бара."
+
+msgid "Selected date is before the loaded history; showing the oldest bar."
+msgstr "Выбранная дата раньше загруженной истории; показывается самый старый бар."
+
+msgid "Selected date is after the newest bar; showing the newest bar."
+msgstr "Выбранная дата позже самого нового бара; показывается самый новый бар."
+
+msgid "{count} bar in this range"
+msgid_plural "{count} bars in this range"
+msgstr[0] "{count} бар в этом диапазоне"
+msgstr[1] "{count} бара в этом диапазоне"
+msgstr[2] "{count} баров в этом диапазоне"
+
+
+
+msgid "Enter a valid time."
+msgstr "Введите корректное время."
+
+msgid "Time presets"
+msgstr "Пресеты времени"
+
+msgid "The range was trimmed to the loaded bars."
+msgstr "Диапазон обрезан до загруженных баров."
+
+
 #~ #: src/model/watchlist/text.rs
 #~ msgid "MOEX markets are written like SBER or GAZP"
 #~ msgstr "Рынки MOEX пишутся как SBER или GAZP"

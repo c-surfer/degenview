@@ -27381,6 +27381,79 @@ msgstr "Mit einem Token kommen Kurse und Kerzen von MOEX-Aktien und FORTS-Future
 msgid "[s]RSI"
 msgstr "[s]RSI"
 
+
+msgid "Go to date"
+msgstr "Gehe zu Datum"
+
+msgid "Custom range"
+msgstr "Benutzerdefinierter Bereich"
+
+msgid "Chart time zone: {zone}"
+msgstr "Zeitzone des Charts: {zone}"
+
+msgid "Time is ignored on daily and higher timeframes."
+msgstr "Bei Tages- und höheren Zeitrahmen wird die Uhrzeit ignoriert."
+
+msgid "Jump to a date or a range on the chart"
+msgstr "Zu einem Datum oder Bereich im Chart springen"
+
+msgid "Date, {date}"
+msgstr "Datum, {date}"
+
+
+msgid "Enter a valid date."
+msgstr "Gib ein gültiges Datum ein."
+
+msgid "Enter a valid date and time."
+msgstr "Gib ein gültiges Datum und eine gültige Uhrzeit ein."
+
+msgid "The chart has no bars loaded."
+msgstr "Der Chart hat keine geladenen Balken."
+
+msgid "Earlier than the loaded history; the oldest bar will be shown."
+msgstr "Früher als der geladene Verlauf; der älteste Balken wird angezeigt."
+
+msgid "Later than the newest bar; snaps to the newest bar at {moment}"
+msgstr "Später als der neueste Balken; springt zum neuesten Balken: {moment}"
+
+msgid "Snaps to the bar at {moment}"
+msgstr "Springt zum Balken: {moment}"
+
+msgid "The start must be on or before the end."
+msgstr "Der Start muss am oder vor dem Ende liegen."
+
+msgid "No bars in this range."
+msgstr "Keine Balken in diesem Bereich."
+
+msgid "The range starts before the loaded history."
+msgstr "Der Bereich beginnt vor dem geladenen Verlauf."
+
+msgid "The range ends after the newest bar."
+msgstr "Der Bereich endet nach dem neuesten Balken."
+
+msgid "Selected date is before the loaded history; showing the oldest bar."
+msgstr "Das gewählte Datum liegt vor dem geladenen Verlauf; der älteste Balken wird angezeigt."
+
+msgid "Selected date is after the newest bar; showing the newest bar."
+msgstr "Das gewählte Datum liegt nach dem neuesten Balken; der neueste Balken wird angezeigt."
+
+msgid "{count} bar in this range"
+msgid_plural "{count} bars in this range"
+msgstr[0] "{count} Balken in diesem Bereich"
+msgstr[1] "{count} Balken in diesem Bereich"
+
+
+
+msgid "Enter a valid time."
+msgstr "Gib eine gültige Uhrzeit ein."
+
+msgid "Time presets"
+msgstr "Uhrzeit-Presets"
+
+msgid "The range was trimmed to the loaded bars."
+msgstr "Der Bereich wurde auf die geladenen Balken gekürzt."
+
+
 #~ #: src/model/watchlist/text.rs
 #~ msgid "MOEX markets are written like SBER or GAZP"
 #~ msgstr "MOEX-Märkte werden zum Beispiel als SBER oder GAZP geschrieben"

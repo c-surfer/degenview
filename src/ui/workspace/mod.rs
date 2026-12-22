@@ -3,6 +3,7 @@
 pub mod cursor_menu;
 pub mod empty_state;
 pub mod favorites_bar;
+pub mod go_to_date;
 pub mod grid;
 pub mod interval_jump;
 pub mod layout_prompts;

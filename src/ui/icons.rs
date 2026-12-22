@@ -66,6 +66,8 @@ pub enum Icon {
     Download,
     Switch,
     Calendar,
+    /// A calendar with an arrow leaving it: go to a date on the chart.
+    CalendarArrow,
     Hash,
     TextFormat,
     List,
@@ -1014,6 +1016,20 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[p(2.0, 6.8), p(14.0, 6.8)]);
             line(&[p(5.2, 2.0), p(5.2, 4.8)]);
             line(&[p(10.8, 2.0), p(10.8, 4.8)]);
+        }
+        Icon::CalendarArrow => {
+            painter.rect_stroke(
+                rect_of(p(1.5, 3.5), p(11.5, 14.0)),
+                round(2.0),
+                stroke,
+                StrokeKind::Middle,
+            );
+            line(&[p(1.5, 6.8), p(11.5, 6.8)]);
+            line(&[p(4.3, 2.0), p(4.3, 4.8)]);
+            line(&[p(8.7, 2.0), p(8.7, 4.8)]);
+            line(&[p(8.5, 9.0), p(14.1, 13.1)]);
+            line(&[p(14.1, 13.1), p(10.7, 13.1)]);
+            line(&[p(14.1, 13.1), p(14.1, 9.7)]);
         }
         Icon::Hash => {
             line(&[p(6.0, 2.5), p(4.5, 13.5)]);
@@ -2828,6 +2844,7 @@ mod tests {
             Download,
             Switch,
             Calendar,
+            CalendarArrow,
             Hash,
             TextFormat,
             List,

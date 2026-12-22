@@ -27456,6 +27456,79 @@ msgstr "टोकन के साथ, MOEX शेयर और FORTS "
 msgid "[s]RSI"
 msgstr "[s]RSI"
 
+
+msgid "Go to date"
+msgstr "तिथि पर जाएँ"
+
+msgid "Custom range"
+msgstr "कस्टम रेंज"
+
+msgid "Chart time zone: {zone}"
+msgstr "चार्ट का समय क्षेत्र: {zone}"
+
+msgid "Time is ignored on daily and higher timeframes."
+msgstr "दैनिक और इससे बड़े टाइमफ़्रेम पर समय को अनदेखा किया जाता है।"
+
+msgid "Jump to a date or a range on the chart"
+msgstr "चार्ट पर किसी तिथि या रेंज पर जाएँ"
+
+msgid "Date, {date}"
+msgstr "तिथि, {date}"
+
+
+msgid "Enter a valid date."
+msgstr "मान्य तिथि दर्ज करें।"
+
+msgid "Enter a valid date and time."
+msgstr "मान्य तिथि और समय दर्ज करें।"
+
+msgid "The chart has no bars loaded."
+msgstr "चार्ट में कोई बार लोड नहीं हैं।"
+
+msgid "Earlier than the loaded history; the oldest bar will be shown."
+msgstr "लोड किए गए इतिहास से पहले; सबसे पुराना बार दिखाया जाएगा।"
+
+msgid "Later than the newest bar; snaps to the newest bar at {moment}"
+msgstr "नवीनतम बार के बाद; {moment} पर नवीनतम बार पर स्नैप करता है"
+
+msgid "Snaps to the bar at {moment}"
+msgstr "{moment} पर बार पर स्नैप करता है"
+
+msgid "The start must be on or before the end."
+msgstr "शुरुआत अंत से पहले या उसी समय होनी चाहिए।"
+
+msgid "No bars in this range."
+msgstr "इस रेंज में कोई बार नहीं हैं।"
+
+msgid "The range starts before the loaded history."
+msgstr "रेंज लोड किए गए इतिहास से पहले शुरू होती है।"
+
+msgid "The range ends after the newest bar."
+msgstr "रेंज नवीनतम बार के बाद समाप्त होती है।"
+
+msgid "Selected date is before the loaded history; showing the oldest bar."
+msgstr "चयनित तिथि लोड किए गए इतिहास से पहले है; सबसे पुराना बार दिखाया जा रहा है।"
+
+msgid "Selected date is after the newest bar; showing the newest bar."
+msgstr "चयनित तिथि नवीनतम बार के बाद है; नवीनतम बार दिखाया जा रहा है।"
+
+msgid "{count} bar in this range"
+msgid_plural "{count} bars in this range"
+msgstr[0] "{count} बार इस रेंज में"
+msgstr[1] "{count} बार इस रेंज में"
+
+
+
+msgid "Enter a valid time."
+msgstr "मान्य समय दर्ज करें।"
+
+msgid "Time presets"
+msgstr "समय प्रीसेट"
+
+msgid "The range was trimmed to the loaded bars."
+msgstr "रेंज को लोड किए गए बार तक सीमित किया गया है।"
+
+
 #~ #: src/ui/workspace/toolbar.rs
 #~ msgid "Chart grid"
 #~ msgstr "चार्ट ग्रिड"

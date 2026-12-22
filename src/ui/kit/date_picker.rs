@@ -44,6 +44,7 @@ pub struct Day {
 }
 
 /// Local calendar fields of an instant, `utc_offset_secs` east of UTC.
+#[cfg(test)]
 pub fn fields(epoch_ms: i64, utc_offset_secs: i64) -> (Day, i64, i64) {
     let local = epoch_ms.div_euclid(1_000) + utc_offset_secs;
     let (year, month, day) = civil_from_days(local.div_euclid(86_400));
@@ -52,6 +53,7 @@ pub fn fields(epoch_ms: i64, utc_offset_secs: i64) -> (Day, i64, i64) {
 }
 
 /// The instant of a local day and clock time (seconds zero).
+#[cfg(test)]
 pub fn instant(day: Day, hour: i64, minute: i64, utc_offset_secs: i64) -> i64 {
     (days_from_civil(day.year, day.month, day.day) * 86_400 + hour * 3_600 + minute * 60
         - utc_offset_secs)
@@ -108,6 +110,134 @@ pub enum Look {
     Compact,
 }
 
+/// The time zone a picker reads and writes its text in.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DateZone {
+    /// A fixed offset, seconds east of UTC.
+    Fixed(i64),
+    /// The active chart time zone (`model::timezone::effective_offset_secs`), with daylight
+    /// saving resolved for the instant meant.
+    Chart,
+}
+
+/// Resolves a wall-clock time written as epoch milliseconds in the chart zone, with DST:
+/// an ambiguous time (the autumn fold) takes its earlier occurrence; a time that does not exist
+/// (the spring gap) is pushed forward by the offset jump, so it lands on a real local time.
+fn resolve_local_ms(local_ms: i64) -> i64 {
+    let offset_ms = |at: i64| crate::model::timezone::effective_offset_secs(at) * 1_000;
+    let first_offset = offset_ms(local_ms);
+    let first = local_ms - first_offset;
+    let second_offset = offset_ms(first);
+    let candidate = local_ms - second_offset;
+    if candidate + offset_ms(candidate) == local_ms {
+        candidate
+    } else {
+        candidate + (second_offset - first_offset)
+    }
+}
+
+impl DateZone {
+    /// Seconds east of UTC at `epoch_ms`.
+    pub fn offset_at(self, epoch_ms: i64) -> i64 {
+        match self {
+            Self::Fixed(offset) => offset,
+            Self::Chart => crate::model::timezone::effective_offset_secs(epoch_ms),
+        }
+    }
+
+    /// Reads `YYYY-MM-DD HH:MM[:SS]` in this zone. The chart zone resolves DST in two passes (the
+    /// offset at the wall-clock estimate first, then the offset at the instant it gives) and
+    /// normalises gaps forward and folds to the earlier instant.
+    pub fn parse(self, text: &str) -> Option<i64> {
+        match self {
+            Self::Fixed(offset) => parse_date_text(text, offset),
+            Self::Chart => {
+                let local_ms = parse_date_text(text, 0)?;
+                Some(resolve_local_ms(local_ms))
+            }
+        }
+    }
+
+    /// `epoch_ms` as `YYYY-MM-DD HH:MM`, with `:SS` when the seconds are not zero.
+    pub fn format(self, epoch_ms: i64) -> String {
+        let (day, hour, minute, second) = self.fields_seconds(epoch_ms);
+        if second != 0 {
+            format!("{} {hour:02}:{minute:02}:{second:02}", day_text(day))
+        } else {
+            date_text(epoch_ms, self.offset_at(epoch_ms))
+        }
+    }
+
+    /// Local calendar fields of `epoch_ms` in this zone.
+    pub fn fields(self, epoch_ms: i64) -> (Day, i64, i64) {
+        let (day, hour, minute, _) = self.fields_seconds(epoch_ms);
+        (day, hour, minute)
+    }
+
+    /// Local calendar fields including seconds.
+    pub fn fields_seconds(self, epoch_ms: i64) -> (Day, i64, i64, i64) {
+        let local = epoch_ms.div_euclid(1_000) + self.offset_at(epoch_ms);
+        let (year, month, day) = civil_from_days(local.div_euclid(86_400));
+        let rest = local.rem_euclid(86_400);
+        (
+            Day { year, month, day },
+            rest / 3_600,
+            rest % 3_600 / 60,
+            rest % 60,
+        )
+    }
+
+    /// The instant of a local day and clock time (seconds zero) in this zone.
+    pub fn instant(self, day: Day, hour: i64, minute: i64) -> i64 {
+        self.instant_hms(day, hour, minute, 0)
+    }
+
+    /// The instant of a local day and clock time with seconds in this zone.
+    pub fn instant_hms(self, day: Day, hour: i64, minute: i64, second: i64) -> i64 {
+        match self {
+            Self::Fixed(offset) => insertion_instant(day, hour, minute, second, offset),
+            Self::Chart => {
+                let local_ms = (days_from_civil(day.year, day.month, day.day) * 86_400
+                    + hour * 3_600
+                    + minute * 60
+                    + second)
+                    * 1_000;
+                resolve_local_ms(local_ms)
+            }
+        }
+    }
+}
+
+fn insertion_instant(day: Day, hour: i64, minute: i64, second: i64, offset: i64) -> i64 {
+    (days_from_civil(day.year, day.month, day.day) * 86_400 + hour * 3_600 + minute * 60 + second
+        - offset)
+        * 1_000
+}
+
+/// Reads a bare `YYYY-MM-DD` date, with no time or trailing text.
+pub fn parse_day_text(text: &str) -> Option<Day> {
+    let text = text.trim();
+    let bytes = text.as_bytes();
+    let shaped = bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| matches!(index, 4 | 7) || byte.is_ascii_digit());
+    if !shaped {
+        return None;
+    }
+    let local_ms = parse_date_text(text, 0)?;
+    let (year, month, day) = civil_from_days(local_ms.div_euclid(1_000).div_euclid(86_400));
+    Some(Day { year, month, day })
+}
+
+/// `day` as `YYYY-MM-DD`.
+pub fn day_text(day: Day) -> String {
+    format!("{:04}-{:02}-{:02}", day.year, day.month, day.day)
+}
+
 fn popup_id(id: Id) -> Id {
     id.with("popup")
 }
@@ -130,20 +260,43 @@ pub fn close(ctx: &egui::Context, id: Id) {
     ctx.data_mut(|data| data.insert_temp(open_key(id), false));
 }
 
-/// The field and its pop-over. `text` is `YYYY-MM-DD HH:MM` in the zone `utc_offset_secs`; returns whether the
-/// picker changed it. `error` outlines the field in red.
-pub fn show(
+/// Formats `epoch_ms` with its seconds in the chart zone, as the date picker shows an edited
+/// text that has seconds.
+fn date_time_seconds_text(epoch_ms: i64, utc_offset_secs: i64) -> String {
+    let date = crate::ui::kit::time_text::date_text(epoch_ms + utc_offset_secs * 1_000);
+    let seconds = (epoch_ms.div_euclid(1_000) + utc_offset_secs).rem_euclid(86_400);
+    format!(
+        "{date} {:02}:{:02}:{:02}",
+        seconds / 3_600,
+        seconds % 3_600 / 60,
+        seconds % 60
+    )
+}
+
+/// Whether `YYYY-MM-DD HH:MM:SS` carries seconds.
+fn text_has_seconds(text: &str) -> bool {
+    text.split_whitespace()
+        .nth(1)
+        .is_some_and(|time| time.matches(':').count() >= 2)
+}
+
+/// A closed picker field that edits its text when clicked: Enter or leaving the field commits a
+/// valid value, Esc puts the old one back. The calendar icon on the right is returned as its own
+/// clickable response. Returns `(calendar_icon, edited)`.
+#[allow(clippy::too_many_arguments)]
+fn editable_field(
     ui: &mut Ui,
     id: Id,
     text: &mut String,
-    utc_offset_secs: i64,
+    display_label: &str,
+    accessible: String,
+    hint: &str,
     width: f32,
     look: Look,
     error: bool,
-) -> bool {
-    let parsed = parse_date_text(text, utc_offset_secs);
-    let open = is_open(ui.ctx(), id);
-
+    open: bool,
+    valid: impl Fn(&str) -> bool,
+) -> (egui::Response, bool) {
     let compact = look == Look::Compact;
     let height = if compact { 24.0 } else { 41.0 };
     let (radius, text_size, icon_size, inset) = if compact {
@@ -151,9 +304,27 @@ pub fn show(
     } else {
         (8.0, kit::size::BODY, 14.0, 10.0)
     };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-    let response = response.on_hover_cursor(CursorIcon::PointingHand);
-    let (stroke_width, stroke_color) = if error {
+    let edit_id = id.with("edit");
+    let buffer_key = id.with("buffer");
+    let select_key = id.with("select-all");
+    let focused = ui.memory(|memory| memory.has_focus(edit_id));
+    let buffer_now = ui.data(|data| data.get_temp::<String>(buffer_key));
+    // egui takes the focus off a field on the very press of Esc (and on Tab) before it is drawn,
+    // so a buffer left from the previous frame is editing too: that frame must still see
+    // `lost_focus` and spend Esc or commit the blur.
+    let editing = focused || buffer_now.is_some();
+    let valid_now = if let Some(buffer) = buffer_now.as_deref() {
+        valid(buffer)
+    } else {
+        valid(text)
+    };
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let icon_rect = Rect::from_center_size(
+        pos2(rect.right() - inset - icon_size / 2.0, rect.center().y),
+        Vec2::splat(icon_size + 8.0),
+    );
+    let text_rect = Rect::from_min_max(rect.min, pos2(icon_rect.left() - 2.0, rect.max.y));
+    let (stroke_width, stroke_color) = if error || !valid_now {
         (1.5, theme::down())
     } else if open {
         (1.5, theme::text_secondary())
@@ -164,7 +335,7 @@ pub fn show(
     };
     let fill = if compact {
         kit::field_frame(false).fill
-    } else if response.hovered() {
+    } else if ui.rect_contains_pointer(rect) {
         theme::quaternary(0.75)
     } else {
         theme::quaternary(0.5)
@@ -176,23 +347,102 @@ pub fn show(
         Stroke::new(stroke_width, stroke_color),
         StrokeKind::Inside,
     );
-    let label = match parsed {
-        Some(ms) => date_time_text(ms, utc_offset_secs),
-        None => text.clone(),
-    };
-    let galley = kit::galley(
-        ui,
-        &label,
-        text_size,
-        REGULAR,
-        theme::text_primary(),
-        width - inset - icon_size - 16.0,
-    );
-    ui.painter().galley(
-        pos2(rect.left() + inset, rect.center().y - galley.size().y / 2.0),
-        galley,
-        Color32::PLACEHOLDER,
-    );
+    let mut edited = false;
+    if editing {
+        let mut buffer = buffer_now.unwrap_or_else(|| text.clone());
+        let field_width = (text_rect.width() - inset).max(0.0);
+        let response = ui
+            .scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(text_rect.shrink2(vec2(inset, 0.0)))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                |ui| {
+                    kit::plain_field(
+                        ui,
+                        edit_id,
+                        &mut buffer,
+                        hint,
+                        text_size,
+                        REGULAR,
+                        field_width,
+                    )
+                },
+            )
+            .inner;
+        let flagged = ui
+            .data(|data| data.get_temp::<bool>(select_key))
+            .unwrap_or(false);
+        if flagged {
+            ui.data_mut(|data| data.remove::<bool>(select_key));
+        }
+        let select_all = response.gained_focus() || flagged;
+        if select_all {
+            let mut edit = egui::TextEdit::load_state(ui.ctx(), edit_id).unwrap_or_default();
+            edit.cursor
+                .set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(0),
+                    egui::text::CCursor::new(buffer.chars().count()),
+                )));
+            edit.store(ui.ctx(), edit_id);
+        }
+        let entered = response.has_focus()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        if entered {
+            if valid(&buffer) {
+                let next = buffer.trim().to_owned();
+                if *text != next {
+                    *text = next;
+                    edited = true;
+                }
+            }
+            response.surrender_focus();
+        }
+        let cancelled = crate::ui::kit::focus::left_by_escape(&response);
+        if !entered && !cancelled && response.lost_focus() && valid(&buffer) {
+            let next = buffer.trim().to_owned();
+            if *text != next {
+                *text = next;
+                edited = true;
+            }
+        }
+        if response.has_focus() {
+            ui.data_mut(|data| data.insert_temp(buffer_key, buffer));
+        } else {
+            ui.data_mut(|data| data.remove::<String>(buffer_key));
+        }
+    } else {
+        ui.data_mut(|data| data.remove::<String>(buffer_key));
+        let galley = kit::galley(
+            ui,
+            display_label,
+            text_size,
+            REGULAR,
+            theme::text_primary(),
+            (text_rect.width() - inset).max(0.0),
+        );
+        ui.painter().galley(
+            pos2(rect.left() + inset, rect.center().y - galley.size().y / 2.0),
+            galley,
+            Color32::PLACEHOLDER,
+        );
+        let text_response = ui
+            .interact(text_rect, id.with("text"), Sense::click())
+            .on_hover_cursor(CursorIcon::Text);
+        if text_response.clicked() {
+            ui.data_mut(|data| {
+                data.insert_temp(buffer_key, text.clone());
+                data.insert_temp(select_key, true);
+            });
+            ui.memory_mut(|memory| memory.request_focus(edit_id));
+        }
+    }
+    let icon_response = ui
+        .interact(icon_rect, id.with("calendar"), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    if icon_response.hovered() {
+        ui.painter()
+            .rect_filled(icon_rect.shrink(2.0), 5.0, theme::ink(14));
+    }
     icons::paint(
         ui.painter(),
         Rect::from_center_size(
@@ -202,8 +452,189 @@ pub fn show(
         Icon::Calendar,
         theme::text_secondary(),
     );
-    let response = accessibility::label(response, tr!("Date and time, {label}", label = label));
-    show_popover(ui, id, &response, text, utc_offset_secs)
+    let icon_response = accessibility::label(icon_response, accessible);
+    (icon_response, edited)
+}
+
+/// The field and its pop-over. `text` is `YYYY-MM-DD HH:MM` in the zone `utc_offset_secs`; returns whether the
+/// picker changed it. `error` outlines the field in red.
+pub fn show(
+    ui: &mut Ui,
+    id: Id,
+    text: &mut String,
+    utc_offset_secs: i64,
+    width: f32,
+    look: Look,
+    error: bool,
+) -> bool {
+    show_zoned(
+        ui,
+        id,
+        text,
+        DateZone::Fixed(utc_offset_secs),
+        width,
+        look,
+        error,
+    )
+}
+
+/// [`show`] in `zone`; the chart's own time zone with DST for [`DateZone::Chart`].
+pub fn show_zoned(
+    ui: &mut Ui,
+    id: Id,
+    text: &mut String,
+    zone: DateZone,
+    width: f32,
+    look: Look,
+    error: bool,
+) -> bool {
+    show_zoned_with_time(ui, id, text, zone, width, look, error, true)
+}
+
+/// [`show_zoned`], with the time of day either editable and shown in the popover (`with_time`) or
+/// ignored on a daily-or-higher timeframe: a date-only field and a calendar without time steppers.
+#[allow(clippy::too_many_arguments)]
+pub fn show_zoned_with_time(
+    ui: &mut Ui,
+    id: Id,
+    text: &mut String,
+    zone: DateZone,
+    width: f32,
+    look: Look,
+    error: bool,
+    with_time: bool,
+) -> bool {
+    let parsed = zone.parse(text);
+    let open = is_open(ui.ctx(), id);
+    let label = match parsed {
+        Some(ms) => {
+            let offset = zone.offset_at(ms);
+            if with_time {
+                if text_has_seconds(text) {
+                    date_time_seconds_text(ms, offset)
+                } else {
+                    date_time_text(ms, offset)
+                }
+            } else {
+                crate::ui::kit::time_text::date_text(ms + offset * 1_000)
+            }
+        }
+        None => text.clone(),
+    };
+    let accessible = if with_time {
+        tr!("Date and time, {label}", label = label)
+    } else {
+        tr!("Date, {date}", date = label)
+    };
+    let hint = if with_time {
+        "YYYY-MM-DD HH:MM"
+    } else {
+        "YYYY-MM-DD"
+    };
+    let validator = zone;
+    let (icon, edited) = editable_field(
+        ui,
+        id,
+        text,
+        &label,
+        accessible,
+        hint,
+        width,
+        look,
+        error,
+        open,
+        move |candidate| validator.parse(candidate).is_some(),
+    );
+    let popup_changed = match zone {
+        DateZone::Fixed(offset) if with_time => show_popover(ui, id, &icon, text, offset),
+        DateZone::Chart if with_time => show_popover_zoned(ui, id, &icon, text, zone),
+        _ => show_popover_zoned_with_time(ui, id, &icon, text, zone, with_time),
+    };
+    edited || popup_changed
+}
+
+/// A date-only field with a calendar pop-over, in `zone` for "today". `text` is `YYYY-MM-DD`.
+pub fn show_date_zoned(
+    ui: &mut Ui,
+    id: Id,
+    text: &mut String,
+    zone: DateZone,
+    width: f32,
+    look: Look,
+    error: bool,
+) -> bool {
+    let open = is_open(ui.ctx(), id);
+    let label = parse_day_text(text)
+        .map(|day| crate::i18n::datetime::date(day.year, day.month, day.day))
+        .unwrap_or_else(|| text.clone());
+    let (icon, edited) = editable_field(
+        ui,
+        id,
+        text,
+        &label,
+        tr!("Date, {date}", date = label),
+        "YYYY-MM-DD",
+        width,
+        look,
+        error,
+        open,
+        |candidate| parse_day_text(candidate).is_some(),
+    );
+    edited || show_date_popover_zoned(ui, id, &icon, text, zone)
+}
+
+/// The calendar-only pop-over under `anchor` for a `YYYY-MM-DD` text, toggled by a click on it.
+pub fn show_date_popover_zoned(
+    ui: &mut Ui,
+    id: Id,
+    anchor: &egui::Response,
+    text: &mut String,
+    zone: DateZone,
+) -> bool {
+    let popup_id = popup_id(id);
+    let mut open = is_open(ui.ctx(), id);
+    if anchor.clicked() {
+        open = !open;
+    }
+    let month_key = popup_id.with("month");
+    if !open {
+        ui.data_mut(|data| data.remove::<(i64, i64)>(month_key));
+    }
+    let today = zone.fields(crate::clock::now_ms()).0;
+    let selected = parse_day_text(text).unwrap_or(today);
+    let mut changed = false;
+    egui::Popup::from_response(anchor)
+        .id(popup_id)
+        .open_bool(&mut open)
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .frame(kit::menu_frame().inner_margin(egui::Margin::same(12)))
+        .gap(4.0)
+        .show(|ui| {
+            let shown = ui
+                .data_mut(|data| data.get_temp::<(i64, i64)>(month_key))
+                .unwrap_or((selected.year, selected.month));
+            if let Some(day) = popover_day(ui, month_key, shown, selected, today) {
+                *text = day_text(day);
+                changed = true;
+            }
+        });
+    ui.data_mut(|data| data.insert_temp(open_key(id), open && !changed));
+    changed
+}
+
+/// The month grid of the date-only pop-over; returns the day clicked.
+fn popover_day(
+    ui: &mut Ui,
+    month_key: Id,
+    shown: (i64, i64),
+    selected: Day,
+    today: Day,
+) -> Option<Day> {
+    let mut year_month = shown;
+    let picked = month_view(ui, month_key, &mut year_month, |day| day == selected, today);
+    let (year, month) = year_month;
+    ui.data_mut(|data| data.insert_temp(month_key, (year, month)));
+    picked
 }
 
 /// The calendar pop-over under `anchor`, which toggles it when clicked: for a control that is not
@@ -215,14 +646,37 @@ pub fn show_popover(
     text: &mut String,
     utc_offset_secs: i64,
 ) -> bool {
+    show_popover_zoned_with_time(ui, id, anchor, text, DateZone::Fixed(utc_offset_secs), true)
+}
+
+/// [`show_popover`] in `zone`.
+pub fn show_popover_zoned(
+    ui: &mut Ui,
+    id: Id,
+    anchor: &egui::Response,
+    text: &mut String,
+    zone: DateZone,
+) -> bool {
+    show_popover_zoned_with_time(ui, id, anchor, text, zone, true)
+}
+
+/// [`show_popover_zoned`] showing the time row only when `with_time` is true; without it the
+/// popover is a calendar-only picker and writes a bare `YYYY-MM-DD` date.
+pub fn show_popover_zoned_with_time(
+    ui: &mut Ui,
+    id: Id,
+    anchor: &egui::Response,
+    text: &mut String,
+    zone: DateZone,
+    with_time: bool,
+) -> bool {
     let response = anchor;
-    let parsed = parse_date_text(text, utc_offset_secs);
+    let parsed = zone.parse(text);
     let popup_id = popup_id(id);
     let mut open = is_open(ui.ctx(), id);
     if response.clicked() {
         open = !open;
     }
-
     let now = parsed.unwrap_or_else(crate::clock::now_ms);
     let month_key = popup_id.with("month");
     if !open {
@@ -236,16 +690,27 @@ pub fn show_popover(
         .frame(kit::menu_frame().inner_margin(egui::Margin::same(12)))
         .gap(4.0)
         .show(|ui| {
-            let selected = fields(now, utc_offset_secs).0;
+            let selected = zone.fields(now).0;
             let shown = ui
                 .data_mut(|data| data.get_temp::<(i64, i64)>(month_key))
                 .unwrap_or((selected.year, selected.month));
-            if let Some(moment) = popover(ui, month_key, shown, now, utc_offset_secs) {
-                *text = date_text(moment, utc_offset_secs);
-                changed = true;
+            if with_time {
+                if let Some(moment) = popover(ui, month_key, shown, now, zone) {
+                    *text = zone.format(moment);
+                    changed = true;
+                }
+            } else {
+                let today = zone.fields(crate::clock::now_ms()).0;
+                if let Some(day) = popover_day(ui, month_key, shown, selected, today) {
+                    *text = day_text(day);
+                    changed = true;
+                }
             }
         });
-    ui.data_mut(|data| data.insert_temp(open_key(id), open));
+    ui.data_mut(|data| {
+        let closed = !with_time && changed;
+        data.insert_temp(open_key(id), open && !closed)
+    });
     changed
 }
 
@@ -441,18 +906,12 @@ pub fn show_week_popover(
 
 /// What the pop-over shows for `shown` (year, month); returns the new moment when one is
 /// picked or the time is stepped.
-fn popover(
-    ui: &mut Ui,
-    month_key: Id,
-    shown: (i64, i64),
-    now: i64,
-    utc_offset_secs: i64,
-) -> Option<i64> {
-    let (selected, hour, minute) = fields(now, utc_offset_secs);
-    let (today, ..) = fields(crate::clock::now_ms(), utc_offset_secs);
+fn popover(ui: &mut Ui, month_key: Id, shown: (i64, i64), now: i64, zone: DateZone) -> Option<i64> {
+    let (selected, hour, minute, second) = zone.fields_seconds(now);
+    let (today, ..) = zone.fields(crate::clock::now_ms());
     let mut year_month = shown;
     let mut picked = month_view(ui, month_key, &mut year_month, |day| day == selected, today)
-        .map(|day| instant(day, hour, minute, utc_offset_secs));
+        .map(|day| zone.instant_hms(day, hour, minute, second));
     let (mut year, mut month) = year_month;
     ui.add_space(8.0);
     let (rule, _) = ui.allocate_exact_size(vec2(POPOVER_WIDTH, 1.0), Sense::hover());
@@ -493,8 +952,8 @@ fn popover(
     let new_minute = stepper(ui, month_key.with("minute"), minute_rect, minute, 60);
     if new_hour != hour || new_minute != minute {
         // A day picked in this same frame (a click that also ended a typed hour) is kept.
-        let day = picked.map_or(selected, |moment| fields(moment, utc_offset_secs).0);
-        picked = Some(instant(day, new_hour, new_minute, utc_offset_secs));
+        let day = picked.map_or(selected, |moment| zone.fields(moment).0);
+        picked = Some(zone.instant_hms(day, new_hour, new_minute, second));
     }
     let now_response = ui
         .interact(time.now_button, month_key.with("now"), Sense::click())
@@ -506,8 +965,8 @@ fn popover(
     );
     if now_response.clicked() {
         let moment = crate::clock::now_ms();
-        let (day, hour, minute) = fields(moment, utc_offset_secs);
-        picked = Some(instant(day, hour, minute, utc_offset_secs));
+        let (day, hour, minute, second) = zone.fields_seconds(moment);
+        picked = Some(zone.instant_hms(day, hour, minute, second));
         (year, month) = (day.year, day.month);
     }
 
@@ -806,6 +1265,186 @@ mod tests {
         // A zone west of UTC can still be on the previous calendar day.
         let (day, hour, _) = fields(instant(day, 0, 5, -5 * 3_600), -5 * 3_600);
         assert_eq!((day.day, hour), (2, 0));
+    }
+
+    #[test]
+    fn the_chart_zone_parses_and_formats_with_daylight_saving() {
+        use crate::model::timezone::{ChartTimezone, with_timezone};
+        with_timezone(ChartTimezone::NewYork, || {
+            let zone = DateZone::Chart;
+            // 12:00 in New York is 17:00 UTC in winter (EST, UTC-5) and 16:00 UTC in summer
+            // (EDT, UTC-4).
+            let winter = zone.parse("2026-01-15 12:00").expect("winter");
+            assert_eq!(
+                winter,
+                DateZone::Fixed(-5 * 3_600)
+                    .parse("2026-01-15 12:00")
+                    .unwrap()
+            );
+            let summer = zone.parse("2026-07-01 12:00").expect("summer");
+            assert_eq!(
+                summer,
+                DateZone::Fixed(-4 * 3_600)
+                    .parse("2026-07-01 12:00")
+                    .unwrap()
+            );
+            assert_eq!(zone.format(winter), "2026-01-15 12:00");
+            assert_eq!(zone.format(summer), "2026-07-01 12:00");
+            let (day, hour, minute) = zone.fields(summer);
+            assert_eq!(
+                (day.year, day.month, day.day, hour, minute),
+                (2026, 7, 1, 12, 0)
+            );
+            assert_eq!(zone.instant(day, 12, 0), summer);
+        });
+    }
+
+    #[test]
+    fn the_chart_zone_normalises_dst_gaps_forward_and_folds_to_the_earlier_instant() {
+        use crate::model::timezone::{ChartTimezone, with_timezone};
+        with_timezone(ChartTimezone::NewYork, || {
+            let zone = DateZone::Chart;
+            // Spring forward (2026-03-08 02:00 -> 03:00): 02:30 does not exist locally and is
+            // normalised forward by the offset jump to 03:30 EDT.
+            let gap = zone.parse("2026-03-08 02:30").expect("gap");
+            assert_eq!(
+                gap,
+                DateZone::Fixed(-4 * 3_600)
+                    .parse("2026-03-08 03:30")
+                    .unwrap()
+            );
+            assert_eq!(zone.format(gap), "2026-03-08 03:30");
+            let (day, hour, minute, second) = zone.fields_seconds(gap);
+            assert_eq!((day.month, day.day, hour, minute, second), (3, 8, 3, 30, 0));
+
+            // Fall back (2026-11-01 02:00 -> 01:00): 01:30 happens twice; the earlier (EDT, -4)
+            // occurrence is chosen deterministically.
+            let fold = zone.parse("2026-11-01 01:30").expect("fold");
+            assert_eq!(
+                fold,
+                DateZone::Fixed(-4 * 3_600)
+                    .parse("2026-11-01 01:30")
+                    .unwrap()
+            );
+            assert_ne!(
+                fold,
+                DateZone::Fixed(-5 * 3_600)
+                    .parse("2026-11-01 01:30")
+                    .unwrap()
+            );
+            assert_eq!(zone.format(fold), "2026-11-01 01:30");
+        });
+    }
+
+    #[test]
+    fn the_chart_zone_keeps_seconds_when_written() {
+        use crate::model::timezone::{ChartTimezone, with_timezone};
+        with_timezone(ChartTimezone::Utc, || {
+            let zone = DateZone::Chart;
+            let ms = zone.parse("2026-07-01 12:34:56").expect("seconds");
+            assert_eq!(zone.format(ms), "2026-07-01 12:34:56");
+            let (day, hour, minute, second) = zone.fields_seconds(ms);
+            assert_eq!((day.day, hour, minute, second), (1, 12, 34, 56));
+        });
+    }
+
+    #[test]
+    fn parse_day_text_accepts_only_a_bare_iso_date() {
+        assert_eq!(
+            parse_day_text("2026-01-01"),
+            Some(Day {
+                year: 2026,
+                month: 1,
+                day: 1
+            })
+        );
+        assert_eq!(parse_day_text(" 2026-01-01 "), parse_day_text("2026-01-01"));
+        assert_eq!(parse_day_text("2026-01-01 12:34"), None);
+        assert_eq!(parse_day_text("2026-01-01T12:34"), None);
+        assert_eq!(parse_day_text("2026-1-1"), None);
+        assert_eq!(parse_day_text("2026-13-01"), None);
+    }
+
+    fn draw_frame(
+        clicker: &mut crate::ui::render_tests::Clicker,
+        id: Id,
+        text: &mut String,
+        left_over: &mut bool,
+        events: Vec<egui::Event>,
+    ) {
+        clicker.frame(events, &mut |ui| {
+            crate::ui::kit::date_picker::show(ui, id, text, 0, 180.0, Look::Compact, false);
+            *left_over |= ui.input(|input| input.key_pressed(egui::Key::Escape));
+        });
+    }
+
+    fn edit_field_then_key(
+        text: &mut String,
+        typed: &str,
+        key: Option<(egui::Key, egui::Modifiers)>,
+    ) -> bool {
+        use crate::ui::render_tests::Clicker;
+        let id = Id::unique("date-picker-edit-test");
+        let parsed = DateZone::Fixed(0).parse(text).expect("initial");
+        let label = date_time_text(parsed, 0);
+        let accessible = tr!("Date and time, {label}", label = label);
+        let mut clicker = Clicker::new(Vec2::new(400.0, 200.0));
+        let mut left_over = false;
+        draw_frame(&mut clicker, id, text, &mut left_over, Vec::new());
+        draw_frame(&mut clicker, id, text, &mut left_over, Vec::new());
+        let icon = clicker.center_of(&accessible);
+        let at = pos2(icon.x - 80.0, icon.y);
+        clicker.click_at(at, &mut |ui| {
+            crate::ui::kit::date_picker::show(ui, id, text, 0, 180.0, Look::Compact, false);
+            left_over |= ui.input(|input| input.key_pressed(egui::Key::Escape));
+        });
+        draw_frame(
+            &mut clicker,
+            id,
+            text,
+            &mut left_over,
+            vec![egui::Event::Text(typed.to_owned())],
+        );
+        if let Some((key, modifiers)) = key {
+            draw_frame(
+                &mut clicker,
+                id,
+                text,
+                &mut left_over,
+                vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                }],
+            );
+        }
+        draw_frame(&mut clicker, id, text, &mut left_over, Vec::new());
+        left_over
+    }
+
+    #[test]
+    fn escape_in_the_old_show_reverts_and_is_spent() {
+        let mut text = "2026-01-01 12:00".to_owned();
+        let left_over = edit_field_then_key(
+            &mut text,
+            "2026-01-02 09:30",
+            Some((egui::Key::Escape, egui::Modifiers::NONE)),
+        );
+        assert_eq!(text, "2026-01-01 12:00");
+        assert!(!left_over, "Esc was consumed by the field");
+    }
+
+    #[test]
+    fn shift_tab_in_the_old_show_commits_the_edit() {
+        let mut text = "2026-01-01 12:00".to_owned();
+        edit_field_then_key(
+            &mut text,
+            "2026-01-02 09:30",
+            Some((egui::Key::Tab, egui::Modifiers::SHIFT)),
+        );
+        assert_eq!(text, "2026-01-02 09:30");
     }
 
     #[test]

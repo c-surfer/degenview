@@ -200,21 +200,17 @@ fn picked(harness: &mut Harness) -> Vec<(i64, f64)> {
         .collect()
 }
 
-/// A press and release at `at` with ⌘ held, the key that boosts the magnet while it is down. The
-/// harness's events carry no modifiers, so the pass's own are set instead: a pick reads those.
+/// A press and release at `at` with ⌘ held, the key that boosts the magnet while it is down.
+/// The harness sends its modifiers with every frame, so they are set for the click's frames.
 fn command_click(harness: &mut Harness, at: Pos2) {
     harness.pointer = Some(at);
     harness.frame();
-    harness
-        .ctx
-        .input_mut(|input| input.modifiers = egui::Modifiers::COMMAND);
+    harness.modifiers = egui::Modifiers::COMMAND;
     harness.button = Some(true);
     harness.frame();
     harness.button = Some(false);
     harness.frame();
-    harness
-        .ctx
-        .input_mut(|input| input.modifiers = egui::Modifiers::NONE);
+    harness.modifiers = egui::Modifiers::NONE;
 }
 
 #[test]

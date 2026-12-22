@@ -7,11 +7,12 @@
 
 use super::{ChartCard, Projection};
 use crate::model::chart::canvas::COLLAPSED_PANE_HEIGHT;
+use crate::model::chart::viewport::MIN_VISIBLE;
 use crate::ui::chart::canvas::{self, CanvasStyle};
 use crate::ui::chart::time_tag;
 use crate::ui::theme;
-use degenview_market_core::Kline;
 use degenview_market_core::market::bucket::Grid;
+use degenview_market_core::{DataSource, Kline};
 use eframe::egui::{Painter, Rect, Stroke};
 use std::time::{Duration, Instant};
 
@@ -31,6 +32,21 @@ pub enum Scrolled {
 }
 
 impl ChartCard {
+    /// The bars the chart draws and scrolls over: a price-based type's constructed bars, else
+    /// `candles`. Builds and caches the constructed series when its type has one.
+    pub fn scroll_bars(
+        &mut self,
+        candles: &[Kline],
+        (symbol, source): (&str, DataSource),
+    ) -> Vec<Kline> {
+        if source.is_line_chart() {
+            return candles.to_vec();
+        }
+        let chart_type = self.effective_chart_type(source);
+        self.constructed_series(candles, chart_type, (symbol, source))
+            .map_or_else(|| candles.to_vec(), |built| built.klines.clone())
+    }
+
     /// Scrolls so the bar holding `time_ms` sits in the middle of the view, and marks it. A time
     /// past the newest bar means the newest. The bars are the ones the chart draws: a price-based
     /// type's constructed bars, where scripts run and write their messages, else `candles`.
@@ -61,6 +77,44 @@ impl ChartCard {
         horizontal.right_offset = axis.offset_at(axis.units_at(index as f64 + 0.5) + past);
         horizontal.clamp(axis);
         self.bar_marker = Some((candles[index].open_time, Instant::now()));
+        Scrolled::Done
+    }
+
+    /// Shows every bar whose open time lies in `from_ms..=to_ms` (the range's matched bars),
+    /// zoomed so all of them fit, centred when the range is shorter than [`MIN_VISIBLE`].
+    /// Returns [`Scrolled::NoBars`] when there are no bars or none in the range.
+    pub fn scroll_to_range(&mut self, from_ms: i64, to_ms: i64, candles: &[Kline]) -> Scrolled {
+        let constructed = self.constructed.clone();
+        let bars = constructed
+            .as_ref()
+            .map_or(candles, |built| built.klines.as_slice());
+        let total = bars.len();
+        if total == 0 {
+            return Scrolled::NoBars;
+        }
+        let first = bars.partition_point(|bar| bar.open_time < from_ms);
+        let end = bars.partition_point(|bar| bar.open_time <= to_ms);
+        if first >= end || first >= total {
+            return Scrolled::NoBars;
+        }
+        let last = end - 1;
+        let widths = self.bar_widths(bars);
+        let axis = self.bar_axis(total, widths.as_deref());
+        let span_units = axis.units_at(last as f64 + 1.0) - axis.units_at(first as f64);
+        let wanted = (span_units.ceil() as usize)
+            .saturating_add(2)
+            .max(MIN_VISIBLE);
+        // Linked charts follow the move: the frame that draws next measures it from here.
+        self.scroll_from.get_or_insert(self.viewport.horizontal);
+        self.gesture = None;
+        self.wheel_zoom = None;
+        self.bar_marker = None;
+        let horizontal = &mut self.viewport.horizontal;
+        horizontal.set_visible(wanted, axis);
+        let centre = (axis.units_at(first as f64) + axis.units_at(last as f64 + 1.0)) / 2.0;
+        let span = (horizontal.visible + axis.reserved) as f64;
+        horizontal.right_offset = axis.offset_at(centre + span / 2.0);
+        horizontal.clamp(axis);
         Scrolled::Done
     }
 
@@ -262,6 +316,124 @@ mod tests {
             (built.klines.len() - 1 - index) as f64 - card.viewport.horizontal.visible as f64 / 2.0;
         let (low, high) = card.viewport.horizontal.offset_limits(built.klines.len());
         assert!((card.viewport.horizontal.right_offset - expected.clamp(low, high)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_range_frames_every_bar_in_it_and_centres_a_short_one() {
+        use crate::model::chart::canvas::visible_window_of;
+        let bars = candles(500);
+        let mut card = ChartCard::default();
+        assert_eq!(
+            card.scroll_to_range(100 * 3_600_000, 150 * 3_600_000, &bars),
+            Scrolled::Done
+        );
+        let horizontal = card.viewport.horizontal;
+        assert!(horizontal.visible >= 51, "visible {}", horizontal.visible);
+        let widths = card.bar_widths(&bars);
+        let window = visible_window_of(
+            500,
+            horizontal.visible,
+            horizontal.right_offset,
+            card.reserved_slots(),
+            widths.as_deref(),
+        );
+        assert!(
+            (window.start..window.end).contains(&100) && (window.start..window.end).contains(&150),
+            "{window:?}"
+        );
+
+        // A range shorter than MIN_VISIBLE stays centred at MIN_VISIBLE.
+        let mut card = ChartCard::default();
+        assert_eq!(
+            card.scroll_to_range(100 * 3_600_000, 102 * 3_600_000, &bars),
+            Scrolled::Done
+        );
+        let horizontal = card.viewport.horizontal;
+        assert_eq!(
+            horizontal.visible,
+            crate::model::chart::viewport::MIN_VISIBLE
+        );
+        let widths = card.bar_widths(&bars);
+        let window = visible_window_of(
+            500,
+            horizontal.visible,
+            horizontal.right_offset,
+            card.reserved_slots(),
+            widths.as_deref(),
+        );
+        assert!(
+            (window.start..window.end).contains(&100) && (window.start..window.end).contains(&102),
+            "{window:?}"
+        );
+        let centre = (window.start + window.end) as f64 / 2.0;
+        assert!((centre - 101.5).abs() <= 1.5, "centred on {centre}");
+    }
+
+    #[test]
+    fn a_range_over_volume_sized_slots_frames_every_bar() {
+        use crate::model::chart::canvas::visible_window_of;
+        use crate::model::chart::kind::ChartType;
+        let mut bars = candles(500);
+        for bar in &mut bars[..200] {
+            bar.volume = 100.0;
+        }
+        let mut card = ChartCard::default();
+        card.set_chart_type(ChartType::VolumeCandles);
+        card.set_market_volume(true);
+        assert_eq!(
+            card.scroll_to_range(50 * 3_600_000, 100 * 3_600_000, &bars),
+            Scrolled::Done
+        );
+        let widths = card.bar_widths(&bars).expect("volume");
+        let horizontal = card.viewport.horizontal;
+        let window = visible_window_of(
+            500,
+            horizontal.visible,
+            horizontal.right_offset,
+            card.reserved_slots(),
+            Some(&widths),
+        );
+        assert!(
+            (window.start..window.end).contains(&50) && (window.start..window.end).contains(&100),
+            "{window:?}"
+        );
+    }
+
+    #[test]
+    fn a_range_clears_the_single_bar_marker() {
+        let bars = candles(500);
+        let mut card = ChartCard::default();
+        card.scroll_to_time(100 * 3_600_000, &bars);
+        assert_eq!(card.bar_marker(), Some(100 * 3_600_000));
+        assert_eq!(
+            card.scroll_to_range(120 * 3_600_000, 130 * 3_600_000, &bars),
+            Scrolled::Done
+        );
+        assert_eq!(card.bar_marker(), None);
+    }
+
+    #[test]
+    fn an_empty_range_or_missing_bars_is_no_scroll() {
+        let bars = candles(100);
+        let mut card = ChartCard::default();
+        let before = card.viewport.horizontal;
+        assert_eq!(
+            card.scroll_to_range(150 * 3_600_000, 160 * 3_600_000, &bars),
+            Scrolled::NoBars
+        );
+        assert_eq!(card.scroll_to_range(10, 20, &[]), Scrolled::NoBars);
+        assert_eq!(card.viewport.horizontal, before);
+    }
+
+    #[test]
+    fn a_range_scroll_is_shared_with_linked_charts() {
+        use degenview_market_core::DataSource;
+        let bars = candles(500);
+        let mut card = ChartCard::default();
+        card.scroll_to_range(100 * 3_600_000, 120 * 3_600_000, &bars);
+        card.begin_sync_frame();
+        card.end_sync_frame(("X", DataSource::Binance), &bars);
+        assert!(card.sync_change.is_some());
     }
 
     #[test]

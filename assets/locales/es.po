@@ -27316,6 +27316,79 @@ msgstr "Con un token, las cotizaciones y velas de acciones MOEX y futuros FORTS 
 msgid "[s]RSI"
 msgstr "[s]RSI"
 
+
+msgid "Go to date"
+msgstr "Ir a la fecha"
+
+msgid "Custom range"
+msgstr "Rango personalizado"
+
+msgid "Chart time zone: {zone}"
+msgstr "Zona horaria del gráfico: {zone}"
+
+msgid "Time is ignored on daily and higher timeframes."
+msgstr "En marcos diarios y superiores se ignora la hora."
+
+msgid "Jump to a date or a range on the chart"
+msgstr "Saltar a una fecha o a un rango del gráfico"
+
+msgid "Date, {date}"
+msgstr "Fecha, {date}"
+
+
+msgid "Enter a valid date."
+msgstr "Introduce una fecha válida."
+
+msgid "Enter a valid date and time."
+msgstr "Introduce una fecha y una hora válidas."
+
+msgid "The chart has no bars loaded."
+msgstr "El gráfico no tiene velas cargadas."
+
+msgid "Earlier than the loaded history; the oldest bar will be shown."
+msgstr "Anterior al historial cargado; se mostrará la vela más antigua."
+
+msgid "Later than the newest bar; snaps to the newest bar at {moment}"
+msgstr "Posterior a la vela más reciente; salta a la vela más reciente en {moment}"
+
+msgid "Snaps to the bar at {moment}"
+msgstr "Salta a la vela en {moment}"
+
+msgid "The start must be on or before the end."
+msgstr "El inicio debe ser anterior o igual al final."
+
+msgid "No bars in this range."
+msgstr "No hay velas en este rango."
+
+msgid "The range starts before the loaded history."
+msgstr "El rango empieza antes del historial cargado."
+
+msgid "The range ends after the newest bar."
+msgstr "El rango termina después de la vela más reciente."
+
+msgid "Selected date is before the loaded history; showing the oldest bar."
+msgstr "La fecha seleccionada es anterior al historial cargado; se muestra la vela más antigua."
+
+msgid "Selected date is after the newest bar; showing the newest bar."
+msgstr "La fecha seleccionada es posterior a la vela más reciente; se muestra la vela más reciente."
+
+msgid "{count} bar in this range"
+msgid_plural "{count} bars in this range"
+msgstr[0] "{count} vela en este rango"
+msgstr[1] "{count} velas en este rango"
+
+
+
+msgid "Enter a valid time."
+msgstr "Introduce una hora válida."
+
+msgid "Time presets"
+msgstr "Ajustes de hora"
+
+msgid "The range was trimmed to the loaded bars."
+msgstr "El rango se recortó a las velas cargadas."
+
+
 #~ #: src/model/watchlist/text.rs
 #~ msgid "MOEX markets are written like SBER or GAZP"
 #~ msgstr "Los mercados de MOEX se escriben como SBER o GAZP"

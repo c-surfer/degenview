@@ -149,13 +149,15 @@ pub fn header(
                 };
                 if header_buttons::buttons(
                     ui,
-                    is_favorite,
-                    theme::text_primary(),
-                    tip,
-                    true,
-                    watchlists,
-                    action,
-                    None,
+                    header_buttons::HeaderButtons {
+                        is_favorite,
+                        ink: theme::text_primary(),
+                        tip,
+                        closable: true,
+                        watchlists,
+                        action,
+                        controls: None,
+                    },
                 ) {
                     action.remove_requested = true;
                 }

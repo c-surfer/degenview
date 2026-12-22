@@ -273,6 +273,7 @@ mod tests {
             .chart
             .set_chart_type(crate::model::ChartType::Kagi);
         workspace.mark_clean();
+        let source_look = workspace.charts[0].chart.appearance();
 
         let mut look = crate::model::ChartAppearance::default();
         look.bullish = Some([9, 8, 7]);
@@ -308,10 +309,7 @@ mod tests {
         assert_eq!(workspace.charts[1].chart.pine_instances().len(), 1);
         assert!(workspace.is_dirty(), "the layout notices the new look");
         // The source chart and the other workspace are untouched.
-        assert_eq!(
-            workspace.charts[0].chart.appearance().bullish,
-            crate::model::ChartAppearance::default().bullish
-        );
+        assert_eq!(workspace.charts[0].chart.appearance(), source_look);
         assert_eq!(control.charts[0].chart.appearance(), untouched);
         assert_eq!(control.charts[0].id, other);
 

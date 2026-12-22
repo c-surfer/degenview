@@ -351,13 +351,15 @@ impl ChartCard {
                         };
                         if header_buttons::buttons(
                             ui,
-                            is_favorite,
-                            ink,
-                            tip,
-                            closable,
-                            watchlists,
-                            action,
-                            Some(&mut controls),
+                            header_buttons::HeaderButtons {
+                                is_favorite,
+                                ink,
+                                tip,
+                                closable,
+                                watchlists,
+                                action,
+                                controls: Some(&mut controls),
+                            },
                         ) {
                             action.remove_requested = true;
                         }

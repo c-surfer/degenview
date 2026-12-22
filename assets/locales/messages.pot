@@ -3549,6 +3549,7 @@ msgstr ""
 #: src/ui/watchlist/sidebar/modals.rs
 #: src/ui/webhook/editor.rs
 #: src/ui/window/update_sheet/mod.rs
+#: src/ui/workspace/go_to_date.rs
 #: src/ui/workspace/layout_prompts.rs
 #: src/workspace/chart/snapshot/mod.rs
 msgid "Cancel"
@@ -4048,6 +4049,10 @@ msgstr ""
 
 #: src/ui/settings/appearance.rs
 msgid "Chart time zone"
+msgstr ""
+
+#: src/ui/workspace/go_to_date.rs
+msgid "Chart time zone: {zone}"
 msgstr ""
 
 #: src/ui/alert/pine_editor.rs
@@ -4654,6 +4659,7 @@ msgstr ""
 #: src/ui/snapshot_studio/window/mod.rs
 #: src/ui/tradingview/done.rs
 #: src/ui/window/chrome.rs
+#: src/ui/workspace/go_to_date.rs
 msgid "Close"
 msgstr ""
 
@@ -6373,6 +6379,10 @@ msgstr ""
 msgid "Custom pattern"
 msgstr ""
 
+#: src/ui/workspace/go_to_date.rs
+msgid "Custom range"
+msgstr ""
+
 #: src/model/mcp/activity.rs
 msgid "Custom range…"
 msgstr ""
@@ -6501,6 +6511,7 @@ msgstr ""
 #: src/ui/portfolio/asset_detail.rs
 #: src/ui/portfolio/import_preview.rs
 #: src/ui/portfolio/transactions.rs
+#: src/ui/workspace/go_to_date.rs
 msgid "Date"
 msgstr ""
 
@@ -6535,6 +6546,11 @@ msgstr ""
 #: src/model/drawings/tool.rs
 #: src/ui/window/tab_link_menu/mod.rs
 msgid "Date range"
+msgstr ""
+
+#: src/ui/kit/date_picker.rs
+#: src/ui/workspace/go_to_date.rs
+msgid "Date, {date}"
 msgstr ""
 
 #: src/model/session_stats/mod.rs
@@ -7771,6 +7787,10 @@ msgstr ""
 msgid "Earlier chats"
 msgstr ""
 
+#: src/ui/workspace/go_to_date.rs
+msgid "Earlier than the loaded history; the oldest bar will be shown."
+msgstr ""
+
 #: src/ui/chart/card/events.rs
 #: src/ui/chart/settings/events.rs
 #: src/ui/fundamentals/event_popover.rs
@@ -8157,6 +8177,19 @@ msgstr ""
 
 #: src/ui/alert/pine_editor.rs
 msgid "Enter a timeframe such as 15m, 1h or 1D."
+msgstr ""
+
+#: src/ui/workspace/go_to_date.rs
+msgid "Enter a valid date and time."
+msgstr ""
+
+#: src/ui/workspace/go_to_date.rs
+#: src/workspace/go_to_date.rs
+msgid "Enter a valid date."
+msgstr ""
+
+#: src/ui/workspace/go_to_date.rs
+msgid "Enter a valid time."
 msgstr ""
 
 #: src/pine_studio/debug/panel/lists.rs
@@ -9373,6 +9406,7 @@ msgid "Frequency"
 msgstr ""
 
 #: src/ui/mcp/activity.rs
+#: src/ui/workspace/go_to_date.rs
 msgid "From"
 msgstr ""
 
@@ -9595,6 +9629,11 @@ msgstr ""
 #: src/pine_studio/editor/navigation.rs
 #: src/pine_studio/menu_bar/edit.rs
 msgid "Go to Definition"
+msgstr ""
+
+#: src/ui/workspace/go_to_date.rs
+#: src/ui/workspace/toolbar.rs
+msgid "Go to date"
 msgstr ""
 
 #: src/pine_studio/drawer/mod.rs
@@ -10900,6 +10939,10 @@ msgstr ""
 msgid "Journal"
 msgstr ""
 
+#: src/ui/workspace/go_to_date.rs
+msgid "Jump to a date or a range on the chart"
+msgstr ""
+
 #: src/model/labels.rs
 #: src/ui/chart/card/crosshair.rs
 #: src/ui/pine/report.rs
@@ -11265,6 +11308,10 @@ msgstr ""
 #: src/app/window.rs
 #: src/ui/settings/window.rs
 msgid "Later"
+msgstr ""
+
+#: src/ui/workspace/go_to_date.rs
+msgid "Later than the newest bar; snaps to the newest bar at {moment}"
 msgstr ""
 
 #: src/ui/market_flow/mod.rs
@@ -13379,6 +13426,11 @@ msgstr ""
 
 #: src/pine_studio/debug/panel/bar_break.rs
 msgid "No bar opens at or after {time}"
+msgstr ""
+
+#: src/ui/workspace/go_to_date.rs
+#: src/workspace/go_to_date.rs
+msgid "No bars in this range."
 msgstr ""
 
 #: src/pine_studio/debug/panel/bar_break.rs
@@ -18762,6 +18814,14 @@ msgstr ""
 msgid "Selected"
 msgstr ""
 
+#: src/workspace/go_to_date.rs
+msgid "Selected date is after the newest bar; showing the newest bar."
+msgstr ""
+
+#: src/workspace/go_to_date.rs
+msgid "Selected date is before the loaded history; showing the oldest bar."
+msgstr ""
+
 #: src/model/chart/snapshot/studio.rs
 msgid "Selected portion"
 msgstr ""
@@ -19754,6 +19814,10 @@ msgstr ""
 
 #: src/ui/replay/date_sheet.rs
 msgid "Snaps to the bar at {date} {time}"
+msgstr ""
+
+#: src/ui/workspace/go_to_date.rs
+msgid "Snaps to the bar at {moment}"
 msgstr ""
 
 #: src/ui/settings/window.rs
@@ -21299,6 +21363,11 @@ msgstr ""
 msgid "The chart changed while the menu was open, so nothing was done."
 msgstr ""
 
+#: src/ui/workspace/go_to_date.rs
+msgid "The chart has no bars loaded."
+msgstr ""
+
+#: src/workspace/go_to_date.rs
 #: src/workspace/pine/logs/mod.rs
 msgid "The chart has no bars to scroll to."
 msgstr ""
@@ -21977,6 +22046,18 @@ msgstr ""
 msgid "The query's rows cannot be read as data: {error}"
 msgstr ""
 
+#: src/ui/workspace/go_to_date.rs
+msgid "The range ends after the newest bar."
+msgstr ""
+
+#: src/ui/workspace/go_to_date.rs
+msgid "The range starts before the loaded history."
+msgstr ""
+
+#: src/workspace/go_to_date.rs
+msgid "The range was trimmed to the loaded bars."
+msgstr ""
+
 #: src/ui/window/update_sheet/mod.rs
 msgid "The release notes could not be loaded."
 msgstr ""
@@ -22247,6 +22328,10 @@ msgstr ""
 
 #: src/ui/mcp/activity.rs
 msgid "The start is after the end, so nothing matches."
+msgstr ""
+
+#: src/ui/workspace/go_to_date.rs
+msgid "The start must be on or before the end."
 msgstr ""
 
 #: src/pine_studio/drawer/simulation.rs
@@ -22978,6 +23063,7 @@ msgstr ""
 #: src/ui/replay/date_sheet.rs
 #: src/ui/trade/tables.rs
 #: src/ui/window/tab_link_menu/mod.rs
+#: src/ui/workspace/go_to_date.rs
 msgid "Time"
 msgstr ""
 
@@ -23005,6 +23091,10 @@ msgstr ""
 msgid "Time in force"
 msgstr ""
 
+#: src/ui/workspace/go_to_date.rs
+msgid "Time is ignored on daily and higher timeframes."
+msgstr ""
+
 #: src/ui/drawing/properties/style.rs
 msgid "Time label"
 msgstr ""
@@ -23020,6 +23110,10 @@ msgstr ""
 
 #: src/ui/replay/bar.rs
 msgid "Time of the replay cursor, in your time zone"
+msgstr ""
+
+#: src/ui/workspace/go_to_date.rs
+msgid "Time presets"
 msgstr ""
 
 #: src/ui/drawing/properties/style.rs
@@ -23092,6 +23186,7 @@ msgid "Tiny"
 msgstr ""
 
 #: src/ui/mcp/activity.rs
+#: src/ui/workspace/go_to_date.rs
 msgid "To"
 msgstr ""
 
@@ -26152,6 +26247,12 @@ msgstr[1] ""
 #: src/ui/drawing/render.rs
 msgid "{count} bar"
 msgid_plural "{count} bars"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/workspace/go_to_date.rs
+msgid "{count} bar in this range"
+msgid_plural "{count} bars in this range"
 msgstr[0] ""
 msgstr[1] ""
 

@@ -27088,6 +27088,78 @@ msgstr "有令牌时，MOEX 股票和 FORTS 期货的报价与 K线由 BCS "
 msgid "[s]RSI"
 msgstr "[s]RSI"
 
+
+msgid "Go to date"
+msgstr "转到日期"
+
+msgid "Custom range"
+msgstr "自定义范围"
+
+msgid "Chart time zone: {zone}"
+msgstr "图表时区：{zone}"
+
+msgid "Time is ignored on daily and higher timeframes."
+msgstr "在日线及更高周期上会忽略时间。"
+
+msgid "Jump to a date or a range on the chart"
+msgstr "跳转到图表上的某个日期或范围"
+
+msgid "Date, {date}"
+msgstr "日期，{date}"
+
+
+msgid "Enter a valid date."
+msgstr "请输入有效日期。"
+
+msgid "Enter a valid date and time."
+msgstr "请输入有效的日期和时间。"
+
+msgid "The chart has no bars loaded."
+msgstr "图表没有已加载的 K 线。"
+
+msgid "Earlier than the loaded history; the oldest bar will be shown."
+msgstr "早于已加载的历史记录；将显示最早的 K 线。"
+
+msgid "Later than the newest bar; snaps to the newest bar at {moment}"
+msgstr "晚于最新的 K 线；将吸附到 {moment} 的最新 K 线"
+
+msgid "Snaps to the bar at {moment}"
+msgstr "吸附到 {moment} 的 K 线"
+
+msgid "The start must be on or before the end."
+msgstr "开始时间必须早于或等于结束时间。"
+
+msgid "No bars in this range."
+msgstr "此范围内没有 K 线。"
+
+msgid "The range starts before the loaded history."
+msgstr "范围开始于已加载的历史记录之前。"
+
+msgid "The range ends after the newest bar."
+msgstr "范围结束于最新的 K 线之后。"
+
+msgid "Selected date is before the loaded history; showing the oldest bar."
+msgstr "所选日期早于已加载的历史记录；正在显示最早的 K 线。"
+
+msgid "Selected date is after the newest bar; showing the newest bar."
+msgstr "所选日期晚于最新的 K 线；正在显示最新的 K 线。"
+
+msgid "{count} bar in this range"
+msgid_plural "{count} bars in this range"
+msgstr[0] "此范围内有 {count} 根 K 线"
+
+
+
+msgid "Enter a valid time."
+msgstr "请输入有效时间。"
+
+msgid "Time presets"
+msgstr "时间预设"
+
+msgid "The range was trimmed to the loaded bars."
+msgstr "范围已裁剪到已加载的 K 线。"
+
+
 #~ #: src/model/watchlist/text.rs
 #~ msgid "MOEX markets are written like SBER or GAZP"
 #~ msgstr "MOEX 市场的写法如 SBER 或 GAZP"

@@ -58,6 +58,7 @@ mod chart;
 mod drawing;
 mod empty_page;
 mod events;
+mod go_to_date;
 mod grid;
 mod input;
 mod layout;
@@ -392,6 +393,10 @@ pub struct ChartWorkspace {
     content: drawing::content::ContentFlow,
     /// The TradingView import, while its sheet is open.
     tradingview: Option<crate::host::tradingview::TradingViewImport>,
+    /// The "Go to date" sheet and what it holds between frames.
+    go_to_date: crate::ui::workspace::go_to_date::GoToDateState,
+    /// The chart's drawn bars cached while the "Go to date" sheet is open.
+    go_to_date_bars: Option<go_to_date::GoToDateBars>,
 }
 
 impl ChartWorkspace {
@@ -520,6 +525,8 @@ impl ChartWorkspace {
             grid_resize: None,
             content: drawing::content::ContentFlow::default(),
             tradingview: None,
+            go_to_date: crate::ui::workspace::go_to_date::GoToDateState::default(),
+            go_to_date_bars: None,
         }
     }
 
@@ -912,6 +919,7 @@ impl ChartWorkspace {
             actions.push(WorkspaceAction::OpenSecSettings);
         }
         self.show_replay_date_sheet(&ctx);
+        self.show_go_to_date(&ctx);
         ui::kit::focus::note_typing(&ctx, self.typing_id());
         self.note_over_charts(&ctx);
         actions

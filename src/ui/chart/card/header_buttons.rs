@@ -33,16 +33,26 @@ fn buttons_width(closable: bool) -> f32 {
 /// Returns whether the cross was clicked. `ink` is the colour the title reads in on the chart
 /// background, so a starred card on a light chart in a dark app stays readable. `controls` receives
 /// the buttons' rects for the chart's pointer-over-control check.
-pub(in crate::ui) fn buttons(
-    ui: &mut egui::Ui,
-    is_favorite: bool,
-    ink: Color32,
-    tip: &str,
-    closable: bool,
-    watchlists: &[WatchlistMembership],
-    action: &mut ChartCardAction,
-    controls: Option<&mut Vec<egui::Rect>>,
-) -> bool {
+pub(in crate::ui) struct HeaderButtons<'a> {
+    pub is_favorite: bool,
+    pub ink: Color32,
+    pub tip: &'a str,
+    pub closable: bool,
+    pub watchlists: &'a [WatchlistMembership],
+    pub action: &'a mut ChartCardAction,
+    pub controls: Option<&'a mut Vec<egui::Rect>>,
+}
+
+pub(in crate::ui) fn buttons(ui: &mut egui::Ui, buttons: HeaderButtons<'_>) -> bool {
+    let HeaderButtons {
+        is_favorite,
+        ink,
+        tip,
+        closable,
+        watchlists,
+        action,
+        controls,
+    } = buttons;
     ui.spacing_mut().item_spacing.x = AFTER;
     let width = buttons_width(closable) + INSET;
     let mut rects = Vec::new();
