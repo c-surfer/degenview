@@ -16,6 +16,9 @@ Limit restyling to the requested screens.
   apart by one hairline seam; no gaps, radius or margin (`ui::workspace::grid::card`). Only focus and
   replay outline a card. An edge between two cards shows a gray line only under the pointer
   (`ui::workspace::grid::splitter`).
+- **Colours come from the theme.** Read them through `theme::` (`theme::color(AppColor::…)` for a
+  token without its own accessor), never a literal: people recolour the app
+  ([App themes](../app-themes.md)).
 - **Icons stand alone.** Bare, in `theme::text_secondary()` (`text_primary()` when the row is
   selected): no tile, disc, circle, rounded square or colour behind. Cards use `kit::paint_card_badge`
   (18px, no tile); sidebars 16px icons. Exception: a brand logo (broker, data source) keeps its own
@@ -25,10 +28,13 @@ Limit restyling to the requested screens.
 - **Colour means state or data.** Selected row `theme::selected_tint`, status `kit::status_badge`,
   a series or price its own colour. Chrome, icons, controls neutral. Never blue; see
   Buttons and Links below.
-- **Four app themes.** Settings ▸ Appearance offers **System**, **Light**, **Dark** and **Dark (old)**
-  (`AppTheme::ALL`; serde names `"System"`, `"Light"`, `"Dark"`, `"DarkOld"`). System follows the OS:
-  a dark OS uses the new **Dark**, a light OS **Light**. **Dark** is the rc.57 surface described
-  below; **Light** is unchanged. **Dark (old)** restores the pre-rc57 dark look: background
+- **App themes.** Settings ▸ Appearance offers **System** (`AppTheme::System/Light/Dark`; an older
+  build's `AppTheme::DarkOld` loads as the built-in **Dark (old)** in the dark slot), the built-in
+  themes (`AppBuiltIn::ALL`: Dark, Light, Dark (old), Midnight, Dracula, Nord, Solarized Dark,
+  Solarized Light) and the person's own themes (`app.themeSlots`, see
+  [App themes](../app-themes.md)). System follows the OS: a dark OS uses the
+  dark slot, a light OS the light slot. **Dark** is the rc.57 surface described below; **Light** is
+  unchanged. **Dark (old)** restores the pre-rc57 dark look: background
   `(18,22,25)`, separate chrome/floating `(24,29,32)`, tab strip `(21,25,28)`, idle tab text
   `text_secondary` `(152,152,157)` with hovered/showing tabs `text_primary` and no new veil or
   easing, menus `kit::menu_fill()` `(28,34,38)`, the floating Doji window on the background
@@ -64,7 +70,7 @@ Limit restyling to the requested screens.
   in-window title bar, gear-and-title header or close button in a window that has one.
 - **Finished.** Design ships complete: every state (empty, loading, error, hover, disabled, long text) is designed, spacing and alignment are exact, and you have looked at it in a picture before pushing.
 - **Busy states.** Use `kit::loading::LoadingIndicator` throughout. Square size below 20 gives
-  three candles, 20 adds wicks, 28 adds `theme::UP`/ `DOWN`; smaller sizes use
+  three candles, 20 adds wicks, 28 adds `theme::up()`/`theme::down()`; smaller sizes use
   `text_secondary()`. Use `.color(c)` for a single colour and `.paint_at(ui, rect)` for a
   given rect. It repaints itself. Use 10–16 pt inline, `kit::loading::message` (40 pt) for
   an empty pane and 48 pt above progress-toast text.

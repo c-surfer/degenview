@@ -52,6 +52,11 @@ Every colour is optional: unset follows the app theme (the swatch shows what it 
 stays put through a theme change until **Reset** hands it back. The picker's alpha is the
 opacity. Every row writes straight into the chart, which repaints at once.
 
+Candle colours work the same way (`ChartAppearance::bullish`/`bearish`, `None` = the theme's).
+Builds before themes wrote both on every chart, so a stored factory colour (`#089981`,
+`#F23645`) reads as "the theme's" unless the row says `keep_factory`, which a preset that fixes
+those colours writes.
+
 - **Background.** Solid, or a vertical gradient (top and bottom). Both fill the plot, its scales
   and every script pane in one rectangle, so there is no seam between them. A gradient is one
   four-vertex mesh the GPU interpolates: no texture to rebuild, exact at any size or display
@@ -464,14 +469,15 @@ market, not the look.
   code, never stored, cannot be changed and can be duplicated into editable templates.
 - **Manage**: apply, duplicate (`<name> copy`, numbered), rename (with description), update from
   this chart (asks first, never silent), delete (asks first), created/updated time.
-- **New charts** start from one template, chosen with the star on its row in Manage (a preset
-  can be chosen). Until a choice is made it is the Default Dark preset (`DEFAULT_PRESET`), so a
-  new chart's background, grid and scales are Default Dark's; the star on that row again goes
-  back to the app's own look, which is then remembered as the choice (the setting holds `0`; no
-  setting is the factory Default Dark). The choice is the setting
-  `chart.defaultTemplate`, an id, so updating or renaming the template changes what new charts get,
-  and deleting it puts the factory choice back. It applies where a chart is added (Add Chart, ⌘K, a
-  watchlist row, MCP `add_chart`, a new tab), through `ChartWorkspace::new_chart`, with the same
+- **New charts** start from Default Dark (the factory default, with the old `#141A1C` background
+  while the fork's **Dark (old)** theme is worn), from the app's own look (which follows the app
+  theme) when that is chosen, or from one template chosen with the star on its row in Manage (a
+  preset can be chosen; the star on that row again goes back to the app's look). The choice is the
+  setting `chart.defaultTemplate`: no setting is the factory Default Dark, `0` is the app's look,
+  and any other id names a preset or saved template, so updating or renaming the template changes
+  what new charts get, and deleting it forgets the choice. The fork's `chart.globalAppearance` (the
+  last look picked in chart settings) wins over both. It applies where a chart is added (Add Chart,
+  ⌘K, a watchlist row, MCP `add_chart`, a new tab), through `ChartWorkspace::new_chart`, with the same
   rule as Apply to all: a market that cannot draw the template's chart type, or is drawn as a
   line, takes its colors and canvas only (`scope_for_new_chart`). Charts that already exist, saved
   layouts and duplicated charts keep their own look, and *Reset chart appearance* still returns to

@@ -297,11 +297,7 @@ pub fn menu_separator(ui: &mut Ui) {
 
 /// What menus and popovers are filled with. The old dark theme keeps its pre-rc57 grey.
 pub fn menu_fill() -> Color32 {
-    if theme::is_old_dark() {
-        Color32::from_rgb(28, 34, 38)
-    } else {
-        theme::pick(theme::floating(), Color32::from_rgb(250, 250, 251))
-    }
+    theme::menu()
 }
 
 const MENU_RADIUS: u8 = 9;

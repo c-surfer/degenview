@@ -1,4 +1,5 @@
-//! Settings ▸ Appearance: the app theme, picked from small previews of a window in each theme.
+//! Settings ▸ Appearance, under the theme (see [`super::app_themes`]): tab titles, language, time
+//! zone and the watchlist's daily change.
 
 use crate::i18n::{Locale, Preference, tr};
 use crate::model::tab::title::TabTitleStyle;
@@ -7,12 +8,9 @@ use crate::model::tool_rail::ToolRailStyle;
 use crate::model::watchlist::daily_change::DailyChange;
 use crate::ui::icons::{self, Icon};
 use crate::ui::kit;
-use crate::ui::theme::{self, AppTheme};
-use eframe::egui::{
-    self, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2,
-};
+use crate::ui::theme;
+use eframe::egui::{self, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Vec2, pos2};
 
-const PREVIEW_HEIGHT: f32 = 92.0;
 const TAB_PREVIEW_HEIGHT: f32 = 64.0;
 const TILE_GAP: f32 = 12.0;
 /// The width of each tab-title tile and the largest a theme tile takes; extra room stays empty.
@@ -24,40 +22,11 @@ const LABEL_LINE: f32 = 18.0;
 /// What the round mark at the right end of a name, and the icon at the left, take of its width.
 const MARK_ROOM: f32 = 22.0;
 const ICON_ROOM: f32 = 20.0;
-/// The narrowest a theme tile may be before the grid wraps; at the Settings window's minimum width
-/// the four themes then sit in two rows of two instead of overflowing the page.
-const MIN_TILE_WIDTH: f32 = 100.0;
-
-/// The theme tiles. Returns the theme picked this frame.
-pub fn body(ui: &mut egui::Ui, current: AppTheme) -> Option<AppTheme> {
-    let mut picked = None;
-    super::window::section(
-        ui,
-        tr!("Theme"),
-        Some(crate::platform::system_theme_hint()),
-        |ui| {
-            let grid = theme_grid(ui.available_width(), AppTheme::ALL.len());
-            let labels: Vec<TileLabel> = AppTheme::ALL
-                .into_iter()
-                .map(|theme| {
-                    TileLabel::new_with_width(ui, theme.title(), Some(icon(theme)), grid.tile_width)
-                })
-                .collect();
-            let rects = allocate_theme_tiles(ui, PREVIEW_HEIGHT, &labels, grid);
-            for (index, theme) in AppTheme::ALL.into_iter().enumerate() {
-                if tile(ui, rects[index], theme, &labels[index], theme == current) {
-                    picked = Some(theme);
-                }
-            }
-        },
-    );
-    picked.filter(|theme| *theme != current)
-}
 
 /// How chart tabs name themselves. Returns the choice made this frame. TradingView's own
 /// setting is a layout name in place of the symbol; the price shown with the symbol is this
 /// app's addition. Each choice is a tile with a miniature tab strip showing what it makes of a
-/// tab, as the theme tiles above show a window.
+/// tab.
 pub fn tabs(ui: &mut egui::Ui, current: TabTitleStyle) -> Option<TabTitleStyle> {
     let mut picked = None;
     super::window::section(
@@ -438,71 +407,6 @@ fn tile_rect(row: Rect, index: usize) -> Rect {
     )
 }
 
-/// The columns and tile width of the theme grid that fits `width`: as many columns as keep a
-/// tile at least [`MIN_TILE_WIDTH`] wide, preferring an even split of the themes (one row of
-/// four when the page is wide enough, two rows of two at the smallest window).
-fn theme_grid(width: f32, count: usize) -> ThemeGrid {
-    let count = count.max(1);
-    let max_columns = count.min(4);
-    let mut candidates: Vec<usize> = (1..=max_columns)
-        .filter(|columns| count.is_multiple_of(*columns))
-        .collect();
-    if !candidates.contains(&max_columns) {
-        candidates.push(max_columns);
-    }
-    candidates.sort_unstable_by(|a, b| b.cmp(a));
-    let tile_width = |columns: usize| {
-        ((width - TILE_GAP * (columns.saturating_sub(1)) as f32) / columns as f32).max(1.0)
-    };
-    let columns = candidates
-        .into_iter()
-        .find(|&columns| columns == 1 || tile_width(columns) >= MIN_TILE_WIDTH)
-        .unwrap_or(1);
-    ThemeGrid {
-        columns,
-        tile_width: tile_width(columns).min(TILE_WIDTH),
-    }
-}
-
-struct ThemeGrid {
-    columns: usize,
-    tile_width: f32,
-}
-
-/// One rect per theme tile, in rows of `grid.columns`, tall enough for the tallest label.
-fn allocate_theme_tiles(
-    ui: &mut egui::Ui,
-    preview_height: f32,
-    labels: &[TileLabel],
-    grid: ThemeGrid,
-) -> Vec<Rect> {
-    let name_height = labels
-        .iter()
-        .map(TileLabel::height)
-        .fold(LABEL_LINE, f32::max);
-    let tile_height = TILE_PADDING + preview_height + TILE_PADDING + name_height + TILE_PADDING;
-    let rows = labels.len().div_ceil(grid.columns);
-    let width =
-        grid.tile_width * grid.columns as f32 + TILE_GAP * grid.columns.saturating_sub(1) as f32;
-    let height = tile_height * rows as f32 + TILE_GAP * rows.saturating_sub(1) as f32;
-    let area = ui
-        .allocate_exact_size(Vec2::new(width, height), Sense::hover())
-        .0;
-    (0..labels.len())
-        .map(|index| {
-            let row = index / grid.columns;
-            let column = index % grid.columns;
-            Rect::from_min_size(
-                pos2(
-                    area.left() + column as f32 * (grid.tile_width + TILE_GAP),
-                    area.top() + row as f32 * (tile_height + TILE_GAP),
-                ),
-                Vec2::new(grid.tile_width, tile_height),
-            )
-        })
-        .collect()
-}
-
 /// The picture inside a tile, `height` tall.
 fn tile_preview(tile: Rect, height: f32) -> Rect {
     Rect::from_min_size(
@@ -546,232 +450,5 @@ fn paint_tile_label(painter: &egui::Painter, preview: Rect, label: &TileLabel, s
             Icon::Circle,
             theme::text_secondary().gamma_multiply(0.6),
         );
-    }
-}
-
-fn icon(theme: AppTheme) -> Icon {
-    match theme {
-        AppTheme::System => Icon::CircleLeftHalfFill,
-        AppTheme::Light => Icon::SunMaxFill,
-        AppTheme::Dark | AppTheme::DarkOld => Icon::MoonFill,
-    }
-}
-
-/// One theme as a miniature window in that theme (System shows both halves), with its name.
-fn tile(ui: &mut egui::Ui, rect: Rect, theme: AppTheme, label: &TileLabel, selected: bool) -> bool {
-    let response = ui
-        .interact(
-            rect,
-            egui::Id::unique(("appearance-theme", std::mem::discriminant(&theme))),
-            Sense::click(),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    let response = crate::ui::accessibility::label_as(
-        response,
-        egui::Role::RadioButton,
-        tr!("{theme} theme", theme = theme.title()),
-    );
-    let painter = ui.painter();
-    paint_tile_frame(painter, rect, selected, response.hovered());
-
-    let preview = tile_preview(rect, PREVIEW_HEIGHT);
-    match theme {
-        AppTheme::Light => mini_window(painter, preview, MiniTone::Light, CornerRadius::same(8)),
-        AppTheme::Dark => mini_window(painter, preview, MiniTone::Dark, CornerRadius::same(8)),
-        AppTheme::DarkOld => {
-            mini_window(painter, preview, MiniTone::OldDark, CornerRadius::same(8))
-        }
-        AppTheme::System => {
-            let (left, right) = preview.split_left_right_at_fraction(0.5);
-            mini_window(painter, left, MiniTone::Light, corners(8, true, false));
-            mini_window(painter, right, MiniTone::Dark, corners(8, false, true));
-        }
-    }
-    painter.rect_stroke(
-        preview,
-        8.0,
-        Stroke::new(1.0, theme::separator()),
-        StrokeKind::Inside,
-    );
-
-    paint_tile_label(painter, preview, label, selected);
-    response.clicked()
-}
-
-fn corners(radius: u8, left: bool, right: bool) -> CornerRadius {
-    let left = if left { radius } else { 0 };
-    let right = if right { radius } else { 0 };
-    CornerRadius {
-        nw: left,
-        sw: left,
-        ne: right,
-        se: right,
-    }
-}
-
-/// Which fixed colours a miniature window uses in the theme tiles.
-#[derive(Clone, Copy)]
-enum MiniTone {
-    Light,
-    Dark,
-    OldDark,
-}
-
-/// A stylised window in fixed light or dark colours: title bar with traffic lights, a rising
-/// line chart on a card and two cards under it. `OldDark` shows the old dark palette's surfaces.
-fn mini_window(painter: &egui::Painter, rect: Rect, tone: MiniTone, radius: CornerRadius) {
-    let gray = |white: f32| {
-        let v = (white * 255.0).round() as u8;
-        Color32::from_rgb(v, v, v)
-    };
-    let (background, bar, card) = match tone {
-        MiniTone::Light => (gray(0.96), gray(0.88), Color32::WHITE),
-        MiniTone::Dark => (gray(0.13), gray(0.2), gray(0.2)),
-        MiniTone::OldDark => (
-            Color32::from_rgb(18, 22, 25),
-            Color32::from_rgb(24, 29, 32),
-            Color32::from_rgb(20, 26, 28),
-        ),
-    };
-
-    painter.rect_filled(rect, radius, background);
-    painter.rect_filled(
-        Rect::from_min_size(rect.min, Vec2::new(rect.width(), 14.0)),
-        CornerRadius {
-            nw: radius.nw,
-            ne: radius.ne,
-            sw: 0,
-            se: 0,
-        },
-        bar,
-    );
-    for (index, color) in [
-        Color32::from_rgb(255, 95, 87),
-        Color32::from_rgb(254, 188, 46),
-        Color32::from_rgb(40, 200, 64),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        painter.circle_filled(
-            pos2(
-                rect.left() + 6.0 + 2.5 + index as f32 * 8.0,
-                rect.top() + 7.0,
-            ),
-            2.5,
-            color.gamma_multiply(0.85),
-        );
-    }
-
-    let width = rect.width() - 16.0;
-    let chart = Rect::from_min_size(rect.min + Vec2::new(8.0, 22.0), Vec2::new(width, 34.0));
-    painter.rect_filled(chart, 4.0, card);
-    let at = |x: f32, y: f32| Pos2::new(chart.left() + x, chart.top() + y);
-    painter.add(egui::Shape::line(
-        vec![
-            at(4.0, 28.0),
-            at(width * 0.3, 20.0),
-            at(width * 0.5, 24.0),
-            at(width * 0.75, 10.0),
-            at(width - 4.0, 14.0),
-        ],
-        Stroke::new(1.5, Color32::from_rgb(52, 199, 89)),
-    ));
-
-    let half = (width - 4.0) / 2.0;
-    for index in 0..2 {
-        painter.rect_filled(
-            Rect::from_min_size(
-                rect.min + Vec2::new(8.0 + index as f32 * (half + 4.0), 62.0),
-                Vec2::new(half, 22.0),
-            ),
-            3.0,
-            card,
-        );
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ui::render_tests::Clicker;
-    use crate::ui::settings::window::{
-        INSET, MIN_SIZE, SIDEBAR_WIDTH, SettingsSection, WINDOW_SIZE, page_shell,
-    };
-
-    fn page_size() -> Vec2 {
-        MIN_SIZE - Vec2::new(SIDEBAR_WIDTH, 0.0)
-    }
-
-    /// The content width `page_shell` gives the page inside a window `window_width` wide.
-    fn page_content_width(window_width: f32) -> f32 {
-        window_width - SIDEBAR_WIDTH - INSET * 2.0 - 8.0
-    }
-
-    #[test]
-    fn the_theme_tiles_fit_the_smallest_page() {
-        let narrow_width = page_content_width(MIN_SIZE.x);
-        assert_eq!(narrow_width, 240.0);
-        let narrow = theme_grid(narrow_width, AppTheme::ALL.len());
-        assert_eq!(narrow.columns, 2, "two rows of two at the smallest page");
-        let used = narrow.tile_width * 2.0 + TILE_GAP;
-        assert!(used <= narrow_width + 0.01, "{used}");
-        assert!(narrow.tile_width >= MIN_TILE_WIDTH);
-
-        let wide_width = page_content_width(WINDOW_SIZE.x);
-        let wide = theme_grid(wide_width, AppTheme::ALL.len());
-        assert_eq!(wide.columns, 4, "all four themes in one row when they fit");
-        let used = wide.tile_width * 4.0 + 3.0 * TILE_GAP;
-        assert!(used <= wide_width + 0.01, "{used}");
-        assert!(wide.tile_width <= TILE_WIDTH);
-    }
-
-    #[test]
-    fn the_four_theme_tiles_are_drawn_clickable_and_switch_the_theme_in_the_smallest_window() {
-        let _restore = theme::RestoreDefaultTheme;
-        let mut clicker = Clicker::new(page_size());
-        theme::apply(&clicker.context(), AppTheme::Dark);
-        let mut draw = |ui: &mut egui::Ui| {
-            let mut page = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()));
-            page_shell(
-                &mut page,
-                SettingsSection::Appearance,
-                "Choose how DegenView looks.",
-                |ui| {
-                    if let Some(picked) = body(ui, theme::choice()) {
-                        theme::apply(ui.ctx(), picked);
-                    }
-                    ui.add_space(22.0);
-                    tabs(ui, TabTitleStyle::Full);
-                },
-            );
-        };
-        for _ in 0..4 {
-            clicker.frame(Vec::new(), &mut draw);
-        }
-        for app_theme in AppTheme::ALL {
-            let label = tr!("{theme} theme", theme = app_theme.title());
-            let center = clicker.center_of(&label);
-            assert!(
-                center.x >= 0.0
-                    && center.x <= page_size().x
-                    && center.y >= 0.0
-                    && center.y <= page_size().y,
-                "{app_theme:?}: {center:?} is outside {:?}",
-                page_size()
-            );
-        }
-        // Starting on Dark, every other choice is clickable and switches the app palette, and
-        // returning to Dark works too.
-        for target in [
-            AppTheme::DarkOld,
-            AppTheme::Light,
-            AppTheme::System,
-            AppTheme::Dark,
-        ] {
-            let label = tr!("{theme} theme", theme = target.title());
-            clicker.click(&label, &mut draw);
-            assert_eq!(theme::choice(), target);
-        }
     }
 }

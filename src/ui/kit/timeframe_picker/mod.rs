@@ -15,7 +15,7 @@ mod sidebar;
 mod state;
 #[cfg(test)]
 mod tests;
-mod warning;
+pub(crate) mod warning;
 
 use super::search_box::compact_search_box;
 use super::{
@@ -265,7 +265,7 @@ impl Body<'_> {
                     self.input.favorites.contains(&timeframe),
                 );
             }
-            Typed::Invalid(error) => note(ui, &error.to_string()),
+            Typed::Invalid(error) => note(ui, &labels::timeframe_error(error)),
             Typed::Empty | Typed::Valid(_) => {}
         }
         pick = self.chips(ui, state, highlighted).or(pick);

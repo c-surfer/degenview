@@ -121,7 +121,7 @@ impl ChartCard {
                 Align2::CENTER_CENTER,
                 provider_message::message(error),
                 FontId::proportional(13.0),
-                theme::DOWN,
+                theme::down(),
             );
             return true;
         }
@@ -593,9 +593,10 @@ impl ChartCard {
 /// gives a level on its own scale. The time shared is the period of the bar under the pointer.
 /// `period_at` names the time of a slot (see [`ChartCard::shared_period`]): the other charts find the pointer's column by it.
 ///
-/// `landing` is where a tool in hand would place its next point, magnet and boost key included:
-/// the crosshair's level follows it, so the magnet is seen on the pointer before the first click
-/// (and returns to the setting as soon as the key is let go, without a click in between).
+/// `magnet` is the magnet the next point placed or dragged at the pointer takes, boost key
+/// included: the crosshair's level and anchor snap with it, so the magnet (and Ctrl/⌘'s boost or
+/// Shift's bypass) is seen on the pointer before the first click, and returns to the setting as
+/// soon as the key is let go, without a click in between.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn report_hover(
     card: &ChartCard,
@@ -605,7 +606,7 @@ pub(super) fn report_hover(
     view: &View,
     projection: &Projection,
     period_at: &dyn Fn(f64) -> Option<BarPeriod>,
-    landing: Option<Anchor>,
+    magnet: MagnetMode,
 ) {
     let Some(position) = response.hover_pos() else {
         return;
@@ -626,11 +627,14 @@ pub(super) fn report_hover(
     let column = slots.middle_under(position.x, (plot.left(), plot.right()));
     pointer.hover_time = period_at(slots.at(column));
     if on_plot {
-        // A tool in hand knows where its point goes: the crosshair's line and its price tag sit
-        // where the click will land, not where the hand is.
-        let price = landing.map_or_else(|| view.scale.price(position.y), |anchor| anchor.price);
+        let (anchor, snapped) = projection.bar_anchor(position, magnet);
+        let price = if snapped {
+            anchor.price
+        } else {
+            view.scale.price(position.y)
+        };
         pointer.hover_level = Some(HoverLevel::Price(price));
-        pointer.hover_anchor = Some(projection.bar_anchor(position, MagnetMode::Off).0);
+        pointer.hover_anchor = Some(anchor);
     } else if let Some((pane, (id, pine))) = on_pane {
         let shown = &layout.bars[view.start..view.end];
         pointer.hover_level = card
@@ -880,6 +884,7 @@ impl ChartCard {
             indicator_clicked: None,
             raised: None,
             on_overlay_card: false,
+            controls: Vec::new(),
             events: Default::default(),
             markers_enabled,
             legend: Default::default(),
@@ -915,13 +920,15 @@ impl ChartCard {
             indicator_clicked,
             raised,
             on_overlay_card,
+            controls,
             events,
             legend,
             ..
         } = overlays;
         self.raised = raised;
         pointer.overlay_action = overlay_action.or(indicator_clicked);
-        pointer.on_overlay_card = on_overlay_card;
+        self.plot_controls = controls;
+        pointer.on_control = on_overlay_card || self.control_has_pointer(ui.ctx());
         self.apply_legend(ui.ctx(), legend, &mut pointer);
         self.layer = layer;
         let hovered = self.crosshair_bar(crosshair, chart_id, (symbol, source), plot, &view, bars);
@@ -951,7 +958,8 @@ impl ChartCard {
         let taken = replay.selecting
             || self.pointer_is_held(layout.main_visible, replay.selecting)
             || self.zoom_is_live(layout.main_visible, replay.selecting);
-        if self.picking_point(drawing.tool, taken) {
+        let picking = self.picking_point(drawing.tool, taken);
+        if picking {
             self.handle_point_pick(
                 ui,
                 &response,
@@ -964,24 +972,29 @@ impl ChartCard {
             );
         }
         self.paint_markers(&painter, &layout, &view, &projection);
-        // Where the tool in hand would place its next point this frame, magnet and boost key
-        // included: the crosshair follows it (see `report_hover`). The layer clears it on every
-        // update, and with the hover when the input is bypassed, so it is never a stale frame's.
-        let landing = if layout.main_visible || !layout.pane_outputs.is_empty() {
-            self.layer.landing()
-        } else {
-            None
-        };
-        body::report_hover(
-            self,
-            &mut pointer,
-            &response,
-            &layout,
-            &view,
-            &projection,
-            &|at| self.shared_period((symbol, source), bars, at),
-            landing,
-        );
+        // The chart under a control sees no pointer. The plot's response alone does not say so:
+        // over a button that takes only clicks it still counts as hovered, for its drags.
+        if !pointer.on_control {
+            let modifiers = ui.input(|input| input.modifiers);
+            // A script's point, asked for or dragged, comes before any drawing.
+            let hover_magnet = match response.hover_pos() {
+                _ if taken => MagnetMode::Off,
+                _ if picking || self.dragging_price_point(&layout) => {
+                    drawing.magnet.boosted(modifiers.command)
+                }
+                Some(at) => self.layer.hover_magnet(drawing, at, modifiers, &projection),
+                None => MagnetMode::Off,
+            };
+            body::report_hover(
+                &mut pointer,
+                &response,
+                &layout,
+                &view,
+                &projection,
+                &|at| self.shared_period((symbol, source), bars, at),
+                hover_magnet,
+            );
+        }
 
         pointer.clicked = response.clicked() && !self.marker_claims_drag();
         pointer

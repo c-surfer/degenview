@@ -12,147 +12,67 @@ mod text_fields;
 #[cfg(test)]
 pub(crate) use coverage::covers;
 
+use crate::model::ChartAppearance;
+use crate::model::app_theme::{AppBuiltIn, AppColor, AppPalette};
+use crate::model::chart::look::Palette;
+use crate::model::editor_theme::{Rgba, contrast::contrast_ratio};
 use degenview_market_core::market::quote::ExtendedSession;
 use eframe::egui::{self, Color32};
-use serde::{Deserialize, Serialize};
 
-/// The app theme, as Settings ▸ Appearance stores it under [`THEME_KEY`] (Swift's `appTheme`).
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-pub enum AppTheme {
-    System,
-    Light,
-    #[default]
-    Dark,
-    /// The dark palette and tab strip before rc.57, kept as a choice for people who prefer it.
-    DarkOld,
+pub use crate::model::app_theme::{AppTheme, THEME_KEY};
+
+/// The colours worn in one appearance, resolved for egui.
+pub type Colors = [Color32; AppColor::COUNT];
+
+fn resolve(palette: &AppPalette) -> Colors {
+    AppColor::ALL.map(|key| {
+        let color = palette.get(key);
+        Color32::from_rgba_unmultiplied(color.r, color.g, color.b, color.a)
+    })
 }
 
-impl AppTheme {
-    pub const ALL: [Self; 4] = [Self::System, Self::Light, Self::Dark, Self::DarkOld];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::System => crate::i18n::tr!("System"),
-            Self::Light => crate::i18n::tr!("Light"),
-            Self::Dark => crate::i18n::tr!("Dark"),
-            Self::DarkOld => crate::i18n::tr!("Dark (old)"),
-        }
-    }
-
-    fn preference(self) -> egui::ThemePreference {
-        match self {
-            Self::System => egui::ThemePreference::System,
-            Self::Light => egui::ThemePreference::Light,
-            Self::Dark | Self::DarkOld => egui::ThemePreference::Dark,
-        }
-    }
+/// The colours before anything else is worn: the built-in Dark and Light, indexed by
+/// [`is_light`].
+fn defaults() -> [Colors; 2] {
+    [AppBuiltIn::Dark, AppBuiltIn::Light].map(|theme| resolve(&theme.palette()))
 }
 
-pub const THEME_KEY: &str = "appTheme";
-
-/// The neutral colours that change with the theme. Accents and chart semantics (up, down,
-/// replay…) stay the same in both.
-#[derive(Clone, Copy, Debug)]
-struct Palette {
-    /// The app's one surface: the page, the toolbars, the side panels, sheets and the showing
-    /// tab. It is the colour of Doji's window.
-    background: Color32,
-    /// The window's chrome, the bars and panels around a chart. Since rc.57 this is the same as
-    /// `background`; the old dark theme keeps it apart, as before.
-    chrome: Color32,
-    /// What floats over the page: sheets, dialogs and the pickers that open over a dimmed chart.
-    /// Lighter than `background` in dark so a sheet is told from the scrim behind it.
-    floating: Color32,
-    /// Behind the window's tabs, set apart from `background` so the showing tab reads as one with
-    /// the bar under it.
-    tab_strip: Color32,
-    /// What an idle tab's title and price are written in: dimmer than [`text_secondary`] so the
-    /// showing tab is plainly the one in front, still at least 4.5:1 against `tab_strip`.
-    tab_idle_text: Color32,
-    surface: Color32,
-    surface_selected: Color32,
-    border: Color32,
-    grid: Color32,
-    text_primary: Color32,
-    text_secondary: Color32,
-    text_tertiary: Color32,
-    separator: Color32,
-    editor_background: Color32,
-    /// `labelColor` itself, for translucent fills: white on dark, black on light.
-    ink: Color32,
-}
-
-const DARK: Palette = Palette {
-    background: Color32::from_rgb(10, 13, 15),
-    chrome: Color32::from_rgb(10, 13, 15),
-    floating: Color32::from_rgb(15, 19, 22),
-    tab_strip: Color32::from_rgb(4, 6, 7),
-    tab_idle_text: Color32::from_rgb(125, 129, 134),
-    surface: Color32::from_rgb(20, 26, 28),
-    surface_selected: Color32::from_rgb(34, 41, 44),
-    border: Color32::from_rgb(44, 53, 57),
-    grid: Color32::from_rgb(36, 44, 48),
-    text_primary: Color32::from_rgb(235, 235, 240),
-    text_secondary: Color32::from_rgb(152, 152, 157),
-    text_tertiary: Color32::from_rgb(98, 98, 102),
-    separator: Color32::from_rgb(44, 53, 57),
-    editor_background: Color32::from_rgb(14, 19, 21),
-    ink: Color32::WHITE,
-};
-
-/// macOS's light system colours: `windowBackgroundColor`, white content, `labelColor` at the
-/// secondary/tertiary opacities over white.
-const LIGHT: Palette = Palette {
-    background: Color32::from_rgb(246, 246, 247),
-    chrome: Color32::from_rgb(246, 246, 247),
-    floating: Color32::from_rgb(236, 236, 238),
-    tab_strip: Color32::from_rgb(219, 220, 224),
-    tab_idle_text: Color32::from_rgb(88, 88, 94),
-    surface: Color32::from_rgb(255, 255, 255),
-    surface_selected: Color32::from_rgb(226, 228, 232),
-    border: Color32::from_rgb(208, 209, 213),
-    grid: Color32::from_rgb(236, 237, 240),
-    text_primary: Color32::from_rgb(29, 29, 31),
-    text_secondary: Color32::from_rgb(110, 110, 115),
-    text_tertiary: Color32::from_rgb(170, 170, 175),
-    separator: Color32::from_rgb(218, 219, 222),
-    editor_background: Color32::from_rgb(255, 255, 255),
-    ink: Color32::BLACK,
-};
-
-/// The dark palette before rc.57, chosen as `AppTheme::DarkOld`: the old app surface, lifted
-/// chrome and tab strip, and each idle tab written in `text_secondary` (no dimming veil).
-const DARK_OLD: Palette = Palette {
-    background: Color32::from_rgb(18, 22, 25),
-    chrome: Color32::from_rgb(24, 29, 32),
-    floating: Color32::from_rgb(24, 29, 32),
-    tab_strip: Color32::from_rgb(21, 25, 28),
-    tab_idle_text: Color32::from_rgb(152, 152, 157),
-    surface: Color32::from_rgb(20, 26, 28),
-    surface_selected: Color32::from_rgb(34, 41, 44),
-    border: Color32::from_rgb(44, 53, 57),
-    grid: Color32::from_rgb(36, 44, 48),
-    text_primary: Color32::from_rgb(235, 235, 240),
-    text_secondary: Color32::from_rgb(152, 152, 157),
-    text_tertiary: Color32::from_rgb(98, 98, 102),
-    separator: Color32::from_rgb(44, 53, 57),
-    editor_background: Color32::from_rgb(14, 19, 21),
-    ink: Color32::WHITE,
-};
-
-/// The two cells that say which theme is showing: whether the light palette is active (set from
-/// the context's resolved theme every frame, so System follows the Mac as it switches), and the
-/// theme picked in Settings as an index into [`AppTheme::ALL`] (starting at the default, Dark).
+/// What says which theme is showing: whether the light palette is active (set from the context's
+/// resolved theme every frame, so System follows the Mac as it switches), the theme picked in
+/// Settings as an index into [`AppTheme::ALL`] (starting at the default, Dark), and the colours
+/// worn in each appearance.
 ///
-/// In the app they are process-wide. Under `cfg(test)` every test thread has its own pair, so a
-/// test that switches to the light theme can never be seen by another that renders, compares
-/// pixels or checks the choice while it runs; they all start from Dark.
+/// In the app they are process-wide. Under `cfg(test)` every test thread has its own, so a test
+/// that switches the theme can never be seen by another that renders, compares pixels or checks
+/// the choice while it runs; they all start from Dark.
 #[cfg(not(test))]
 mod state {
-    use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+    use super::{AppColor, Color32};
+    use std::sync::LazyLock;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     static LIGHT_ACTIVE: AtomicBool = AtomicBool::new(false);
-    static CHOICE: AtomicU8 = AtomicU8::new(super::DEFAULT_CHOICE);
+    /// Every colour is one word, so reading one while drawing takes no lock.
+    static COLORS: LazyLock<[[AtomicU32; AppColor::COUNT]; 2]> = LazyLock::new(|| {
+        super::defaults().map(|colors| colors.map(|color| AtomicU32::new(pack(color))))
+    });
+
+    fn pack(color: Color32) -> u32 {
+        u32::from_le_bytes(color.to_array())
+    }
+
+    pub fn color(light: bool, key: AppColor) -> Color32 {
+        let [r, g, b, a] = COLORS[usize::from(light)][key.index()]
+            .load(Ordering::Relaxed)
+            .to_le_bytes();
+        Color32::from_rgba_premultiplied(r, g, b, a)
+    }
+
+    pub fn set_colors(light: bool, colors: super::Colors) {
+        for (slot, color) in COLORS[usize::from(light)].iter().zip(colors) {
+            slot.store(pack(color), Ordering::Relaxed);
+        }
+    }
 
     pub fn light() -> bool {
         LIGHT_ACTIVE.load(Ordering::Relaxed)
@@ -160,21 +80,24 @@ mod state {
     pub fn set_light(light: bool) {
         LIGHT_ACTIVE.store(light, Ordering::Relaxed);
     }
-    pub fn choice() -> u8 {
-        CHOICE.load(Ordering::Relaxed)
-    }
-    pub fn set_choice(choice: u8) {
-        CHOICE.store(choice, Ordering::Relaxed);
-    }
 }
 
 #[cfg(test)]
 mod state {
-    use std::cell::Cell;
+    use super::{AppColor, Color32, Colors};
+    use std::cell::{Cell, RefCell};
 
     thread_local! {
         static LIGHT_ACTIVE: Cell<bool> = const { Cell::new(false) };
-        static CHOICE: Cell<u8> = const { Cell::new(super::DEFAULT_CHOICE) };
+        static COLORS: RefCell<[Colors; 2]> = RefCell::new(super::defaults());
+    }
+
+    pub fn color(light: bool, key: AppColor) -> Color32 {
+        COLORS.with_borrow(|colors| colors[usize::from(light)][key.index()])
+    }
+
+    pub fn set_colors(light: bool, colors: Colors) {
+        COLORS.with_borrow_mut(|worn| worn[usize::from(light)] = colors);
     }
 
     pub fn light() -> bool {
@@ -183,16 +106,7 @@ mod state {
     pub fn set_light(light: bool) {
         LIGHT_ACTIVE.with(|cell| cell.set(light));
     }
-    pub fn choice() -> u8 {
-        CHOICE.with(Cell::get)
-    }
-    pub fn set_choice(choice: u8) {
-        CHOICE.with(|cell| cell.set(choice));
-    }
 }
-
-/// The index of Dark, the default, in [`AppTheme::ALL`].
-const DEFAULT_CHOICE: u8 = 2;
 
 /// Puts the theme back to the default when dropped, for a test that switches it: libtest may run
 /// several tests on one thread (`--test-threads=1`), and the next must not inherit Light.
@@ -203,36 +117,42 @@ pub(crate) struct RestoreDefaultTheme;
 impl Drop for RestoreDefaultTheme {
     fn drop(&mut self) {
         state::set_light(false);
-        state::set_choice(DEFAULT_CHOICE);
+        let [dark, light] = defaults();
+        state::set_colors(false, dark);
+        state::set_colors(true, light);
         crate::model::chart::template::set_old_dark_theme(false);
     }
 }
 
-/// The theme picked in Settings ▸ Appearance.
-pub fn choice() -> AppTheme {
-    AppTheme::ALL
-        .get(state::choice() as usize)
-        .copied()
-        .unwrap_or_default()
+/// Every colour worn now, to tell whether a picture drawn earlier still wears them.
+pub fn worn() -> Colors {
+    AppColor::ALL.map(color)
 }
 
-fn palette() -> &'static Palette {
-    if is_light() {
-        &LIGHT
-    } else if is_old_dark() {
-        &DARK_OLD
-    } else {
-        &DARK
-    }
+/// The colour worn now.
+pub fn color(key: AppColor) -> Color32 {
+    state::color(is_light(), key)
 }
 
 pub fn is_light() -> bool {
     state::light()
 }
 
-/// Whether the chosen app theme is the pre-rc57 dark look.
+/// Whether the fork's pre-rc57 **Dark (old)** palette is the one worn now.
 pub fn is_old_dark() -> bool {
-    choice() == AppTheme::DarkOld
+    if is_light() {
+        return false;
+    }
+    let old = resolve(&AppBuiltIn::DarkOld.palette());
+    [
+        AppColor::Background,
+        AppColor::Floating,
+        AppColor::TabStrip,
+        AppColor::Surface,
+        AppColor::TabIdleText,
+    ]
+    .into_iter()
+    .all(|key| state::color(false, key) == old[key.index()])
 }
 
 /// Picks `dark` or `light` for the active theme.
@@ -246,69 +166,117 @@ pub fn pick_value(dark: f32, light: f32) -> f32 {
 }
 
 pub fn background() -> Color32 {
-    palette().background
+    color(AppColor::Background)
 }
 /// The window's chrome, the bars and panels around a chart: the same colour as [`background`],
 /// so the page, its toolbars and the showing tab are one surface and only a hairline tells them
 /// apart. Named apart so a bar says what it is.
 pub fn chrome() -> Color32 {
-    palette().chrome
+    // The fork's Dark (old) keeps the lifted pre-rc57 chrome (the same colour as sheets).
+    if is_old_dark() {
+        color(AppColor::Floating)
+    } else {
+        background()
+    }
 }
 /// The fill of a sheet, a dialog or a picker over a dimmed window.
 pub fn floating() -> Color32 {
-    palette().floating
+    color(AppColor::Floating)
 }
 pub fn tab_strip() -> Color32 {
-    palette().tab_strip
+    color(AppColor::TabStrip)
 }
 /// An idle tab's title and price.
 pub fn tab_idle_text() -> Color32 {
-    palette().tab_idle_text
+    color(AppColor::TabIdleText)
 }
 pub fn surface() -> Color32 {
-    palette().surface
+    color(AppColor::Surface)
 }
-/// A chart's background when its canvas sets none: `#141A1C` on dark and
-/// white on light, the same as the app's [`surface`].
+/// A chart's background when its canvas sets none. The rest of the app keeps [`surface`].
 pub fn chart_surface() -> Color32 {
-    palette().surface
+    color(AppColor::ChartBackground)
 }
 pub fn surface_selected() -> Color32 {
-    palette().surface_selected
+    color(AppColor::SurfaceSelected)
 }
 pub fn border() -> Color32 {
-    palette().border
+    color(AppColor::Border)
 }
 pub fn grid() -> Color32 {
-    palette().grid
+    color(AppColor::Grid)
 }
 /// `labelColor`.
 pub fn text_primary() -> Color32 {
-    palette().text_primary
+    color(AppColor::TextPrimary)
 }
 /// `Color.secondary` / `secondaryLabelColor`.
 pub fn text_secondary() -> Color32 {
-    palette().text_secondary
+    color(AppColor::TextSecondary)
 }
 /// `tertiaryLabelColor`.
 pub fn text_tertiary() -> Color32 {
-    palette().text_tertiary
+    color(AppColor::TextTertiary)
 }
 /// `NSColor.separatorColor`.
 pub fn separator() -> Color32 {
-    palette().separator
+    color(AppColor::Separator)
 }
 /// `NSColor.textBackgroundColor`: the editor surface.
 pub fn editor_background() -> Color32 {
-    palette().editor_background
+    color(AppColor::Field)
+}
+/// A pull-down or context menu's fill.
+pub fn menu() -> Color32 {
+    color(AppColor::Menu)
+}
+/// A banner or a flyout floating beside a control.
+pub fn popover() -> Color32 {
+    color(AppColor::Popover)
 }
 /// The raised plate under a selected segment: a lifted grey on dark, white on light.
 pub fn selected_plate() -> Color32 {
-    pick(Color32::from_rgb(74, 83, 88), Color32::WHITE)
+    color(AppColor::SelectedPlate)
+}
+/// The chosen part of a segmented control.
+pub fn segment_plate() -> Color32 {
+    color(AppColor::Segment)
+}
+/// Whether `fill` is light enough to want dark text on it.
+fn is_light_fill(fill: Color32) -> bool {
+    let [r, g, b, _] = fill.to_array();
+    u32::from(r) * 299 + u32::from(g) * 587 + u32::from(b) * 114 > 150_000
 }
 /// Text and glyphs on [`selected_plate`].
 pub fn on_selected_plate() -> Color32 {
-    pick(Color32::WHITE, palette().text_primary)
+    if is_light_fill(selected_plate()) {
+        Color32::from_rgb(29, 29, 31)
+    } else {
+        Color32::WHITE
+    }
+}
+/// Strong text and glyphs painted straight on `fill`, a chart's own background, which need not
+/// be as light or as dark as the window: [`text_primary`] where it reads there.
+pub fn text_on(fill: Color32) -> Color32 {
+    let rgba = |color: Color32| {
+        let [r, g, b, a] = color.to_srgba_unmultiplied();
+        Rgba::new(r, g, b, a)
+    };
+    if contrast_ratio(rgba(text_primary()), rgba(fill)) >= 3.0 {
+        text_primary()
+    } else if is_light_fill(fill) {
+        Color32::from_gray(22)
+    } else {
+        Color32::WHITE
+    }
+}
+/// Text and glyphs on a fill of [`text_primary`].
+pub fn on_primary() -> Color32 {
+    if is_light_fill(text_primary()) {
+        Color32::from_gray(22)
+    } else {
+        Color32::WHITE
+    }
 }
 /// The grey that marks a selected or switched-on surface (a chip, tile, row or toggle) where the
 /// system blue used to. Glyphs and text on it use [`text_primary`].
@@ -321,11 +289,41 @@ pub fn selected_stroke() -> egui::Stroke {
 }
 /// A bordered push button or stepper's bezel (`controlColor`).
 pub fn control_fill() -> Color32 {
-    pick(Color32::from_rgb(49, 56, 60), Color32::WHITE)
+    color(AppColor::Control)
 }
 /// `NSColor.windowBackgroundColor`: the gutter.
 pub fn gutter_background() -> Color32 {
-    palette().background
+    background()
+}
+/// Rises and buys.
+pub fn up() -> Color32 {
+    color(AppColor::Up)
+}
+/// Falls and sells.
+pub fn down() -> Color32 {
+    color(AppColor::Down)
+}
+pub fn accent() -> Color32 {
+    color(AppColor::Accent)
+}
+/// [`candle_colors`] as the bar renderer takes them.
+pub fn candle_palette(appearance: &ChartAppearance) -> Palette {
+    let (up, down) = candle_colors(appearance);
+    Palette::new(up, down)
+}
+/// The up and down colours `appearance` draws with: the ones picked for the chart, else the
+/// theme's candle colours.
+pub fn candle_colors(appearance: &ChartAppearance) -> ([u8; 3], [u8; 3]) {
+    let of = |picked: Option<[u8; 3]>, key| {
+        picked.unwrap_or_else(|| {
+            let [r, g, b, _] = color(key).to_array();
+            [r, g, b]
+        })
+    };
+    (
+        of(appearance.bullish, AppColor::CandleUp),
+        of(appearance.bearish, AppColor::CandleDown),
+    )
 }
 
 /// The editor's unsaved-change marks: a bar for added lines, a wedge for deleted ones, a blue bar
@@ -459,9 +457,6 @@ pub fn event_break() -> Color32 {
     )
 }
 
-pub const UP: Color32 = Color32::from_rgb(23, 201, 114);
-pub const DOWN: Color32 = Color32::from_rgb(245, 72, 76);
-pub const ACCENT: Color32 = Color32::from_rgb(191, 82, 203);
 pub const EMA: Color32 = Color32::from_rgb(255, 165, 0);
 pub const BOLLINGER: Color32 = Color32::from_rgb(0, 200, 255);
 /// Marks a time-travelled chart: replay bar, plot border and badge.
@@ -483,100 +478,113 @@ pub fn install_offscreen(ctx: &egui::Context) {
     });
 }
 
+/// Takes the colours worn in a dark and in a light appearance, and repaints every window of
+/// `ctx` with them.
+pub fn wear(ctx: Option<&egui::Context>, dark: &AppPalette, light: &AppPalette) {
+    let dark_colors = resolve(dark);
+    let old_dark = dark_colors == resolve(&AppBuiltIn::DarkOld.palette());
+    state::set_colors(false, dark_colors);
+    state::set_colors(true, resolve(light));
+    if let Some(ctx) = ctx {
+        sync(ctx);
+        set_visuals(ctx);
+        ctx.request_repaint();
+    } else {
+        crate::model::chart::template::set_old_dark_theme(old_dark && !is_light());
+    }
+}
+
 fn install_styles(ctx: &egui::Context) {
     install_fonts(ctx);
     text_fields::install(ctx);
-    for (egui_theme, palette) in [(egui::Theme::Dark, &DARK), (egui::Theme::Light, &LIGHT)] {
-        ctx.set_visuals_of(egui_theme, visuals(egui_theme, palette));
+    set_visuals(ctx);
+}
+
+/// egui's colours and shapes for both appearances, from the colours worn.
+fn set_visuals(ctx: &egui::Context) {
+    for egui_theme in [egui::Theme::Dark, egui::Theme::Light] {
+        ctx.set_visuals_of(egui_theme, visuals(egui_theme));
         ctx.style_mut_of(egui_theme, |style| {
             style.spacing.item_spacing = egui::vec2(8.0, 6.0);
             style.spacing.button_padding = egui::vec2(9.0, 5.0);
             style.spacing.interact_size.y = 26.0;
+            style.visuals.widgets.inactive.corner_radius = 6.0.into();
+            style.visuals.widgets.hovered.corner_radius = 6.0.into();
+            style.visuals.widgets.active.corner_radius = 6.0.into();
+            // egui 0.37 raised these two defaults (from 2); frames and open menus keep their shape.
+            style.visuals.widgets.noninteractive.corner_radius = 2.0.into();
+            style.visuals.widgets.open.corner_radius = 2.0.into();
             // New in egui 0.37 and on by default: with it a scroll position set from code past the
             // end is shown there and springs back, so a jump to the last row bounces.
             style.spacing.scroll.kinetic.rubber_band = false;
         });
     }
-    refresh_visuals(ctx);
 }
 
-/// Switches to `theme`; System follows the Mac's appearance.
+/// Switches to `theme`; System follows the Mac's appearance. The built-in appearance's own
+/// palette is worn at once (the app's theme host then lays the chosen theme over it with
+/// [`wear`]); `DarkOld` is the fork's legacy rc57 choice and wears the built-in Dark (old).
 pub fn apply(ctx: &egui::Context, theme: AppTheme) {
-    let index = AppTheme::ALL.iter().position(|each| *each == theme);
-    state::set_choice(index.unwrap_or_default() as u8);
-    crate::model::chart::template::set_old_dark_theme(theme == AppTheme::DarkOld);
-    ctx.set_theme(theme.preference());
+    let dark = if theme == AppTheme::DarkOld {
+        AppBuiltIn::DarkOld.palette()
+    } else {
+        AppBuiltIn::Dark.palette()
+    };
+    state::set_colors(false, resolve(&dark));
+    state::set_colors(true, resolve(&AppBuiltIn::Light.palette()));
+    ctx.set_theme(match theme {
+        AppTheme::System => egui::ThemePreference::System,
+        AppTheme::Light => egui::ThemePreference::Light,
+        AppTheme::Dark | AppTheme::DarkOld => egui::ThemePreference::Dark,
+    });
     sync(ctx);
+    set_visuals(ctx);
 }
 
 /// Points the palette at the context's resolved theme. Called at the top of every frame.
 pub fn sync(ctx: &egui::Context) {
     state::set_light(ctx.theme() == egui::Theme::Light);
-    refresh_visuals(ctx);
+    crate::model::chart::template::set_old_dark_theme(is_old_dark());
 }
 
-/// Gives egui's dark style the palette of the chosen theme (the old dark palette for
-/// [`AppTheme::DarkOld`], the current one otherwise). Called whenever the choice or the resolved
-/// theme may have changed, so switching between `DarkOld` and the other themes never leaves stale
-/// window or panel fills behind.
-fn refresh_visuals(ctx: &egui::Context) {
-    let dark = if is_old_dark() { &DARK_OLD } else { &DARK };
-    let current = ctx.style_of(egui::Theme::Dark);
-    if current.visuals.panel_fill != dark.background || current.visuals.window_fill != dark.floating
-    {
-        ctx.set_visuals_of(egui::Theme::Dark, visuals(egui::Theme::Dark, dark));
-    }
-    let light = ctx.style_of(egui::Theme::Light);
-    if light.visuals.panel_fill != LIGHT.background || light.visuals.window_fill != LIGHT.floating {
-        ctx.set_visuals_of(egui::Theme::Light, visuals(egui::Theme::Light, &LIGHT));
-    }
-}
-
-fn visuals(theme: egui::Theme, palette: &Palette) -> egui::Visuals {
+/// egui's own colours for one appearance, from the theme worn in it.
+fn visuals(theme: egui::Theme) -> egui::Visuals {
     let light = theme == egui::Theme::Light;
     let mut visuals = if light {
         egui::Visuals::light()
     } else {
         egui::Visuals::dark()
     };
-    let shade = |dark: (u8, u8, u8), light_rgb: (u8, u8, u8)| {
-        let (r, g, b) = if light { light_rgb } else { dark };
-        Color32::from_rgb(r, g, b)
-    };
-    visuals.override_text_color = Some(palette.text_primary);
-    visuals.panel_fill = palette.background;
-    visuals.window_fill = palette.floating;
-    visuals.window_stroke = egui::Stroke::new(1.0, palette.border);
-    visuals.extreme_bg_color = palette.editor_background;
-    visuals.faint_bg_color = palette.surface;
+    let of = |key| state::color(light, key);
+    let text = of(AppColor::TextPrimary);
+    let border = egui::Stroke::new(1.0, of(AppColor::Border));
+    let accent = of(AppColor::Accent);
+    visuals.override_text_color = Some(text);
+    visuals.panel_fill = of(AppColor::Background);
+    visuals.window_fill = of(AppColor::Floating);
+    visuals.window_stroke = border;
+    visuals.extreme_bg_color = of(AppColor::Field);
+    visuals.faint_bg_color = of(AppColor::Surface);
     visuals.selection.bg_fill = if light {
-        ACCENT.gamma_multiply(0.35)
+        accent.gamma_multiply(0.35)
     } else {
-        ACCENT
+        accent
     };
-    visuals.selection.stroke.color = if light { ACCENT } else { Color32::WHITE };
+    visuals.selection.stroke.color = if light { accent } else { Color32::WHITE };
     visuals.hyperlink_color = SYSTEM_ACCENT;
-    visuals.widgets.noninteractive.bg_fill = palette.surface;
-    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, palette.border);
-    visuals.widgets.noninteractive.fg_stroke.color = palette.text_primary;
-    visuals.widgets.inactive.bg_fill = shade((51, 61, 66), (228, 229, 232));
-    visuals.widgets.inactive.weak_bg_fill = shade((51, 61, 66), (228, 229, 232));
-    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, palette.border);
-    visuals.widgets.inactive.fg_stroke.color = palette.text_primary;
-    visuals.widgets.hovered.bg_fill = shade((65, 76, 81), (218, 219, 223));
-    visuals.widgets.hovered.weak_bg_fill = shade((65, 76, 81), (218, 219, 223));
-    visuals.widgets.hovered.fg_stroke.color = palette.text_primary;
-    visuals.widgets.active.bg_fill = shade((77, 88, 94), (206, 208, 212));
-    visuals.widgets.active.weak_bg_fill = shade((77, 88, 94), (206, 208, 212));
-    visuals.widgets.active.fg_stroke.color = palette.text_primary;
-    // The radii belong to the visuals, not a one-time style patch: refresh_visuals replaces a
-    // palette's Visuals and must bring the same control and frame shapes with it.
-    visuals.widgets.inactive.corner_radius = 6.0.into();
-    visuals.widgets.hovered.corner_radius = 6.0.into();
-    visuals.widgets.active.corner_radius = 6.0.into();
-    // egui 0.37 raised these two defaults (from 2); frames and open menus keep their shape.
-    visuals.widgets.noninteractive.corner_radius = 2.0.into();
-    visuals.widgets.open.corner_radius = 2.0.into();
+    visuals.widgets.noninteractive.bg_fill = of(AppColor::Surface);
+    visuals.widgets.noninteractive.bg_stroke = border;
+    visuals.widgets.noninteractive.fg_stroke.color = text;
+    visuals.widgets.inactive.bg_fill = of(AppColor::Widget);
+    visuals.widgets.inactive.weak_bg_fill = of(AppColor::Widget);
+    visuals.widgets.inactive.bg_stroke = border;
+    visuals.widgets.inactive.fg_stroke.color = text;
+    visuals.widgets.hovered.bg_fill = of(AppColor::WidgetHovered);
+    visuals.widgets.hovered.weak_bg_fill = of(AppColor::WidgetHovered);
+    visuals.widgets.hovered.fg_stroke.color = text;
+    visuals.widgets.active.bg_fill = of(AppColor::WidgetActive);
+    visuals.widgets.active.weak_bg_fill = of(AppColor::WidgetActive);
+    visuals.widgets.active.fg_stroke.color = text;
     visuals.window_corner_radius = 8.0.into();
     visuals
 }
@@ -606,7 +614,7 @@ pub const LOSS: Color32 = Color32::from_rgb(0xEF, 0x53, 0x50);
 /// The label colour at `alpha` (0–255): white on dark, black on light. The `.quaternary`
 /// family of fills and hover washes.
 pub fn ink(alpha: u8) -> Color32 {
-    let ink = palette().ink;
+    let ink = color(AppColor::Ink);
     Color32::from_rgba_unmultiplied(ink.r(), ink.g(), ink.b(), alpha)
 }
 
@@ -991,45 +999,44 @@ mod tests {
     }
 
     #[test]
-    fn the_theme_round_trips_under_the_swift_key_and_names() {
-        assert_eq!(THEME_KEY, "appTheme");
-        for (theme, raw) in
-            AppTheme::ALL
-                .into_iter()
-                .zip(["\"System\"", "\"Light\"", "\"Dark\"", "\"DarkOld\""])
-        {
-            assert_eq!(serde_json::to_string(&theme).unwrap(), raw);
-            assert_eq!(serde_json::from_str::<AppTheme>(raw).unwrap(), theme);
-        }
-        assert_eq!(AppTheme::default(), AppTheme::Dark);
-        assert_eq!(AppTheme::ALL[state::choice() as usize], AppTheme::default());
-    }
-
-    #[test]
     fn the_palette_follows_the_resolved_theme() {
         let _theme = RestoreDefaultTheme;
         let ctx = egui::Context::default();
         install(&ctx, AppTheme::Light);
         assert!(is_light());
-        assert_eq!(choice(), AppTheme::Light);
-        assert_eq!(surface(), LIGHT.surface);
+        assert_eq!(
+            surface(),
+            resolve(&AppBuiltIn::Light.palette())[AppColor::Surface.index()]
+        );
         assert_eq!(ink(255), Color32::BLACK);
         apply(&ctx, AppTheme::Dark);
         assert!(!is_light());
-        assert_eq!(choice(), AppTheme::Dark);
-        assert_eq!(text_primary(), DARK.text_primary);
+        assert_eq!(
+            text_primary(),
+            resolve(&AppBuiltIn::Dark.palette())[AppColor::TextPrimary.index()]
+        );
         assert_eq!(ink(255), Color32::WHITE);
-        apply(&ctx, AppTheme::DarkOld);
-        assert!(!is_light());
-        assert!(is_old_dark());
-        assert_eq!(choice(), AppTheme::DarkOld);
-        assert_eq!(background(), DARK_OLD.background);
-        assert_eq!(chrome(), DARK_OLD.chrome);
-        assert_eq!(floating(), DARK_OLD.floating);
-        assert_eq!(tab_strip(), DARK_OLD.tab_strip);
-        assert_eq!(tab_idle_text(), DARK_OLD.text_secondary);
-        assert_eq!(chart_surface(), DARK_OLD.surface);
-        assert_eq!(ink(255), Color32::WHITE);
+    }
+
+    #[test]
+    fn the_theme_round_trips_under_the_swift_key_and_names() {
+        use crate::model::app_theme::THEME_KEY as MODEL_KEY;
+        assert_eq!(THEME_KEY, "appTheme");
+        assert_eq!(MODEL_KEY, "appTheme");
+        for (theme, raw) in [
+            (AppTheme::System, "\"System\""),
+            (AppTheme::Light, "\"Light\""),
+            (AppTheme::Dark, "\"Dark\""),
+            (AppTheme::DarkOld, "\"DarkOld\""),
+        ] {
+            assert_eq!(serde_json::to_string(&theme).unwrap(), raw);
+            assert_eq!(serde_json::from_str::<AppTheme>(raw).unwrap(), theme);
+        }
+        assert_eq!(AppTheme::default(), AppTheme::Dark);
+        assert_eq!(
+            crate::model::app_theme::AppBuiltIn::from_id("builtin.dark-old"),
+            Some(AppBuiltIn::DarkOld)
+        );
     }
 
     #[test]
@@ -1039,7 +1046,6 @@ mod tests {
         install(&ctx, AppTheme::DarkOld);
         assert!(!is_light());
         assert!(is_old_dark());
-        assert_eq!(choice(), AppTheme::DarkOld);
         assert_eq!(background(), Color32::from_rgb(18, 22, 25));
         assert_eq!(chrome(), Color32::from_rgb(24, 29, 32));
         assert_eq!(floating(), Color32::from_rgb(24, 29, 32));
@@ -1048,6 +1054,7 @@ mod tests {
         assert_eq!(tab_idle_text(), text_secondary());
         assert_eq!(surface(), Color32::from_rgb(20, 26, 28));
         assert_eq!(chart_surface(), Color32::from_rgb(20, 26, 28));
+        assert_eq!(menu(), Color32::from_rgb(28, 34, 38));
         assert_eq!(ink(255), Color32::WHITE);
         let dark = ctx.style_of(egui::Theme::Dark);
         assert_eq!(dark.visuals.panel_fill, Color32::from_rgb(18, 22, 25));
@@ -1056,8 +1063,7 @@ mod tests {
         // Choosing Dark again drops the old palette and its egui visuals.
         apply(&ctx, AppTheme::Dark);
         assert!(!is_old_dark());
-        assert_eq!(background(), DARK.background);
-        assert_eq!(chrome(), DARK.chrome);
+        assert_eq!(background(), Color32::from_rgb(10, 13, 15));
         assert_eq!(chrome(), background());
         assert_eq!(floating(), Color32::from_rgb(15, 19, 22));
         assert_eq!(tab_strip(), Color32::from_rgb(4, 6, 7));
@@ -1075,18 +1081,18 @@ mod tests {
         apply(&ctx, AppTheme::Light);
         assert!(is_light());
         assert!(!is_old_dark());
-        assert_eq!(background(), LIGHT.background);
-        assert_eq!(floating(), LIGHT.floating);
+        assert_eq!(background(), Color32::from_rgb(246, 246, 247));
+        assert_eq!(floating(), Color32::from_rgb(236, 236, 238));
         assert_eq!(
             ctx.style_of(egui::Theme::Dark).visuals.panel_fill,
-            DARK.background
+            Color32::from_rgb(10, 13, 15)
         );
         apply(&ctx, AppTheme::DarkOld);
         apply(&ctx, AppTheme::System);
         assert!(!is_old_dark());
         assert_eq!(
             ctx.style_of(egui::Theme::Dark).visuals.panel_fill,
-            DARK.background
+            Color32::from_rgb(10, 13, 15)
         );
     }
 

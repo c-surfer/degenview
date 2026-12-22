@@ -979,6 +979,7 @@ mod tests {
         let before =
             workspace.add_chart_for(&InstrumentId::new(DataSource::Binance, "BTCUSDT"), &ctx);
         let app_look = crate::model::ChartAppearance::default();
+        let default_dark = crate::model::chart::template::BUILT_INS[0].appearance();
         let look_of = |workspace: &ChartWorkspace, id: u64| {
             workspace
                 .charts
@@ -988,10 +989,9 @@ mod tests {
                 .chart
                 .appearance()
         };
-        let default_dark = crate::model::chart::template::BUILT_INS[0].appearance();
         assert_eq!(
-            look_of(&workspace, before.chart_id).canvas,
-            default_dark.canvas,
+            look_of(&workspace, before.chart_id),
+            default_dark,
             "none chosen yet: Default Dark"
         );
 
@@ -1027,7 +1027,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(9);
         let look = crate::model::ChartAppearance {
-            bullish: [1, 2, 3],
+            bullish: Some([1, 2, 3]),
             style: crate::model::ChartStyle {
                 chart_type: ChartType::Renko,
                 ..Default::default()
@@ -1060,7 +1060,7 @@ mod tests {
             .expect("chart")
             .chart
             .appearance();
-        assert_eq!(appearance.bullish, [1, 2, 3], "the colors come");
+        assert_eq!(appearance.bullish, Some([1, 2, 3]), "the colors come");
         assert_ne!(
             appearance.style.chart_type,
             ChartType::Renko,
@@ -1079,7 +1079,7 @@ mod tests {
         let ctx = egui::Context::default();
         let tab_one = empty_workspace(10);
         let mut custom = crate::model::ChartAppearance::default();
-        custom.bullish = [12, 34, 56];
+        custom.bullish = Some([12, 34, 56]);
         custom.canvas.background.mode = BackgroundMode::Gradient;
         custom.canvas.margins.right = 27;
         degenview_market_core::lock::lock(&tab_one.store)
@@ -1096,7 +1096,7 @@ mod tests {
             tab_one.store.clone(),
         );
         let chart = tab_two.new_chart(1, "BTCUSDT", DataSource::Binance, &ctx);
-        assert_eq!(chart.chart.appearance().bullish, [12, 34, 56]);
+        assert_eq!(chart.chart.appearance().bullish, Some([12, 34, 56]));
         assert_eq!(chart.chart.appearance().canvas, custom.canvas);
     }
 
@@ -1639,7 +1639,7 @@ mod tests {
         let mut custom = crate::model::ChartAppearance::default();
         custom.canvas.background.mode = BackgroundMode::Gradient;
         custom.canvas.background.solid = Some([1, 2, 3, 255]);
-        custom.bullish = [9, 8, 7];
+        custom.bullish = Some([9, 8, 7]);
         {
             let store = degenview_market_core::lock::lock(&workspace.store);
             store

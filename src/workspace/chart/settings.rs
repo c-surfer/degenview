@@ -275,7 +275,7 @@ mod tests {
         workspace.mark_clean();
 
         let mut look = crate::model::ChartAppearance::default();
-        look.bullish = [9, 8, 7];
+        look.bullish = Some([9, 8, 7]);
         look.canvas.background.mode = BackgroundMode::Gradient;
         look.canvas.margins.right = 21;
         look.canvas.bar_countdown = false;
@@ -285,7 +285,7 @@ mod tests {
         assert_eq!(message, "Applied the appearance to 2 charts.");
         for chart in &workspace.charts[1..] {
             let appearance = chart.chart.appearance();
-            assert_eq!(appearance.bullish, [9, 8, 7]);
+            assert_eq!(appearance.bullish, Some([9, 8, 7]));
             assert_eq!(appearance.canvas, look.canvas);
         }
         // Colours and canvas only: each chart keeps the type it had.
@@ -340,14 +340,14 @@ mod tests {
             .set_chart_type(crate::model::ChartType::Kagi);
 
         let mut look = crate::model::ChartAppearance::default();
-        look.bullish = [4, 5, 6];
+        look.bullish = Some([4, 5, 6]);
         look.canvas.background.mode = BackgroundMode::Gradient;
         look.style.chart_type = crate::model::ChartType::Renko;
 
         workspace.apply_appearance_to_all_charts(&look, ApplyScope::ColorsAndCanvas);
         for chart in &workspace.charts {
             let appearance = chart.chart.appearance();
-            assert_eq!(appearance.bullish, [4, 5, 6]);
+            assert_eq!(appearance.bullish, Some([4, 5, 6]));
             assert_eq!(appearance.canvas, look.canvas);
         }
         assert_eq!(
@@ -378,7 +378,7 @@ mod tests {
             .chart_id;
 
         let mut initial_global = crate::model::ChartAppearance {
-            bullish: [99, 88, 77],
+            bullish: Some([99, 88, 77]),
             ..Default::default()
         };
         initial_global.style.chart_type = crate::model::ChartType::HeikinAshi;
@@ -399,7 +399,7 @@ mod tests {
         workspace.settings_chart = Some(chart_id);
         workspace.ensure_settings_baseline(chart_id);
         let mut edited = workspace.charts[0].chart.appearance();
-        edited.bullish = [12, 34, 56];
+        edited.bullish = Some([12, 34, 56]);
         edited.style.chart_type = crate::model::ChartType::Renko;
         workspace.charts[0].chart.set_appearance(edited);
         workspace.handle_settings_action(chart_id, Some(ChartSettingsAction::Done));
@@ -410,7 +410,7 @@ mod tests {
 
         // `ApplyToAll(ColorsAndCanvas)` + `Done` preserves the `ColorsAndCanvas`-merged global look.
         let mut base = crate::model::ChartAppearance {
-            bullish: [1, 2, 3],
+            bullish: Some([1, 2, 3]),
             ..Default::default()
         };
         base.style.chart_type = crate::model::ChartType::Kagi;
@@ -429,7 +429,7 @@ mod tests {
         let saved = degenview_market_core::lock::lock(&workspace.store)
             .global_chart_appearance()
             .expect("global");
-        assert_eq!(saved.bullish, [12, 34, 56]);
+        assert_eq!(saved.bullish, Some([12, 34, 56]));
         assert_eq!(
             saved.style.chart_type,
             crate::model::ChartType::Kagi,

@@ -220,5 +220,9 @@ fn a_template_that_does_not_exist_cannot_become_the_default() {
     templates.set_default(Some(preset)).expect("chosen");
     assert_eq!(lock(&store).default_chart_template().id, Some(preset));
     templates.set_default(None).expect("cleared");
-    assert_eq!(lock(&store).default_chart_template().id, None);
+    assert_eq!(
+        lock(&store).default_chart_template().id,
+        None,
+        "an explicit choice of the app's look"
+    );
 }

@@ -229,23 +229,28 @@ impl Clicker {
         self.click_at(rect.center(), body);
     }
 
-    /// Clicks the widget a screen reader calls `name`, or the field holding that text.
-    pub(crate) fn click(&mut self, name: &str, body: &mut impl FnMut(&mut egui::Ui)) {
-        let center = self.center_of(name);
-        self.click_at(center, body);
-    }
-
-    /// Where the widget a screen reader calls `name` sits, its centre.
-    pub(crate) fn center_of(&self, name: &str) -> egui::Pos2 {
+    /// Where the widget a screen reader calls `name` is.
+    pub(crate) fn rect_of(&self, name: &str) -> egui::Rect {
         let bounds = self
             .nodes
             .find(name)
             .and_then(|node| node.bounds())
             .unwrap_or_else(|| panic!("nothing named {name:?} on screen"));
-        egui::pos2(
-            ((bounds.x0 + bounds.x1) / 2.0) as f32,
-            ((bounds.y0 + bounds.y1) / 2.0) as f32,
+        egui::Rect::from_min_max(
+            egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+            egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
         )
+    }
+
+    /// Where the widget a screen reader calls `name` sits, its centre.
+    pub(crate) fn center_of(&self, name: &str) -> egui::Pos2 {
+        self.rect_of(name).center()
+    }
+
+    /// Clicks the widget a screen reader calls `name`, or the field holding that text.
+    pub(crate) fn click(&mut self, name: &str, body: &mut impl FnMut(&mut egui::Ui)) {
+        let center = self.center_of(name);
+        self.click_at(center, body);
     }
 }
 
@@ -266,6 +271,7 @@ impl<F: FnMut(&mut egui::Ui)> ClickerSave for &mut F {
         clicker.screen.save(name, output);
     }
 }
+
 
 /// Every text shape of a frame, grouped shapes opened: the one walk `Screen::words` and
 /// `Screen::truncated_text` share.

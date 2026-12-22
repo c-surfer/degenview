@@ -214,7 +214,7 @@ mod tests {
         assert_eq!(store.default_chart_appearance(), Some(preset.appearance()));
 
         let mut custom = ChartAppearance {
-            bullish: [11, 22, 33],
+            bullish: Some([11, 22, 33]),
             ..Default::default()
         };
         custom.canvas.margins.right = 44;

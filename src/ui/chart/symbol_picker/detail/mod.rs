@@ -640,7 +640,7 @@ fn listing_line(ui: &Ui, line: Rect, result: &SearchResult, quote: Option<&Watch
     };
     let left = line.left() + listed.x + STATUS_GAP;
     let dot = if open {
-        theme::UP
+        theme::up()
     } else {
         theme::text_tertiary()
     };
@@ -697,9 +697,9 @@ fn venue_line(ui: &Ui, at: Pos2, result: &SearchResult, width: f32) -> Vec2 {
 
 fn change_color(change: f64) -> Color32 {
     if change > 0.0 {
-        theme::UP
+        theme::up()
     } else if change < 0.0 {
-        theme::DOWN
+        theme::down()
     } else {
         theme::text_secondary()
     }
@@ -905,9 +905,9 @@ mod tests {
 
     #[test]
     fn a_move_up_is_green_and_down_red() {
-        assert_eq!(change_color(1.0), theme::UP);
-        assert_eq!(change_color(-1.0), theme::DOWN);
-        assert_ne!(change_color(0.0), theme::UP);
+        assert_eq!(change_color(1.0), theme::up());
+        assert_eq!(change_color(-1.0), theme::down());
+        assert_ne!(change_color(0.0), theme::up());
     }
 
     #[test]

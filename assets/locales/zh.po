@@ -108,6 +108,10 @@ msgstr "越南指数"
 msgid "VCI markets are written like FPT or VNINDEX"
 msgstr "VCI 市场的写法如 FPT 或 VNINDEX"
 
+#: src/model/watchlist/text.rs
+msgid "MOEX markets are written like SBER or GAZP"
+msgstr "MOEX 市场的写法如 SBER 或 GAZP"
+
 #: src/ui/setup/words.rs
 msgid "A few free keys unlock more markets and features. Every step is optional."
 msgstr "几个免费密钥即可解锁更多市场和功能。每一步都是可选的。"
@@ -5037,10 +5041,6 @@ msgstr "日K线"
 msgid "Dark"
 msgstr "深色"
 
-#: src/ui/theme/mod.rs
-msgid "Dark (old)"
-msgstr "深色（旧）"
-
 #: src/ui/chart/symbol_picker/search.rs
 msgid "Dashboards"
 msgstr "仪表盘"
@@ -5189,6 +5189,10 @@ msgstr "DegenView 已是最新版本"
 #: src/ui/snapshot_studio/window/toolbar.rs
 msgid "DegenView mark"
 msgstr "DegenView 标记"
+
+#: src/native_bridge.rs
+msgid "DegenView on GitHub"
+msgstr "GitHub 上的 DegenView"
 
 #: src/model/webhook/policy.rs
 msgid "DegenView sets this header itself."
@@ -9708,10 +9712,6 @@ msgstr "上移"
 msgid "Move down"
 msgstr "下移"
 
-#: src/ui/drawing/layer/menu.rs
-msgid "Move drawing toolbar"
-msgstr "移动绘图工具栏"
-
 #: src/ui/workspace/favorites_bar.rs
 msgid "Move favorites toolbar"
 msgstr "移动收藏工具栏"
@@ -13782,6 +13782,10 @@ msgstr "走势"
 msgid "Run DegenView Snapshots on a server you control, or any host that implements the same protocol."
 msgstr "在你自己控制的服务器上运行 DegenView Snapshots，或使用任何实现了相同协议的主机。"
 
+#: src/service/system/sandbox.rs
+msgid "Run flatpak update if you installed from the DegenView repository, or download the new .flatpak from the release page."
+msgstr "如果你是从 DegenView 软件源安装的，运行 flatpak update；也可以从发布页面下载新的 .flatpak。"
+
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "Run it on to the edge of the chart."
 msgstr "延伸至图表边缘。"
@@ -15642,6 +15646,10 @@ msgstr "超级趋势翻转"
 #: src/ui/settings/about.rs
 msgid "Support DegenView"
 msgstr "支持 DegenView"
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Support this project by buying me a coffee"
+msgstr "请我喝杯咖啡，支持这个项目"
 
 #: src/model/alert/mod.rs src/model/portfolio/mod.rs
 msgid "Swiss Franc"
@@ -18030,6 +18038,10 @@ msgstr "请输入以 wss:// 开头的地址。"
 msgid "Type an index name or ticker: US500, DE30, JP225."
 msgstr "输入指数名称或代码：US500、DE30、JP225。"
 
+#: src/ui/chart/symbol_picker/mod.rs
+msgid "US indices"
+msgstr "美国股指"
+
 #: src/model/session_stats/mod.rs
 msgid "US regular hours"
 msgstr "美股常规交易时段"
@@ -18610,6 +18622,10 @@ msgstr "View 允许 DegenView 读取余额和订单。Trade 允许它下单和�
 #: src/ui/settings/brokers.rs
 msgid "View only"
 msgstr "仅查看"
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "View project on GitHub"
+msgstr "在 GitHub 上查看项目"
 
 #: src/ui/portfolio/sheets.rs
 msgid "Viewing"
@@ -23962,6 +23978,10 @@ msgstr "调整图表大小"
 msgid "Resize columns"
 msgstr "调整列宽"
 
+#: src/ui/workspace/toolbar.rs
+msgid "Chart grid"
+msgstr "图表网格"
+
 #: src/model/chart/context/mod.rs
 msgid "Duplicate chart"
 msgstr "复制图表"
@@ -23973,6 +23993,15 @@ msgstr "移除图表"
 #: src/ui/settings/data_sources/sheet.rs
 msgid "These dates also read day first. Month first was assumed: check the preview."
 msgstr "这些日期也可按日在前读取。当前按月在前处理，请检查预览。"
+
+#: src/workspace/grid/preset.rs
+msgid "These leave this tab: {charts}. You can add them again from the symbol search."
+msgstr "以下图表将从此标签页移除：{charts}。你可以通过标的搜索重新添加。"
+
+#: src/workspace/grid/preset.rs
+msgid "Remove {count} chart?"
+msgid_plural "Remove {count} charts?"
+msgstr[0] "移除 {count} 个图表？"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Sync symbol"
@@ -24280,6 +24309,15 @@ msgstr "反转刻度"
 msgid "Auto (fits data to screen)"
 msgstr "自动（数据适应屏幕）"
 
+msgid "Scale price chart only"
+msgstr "仅缩放价格图表"
+
+msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
+msgstr "价格范围适应K线和对比市场；远离价格的指标绘制在刻度之外。"
+
+msgid "The price range fits the candles, compared markets and every indicator on the price scale."
+msgstr "价格范围适应K线、对比市场以及价格刻度上的所有指标。"
+
 msgid "Prices grow downward instead of upward."
 msgstr "价格向下增长而不是向上。"
 
@@ -24303,8 +24341,8 @@ msgid "Search markets, read quotes and company data"
 msgstr "搜索市场、读取报价和公司数据"
 
 #: src/model/mcp/mod.rs
-msgid "Search the data providers for symbols, read the last price, 24-hour change and volume of a market, and read a US stock's company data: financial statements, earnings, dividends and SEC filings."
-msgstr "在数据提供方中搜索代码，读取市场的最新价格、24 小时涨跌幅和成交量，并读取美股公司的数据：财务报表、财报、股息和 SEC 申报文件。"
+msgid "Search the data providers for symbols, read the last price, 24-hour change and volume of a market, read the economic calendar, and read a US stock's company data: financial statements, earnings, dividends and SEC filings."
+msgstr "在数据提供方中搜索代码，读取市场的最新价格、24 小时涨跌幅和成交量，读取财经日历，并读取美股公司的数据：财务报表、财报、股息和 SEC 申报文件。"
 
 #: src/model/labels.rs
 msgid "A formula can hold at most {count} market."
@@ -26691,283 +26729,164 @@ msgstr "在网页浏览器中登录 Bitpanda，在账户设置中打开 API 密�
 msgid "Switch to the Fusion tab. A key made for the Bitpanda Public API does not work here."
 msgstr "切换到 Fusion 标签页。Bitpanda Public API 的密钥在这里无法使用。"
 
-#: src/model/chart/context/mod.rs
-msgid "Add to all charts"
-msgstr "添加到所有图表"
+msgid "\"{key}\" is not a colour this version has."
+msgstr "“{key}”不是此版本中的颜色。"
 
-#: src/model/chart/context/mod.rs
-msgid "Add to these charts"
-msgstr "添加到这些图表"
+msgid "A saved theme could not be read ({error}), so changes to themes are not saved."
+msgstr "无法读取某个已存储的主题（{error}），因此主题的更改不会保存。"
 
-#: src/service/provider_message.rs
-msgid ""
-"Add your BCS Trade API token in Settings to chart MOEX markets in real time."
-msgstr "在设置中添加 BCS Trade API 令牌，即可实时查看 MOEX "
-"市场图表。"
+msgid "Accent"
+msgstr "强调色"
 
-#: src/service/provider_message.rs
-msgid ""
-"Add your BCS Trade API token in Settings to see MOEX quotes in real time."
-msgstr "在设置中添加 BCS Trade API 令牌，即可实时查看 MOEX "
-"报价。"
+msgid "Banners and flyouts"
+msgstr "横幅和浮出面板"
 
-#: src/ui/chart/symbol_picker/notice.rs
-msgid "Add your BCS Trade API token to chart Moscow Exchange futures."
-msgstr "添加 BCS Trade API "
-"令牌，即可查看莫斯科交易所期货图表。"
+msgid "Buttons and steppers"
+msgstr "按钮和步进器"
 
-#: src/ui/drawing/layer/menu.rs
-msgid "Apply default template"
-msgstr "应用默认模板"
+msgid "Candle down"
+msgstr "下跌蜡烛"
 
-#: src/ui/settings/window.rs
-msgid "BCS"
-msgstr "BCS"
+msgid "Candle up"
+msgstr "上涨蜡烛"
 
-#: src/service/provider_message.rs
-msgid ""
-"BCS refused your API token. Issue a new one in your BCS account and paste it "
-"in Settings."
-msgstr "BCS 拒绝了你的 API 令牌。请在你的 BCS "
-"账户中签发新令牌，并在设置中粘贴。"
+msgid "Chart background"
+msgstr "图表背景"
 
-#: src/model/watchlist/text.rs
-msgid "BCS tickers are written like SBER or SiZ6."
-msgstr "BCS 代码写作 SBER 或 SiZ6。"
+msgid "Chart grid lines"
+msgstr "图表网格线"
 
-#: src/ui/setup/words.rs
-msgid "Chart MOEX markets in real time with your BCS token."
-msgstr "使用 BCS 令牌实时查看 MOEX 市场图表。"
+msgid "Controls"
+msgstr "控件"
 
-#: src/ui/settings/window.rs
-msgid ""
-"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
-"Without a token shares come from MOEX ISS, fifteen minutes late; futures "
-"need a BCS token."
-msgstr "通过 BCS Trade API 实时查看 MOEX 股票和 FORTS "
-"期货图表。没有令牌时，股票由 MOEX ISS 提供，延迟 15 "
-"分钟；期货需要 BCS 令牌。"
+msgid "Controls under the pointer"
+msgstr "指针悬停的控件"
 
-#: src/model/pine/bundled/mod.rs
-msgid ""
-"Combines RSI, Stochastic, ATR Stop-Loss, and Pro multi-timeframe background, "
-"cloud ranges, and divergence detection."
-msgstr "结合 RSI、随机指标、ATR 止损以及 Pro "
-"多周期背景、云带区间和背离检测。"
+msgid "Crosshair labels"
+msgstr "十字光标标签"
 
-#: src/ui/setup/words.rs
-msgid "Connect BCS Trade API"
-msgstr "连接 BCS Trade API"
+msgid "Dark appearance"
+msgstr "深色外观"
 
-#: src/ui/surfer/mod.rs
-msgid "Could not remove the license: {error}"
-msgstr "无法移除许可证：{error}"
+msgid "Down and sell"
+msgstr "下跌与卖出"
 
-#: src/ui/settings/api_keys.rs
-msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
-msgstr "在 broker.ru（BCS Mir Investitsiy）创建免费账户。"
+msgid "Every color of “{name}” goes back to the theme it started from. Reset Changes will bring them back until you leave the editor."
+msgstr "“{name}”的所有颜色将恢复为其起始主题的颜色。在离开编辑器之前，可以用“重置更改”找回。"
 
-#: src/ui/settings/appearance.rs
-msgid "Icon style"
-msgstr "图标样式"
+msgid "Faint text"
+msgstr "淡色文字"
 
-#: src/model/chart/context/mod.rs
-msgid "Ignore indicator scale"
-msgstr "忽略指标刻度"
+msgid "Gradient tint"
+msgstr "渐变色调"
 
-#: src/ui/settings/api_keys.rs
-msgid ""
-"In your account, open Profile → Accounts and tariffs → the account → API "
-"tokens and issue a token with the trade-api-read scope."
-msgstr "在你的账户中，依次打开“个人资料” → "
-"“账户与资费” → 该账户 → “API "
-"令牌”，并签发具有 trade-api-read 权限范围的令牌。"
+msgid "Idle tab text"
+msgstr "未选中标签页文字"
 
-#: src/ui/surfer/mod.rs
-msgid "Inactive"
-msgstr "未激活"
+msgid "It is too close to what it is written on, so another color is used until you change it."
+msgstr "它与背景过于接近，因此在你更改之前会使用另一种颜色。"
 
-#: src/ui/surfer/mod.rs
-msgid "License Key"
-msgstr "许可证密钥"
+msgid "Light appearance"
+msgstr "浅色外观"
 
-#: src/ui/surfer/mod.rs
-msgid "License active until {end_date} (User: {nickname})"
-msgstr "许可证有效期至 {end_date}（用户：{nickname}）"
+msgid "Line series"
+msgstr "折线序列"
 
-#: src/ui/surfer/mod.rs
-msgid "License of the Surfer PRO indicator"
-msgstr "Surfer PRO 指标许可证"
+msgid "Lines and controls"
+msgstr "线条和控件"
 
-#: src/ui/surfer/mod.rs
-msgid "License removed. Basic RSI mode is active."
-msgstr "许可证已移除。已启用基础 RSI 模式。"
+msgid "Menus"
+msgstr "菜单"
 
-#: src/ui/surfer/mod.rs
-msgid "License verification failed"
-msgstr "许可证验证失败"
+msgid "Neutral line"
+msgstr "中性线"
 
-#: src/ui/setup/words.rs
-msgid "MOEX shares and FORTS futures in real time"
-msgstr "MOEX 股票和 FORTS 期货实时行情"
+msgid "Pressed controls"
+msgstr "按下的控件"
 
-#: src/ui/setup/words.rs
-msgid ""
-"MOEX shares come from BCS in real time once its token is saved. Without one "
-"they come from MOEX ISS, fifteen minutes late; FORTS futures need the token."
-msgstr "保存令牌后，MOEX 股票由 BCS "
-"实时提供。没有令牌时，股票由 MOEX ISS 提供，延迟 15 "
-"分钟；FORTS 期货需要该令牌。"
+msgid "Raised selection"
+msgstr "凸起选中块"
 
-#: src/model/watchlist/text.rs
-msgid "MOEX tickers are written like SBER or IMOEX"
-msgstr "MOEX 代码写作 SBER 或 IMOEX"
+msgid "Raised surfaces"
+msgstr "凸起表面"
 
-#: src/ui/replay/date_sheet.rs
-msgid "Next month"
-msgstr "下个月"
+msgid "Secondary text"
+msgstr "次要文字"
 
-#: src/ui/settings/api_keys.rs
-msgid "Open BCS API tokens"
-msgstr "打开 BCS API 令牌页面"
+msgid "Selected row"
+msgstr "选中行"
 
-#: src/ui/settings/api_keys.rs
-msgid "Paste the refresh token here."
-msgstr "在此粘贴刷新令牌。"
+msgid "Selected segment"
+msgstr "选中分段"
 
-#: src/ui/replay/date_sheet.rs
-msgid "Previous month"
-msgstr "上个月"
+msgid "Separators"
+msgstr "分隔线"
 
-#: src/model/pine/bundled/mod.rs
-msgid ""
-"RSI oscillator with Stochastic, ATR Stop-Loss, and Pro Clouds & Divergences."
-msgstr "带有随机指标、ATR 止损以及 Pro 云带和背离的 RSI "
-"振荡指标。"
+msgid "Sheets and dialogs"
+msgstr "面板和对话框"
 
-#: src/ui/settings/api_keys.rs
-msgid "Real time instead of the fifteen-minute delay"
-msgstr "实时代替 15 分钟延迟"
+msgid "Surfaces"
+msgstr "表面"
 
-#: src/ui/settings/api_keys.rs
-msgid "Refresh token"
-msgstr "刷新令牌"
+msgid "Tab bar"
+msgstr "标签栏"
 
-#: src/ui/surfer/mod.rs
-msgid "Remove License"
-msgstr "移除许可证"
+msgid "Table grid lines"
+msgstr "表格网格线"
 
-#: src/service/system/sandbox.rs
-msgid ""
-"Run flatpak update if you installed from the csurfer Flatpak remote, or "
-"download the new .flatpak from the release page."
-msgstr "如果你是从 csurfer 的 Flatpak 软件源安装的，运行 flatpak "
-"update；也可以从发布页面下载新的 .flatpak。"
+msgid "Text fields"
+msgstr "文本框"
 
-#: src/ui/workspace/toolbar.rs
-msgid "Select grid layout"
-msgstr "选择网格布局"
+msgid "That file is not a DegenView app theme."
+msgstr "该文件不是 DegenView 应用主题。"
 
-#: src/ui/chart/symbol_picker/notice.rs
-msgid "Set up BCS in Settings to chart MOEX markets in real time."
-msgstr "在设置中配置 BCS，即可实时查看 MOEX 市场图表。"
+msgid "The text color cannot be read"
+msgstr "文字颜色无法辨认"
 
-#: src/ui/chart/symbol_picker/notice.rs
-msgid "Set up BCS to chart FORTS futures"
-msgstr "配置 BCS 以查看 FORTS 期货图表"
+msgid "Tints and hairlines"
+msgstr "底色和细线"
 
-#: src/ui/chart/symbol_picker/notice.rs
-msgid "Set up BCS to chart MOEX markets"
-msgstr "配置 BCS 以查看 MOEX 市场图表"
+msgid "Up and buy"
+msgstr "上涨与买入"
 
-#: src/ui/settings/appearance.rs
-msgid "Size and spacing of the left drawing toolbar."
-msgstr "左侧绘图工具栏的大小和间距。"
+msgid "“{name}” will be deleted. The built-in theme takes its place."
+msgstr "“{name}”将被删除，由内置主题代替。"
 
-#: src/ui/window/tab_bar/mod.rs
-msgid "Support this project"
-msgstr "支持本项目"
+#: src/ui/workspace/interval_jump.rs
+msgid "Change interval"
+msgstr "切换周期"
 
-#: src/ui/surfer/mod.rs
-msgid "Surfer PRO"
-msgstr "Surfer PRO"
+#: src/ui/workspace/interval_jump.rs
+msgid "22m, 3h, 2D"
+msgstr "22m、3h、2D"
 
-#: src/ui/window/tab_bar/mod.rs
-msgid "Surfer PRO licence"
-msgstr "Surfer PRO 许可证"
+msgid "Type a number and a unit: 30s, 22m, 3h, 2D, 1W, 3M"
+msgstr "输入数值和单位：30s、22m、3h、2D、1W、3M"
 
-#: src/native_bridge.rs
-msgid "Surfer…"
-msgstr "Surfer…"
+msgid "A timeframe can't be zero"
+msgstr "周期不能为零"
 
-#: src/ui/setup/words.rs
-msgid "The public MOEX ISS feed stays the fallback without a token"
-msgstr "没有令牌时，公共 MOEX ISS 数据源仍作为后备。"
+msgid "Seconds go from 1 to {max}"
+msgstr "秒数范围为 1 到 {max}"
 
-#: src/trading/paper/backend.rs
-msgid ""
-"This exchange's sessions are not modelled yet, so paper trading skips it."
-msgstr "该交易所的交易时段尚未建模，因此模拟交易会跳过它"
-"。"
+msgid "Minutes go from 1 to {max}"
+msgstr "分钟数范围为 1 到 {max}"
 
-#: src/ui/settings/api_keys.rs
-msgid ""
-"With a token, quotes and candles of MOEX shares and FORTS futures come from "
-"BCS in real time, and MOEX ISS is not asked for them. Without a token shares "
-"come from MOEX ISS, fifteen minutes late, and futures are not available. "
-"Indices stay on MOEX ISS. DegenView does not trade or count commissions."
-msgstr "有令牌时，MOEX 股票和 FORTS 期货的报价与 K线由 BCS "
-"实时提供，不会向 MOEX ISS "
-"请求这些数据。没有令牌时，股票由 MOEX ISS 提供，延迟 "
-"15 分钟，且期货不可用。指数仍由 MOEX ISS 提供。DegenView "
-"不进行交易，也不计算手续费。"
+msgid "Hours go from 1 to {max}"
+msgstr "小时数范围为 1 到 {max}"
 
-#: src/model/pine/bundled/mod.rs
-msgid "[s]RSI"
-msgstr "[s]RSI"
+msgid "Days go from 1 to {max}"
+msgstr "天数范围为 1 到 {max}"
 
-#~ #: src/model/watchlist/text.rs
-#~ msgid "MOEX markets are written like SBER or GAZP"
-#~ msgstr "MOEX 市场的写法如 SBER 或 GAZP"
+msgid "Weeks go from 1 to {max}"
+msgstr "周数范围为 1 到 {max}"
 
-#~ #: src/native_bridge.rs
-#~ msgid "DegenView on GitHub"
-#~ msgstr "GitHub 上的 DegenView"
+msgid "Months go from 1 to {max}"
+msgstr "月数范围为 1 到 {max}"
 
-#~ #: src/service/system/sandbox.rs
-#~ msgid "Run flatpak update if you installed from the DegenView repository, or download the new .flatpak from the release page."
-#~ msgstr "如果你是从 DegenView 软件源安装的，运行 flatpak update；也可以从发布页面下载新的 .flatpak。"
+msgid "Only 1Y is a year; use up to 12M for anything shorter"
+msgstr "只有 1Y 表示一年；更短的周期最多用 12M"
 
-#~ #: src/ui/window/tab_bar/mod.rs
-#~ msgid "Support this project by buying me a coffee"
-#~ msgstr "请我喝杯咖啡，支持这个项目"
-
-#~ #: src/ui/chart/symbol_picker/mod.rs
-#~ msgid "US indices"
-#~ msgstr "美国股指"
-
-#~ #: src/ui/window/tab_bar/mod.rs
-#~ msgid "View project on GitHub"
-#~ msgstr "在 GitHub 上查看项目"
-
-#~ #: src/ui/workspace/toolbar.rs
-#~ msgid "Chart grid"
-#~ msgstr "图表网格"
-
-#~ #: src/workspace/grid/preset.rs
-#~ msgid "These leave this tab: {charts}. You can add them again from the symbol search."
-#~ msgstr "以下图表将从此标签页移除：{charts}。你可以通过标的搜索重新添加。"
-
-#~ #: src/workspace/grid/preset.rs
-#~ msgid "Remove {count} chart?"
-#~ msgid_plural "Remove {count} charts?"
-#~ msgstr[0] "移除 {count} 个图表？"
-
-#~ msgid "Scale price chart only"
-#~ msgstr "仅缩放价格图表"
-
-#~ msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
-#~ msgstr "价格范围适应K线和对比市场；远离价格的指标绘制在刻度之外。"
-
-#~ msgid "The price range fits the candles, compared markets and every indicator on the price scale."
-#~ msgstr "价格范围适应K线、对比市场以及价格刻度上的所有指标。"
+msgid "{count} second"
+msgid_plural "{count} seconds"
+msgstr[0] "{count} 秒"

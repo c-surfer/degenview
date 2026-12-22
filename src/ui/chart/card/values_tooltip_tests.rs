@@ -482,8 +482,8 @@ fn tooltip_texts(harness: &mut Harness) -> Vec<(String, Color32)> {
 /// Paints the candles of `harness` in `color` (palette and candle overrides alike).
 fn colour_candles(harness: &mut Harness, color: [u8; 3]) {
     let appearance = harness.card.appearance_mut();
-    appearance.bullish = color;
-    appearance.bearish = color;
+    appearance.bullish = Some(color);
+    appearance.bearish = Some(color);
     let rgba = [color[0], color[1], color[2], 255];
     let candles = &mut appearance.style.candles;
     candles.up_body = Some(rgba);

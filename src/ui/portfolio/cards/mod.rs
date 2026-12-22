@@ -147,7 +147,16 @@ pub fn header(
                 } else {
                     tr!("Add to Favorites")
                 };
-                if header_buttons::buttons(ui, is_favorite, tip, true, watchlists, action) {
+                if header_buttons::buttons(
+                    ui,
+                    is_favorite,
+                    theme::text_primary(),
+                    tip,
+                    true,
+                    watchlists,
+                    action,
+                    None,
+                ) {
                     action.remove_requested = true;
                 }
             });
@@ -344,8 +353,8 @@ fn describe(card: &PortfolioCard, data: &CardData) -> String {
 
 pub(crate) fn tone_color(tone: Option<Tone>) -> Color32 {
     match tone {
-        Some(Tone::Gain) => theme::UP,
-        Some(Tone::Loss) => theme::DOWN,
+        Some(Tone::Gain) => theme::up(),
+        Some(Tone::Loss) => theme::down(),
         None => theme::text_secondary(),
     }
 }
