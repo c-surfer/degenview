@@ -9,6 +9,7 @@ use crate::host::pine::subscription::PineSubscriptionHost;
 use crate::model::alert::pine::PineAlertState;
 use crate::service::alert::macos_notifications::Notifier;
 use crate::service::custom::away;
+use crate::service::sound::Sounder;
 use crate::store::SharedStore;
 use degenview_market_core::lock::lock;
 use std::sync::{Arc, Mutex, mpsc};
@@ -39,6 +40,9 @@ impl PineWorker {
                     return;
                 };
                 let delivery = PineDelivery::default();
+                // Script alerts play through the same queued sound service as price alerts,
+                // whether this is the app window or the background login item.
+                let sounder = crate::service::sound::SystemSounder;
                 let mut runner = PineSubscriptionHost::load(&lock(&store));
                 let mut lease = None;
                 // Held only while this process owns the scripts and has one to run.
@@ -79,6 +83,7 @@ impl PineWorker {
                             view.as_ref(),
                             &delivery,
                             notifier.as_ref(),
+                            &sounder,
                         )
                     }));
                     if pass.is_err() {
@@ -112,6 +117,7 @@ fn evaluate_once(
     view: Option<&StatusView>,
     delivery: &PineDelivery,
     notifier: &dyn Notifier,
+    sounder: &dyn Sounder,
 ) {
     let now = now_ms();
     {
@@ -137,7 +143,7 @@ fn evaluate_once(
         runner.publish_status(&mut lock(view));
     }
     if !fired.is_empty() {
-        delivery.dispatch_pine(&fired, store, notifier, now_ms());
+        delivery.dispatch_pine(&fired, store, notifier, sounder, now_ms());
     }
 }
 

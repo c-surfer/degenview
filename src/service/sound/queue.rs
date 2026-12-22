@@ -1,4 +1,5 @@
-//! The price alerts' sounds wait here for one player thread, which plays them one after another.
+//! Alert sounds (price and script alerts) wait here for one player thread, which plays them one
+//! after another.
 //!
 //! Several alerts firing in one tick must not play over each other: on Windows a new `PlaySoundW`
 //! call stops the one playing, and on every platform a pile of overlapping repeats is noise, not a

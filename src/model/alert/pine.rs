@@ -4,6 +4,7 @@
 //! A chart and a saved script can supply the original settings and remain as provenance.
 
 use crate::i18n::tr;
+use crate::model::alert::AlertSoundChoice;
 use crate::model::chart::synthetic::Construction;
 use crate::model::pine::instance::StoredInput;
 pub use degenview_alert_core::{PineAlertFrequency, PineAlertSelector};
@@ -68,8 +69,8 @@ fn symbol_key_now<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, 
 
 /// Settings that distinguish an independent alert from a legacy, chart-bound row.
 /// Its executable source and input overrides live in the enclosing subscription.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PineAlertSnapshot {
     pub selector: PineAlertSelector,
     /// The condition's title as declared in the frozen script, for display.
@@ -81,12 +82,102 @@ pub struct PineAlertSnapshot {
     pub libraries: BTreeMap<String, String>,
     pub name: String,
     pub desktop: bool,
-    pub sound: bool,
+    /// The sound firing plays; `None` is silent. Rows saved with the earlier `sound` flag read
+    /// that flag instead: on as the default choice, off as silence.
+    pub sound_choice: Option<AlertSoundChoice>,
     /// An override of a named condition's message.
     pub message: Option<String>,
     /// Updated when the definition is explicitly edited.
     pub revision: u64,
     pub expires_at_ms: Option<i64>,
+}
+
+/// Reads a field as `Some(value)` even when it is `null`, so a present `null` can be told apart
+/// from a field that is absent. Missing fields use `Option`'s default `None`.
+fn deserialize_present_value<'de, D>(deserializer: D) -> Result<Option<serde_json::Value>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    serde_json::Value::deserialize(deserializer).map(Some)
+}
+
+/// The shape a stored snapshot had before `sound_choice`: the spellings of the new field and the
+/// old boolean can meet in one row, so they are read separately and the new field wins.
+#[derive(Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct RawPineAlertSnapshot {
+    selector: PineAlertSelector,
+    condition_title: Option<String>,
+    frequency: PineAlertFrequency,
+    construction: Option<Construction>,
+    libraries: BTreeMap<String, String>,
+    name: String,
+    desktop: bool,
+    #[serde(default)]
+    sound: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_present_value")]
+    sound_choice: Option<serde_json::Value>,
+    #[serde(
+        default,
+        rename = "sound_choice",
+        deserialize_with = "deserialize_present_value"
+    )]
+    sound_choice_snake: Option<serde_json::Value>,
+    message: Option<String>,
+    revision: u64,
+    expires_at_ms: Option<i64>,
+}
+
+impl Default for RawPineAlertSnapshot {
+    fn default() -> Self {
+        Self {
+            selector: PineAlertSelector::default(),
+            condition_title: None,
+            frequency: PineAlertFrequency::default(),
+            construction: None,
+            libraries: BTreeMap::new(),
+            name: String::new(),
+            desktop: true,
+            sound: None,
+            sound_choice: None,
+            sound_choice_snake: None,
+            message: None,
+            revision: 0,
+            expires_at_ms: None,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for PineAlertSnapshot {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = RawPineAlertSnapshot::deserialize(deserializer)?;
+        // The new field wins over the old flag, camelCase over snake_case when both are present;
+        // an explicit `null` means silent and is not the same as the field being absent.
+        let sound_choice = match raw.sound_choice.or(raw.sound_choice_snake) {
+            Some(serde_json::Value::Null) => None,
+            Some(value) => Some(serde_json::from_value(value).map_err(serde::de::Error::custom)?),
+            None => match raw.sound {
+                Some(false) => None,
+                Some(true) | None => Some(AlertSoundChoice::default()),
+            },
+        };
+        Ok(Self {
+            selector: raw.selector,
+            condition_title: raw.condition_title,
+            frequency: raw.frequency,
+            construction: raw.construction,
+            libraries: raw.libraries,
+            name: raw.name,
+            desktop: raw.desktop,
+            sound_choice,
+            message: raw.message,
+            revision: raw.revision,
+            expires_at_ms: raw.expires_at_ms,
+        })
+    }
 }
 
 impl Default for PineAlertSnapshot {
@@ -99,7 +190,7 @@ impl Default for PineAlertSnapshot {
             libraries: BTreeMap::new(),
             name: String::new(),
             desktop: true,
-            sound: true,
+            sound_choice: Some(AlertSoundChoice::default()),
             message: None,
             revision: 0,
             expires_at_ms: None,
@@ -276,7 +367,10 @@ mod tests {
             libraries: BTreeMap::from([("test/Mine/1".into(), r#"library("Mine")"#.into())]),
             name: "One signal".into(),
             desktop: false,
-            sound: false,
+            sound_choice: Some(AlertSoundChoice {
+                sound: crate::model::alert::AlertSound::Bell,
+                repeat: crate::model::alert::AlertSoundRepeat::Twice,
+            }),
             message: Some("Close: {{close}}".into()),
             revision: 7,
             expires_at_ms: Some(120_000),
@@ -285,6 +379,77 @@ mod tests {
         let restored: PineAlertSubscription = serde_json::from_str(&saved).unwrap();
         assert_eq!(restored, alert);
         assert_eq!(restored.chart(), Some(chart));
+    }
+
+    /// A row saved before the sound choice keeps what the flag meant: on played the default sound,
+    /// off was silent. A silent row written since says null, not a missing field.
+    #[test]
+    fn old_sound_flag_rows_decode_and_a_silent_row_stays_silent() {
+        let enabled: PineAlertSnapshot = serde_json::from_str(r#"{"sound": true}"#).unwrap();
+        assert_eq!(enabled.sound_choice, Some(AlertSoundChoice::default()));
+        let silent: PineAlertSnapshot = serde_json::from_str(r#"{"sound": false}"#).unwrap();
+        assert_eq!(silent.sound_choice, None);
+        let missing: PineAlertSnapshot = serde_json::from_str("{}").unwrap();
+        assert_eq!(missing.sound_choice, Some(AlertSoundChoice::default()));
+        let blank: PineAlertSnapshot = serde_json::from_str(r#"{"soundChoice": null}"#).unwrap();
+        assert_eq!(blank.sound_choice, None);
+        let silent_json = serde_json::to_value(&silent).unwrap();
+        assert_eq!(silent_json["soundChoice"], serde_json::Value::Null);
+        assert!(silent_json.get("sound").is_none());
+        let choice: PineAlertSnapshot =
+            serde_json::from_str(r#"{"soundChoice":{"sound":"Bell","repeat":"Twice"}}"#).unwrap();
+        assert_eq!(
+            choice.sound_choice,
+            Some(AlertSoundChoice {
+                sound: crate::model::alert::AlertSound::Bell,
+                repeat: crate::model::alert::AlertSoundRepeat::Twice,
+            })
+        );
+        let round_trip: PineAlertSnapshot =
+            serde_json::from_str(&serde_json::to_string(&choice).unwrap()).unwrap();
+        assert_eq!(round_trip, choice);
+        assert_eq!(
+            serde_json::from_value::<PineAlertSnapshot>(serde_json::json!({
+                "sound_choice": {"sound": "Tick", "repeat": "Once"}
+            }))
+            .unwrap()
+            .sound_choice,
+            Some(AlertSoundChoice {
+                sound: crate::model::alert::AlertSound::Tick,
+                repeat: crate::model::alert::AlertSoundRepeat::Once,
+            })
+        );
+        // When both are present, the new field is used rather than rejected as a duplicate.
+        let both: PineAlertSnapshot = serde_json::from_value(serde_json::json!({
+            "sound": true,
+            "soundChoice": {"sound": "Bell", "repeat": "Twice"}
+        }))
+        .unwrap();
+        assert_eq!(
+            both.sound_choice,
+            Some(AlertSoundChoice {
+                sound: crate::model::alert::AlertSound::Bell,
+                repeat: crate::model::alert::AlertSoundRepeat::Twice,
+            })
+        );
+        let explicit_silence: PineAlertSnapshot = serde_json::from_value(serde_json::json!({
+            "sound": true,
+            "soundChoice": null
+        }))
+        .unwrap();
+        assert_eq!(explicit_silence.sound_choice, None);
+        let snake_and_old: PineAlertSnapshot = serde_json::from_value(serde_json::json!({
+            "sound": false,
+            "sound_choice": {"sound": "Tick", "repeat": "Once"}
+        }))
+        .unwrap();
+        assert_eq!(
+            snake_and_old.sound_choice,
+            Some(AlertSoundChoice {
+                sound: crate::model::alert::AlertSound::Tick,
+                repeat: crate::model::alert::AlertSoundRepeat::Once,
+            })
+        );
     }
 
     #[test]

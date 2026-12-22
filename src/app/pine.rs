@@ -125,7 +125,6 @@ impl DegenViewApp {
                     libraries: program.alert_libraries(),
                     revision: 1,
                     desktop: true,
-                    sound: true,
                     ..Default::default()
                 });
                 let _ = lock(&store).migrate_pine_alert(row, &migrated);

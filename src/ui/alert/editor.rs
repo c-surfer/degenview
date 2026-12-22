@@ -6,11 +6,8 @@
 
 use crate::i18n::tr;
 use crate::model::alert::draft::{Direction, HintTone, PriceAlertDraft};
-use crate::model::alert::{
-    AlertAsset, AlertFrequency, AlertSound, AlertSoundRepeat, FxRates, PriceAlert, PriceUnit,
-};
+use crate::model::alert::{AlertAsset, AlertFrequency, FxRates, PriceAlert, PriceUnit};
 use crate::model::webhook::WebhookEndpoint;
-use crate::service::sound::{Sounder, SystemSounder};
 use crate::service::watchlist_quotes::WatchlistQuoteBook;
 use crate::ui::icons::{self, Icon};
 use crate::ui::kit::{self, SEMIBOLD, size};
@@ -297,80 +294,15 @@ fn form(
     open_settings
 }
 
-/// The sound this alert plays: a card with a switch, which folds the sound, a button to hear it
-/// and how often it repeats. Folded, it says what is chosen.
+/// The sound this alert plays: the folded card shared with the script alert editor.
 fn sound_section(ui: &mut egui::Ui, draft: &mut PriceAlertDraft, open: &mut bool) {
-    let detail = if draft.sound_enabled {
-        tr!(
-            "{sound} · {repeat}",
-            sound = draft.picked_sound.sound.label(),
-            repeat = draft.picked_sound.repeat.label()
-        )
-    } else {
-        tr!("Play a sound when this alert triggers.").to_string()
-    };
-    let mut picked = draft.picked_sound;
-    kit::folding_toggle_card(
+    super::sound::card(
         ui,
         Id::unique("price-alert-sound"),
-        Icon::Waveform,
-        tr!("Sound alert"),
-        &detail,
         &mut draft.sound_enabled,
+        &mut draft.picked_sound,
         open,
-        |ui| {
-            option_label(ui, tr!("Sound"));
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                // The choices take what the button leaves, so both rows span the card.
-                let play = kit::sheet_button_width(ui, tr!("Play"), false);
-                let sounds: Vec<(AlertSound, &str)> = AlertSound::ALL
-                    .iter()
-                    .map(|sound| (*sound, sound.label()))
-                    .collect();
-                kit::segmented_filling(
-                    ui,
-                    Id::unique("price-alert-sound-pick"),
-                    &sounds,
-                    &mut picked.sound,
-                    ui.available_width() - play - 8.0,
-                );
-                // Hearing it needs no alert to fire; the master switch is for alerts, not for this.
-                if kit::sheet_button_beside_segments(ui, tr!("Play")).clicked() {
-                    SystemSounder.play_alert(picked);
-                }
-            });
-            ui.add_space(14.0);
-            option_label(ui, tr!("Repeat"));
-            let repeats: Vec<(AlertSoundRepeat, String)> = AlertSoundRepeat::ALL
-                .iter()
-                .map(|repeat| (*repeat, repeat.label()))
-                .collect();
-            let repeats: Vec<(AlertSoundRepeat, &str)> = repeats
-                .iter()
-                .map(|(repeat, label)| (*repeat, label.as_str()))
-                .collect();
-            kit::segmented_filling(
-                ui,
-                Id::unique("price-alert-sound-repeat"),
-                &repeats,
-                &mut picked.repeat,
-                ui.available_width(),
-            );
-        },
     );
-    draft.picked_sound = picked;
-}
-
-/// The name of an option, above its control.
-fn option_label(ui: &mut egui::Ui, label: &str) {
-    ui.label(kit::text(
-        label,
-        size::SUBHEADLINE,
-        kit::REGULAR,
-        theme::text_secondary(),
-    ));
-    ui.add_space(4.0);
 }
 
 fn header(ui: &mut egui::Ui, state: &PriceAlertEditorState) {
@@ -729,7 +661,7 @@ mod tests {
     /// it down to what is chosen, and the one after opens it again.
     #[test]
     fn the_sound_card_opens_folds_and_says_what_is_chosen() {
-        use crate::model::alert::{AlertSoundChoice, AlertSoundRepeat};
+        use crate::model::alert::{AlertSound, AlertSoundChoice, AlertSoundRepeat};
         use crate::ui::render_tests::Clicker;
         let mut draft = PriceAlertDraft::new(
             AlertAsset::new(
@@ -879,7 +811,7 @@ mod tests {
     #[test]
     #[ignore = "renders sample sheets for visual inspection"]
     fn gallery_of_the_price_alert_sound() {
-        use crate::model::alert::{AlertSoundChoice, AlertSoundRepeat};
+        use crate::model::alert::{AlertSound, AlertSoundChoice, AlertSoundRepeat};
         use crate::ui::render_tests::{Screen, gallery_dir};
         use crate::ui::theme::AppTheme;
         use degenview_market_core::{DataSource, InstrumentId};

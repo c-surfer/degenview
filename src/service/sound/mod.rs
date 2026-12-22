@@ -38,8 +38,8 @@ pub enum Sound {
 pub trait Sounder: Send + Sync {
     fn play(&self, sound: Sound);
 
-    /// Plays a price alert's chosen sound `repeat.count()` times, one after another. An alert
-    /// with sound off never gets here.
+    /// Plays an alert's chosen sound `repeat.count()` times, one after another. An alert
+    /// with sound off never gets here. Both price alerts and script alerts use this.
     fn play_alert(&self, choice: AlertSoundChoice);
 }
 

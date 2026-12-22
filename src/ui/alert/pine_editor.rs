@@ -1,7 +1,9 @@
 //! The shared Pine alert editor for charts, Pine Studio and the Alerts window.
 
+use super::sound;
 use crate::clock::now_ms;
 use crate::i18n::{tr, tr_n};
+use crate::model::alert::AlertSoundChoice;
 use crate::model::alert::message::{self, AlertMessageContext};
 use crate::model::alert::pine::{
     ChartKey, PineAlertFrequency, PineAlertSelector, PineAlertSnapshot, PineAlertState,
@@ -12,6 +14,7 @@ use crate::model::pine::instance::PineInstance;
 use crate::model::pine::script::{LocalScript, ScriptType};
 use crate::model::watchlist::new_id;
 use crate::model::webhook::WebhookEndpoint;
+use crate::service::sound::{Sounder, SystemSounder};
 use crate::service::work_queue::{self, Pending};
 use crate::store::SharedStore;
 use crate::store::scripts::{ScriptStore, hash_source, registry::LibraryRegistry};
@@ -88,6 +91,9 @@ pub struct PineAlertEditorState {
     custom_timeframe: Option<String>,
     market_picker: SymbolPicker,
     sends_to_webhooks: bool,
+    /// Whether the alert plays a sound; the choice is kept while it is off, like the price alert.
+    sound_enabled: bool,
+    picked_sound: AlertSoundChoice,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -207,6 +213,8 @@ impl PineAlertEditorState {
         let values = draft.input_values();
         let sends_to_webhooks = !draft.webhook_endpoint_ids.is_empty();
         let needs_compile = !draft.source.is_empty();
+        let sound_enabled = snapshot.sound_choice.is_some();
+        let picked_sound = snapshot.sound_choice.unwrap_or_default();
         Self {
             custom_timeframe: None,
             market_picker: SymbolPicker::new(store.clone()),
@@ -237,6 +245,8 @@ impl PineAlertEditorState {
             library_error: None,
             choosing_script: false,
             sends_to_webhooks,
+            sound_enabled,
+            picked_sound,
         }
     }
 
@@ -485,6 +495,7 @@ impl PineAlertEditorState {
                 None
             },
             name: self.snapshot.name.trim().to_owned(),
+            sound_choice: self.sound_enabled.then_some(self.picked_sound),
             expires_at_ms: self
                 .expires_in_days
                 .map_or(self.snapshot.expires_at_ms, |days| {
@@ -630,6 +641,7 @@ pub fn show_sheet(
                 ring,
                 side_by_side,
                 Some(max_height),
+                &SystemSounder,
             );
             footer(ui, state, &mut outcome, submit, can_save);
         },
@@ -679,7 +691,16 @@ pub fn show_window(
             sheet::header_with(ui, title, "", |_| {});
         });
         ui.add_space(GAP);
-        scrolled(ui, state, endpoints, &mut outcome, ring, side_by_side, None);
+        scrolled(
+            ui,
+            state,
+            endpoints,
+            &mut outcome,
+            ring,
+            side_by_side,
+            None,
+            &SystemSounder,
+        );
     });
     kit::focus::note_typing(&ctx, id);
     let picker_open = market_was_open || state.market_picker.is_open();
@@ -707,6 +728,7 @@ fn submit_label(state: &PineAlertEditorState) -> &'static str {
 
 /// The form, and the script's inputs, in a scroll area under faded edges: at most `max_height`
 /// tall, or the room there is.
+#[allow(clippy::too_many_arguments)]
 fn scrolled(
     ui: &mut Ui,
     state: &mut PineAlertEditorState,
@@ -715,6 +737,7 @@ fn scrolled(
     ring: bool,
     side_by_side: bool,
     max_height: Option<f32>,
+    sounder: &dyn Sounder,
 ) {
     kit::scroll::keep_bars_visible(ui);
     let mut area = egui::ScrollArea::vertical()
@@ -724,7 +747,7 @@ fn scrolled(
         area = area.max_height(max_height);
     }
     let area = area.show(ui, |ui| {
-        fields(ui, state, endpoints, outcome, ring, side_by_side);
+        fields(ui, state, endpoints, outcome, ring, side_by_side, sounder);
     });
     kit::scroll::fade_edges(
         ui.painter(),
@@ -750,6 +773,7 @@ fn fields(
     outcome: &mut Option<PineAlertEditorOutcome>,
     ring: bool,
     side_by_side: bool,
+    sounder: &dyn Sounder,
 ) {
     let has_inputs = state.schema.inputs.iter().any(is_listed);
     sheet::inset(ui, |ui| {
@@ -771,7 +795,7 @@ fn fields(
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.set_width(column);
-                        form(ui, state, endpoints, outcome, ring);
+                        form(ui, state, endpoints, outcome, ring, sounder);
                     },
                 );
                 let height = left.response.rect.height();
@@ -789,7 +813,7 @@ fn fields(
                 );
             });
         } else {
-            form(ui, state, endpoints, outcome, ring);
+            form(ui, state, endpoints, outcome, ring, sounder);
             if has_inputs {
                 ui.add_space(GAP);
                 inputs_panel(ui, state, None);
@@ -1440,11 +1464,12 @@ fn form(
     endpoints: &[WebhookEndpoint],
     outcome: &mut Option<PineAlertEditorOutcome>,
     ring: bool,
+    sounder: &dyn Sounder,
 ) {
     market_fields(ui, state);
     signal_fields(ui, state);
     details(ui, state);
-    delivery(ui, state, endpoints, outcome, ring);
+    delivery(ui, state, endpoints, outcome, ring, sounder);
 }
 
 /// The script's own settings in a card of their own, its top level with the market card beside
@@ -1761,6 +1786,7 @@ fn delivery(
     endpoints: &[WebhookEndpoint],
     outcome: &mut Option<PineAlertEditorOutcome>,
     ring: bool,
+    sounder: &dyn Sounder,
 ) {
     let id = sheet::window_id(
         ui.ctx(),
@@ -1771,7 +1797,7 @@ fn delivery(
         let mut summary = Vec::new();
         if state.snapshot.desktop {
             summary.push(tr!("Desktop notifications"));
-            if state.snapshot.sound {
+            if state.sound_enabled {
                 summary.push(tr!("Sound"));
             }
         }
@@ -1801,7 +1827,17 @@ fn delivery(
                             ..Default::default()
                         })
                         .show(ui, |ui| {
-                            kit::switch_row(ui, tr!("Play sound"), &mut state.snapshot.sound);
+                            kit::switch_row(ui, tr!("Play sound"), &mut state.sound_enabled);
+                            if state.sound_enabled {
+                                ui.add_space(8.0);
+                                sound::options(
+                                    ui,
+                                    id.with("sound"),
+                                    &mut state.picked_sound,
+                                    sounder,
+                                );
+                                ui.add_space(4.0);
+                            }
                         });
                 });
                 ui.add_space(4.0);
@@ -2083,6 +2119,227 @@ alertcondition(close > open, "Rise", "Price moved up")"#;
             );
         }
         assert!(MIN_WINDOW[0] >= picker[0] && MIN_WINDOW[1] >= picker[1]);
+    }
+
+    #[derive(Default)]
+    struct SoundLog(Mutex<Vec<AlertSoundChoice>>);
+
+    impl SoundLog {
+        fn played(&self) -> Vec<AlertSoundChoice> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    impl Sounder for SoundLog {
+        fn play(&self, _: crate::service::sound::Sound) {}
+
+        fn play_alert(&self, choice: AlertSoundChoice) {
+            self.0.lock().unwrap().push(choice);
+        }
+    }
+
+    fn open_delivery(ctx: &egui::Context, id: u64) {
+        let id = sheet::window_id(ctx, Id::unique("pine-alert-options").with(id)).with("delivery");
+        egui::collapsing_header::CollapsingState::load_with_default_open(ctx, id, true).store(ctx);
+    }
+
+    /// The script alert's sound switch reveals the shared sound, Play and repeat controls, and the
+    /// choice made there is what the saved alert carries.
+    #[test]
+    fn the_script_alert_sound_controls_follow_the_switch_and_save_the_choice() {
+        use crate::model::alert::{AlertSound, AlertSoundRepeat};
+        use crate::ui::render_tests::Clicker;
+
+        let mut state = editor("alertcondition(close > open, \"Rise\", \"up\")");
+        let mut outcome = None;
+        let sounder = SoundLog::default();
+        let mut screen = Clicker::new(egui::vec2(480.0, 900.0));
+        open_delivery(&screen.context(), state.draft.id);
+        let draw = |screen: &mut Clicker,
+                    state: &mut PineAlertEditorState,
+                    outcome: &mut Option<PineAlertEditorOutcome>| {
+            screen.frame(Vec::new(), &mut |ui| {
+                ui.set_width(480.0);
+                delivery(ui, state, &[], outcome, true, &sounder);
+            });
+        };
+        draw(&mut screen, &mut state, &mut outcome);
+        let words = screen.words();
+        for word in [
+            "Play sound",
+            "Sound",
+            "Play",
+            "Repeat",
+            "Chime",
+            "Bell",
+            "Tick",
+            "1 time",
+            "2 times",
+            "3 times",
+            "5 times",
+        ] {
+            assert!(
+                words.contains(&word.to_owned()),
+                "missing {word}: {words:?}"
+            );
+        }
+
+        // Pick Bell and twice, then hear it: Play asks the sound service for that exact choice.
+        screen.click_text("Bell", &mut |ui| {
+            ui.set_width(480.0);
+            delivery(ui, &mut state, &[], &mut outcome, true, &sounder);
+        });
+        screen.click_text("2 times", &mut |ui| {
+            ui.set_width(480.0);
+            delivery(ui, &mut state, &[], &mut outcome, true, &sounder);
+        });
+        assert_eq!(
+            state.picked_sound,
+            AlertSoundChoice {
+                sound: AlertSound::Bell,
+                repeat: AlertSoundRepeat::Twice,
+            }
+        );
+        screen.click_text("Play", &mut |ui| {
+            ui.set_width(480.0);
+            delivery(ui, &mut state, &[], &mut outcome, true, &sounder);
+        });
+        assert_eq!(sounder.played(), vec![state.picked_sound]);
+
+        // Clicking the switch off hides the options and keeps what was picked.
+        let label = screen.rects_of("Play sound")[0];
+        let switch = egui::pos2(480.0 - 14.0 - 16.0, label.center().y);
+        screen.click_at(switch, &mut |ui| {
+            ui.set_width(480.0);
+            delivery(ui, &mut state, &[], &mut outcome, true, &sounder);
+        });
+        assert!(!state.sound_enabled);
+        let words = screen.words();
+        assert!(words.contains(&"Play sound".to_owned()));
+        for hidden in ["Play", "Repeat", "Bell", "2 times"] {
+            assert!(
+                !words.contains(&hidden.to_owned()),
+                "{hidden} stays hidden while the switch is off: {words:?}"
+            );
+        }
+        assert_eq!(
+            state.picked_sound,
+            AlertSoundChoice {
+                sound: AlertSound::Bell,
+                repeat: AlertSoundRepeat::Twice,
+            },
+            "the choice is kept while the switch is off"
+        );
+        let alert = save(&state);
+        assert_eq!(alert.snapshot.unwrap().sound_choice, None);
+
+        // Back on, the same choice returns and saves.
+        let label = screen.rects_of("Play sound")[0];
+        let switch = egui::pos2(480.0 - 14.0 - 16.0, label.center().y);
+        screen.click_at(switch, &mut |ui| {
+            ui.set_width(480.0);
+            delivery(ui, &mut state, &[], &mut outcome, true, &sounder);
+        });
+        assert!(state.sound_enabled);
+        let alert = save(&state);
+        assert_eq!(
+            alert.snapshot.unwrap().sound_choice,
+            Some(AlertSoundChoice {
+                sound: AlertSound::Bell,
+                repeat: AlertSoundRepeat::Twice,
+            })
+        );
+    }
+
+    /// The sound controls are readable in both app themes and the pseudo-locale, with nothing cut
+    /// short by the card, both in the narrow sheet and in a wide side-by-side column.
+    #[test]
+    fn the_script_alert_sound_controls_fit_themes_and_the_pseudo_locale() {
+        use crate::i18n::{Locale, with_locale};
+        use crate::model::alert::{AlertSound, AlertSoundRepeat};
+        use crate::ui::render_tests::Screen;
+        use crate::ui::theme::AppTheme;
+
+        with_locale(Locale::PSEUDO, || {
+            for (case, width, side_by_side, source) in [
+                (
+                    "narrow",
+                    WIDTH,
+                    false,
+                    r#"alertcondition(close > open, "Rise", "up")"#,
+                ),
+                ("wide", WIDE, true, FEW_INPUTS),
+            ] {
+                for theme in [AppTheme::Dark, AppTheme::Light] {
+                    let mut state = editor(source);
+                    state.sound_enabled = true;
+                    state.picked_sound = AlertSoundChoice {
+                        sound: AlertSound::Bell,
+                        repeat: AlertSoundRepeat::Twice,
+                    };
+                    let mut outcome = None;
+                    let sounder = SoundLog::default();
+                    let mut screen = Screen::new(egui::vec2(width + 24.0, 1400.0));
+                    crate::ui::theme::apply(&screen.ctx, theme);
+                    open_delivery(&screen.ctx, state.draft.id);
+                    let mut last = None;
+                    for _ in 0..6 {
+                        crate::ui::theme::sync(&screen.ctx);
+                        last = Some(screen.run(Vec::new(), |ui| {
+                            ui.set_width(width);
+                            fields(
+                                ui,
+                                &mut state,
+                                &[],
+                                &mut outcome,
+                                false,
+                                side_by_side,
+                                &sounder,
+                            );
+                        }));
+                    }
+                    let output = last.unwrap();
+                    let words = Screen::words(&output);
+                    for label in [tr!("Play sound"), tr!("Play"), tr!("Repeat"), tr!("Bell")] {
+                        assert!(
+                            words.iter().any(|word| word == label),
+                            "{case}/{theme:?}: {label:?} is drawn: {words:?}"
+                        );
+                    }
+                    let column_right = sheet::INSET as f32
+                        + (width - 2.0 * sheet::INSET as f32 - COLUMN_GAP) / 2.0;
+                    if side_by_side {
+                        let play = Screen::rect_of(&output, tr!("Play"))
+                            .expect("the Play button is drawn in the wide column");
+                        assert!(
+                            play.right() <= column_right + 0.5,
+                            "{case}/{theme:?}: Play ends at {}, past the column {column_right}",
+                            play.right()
+                        );
+                    }
+                    let cut = Screen::truncated_text(&output);
+                    if !side_by_side {
+                        assert!(cut.is_empty(), "{case}/{theme:?}: cut text {cut:?}");
+                    }
+                    // The wide form's other rows may cut long pseudo text; the sound controls must
+                    // not be among the cut labels.
+                    for label in [
+                        tr!("Play sound"),
+                        tr!("Sound"),
+                        tr!("Play"),
+                        tr!("Repeat"),
+                        tr!("Chime"),
+                        tr!("Bell"),
+                        tr!("Tick"),
+                    ] {
+                        assert!(
+                            !cut.iter().any(|text| text == label),
+                            "{case}/{theme:?}: sound label {label:?} was cut: {cut:?}"
+                        );
+                    }
+                }
+            }
+        });
     }
 
     #[test]

@@ -1,9 +1,9 @@
 //! Local Pine alert definitions, legacy backups, and persistent delivery history.
 
-use crate::model::alert::AlertDeliveryState;
 use crate::model::alert::pine::{
     PineAlertFrequency, PineAlertSelector, PineAlertState, PineAlertSubscription,
 };
+use crate::model::alert::{AlertDeliveryState, AlertSoundChoice};
 use crate::model::watchlist::new_id;
 use crate::model::webhook::{WebhookDeliveryRecord, WebhookDeliverySource};
 use crate::store::{Document, Store, undecodable};
@@ -73,7 +73,9 @@ pub struct RecordedPineAlert {
     pub id: u64,
     pub webhook_endpoint_ids: Vec<u64>,
     pub desktop: bool,
-    pub sound: bool,
+    /// The stored alert's chosen sound when its own desktop switch is on. The delivery applies
+    /// the master sound switch; `desktop` above is only whether the OS notification is sent.
+    pub sound_choice: Option<AlertSoundChoice>,
 }
 
 impl PineAlertHistoryEvent {
@@ -373,7 +375,7 @@ impl Store {
                 id,
                 webhook_endpoint_ids: subscription.webhook_endpoint_ids.clone(),
                 desktop: snapshot.desktop && event.desktop_delivery == AlertDeliveryState::Pending,
-                sound: snapshot.sound,
+                sound_choice: snapshot.sound_choice.filter(|_| snapshot.desktop),
             };
             let mut event = event.clone();
             event.id = id;

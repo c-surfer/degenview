@@ -6,6 +6,7 @@ use crate::model::alert::pine::PineAlertSubscription;
 use crate::model::webhook::{WebhookDeliveryError, WebhookDeliveryResult, WebhookDeliverySource};
 use crate::service::alert::macos_notifications::Notifier;
 use crate::service::keychain::webhook_secrets::KeychainWebhookSecretStore;
+use crate::service::sound::Sounder;
 use crate::service::webhook::delivery::{self, Mode, UreqTransport, WebhookTransport};
 use crate::store::SharedStore;
 use degenview_market_core::lock::lock;
@@ -71,6 +72,7 @@ impl PineDelivery {
         fired: &[(PineAlertSubscription, AlertEvent)],
         handle: &SharedStore,
         notifier: &dyn Notifier,
+        sounder: &dyn Sounder,
         now_ms: i64,
     ) {
         if fired.is_empty() {
@@ -170,15 +172,14 @@ impl PineDelivery {
                     );
                 }
             }
+            // The alert's own WAV replaces the notification chime, as for a price alert. The
+            // master sound switch gates both.
+            if let Some(choice) = recorded.sound_choice.filter(|_| settings.sound_enabled) {
+                sounder.play_alert(choice);
+            }
             if recorded.desktop {
-                let mut content = script_alert_content(
-                    event_id,
-                    subscription.id,
-                    &event.name,
-                    &alert.message,
-                    &settings,
-                );
-                content.sound &= recorded.sound;
+                let content =
+                    script_alert_content(event_id, subscription.id, &event.name, &alert.message);
                 let success = notifier.deliver(&content).is_ok();
                 let _ = lock(handle).finish_pine_notification(event_id, success);
             }
@@ -213,20 +214,8 @@ impl PineDelivery {
             };
             owed.into_iter()
                 .map(|event| {
-                    let sound = store
-                        .pine_alert(event.alert_id)
-                        .ok()
-                        .flatten()
-                        .and_then(|alert| alert.snapshot)
-                        .is_none_or(|snapshot| snapshot.sound);
-                    let mut content = script_alert_content(
-                        event.id,
-                        event.alert_id,
-                        &event.name,
-                        &event.message,
-                        &settings,
-                    );
-                    content.sound &= sound;
+                    let content =
+                        script_alert_content(event.id, event.alert_id, &event.name, &event.message);
                     (
                         event.id,
                         notifications_enabled(&settings).then_some(content),
@@ -291,18 +280,52 @@ mod tests {
     use crate::model::alert::pine::{
         PineAlertFrequency, PineAlertSelector, PineAlertSnapshot, PineAlertState,
     };
+    use crate::model::alert::{
+        AlertNotificationSettings, AlertSound, AlertSoundChoice, AlertSoundRepeat,
+    };
     use crate::store::Store;
     use degenview_market_core::{Kline, Timeframe};
     use degenview_pine::builtins::alert::frequency::AlertFrequency;
     use std::sync::Mutex;
 
     #[derive(Default)]
-    struct Recording(Mutex<Vec<String>>);
+    struct Recording {
+        bodies: Mutex<Vec<String>>,
+        chimes: Mutex<Vec<bool>>,
+    }
+
+    impl Recording {
+        fn bodies(&self) -> Vec<String> {
+            lock(&self.bodies).clone()
+        }
+
+        fn chimes(&self) -> Vec<bool> {
+            lock(&self.chimes).clone()
+        }
+    }
 
     impl Notifier for Recording {
         fn deliver(&self, content: &NotificationContent) -> Result<(), String> {
-            lock(&self.0).push(content.body.clone());
+            lock(&self.bodies).push(content.body.clone());
+            lock(&self.chimes).push(content.sound);
             Ok(())
+        }
+    }
+
+    #[derive(Default)]
+    struct SoundLog(Mutex<Vec<AlertSoundChoice>>);
+
+    impl SoundLog {
+        fn played(&self) -> Vec<AlertSoundChoice> {
+            lock(&self.0).clone()
+        }
+    }
+
+    impl Sounder for SoundLog {
+        fn play(&self, _: crate::service::sound::Sound) {}
+
+        fn play_alert(&self, choice: AlertSoundChoice) {
+            lock(&self.0).push(choice);
         }
     }
 
@@ -339,6 +362,7 @@ alert("dynamic", alert.freq_all)"#;
         };
         lock(&db).insert_pine_alert(&row).unwrap();
         let recorder = Recording::default();
+        let sounder = SoundLog::default();
         let delivery = PineDelivery::default();
         let mut candles: Vec<_> = (0..5)
             .map(|i| Kline {
@@ -362,16 +386,16 @@ alert("dynamic", alert.freq_all)"#;
             let signals = update(&mut runner, &candles, now + 1);
             assert_eq!(signals.len(), 1);
             assert_eq!(signals[0].1.message, "right");
-            delivery.dispatch_pine(&signals, &db, &recorder, now + 1);
-            assert_eq!(lock(&recorder.0).as_slice(), ["right"]);
+            delivery.dispatch_pine(&signals, &db, &recorder, &sounder, now + 1);
+            assert_eq!(recorder.bodies(), ["right".to_owned()]);
             let snapshot = row.snapshot.as_mut().unwrap();
             snapshot.name = "Renamed".into();
             if revision == 2 {
                 row.state = PineAlertState::Paused;
             }
             assert!(lock(&db).update_pine_alert(&row, revision).unwrap());
-            delivery.dispatch_pine(&signals, &db, &recorder, now + 2);
-            assert_eq!(lock(&recorder.0).len(), 1);
+            delivery.dispatch_pine(&signals, &db, &recorder, &sounder, now + 2);
+            assert_eq!(recorder.bodies().len(), 1);
         }
         assert!(lock(&db).delete_pine_alert(33, Some(3)).unwrap());
         let db = lock(&db);
@@ -477,7 +501,13 @@ alert("dynamic", alert.freq_all)"#;
         let fired: Vec<_> = (0..5)
             .map(|_| (alert.clone(), signal(4 * 3_600_000, AlertFrequency::All)))
             .collect();
-        delivery.dispatch_pine(&fired, &db, &Recording::default(), 4 * 3_600_000 + 1);
+        delivery.dispatch_pine(
+            &fired,
+            &db,
+            &Recording::default(),
+            &SoundLog::default(),
+            4 * 3_600_000 + 1,
+        );
 
         let attempts = || {
             let db = lock(&db);
@@ -528,6 +558,10 @@ alert("dynamic", alert.freq_all)"#;
             .unwrap();
         let mut alert = independent(8, PineAlertSelector::AnyAlertCall);
         alert.webhook_endpoint_ids = vec![endpoint.id];
+        alert.snapshot.as_mut().unwrap().sound_choice = Some(AlertSoundChoice {
+            sound: AlertSound::Bell,
+            repeat: AlertSoundRepeat::Twice,
+        });
         lock(&db).insert_pine_alert(&alert).unwrap();
         let running = lock(&db).pine_alert(8).unwrap().unwrap();
         let mut edited = running.clone();
@@ -537,14 +571,20 @@ alert("dynamic", alert.freq_all)"#;
         assert!(lock(&db).update_pine_alert(&edited, revision).unwrap());
 
         let recorder = Recording::default();
+        let sounder = SoundLog::default();
         let delivery = PineDelivery::default();
         delivery.dispatch_pine(
-            &[(running, signal(4 * 3_600_000, AlertFrequency::All))],
+            &[(running.clone(), signal(4 * 3_600_000, AlertFrequency::All))],
             &db,
             &recorder,
+            &sounder,
             4 * 3_600_000 + 1,
         );
-        assert!(lock(&recorder.0).is_empty(), "desktop was switched off");
+        assert!(recorder.bodies().is_empty(), "desktop was switched off");
+        assert!(
+            sounder.played().is_empty(),
+            "the stored alert switched sound off with desktop too"
+        );
         let history = lock(&db).pine_alert_history().unwrap();
         assert_eq!(history.len(), 1, "the trigger is not dropped");
         assert!(history[0].webhook_endpoint_ids.is_empty());
@@ -552,6 +592,118 @@ alert("dynamic", alert.freq_all)"#;
         assert!(
             lock(&db).webhook_deliveries(&[history[0].id]).is_empty(),
             "nothing reaches the removed endpoint"
+        );
+
+        // A sound edit made before the trigger is claimed wins over the runner's older copy.
+        let mut second = independent(9, PineAlertSelector::AnyAlertCall);
+        second.snapshot.as_mut().unwrap().sound_choice = Some(AlertSoundChoice {
+            sound: AlertSound::Bell,
+            repeat: AlertSoundRepeat::Twice,
+        });
+        lock(&db).insert_pine_alert(&second).unwrap();
+        let runner_copy = lock(&db).pine_alert(9).unwrap().unwrap();
+        let mut stored = runner_copy.clone();
+        stored.snapshot.as_mut().unwrap().sound_choice = Some(AlertSoundChoice {
+            sound: AlertSound::Tick,
+            repeat: AlertSoundRepeat::FiveTimes,
+        });
+        let revision = runner_copy.snapshot.as_ref().unwrap().revision;
+        assert!(lock(&db).update_pine_alert(&stored, revision).unwrap());
+        let sounder = SoundLog::default();
+        delivery.dispatch_pine(
+            &[(runner_copy, signal(4 * 3_600_000, AlertFrequency::All))],
+            &db,
+            &Recording::default(),
+            &sounder,
+            4 * 3_600_000 + 2,
+        );
+        assert_eq!(
+            sounder.played(),
+            vec![AlertSoundChoice {
+                sound: AlertSound::Tick,
+                repeat: AlertSoundRepeat::FiveTimes,
+            }]
+        );
+    }
+
+    /// A script alert plays its chosen sound with its own repeat count through the shared sound
+    /// service, and the notification carries no chime over it. The master sound switch and the
+    /// alert's own desktop switch gate it.
+    #[test]
+    fn a_script_alert_plays_its_chosen_sound_and_silences_the_chime() {
+        let bell_twice = AlertSoundChoice {
+            sound: AlertSound::Bell,
+            repeat: AlertSoundRepeat::Twice,
+        };
+        let quiet = AlertNotificationSettings {
+            sound_enabled: false,
+            ..Default::default()
+        };
+        let run = |choice: Option<AlertSoundChoice>,
+                   settings: AlertNotificationSettings,
+                   desktop: bool|
+         -> (Vec<AlertSoundChoice>, Vec<bool>) {
+            let db = Arc::new(Mutex::new(Store::open_in_memory().unwrap()));
+            lock(&db).set_setting("alert.settings", &settings).unwrap();
+            let mut alert = independent(11, PineAlertSelector::AnyAlertCall);
+            let snapshot = alert.snapshot.as_mut().unwrap();
+            snapshot.desktop = desktop;
+            snapshot.sound_choice = choice;
+            lock(&db).insert_pine_alert(&alert).unwrap();
+            let stored = lock(&db).pine_alert(11).unwrap().unwrap();
+            let recorder = Recording::default();
+            let sounder = SoundLog::default();
+            let delivery = PineDelivery::default();
+            delivery.dispatch_pine(
+                &[(stored, signal(4 * 3_600_000, AlertFrequency::All))],
+                &db,
+                &recorder,
+                &sounder,
+                4 * 3_600_000 + 1,
+            );
+            (sounder.played(), recorder.chimes())
+        };
+
+        assert_eq!(
+            run(Some(bell_twice), AlertNotificationSettings::default(), true),
+            (vec![bell_twice], vec![false])
+        );
+        assert_eq!(
+            run(None, AlertNotificationSettings::default(), true),
+            (Vec::new(), vec![false]),
+            "an alert with no sound keeps its notification silent"
+        );
+        assert_eq!(
+            run(Some(bell_twice), quiet, true),
+            (Vec::new(), vec![false]),
+            "the master sound switch silences the WAV and the chime"
+        );
+        let no_notifications = AlertNotificationSettings {
+            delivery_enabled: false,
+            ..Default::default()
+        };
+        assert_eq!(
+            run(Some(bell_twice), no_notifications, true),
+            (vec![bell_twice], Vec::new()),
+            "notifications off: the alert's WAV still plays, with no notification"
+        );
+        let no_macos = AlertNotificationSettings {
+            macos_notifications_enabled: false,
+            ..Default::default()
+        };
+        assert_eq!(
+            run(Some(bell_twice), no_macos, true),
+            (vec![bell_twice], Vec::new()),
+            "system notifications off: the alert's WAV still plays, with no notification"
+        );
+        assert_eq!(
+            run(
+                Some(bell_twice),
+                AlertNotificationSettings::default(),
+                false
+            ),
+            (Vec::new(), Vec::new()),
+            "desktop notifications off: neither a notification nor its sound"
         );
     }
 
@@ -580,7 +732,12 @@ alert("dynamic", alert.freq_all)"#;
         let delivery = PineDelivery::default();
         delivery.recover_interrupted(&db, &recorder, now);
         delivery.recover_interrupted(&db, &recorder, now);
-        assert_eq!(lock(&recorder.0).as_slice(), ["recent"]);
+        assert_eq!(recorder.bodies(), ["recent".to_owned()]);
+        assert_eq!(
+            recorder.chimes(),
+            [false],
+            "the alert's own sound is not replayed"
+        );
         let history = lock(&db).pine_alert_history().unwrap();
         let state = |id| {
             history

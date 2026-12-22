@@ -37,10 +37,18 @@
   when the master sound switch of Settings ▸ Notifications is off. `host::alert::play_alert_sounds`
   plays what the triggers carry, in whichever process owns the runtime (the app or the login-item
   agent, so it is heard with the app quit), and `price_alert_content` silences the notification's
-  chime for a trigger that carries one. `service::sound` plays them one at a time on its own
+  chime for a trigger that carries one. A script alert keeps the same choice in
+  `PineAlertSnapshot::sound_choice` (rows saved with the earlier `sound` flag read on as the default
+  choice, off as silent) and `PineDelivery::dispatch_pine` plays it through the same `Sounder`,
+  silences the notification chime for it, and never replays it when recovering an interrupted
+  notification. `service::sound` plays them one at a time on its own
   thread, so alerts firing together never cut each other off. Never ask the alert again at delivery time: it may have
-  been edited or deleted since. The sound plays whether or not notifications are on (it is for the
-  moment the notification centre is quiet). A new alert setting goes into `PriceAlert::duplicate`
+  been edited or deleted since. Either alert's sound plays whether or not the global
+  notification switches are on (it is for the moment the notification centre is quiet), but a
+  script alert's own Desktop notifications switch gates its chosen sound too: with it off, the
+  editor disables Play sound under it and `Store::record_pine_alert_event` writes no sound choice
+  into the recorded trigger (`RecordedPineAlert`), so the trigger plays none even if the saved row
+  still carries a choice. A new alert setting goes into `PriceAlert::duplicate`
   and `same_definition`, and a synced one into `sync::record::project::ALERT_DEFINITION_FIELDS`,
   the only list (apply reads it too).
 - Unseen count comes from `alerts.lastSeenAt`, never an event flag (snapshot replacement rewrites

@@ -7,6 +7,7 @@ pub mod editor;
 pub(in crate::ui) mod lines;
 pub mod pine_editor;
 pub mod script_list;
+mod sound;
 
 use crate::model::alert::AlertAsset;
 use eframe::egui::{Rect, Ui};

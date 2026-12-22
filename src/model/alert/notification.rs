@@ -72,13 +72,14 @@ pub fn price_alert_content(
 }
 
 /// A Pine script alert: the title names the script, symbol and timeframe, the body is the
-/// message the script raised ("Alert" when it raised none).
+/// message the script raised ("Alert" when it raised none). A script alert never takes the
+/// notification's chime: its sound is the chosen alert sound played through the sound service,
+/// so this content is always silent.
 pub fn script_alert_content(
     notification_id: u64,
     subscription_id: u64,
     title: &str,
     message: &str,
-    settings: &AlertNotificationSettings,
 ) -> NotificationContent {
     NotificationContent {
         title: title.to_owned(),
@@ -88,7 +89,7 @@ pub fn script_alert_content(
             message.to_owned()
         },
         identifier: notification_id.to_string(),
-        sound: settings.sound_enabled,
+        sound: false,
         user_info: vec![(
             "pineAlertSubscriptionID".to_owned(),
             subscription_id.to_string(),
@@ -254,13 +255,14 @@ mod tests {
             ..Default::default()
         };
         assert!(!price_alert_content(&event(AlertEventOrigin::Live), &quiet).sound);
-        assert!(!script_alert_content(1, 2, "t", "m", &quiet).sound);
+        // A script alert's notice is always silent, whatever the notification settings say: its
+        // sound is the chosen alert sound played separately.
+        assert!(!script_alert_content(1, 2, "t", "m").sound);
     }
 
     #[test]
     fn a_script_alert_defaults_its_body_and_carries_the_subscription() {
-        let settings = AlertNotificationSettings::default();
-        let content = script_alert_content(9, 3, "Trend · BTCUSDT 1h", "", &settings);
+        let content = script_alert_content(9, 3, "Trend · BTCUSDT 1h", "");
         assert_eq!(
             (content.title.as_str(), content.body.as_str()),
             ("Trend · BTCUSDT 1h", "Alert")
@@ -270,10 +272,7 @@ mod tests {
             content.user_info,
             vec![("pineAlertSubscriptionID".into(), "3".into())]
         );
-        assert_eq!(
-            script_alert_content(9, 3, "t", "Crossed!", &settings).body,
-            "Crossed!"
-        );
+        assert_eq!(script_alert_content(9, 3, "t", "Crossed!").body, "Crossed!");
     }
 
     #[test]
