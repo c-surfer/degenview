@@ -67,6 +67,18 @@ pub(super) fn set_window_title(ctx: &egui::Context, title: String) {
     }
 }
 
+/// Whether this frame's fullscreen shortcut should toggle, and whether the window is currently
+/// fullscreen. Off macOS only: F11 belongs to the Pine Studio debugger (Step Into) there, so a
+/// Pine Studio tab leaves the event for it unconsumed.
+fn toggle_fullscreen_shortcut(input: &mut egui::InputState, pine_active: bool) -> Option<bool> {
+    if shortcut::is_mac() || pine_active {
+        return None;
+    }
+    shortcut::TOGGLE_FULLSCREEN
+        .consume(input)
+        .then(|| input.viewport().fullscreen == Some(true))
+}
+
 /// What every window callback needs; cloned into each deferred viewport.
 #[derive(Clone)]
 pub(super) struct WindowEnv {
@@ -200,7 +212,7 @@ fn show_window(
             .show(ui)
         })
         .inner;
-    let (outer, inner, state) = ui.input(|input| {
+    let (outer, inner, state, scale_factor) = ui.input(|input| {
         let viewport = input.viewport();
         let state = if viewport.minimized == Some(true) {
             WindowState::Minimized
@@ -211,13 +223,25 @@ fn show_window(
         } else {
             WindowState::Normal
         };
-        (viewport.outer_rect, viewport.inner_rect, state)
+        // `ViewportInfo` rects are in egui points = physical / (zoom * native), the same
+        // multiplier `ViewportCommand::OuterPosition` and `ViewportBuilder::with_position` use.
+        let zoom = ui.ctx().zoom_factor();
+        let scale_factor = viewport
+            .native_pixels_per_point
+            .map_or_else(|| ui.ctx().pixels_per_point(), |native| zoom * native);
+        (
+            viewport.outer_rect,
+            viewport.inner_rect,
+            state,
+            scale_factor,
+        )
     });
     env.tabs.windows().publish_view(
         window_id,
-        outer.map(|outer| outer.min),
+        outer,
         inner.map_or_else(|| ui.ctx().content_rect().size(), |inner| inner.size()),
         state,
+        scale_factor,
     );
     env.tabs.windows().publish_geometry(
         window_id,
@@ -270,6 +294,13 @@ fn show_window(
         env.surfer.show(&ctx);
         env.mcp_questions.show(&ctx, doji_open);
         let mut toggle_doji = false;
+        let mut fullscreen_now = None;
+        // In the Pine Studio F11 is the debugger's Step Into, so fullscreen leaves it alone there.
+        let pine_active = env.tabs.content(window.active).is_some_and(|content| {
+            content
+                .lock()
+                .is_ok_and(|content| matches!(&*content, TabContent::Pine(_)))
+        });
         let cycle = ui.input_mut(|input| {
             // macOS reaches these two through File ▸ New Tab / Close Tab.
             if !shortcut::is_mac() && shortcut::NEW_TAB.consume(input) {
@@ -286,6 +317,8 @@ fn show_window(
             if !shortcut::is_mac() && shortcut::TOGGLE_DOJI.consume(input) {
                 toggle_doji = true;
             }
+            // macOS keeps its native View ▸ Enter Full Screen (⌃⌘F).
+            fullscreen_now = toggle_fullscreen_shortcut(input, pine_active);
             if shortcut::NEXT_TAB.consume(input) {
                 Some(true)
             } else if shortcut::PREVIOUS_TAB.consume(input) {
@@ -299,6 +332,9 @@ fn show_window(
         }
         if toggle_doji {
             env.doji.toggle(env.tabs.content(window.active).as_deref());
+        }
+        if let Some(is_fullscreen) = fullscreen_now {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!is_fullscreen));
         }
     }
     if !events.is_empty() {
@@ -783,5 +819,47 @@ impl DegenViewApp {
                 raise_viewport(ctx, settings_viewport_id());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(not(target_os = "macos"))]
+    fn f11_input() -> egui::InputState {
+        let mut input = egui::InputState::default();
+        input.events.push(egui::Event::Key {
+            key: egui::Key::F11,
+            physical_key: Some(egui::Key::F11),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        input
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn f11_is_not_consumed_on_a_pine_studio_tab() {
+        let mut input = f11_input();
+        assert_eq!(toggle_fullscreen_shortcut(&mut input, true), None);
+        assert_eq!(input.events.len(), 1, "the debugger still sees F11");
+        assert_eq!(toggle_fullscreen_shortcut(&mut input, false), Some(false));
+        assert!(input.events.is_empty(), "consumed outside the Pine Studio");
+    }
+
+    #[test]
+    fn no_fullscreen_shortcut_is_handled_on_mac_or_other_keys() {
+        let mut input = egui::InputState::default();
+        input.events.push(egui::Event::Key {
+            key: egui::Key::F12,
+            physical_key: Some(egui::Key::F12),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        assert_eq!(toggle_fullscreen_shortcut(&mut input, false), None);
+        assert_eq!(input.events.len(), 1);
     }
 }

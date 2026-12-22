@@ -244,6 +244,14 @@ pub const NEW_TAB: Shortcut = Shortcut::new(
     &[Chord::new(Key::T).primary()],
 );
 
+/// Toggle fullscreen on Windows and Linux (F11). macOS keeps its native View ▸ Enter Full Screen
+/// (⌃⌘F), so the app does not handle this chord there. Inside the Pine Studio F11 belongs to the
+/// debugger (Step Into), which takes priority over this shortcut.
+pub const TOGGLE_FULLSCREEN: Shortcut = Shortcut::new(
+    &[Chord::new(Key::F).control().primary()],
+    &[Chord::new(Key::F11)],
+);
+
 /// Open Settings. macOS gets ⌘, from the app menu; this is for every other platform, where Ctrl+,
 /// is the usual key for Preferences.
 pub const OPEN_SETTINGS: Shortcut = Shortcut::new(
@@ -587,8 +595,9 @@ pub const REDO: Shortcut = Shortcut::new(
 mod tests {
     use super::*;
 
-    const ALL: [(&str, Shortcut); 60] = [
+    const ALL: [(&str, Shortcut); 61] = [
         ("object tree", OBJECT_TREE),
+        ("toggle fullscreen", TOGGLE_FULLSCREEN),
         ("reset view", RESET_VIEW),
         ("scroll to latest", SCROLL_TO_LATEST),
         ("go to date", GO_TO_DATE),
@@ -737,9 +746,13 @@ mod tests {
                 for chord in shortcut.chords(is_mac) {
                     if let Some((_, other)) = seen.iter().find(|(c, _)| c == chord) {
                         // ⌘D is Duplicate on the chart and Select Next in the editor; the editor
-                        // has the keyboard whenever it is on screen.
-                        let scoped = [*name, *other].contains(&"select next occurrence")
-                            && [*name, *other].contains(&"duplicate drawing");
+                        // has the keyboard whenever it is on screen. F11 toggles fullscreen
+                        // outside the Pine Studio and steps into there (the debugger wins on a
+                        // Pine Studio tab).
+                        let scoped = ([*name, *other].contains(&"select next occurrence")
+                            && [*name, *other].contains(&"duplicate drawing"))
+                            || ([*name, *other].contains(&"toggle fullscreen")
+                                && [*name, *other].contains(&"debug step into"));
                         if scoped {
                             continue;
                         }
@@ -911,6 +924,24 @@ mod tests {
         assert_eq!(DEBUG_STEP_OUT.label_for(false), "Shift+F11");
         // F11 is the system's on a Mac: Step Into is F7 there.
         assert!(!DEBUG_STEP_INTO.matches_for(true, Key::F11, none));
+    }
+
+    #[test]
+    fn fullscreen_is_f11_off_mac_and_native_on_mac() {
+        assert!(TOGGLE_FULLSCREEN.matches_for(false, Key::F11, Modifiers::NONE));
+        assert_eq!(TOGGLE_FULLSCREEN.label_for(false), "F11");
+        assert_eq!(TOGGLE_FULLSCREEN.label_for(true), "⌃⌘F");
+        assert!(!TOGGLE_FULLSCREEN.matches_for(
+            false,
+            Key::F11,
+            Modifiers {
+                shift: true,
+                ..Modifiers::NONE
+            }
+        ));
+        // The debugger keeps its F11 Step Into off the Mac; the app only handles fullscreen on
+        // tabs where the debugger does not own the key.
+        assert!(DEBUG_STEP_INTO.matches_for(false, Key::F11, Modifiers::NONE));
     }
 
     #[test]

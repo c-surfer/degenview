@@ -133,29 +133,57 @@
   the window buttons), both `TabRequest::OpenSettings`. macOS: Settings… in its menu, no button.
 - A window left maximized is built maximized (`Placement::apply`), at its saved place, so its first frame is drawn at the size it is shown at and the OS puts it on the display it was left on; `degenview-eframe` holds it hidden until that frame is painted. A window left fullscreen is built as an ordinary window and switched into fullscreen after it has drawn (one made fullscreen from the start opens on the main display; `Opening`). Where the OS ignores a hidden window's maximized state (X11 window managers), the same switch maximizes it after the first draw. A window manager may also maximize a large new window by itself (GNOME does), so a maximized window opening fullscreen is still switched (`Opening::reached`).
 - macOS full screen is View ▸ Enter Full Screen (⌃⌘F): AppKit's `toggleFullScreen:` with no target,
-  so every window that can fill the screen gets it. Not an app shortcut; none on Windows/Linux.
+  so every window that can fill the screen gets it. Windows/Linux toggle fullscreen with F11
+  (`ui::shortcut::TOGGLE_FULLSCREEN`, handled in `show_window` next to the other non-macOS
+  shortcuts). Inside a Pine Studio tab F11 belongs to the debugger (Step Into) and is left alone,
+  so the fullscreen shortcut does not consume it there.
 - GitHub/Buy Me a Coffee (`tab_bar::GITHUB_URL`/`COFFEE_URL`): gray icons at the strip's far right,
   left of the window buttons, every platform; also in macOS's Help menu. User guide
   (`tab_bar::DOCS_URL`): first Help item on macOS, Documentation row in Settings ▸ About everywhere.
 - First window: the last one the user worked in, as it was left (`model::tab::saved_window`, setting
-  `window.frame`, device-local): ordinary frame, display layout and mode (normal, maximized,
-  fullscreen). `TabWindowHost::restore_frames` notes the focused window every root tick
-  (minimized changes nothing; maximized/fullscreen keep the last ordinary frame to leave to);
-  `unsaved_frame` offers it once it held still 1 s, and quit flushes it. The position is used only
-  when `native_bridge::screen_layout` equals the one saved; otherwise size and mode are kept,
-  clamped to the work area and centered. Without a layout (Windows/Linux) only size and mode return.
-  Where the platform hides the position (Wayland) it is saved as `null` and only size and mode
-  return (`publish_view` reports the window without it). A window left fullscreen is created
-  ordinary at its saved place (fullscreen from creation opens on the main display on macOS,
-  whatever the position), then switched into the mode after its first frame (`Opening`); so is a
-  maximized one the window manager showed ordinary. The mode is read from `publish_view`, which
-  Wayland reports too. No frame is sent when the user leaves
-  the mode: the OS keeps the one to go back to, and a snap or a drag stays. Each window keeps its own last ordinary frame; Quit samples the windows again
-  (`note_views`). Restore keeps the size on unchanged displays and leaves the tab's minimum to
-  the window's `min_inner_size`. Verified live on macOS, Fedora (Wayland) and
-  Windows 11; GNOME auto-maximizes windows near a small screen's size. Only one window is
-  remembered because grouping is not persisted. No saved frame, or an unusable
-  one: below.
+  `window.frame`, device-local): ordinary frame, display descriptor and mode (normal, maximized,
+  fullscreen). The saved record keeps the legacy `position`/`size`/`mode`/`screens` fields and adds
+  backwards-compatible (`#[serde(default)]`) display-aware fields: `monitor` (`MonitorRef`:
+  platform `native_id`, name, bounds in physical pixels, work area, scale factor, refresh rate as
+  a weak hint), `anchor_px` (outer top-left relative to that display, physical pixels), `outer_px`
+  and `scale_factor`, and `mode_monitor` (the display a maximized/fullscreen window was shown on).
+  Displays come from `native_bridge::monitor_snapshots` using `CreationContext::winit_window()`'s
+  `available_monitors()`/`primary_monitor()`: Windows device name, macOS CGDirectDisplayID, X11
+  CRTC id, Wayland output id (never an array index). Work areas are `NSScreen.visibleFrame` on
+  macOS, `GetMonitorInfoW.rcWork` on Windows, `_NET_WORKAREA` clipped to each display on X11 and
+  the bounds on Wayland. Pure resolution lives in `model::tab::monitor`: `resolve_monitor` matches
+  native id, then name+size+scale, then largest bounds overlap, else falls back to the primary
+  (or first) display; `monitor_for_rect` picks a running window's display by its largest outer-rect
+  overlap.
+  `TabWindowHost::restore_frames_on_monitors` notes the focused window every root tick (minimized
+  changes nothing; maximized/fullscreen update only `mode` and `mode_monitor`, keeping the last
+  ordinary frame and its display); `unsaved_frame` offers it once it held still 1 s, and quit
+  flushes it. On restore (`SavedWindow::restore_on_monitors` / `Placement::from_saved_on_monitors`)
+  the target display is matched afresh; physical position `(display.bounds + anchor_px) /
+  (target native scale × egui zoom)` becomes the logical `ViewportBuilder::with_position` value,
+  and physical size is rescaled across a DPI or egui-zoom change (`ViewportInfo` rects and
+  `OuterPosition`/`with_position` all share one points-to-physical multiplier). The size is
+  limited to the target display's work area and the position is clamped inside it using the
+  saved physical `outer_px` frame (not only the content size); on the next tick a restored
+  Normal/fullscreen window whose platform placed it with another display's scale is corrected
+  once by `OuterPosition` from its physical target. If the saved display is gone the window is
+  centered on the primary's work area; `_NET_WORKAREA` is read once per snapshot for the current
+  desktop, and a saved work area of the same display is reused when the platform reports none. A maximized/fullscreen window whose mode display differs from its ordinary frame's
+  display is placed on the mode display (centered there) so the mode opens on that display.
+  Fullscreen is created ordinary at that place and switched after its first frame (`Opening`);
+  when a target display index is known it sends `ViewportCommand::SetMonitor(index)` (looked up
+  again from the saved `MonitorRef`, not persisted as an index), else `Fullscreen(true)`. A
+  maximized window is built maximized and the opening switch handles window managers that ignore
+  it. No frame is sent when the user leaves the mode: the OS keeps the one to go back to, and a
+  snap or a drag stays. Where the platform hides the position (Wayland) `publish_view` reports no
+  position, the display/anchor fields are cleared and only size and mode are saved; saves from
+  before the display fields (`monitor` absent) fall through to the old `screens`/`main_work_area`
+  behavior. Each window keeps its own last ordinary frame; Quit samples the windows again
+  (`note_views_on_monitors`). Restore leaves the tab's minimum to the window's `min_inner_size`.
+  Verified live on macOS, Fedora (Wayland) and Windows 11 before the display-aware save; the new
+  display matching and work-area paths are unit-tested, and the Linux session here exercised the
+  model/build. GNOME auto-maximizes windows near a small screen's size. Only one window is
+  remembered because grouping is not persisted. No saved frame, or an unusable one: below.
 - Default first window: 80% width, 90% height of the main screen's usable area (`NSScreen.visibleFrame`,
   `native_bridge::main_work_area`), min 960x620, max 2000x1300, never bigger than the area,
   centered (`Placement::for_work_area`). Windows/Linux lack screen lookup: fixed
@@ -163,8 +191,8 @@
   not measured.
 - macOS `FrameMemory` (in memory only) saves frames per stable `native_bridge::screen_layout`, excluding
   OS-forced placement during a change (empty layout disables this elsewhere). On restoring a
-  layout or detecting sleep via the 250 ms root tick, `TabWindowHost::restore_frames` sends
-  `OuterPosition`/ `InnerSize` for differences over 1 pt, up to 6 s. Skip during drag and for
+  layout or detecting sleep via the 250 ms root tick, `TabWindowHost::restore_frames_on_monitors`
+  sends `OuterPosition`/ `InnerSize` for differences over 1 pt, up to 6 s. Skip during drag and for
   minimized, maximized and fullscreen windows. Timing is inferred and multi-display sleep
   remains unverified.
 

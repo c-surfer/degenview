@@ -480,6 +480,72 @@ mod platform {
         }
     }
 
+    /// Fills each snapshot's usable area from `NSScreen.visibleFrame` (menu bar and Dock
+    /// excluded). AppKit reports frames in points from the bottom-left; flip them once to
+    /// top-left points, then match each snapshot's winit bounds (already top-left, physical) by
+    /// dividing by its scale and convert the matched visible frame back to physical pixels.
+    pub fn fill_work_areas(
+        _monitors: &[winit::monitor::MonitorHandle],
+        snapshots: &mut [crate::model::tab::monitor::MonitorSnapshot],
+    ) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let screens = objc2_app_kit::NSScreen::screens(mtm);
+        let Some(primary_height) = screens
+            .iter()
+            .next()
+            .map(|screen| screen.frame().size.height)
+        else {
+            return;
+        };
+        let areas: Vec<([f32; 4], [f32; 4])> = screens
+            .iter()
+            .map(|screen| {
+                let frame = screen.frame();
+                let top_left = super::top_left_frame(
+                    [
+                        frame.origin.x,
+                        frame.origin.y,
+                        frame.size.width,
+                        frame.size.height,
+                    ],
+                    primary_height,
+                );
+                let visible = screen.visibleFrame();
+                let visible_top_left = super::top_left_frame(
+                    [
+                        visible.origin.x,
+                        visible.origin.y,
+                        visible.size.width,
+                        visible.size.height,
+                    ],
+                    primary_height,
+                );
+                (top_left, visible_top_left)
+            })
+            .collect();
+        for snapshot in snapshots {
+            let scale = snapshot.scale_factor;
+            if !scale.is_finite()
+                || scale <= 0.0
+                || snapshot.bounds[2] <= 0
+                || snapshot.bounds[3] <= 0
+            {
+                continue;
+            }
+            // winit macOS `MonitorHandle::position()` comes from CGDisplayBounds, which already
+            // has a top-left origin (y down); only the AppKit frames above needed flipping.
+            let wanted = [
+                snapshot.bounds[0] as f32 / scale,
+                snapshot.bounds[1] as f32 / scale,
+                snapshot.bounds[2] as f32 / scale,
+                snapshot.bounds[3] as f32 / scale,
+            ];
+            snapshot.work_area = super::mac_work_area_for_screen(&areas, wanted, scale);
+        }
+    }
+
     pub fn main_work_area() -> Option<[f32; 4]> {
         let mtm = MainThreadMarker::new()?;
         let primary_height = objc2_app_kit::NSScreen::screens(mtm)
@@ -983,6 +1049,86 @@ mod platform {
     pub fn screen_layout() -> Vec<[i32; 4]> {
         Vec::new()
     }
+
+    /// Fills each snapshot's usable area once per snapshot: `GetMonitorInfoW.rcWork` on
+    /// Windows, or the X11 `_NET_WORKAREA` clipped to each display on Linux.
+    pub fn fill_work_areas(
+        monitors: &[winit::monitor::MonitorHandle],
+        snapshots: &mut [crate::model::tab::monitor::MonitorSnapshot],
+    ) {
+        #[cfg(windows)]
+        {
+            for (monitor, snapshot) in monitors.iter().zip(snapshots.iter_mut()) {
+                snapshot.work_area = windows_work_area(monitor);
+            }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let _ = monitors;
+            if let Some(desktop) = super::x11_desktop_work_area() {
+                for snapshot in snapshots.iter_mut() {
+                    snapshot.work_area = super::intersect_rects(desktop, snapshot.bounds);
+                }
+            }
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            let _ = (monitors, snapshots);
+        }
+    }
+
+    #[cfg(windows)]
+    fn windows_work_area(monitor: &winit::monitor::MonitorHandle) -> Option<[i32; 4]> {
+        use std::ffi::c_void;
+        use winit::platform::windows::MonitorHandleExtWindows as _;
+
+        #[repr(C)]
+        struct WinRect {
+            left: i32,
+            top: i32,
+            right: i32,
+            bottom: i32,
+        }
+        #[repr(C)]
+        struct MonitorInfo {
+            cb_size: u32,
+            rc_monitor: WinRect,
+            rc_work: WinRect,
+            flags: u32,
+        }
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetMonitorInfoW(monitor: *mut c_void, info: *mut MonitorInfo) -> i32;
+        }
+        let mut info = MonitorInfo {
+            cb_size: size_of::<MonitorInfo>() as u32,
+            rc_monitor: WinRect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            rc_work: WinRect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            flags: 0,
+        };
+        // SAFETY: `GetMonitorInfoW` writes the caller's `MONITORINFO` for a live HMONITOR.
+        let ok = unsafe { GetMonitorInfoW(monitor.hmonitor() as *mut c_void, &mut info) };
+        if ok == 0 {
+            return None;
+        }
+        let rect = [
+            info.rc_work.left,
+            info.rc_work.top,
+            info.rc_work.right - info.rc_work.left,
+            info.rc_work.bottom - info.rc_work.top,
+        ];
+        (rect[2] > 0 && rect[3] > 0).then_some(rect)
+    }
 }
 
 /// The usable area of the main screen as `[x, y, width, height]` in points with a top-left
@@ -995,6 +1141,192 @@ pub fn main_work_area() -> Option<[f32; 4]> {
 /// sit in (`model::tab::window_frames`). Empty off macOS, and off the main thread.
 pub fn screen_layout() -> Vec<[i32; 4]> {
     platform::screen_layout()
+}
+
+/// The displays attached now, in the order `winit` reports them, with platform identifiers and
+/// usable areas. Empty when no window exists yet or the platform reports none.
+pub fn monitor_snapshots(
+    window: &winit::window::Window,
+) -> Vec<crate::model::tab::monitor::MonitorSnapshot> {
+    use crate::model::tab::monitor::MonitorSnapshot;
+
+    let primary = window.primary_monitor();
+    let monitors: Vec<winit::monitor::MonitorHandle> = window.available_monitors().collect();
+    let mut snapshots: Vec<MonitorSnapshot> = monitors
+        .iter()
+        .map(|monitor| {
+            let position = monitor.position();
+            let size = monitor.size();
+            let bounds = [
+                position.x,
+                position.y,
+                size.width.min(i32::MAX as u32) as i32,
+                size.height.min(i32::MAX as u32) as i32,
+            ];
+            let scale = monitor.scale_factor() as f32;
+            let scale = if scale.is_finite() && scale > 0.0 {
+                scale
+            } else {
+                1.0
+            };
+            MonitorSnapshot {
+                native_id: monitor_native_id(monitor),
+                name: monitor.name(),
+                bounds,
+                work_area: None,
+                scale_factor: scale,
+                refresh_millihertz: monitor.refresh_rate_millihertz(),
+                primary: primary.as_ref().is_some_and(|primary| primary == monitor),
+            }
+        })
+        .collect();
+    platform::fill_work_areas(&monitors, &mut snapshots);
+    snapshots
+}
+
+#[cfg(target_os = "macos")]
+fn monitor_native_id(monitor: &winit::monitor::MonitorHandle) -> Option<String> {
+    use winit::platform::macos::MonitorHandleExtMacOS as _;
+    Some(monitor.native_id().to_string())
+}
+
+#[cfg(windows)]
+fn monitor_native_id(monitor: &winit::monitor::MonitorHandle) -> Option<String> {
+    use winit::platform::windows::MonitorHandleExtWindows as _;
+    Some(monitor.native_id())
+}
+
+#[cfg(target_os = "linux")]
+fn monitor_native_id(monitor: &winit::monitor::MonitorHandle) -> Option<String> {
+    // winit 0.30's `MonitorHandleExtX11` and `MonitorHandleExtWayland` both forward to the
+    // platform enum's `native_identifier()`: the X11 CRTC id or the Wayland `wl_output` id.
+    // Both winit features are enabled by this crate (`x11` and `wayland`), so this covers both.
+    use winit::platform::x11::MonitorHandleExtX11 as _;
+    Some(monitor.native_id().to_string())
+}
+
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+fn monitor_native_id(_monitor: &winit::monitor::MonitorHandle) -> Option<String> {
+    None
+}
+
+/// The one cached X11 connection and root window, shared by the pointer query and the work-area
+/// lookup. `None` in a Wayland session or when no X server answers.
+#[cfg(target_os = "linux")]
+fn x11_root() -> Option<&'static (x11rb::rust_connection::RustConnection, u32)> {
+    use x11rb::connection::Connection;
+    use x11rb::rust_connection::RustConnection;
+
+    static CONNECTION: std::sync::OnceLock<Option<(RustConnection, u32)>> =
+        std::sync::OnceLock::new();
+    CONNECTION
+        .get_or_init(|| {
+            if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty()) {
+                return None;
+            }
+            let (connection, screen) = x11rb::connect(None).ok()?;
+            let root = connection.setup().roots.get(screen)?.root;
+            Some((connection, root))
+        })
+        .as_ref()
+}
+
+/// The X server's `_NET_WORKAREA` for the current desktop (EWMH), in physical pixels.
+/// The whole property (up to 64 desktops) is read in one request, then parsed. Uses the cached
+/// X11 connection and only looks up atoms that already exist (`intern_atom(true, …)`), so a
+/// server without EWMH gets no new atoms created.
+#[cfg(target_os = "linux")]
+fn x11_desktop_work_area() -> Option<[i32; 4]> {
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+
+    let (connection, root) = x11_root()?;
+    let root = *root;
+    let atom_of = |name: &[u8]| -> Option<u32> {
+        let atom = connection.intern_atom(true, name).ok()?.reply().ok()?.atom;
+        (atom != x11rb::NONE).then_some(atom)
+    };
+    let desktop = atom_of(b"_NET_CURRENT_DESKTOP")
+        .and_then(|atom| {
+            let reply = connection
+                .get_property(false, root, atom, AtomEnum::CARDINAL, 0, 1)
+                .ok()?
+                .reply()
+                .ok()?;
+            let mut values = reply.value32()?;
+            values.next()
+        })
+        .unwrap_or(0) as usize;
+    let workarea = atom_of(b"_NET_WORKAREA")?;
+    let reply = connection
+        .get_property(false, root, workarea, AtomEnum::CARDINAL, 0, 256)
+        .ok()?
+        .reply()
+        .ok()?;
+    let values: Vec<u32> = reply.value32()?.collect();
+    parse_x11_workarea(&values, desktop)
+}
+
+/// Picks `desktop`'s `[x, y, width, height]` from the `_NET_WORKAREA` 32-bit array. Returns
+/// `None` for a missing desktop, values outside `i32`, or a non-positive size.
+#[cfg(target_os = "linux")]
+fn parse_x11_workarea(values: &[u32], desktop: usize) -> Option<[i32; 4]> {
+    let base = desktop.checked_mul(4)?;
+    let slice = values.get(base..base.checked_add(4)?)?;
+    let rect = [
+        i32::try_from(slice[0]).ok()?,
+        i32::try_from(slice[1]).ok()?,
+        i32::try_from(slice[2]).ok()?,
+        i32::try_from(slice[3]).ok()?,
+    ];
+    (rect[2] > 0 && rect[3] > 0).then_some(rect)
+}
+
+/// The intersection of two `[x, y, width, height]` rectangles in 64-bit arithmetic, so garbage
+/// coordinates cannot overflow or panic.
+#[cfg(target_os = "linux")]
+fn intersect_rects(a: [i32; 4], b: [i32; 4]) -> Option<[i32; 4]> {
+    let x0 = i64::from(a[0]).max(i64::from(b[0]));
+    let y0 = i64::from(a[1]).max(i64::from(b[1]));
+    let x1 = (i64::from(a[0]) + i64::from(a[2])).min(i64::from(b[0]) + i64::from(b[2]));
+    let y1 = (i64::from(a[1]) + i64::from(a[3])).min(i64::from(b[1]) + i64::from(b[3]));
+    if x1 > x0 && y1 > y0 {
+        Some([
+            i32::try_from(x0).ok()?,
+            i32::try_from(y0).ok()?,
+            i32::try_from(x1 - x0).ok()?,
+            i32::try_from(y1 - y0).ok()?,
+        ])
+    } else {
+        None
+    }
+}
+
+/// The visible area of the AppKit screen whose top-left frame matches `wanted` (logical points),
+/// converted to physical pixels at `scale`. `screens` holds `(frame_top_left, visible_top_left)`
+/// pairs already flipped to a top-left origin.
+#[cfg(any(target_os = "macos", test))]
+fn mac_work_area_for_screen(
+    screens: &[([f32; 4], [f32; 4])],
+    wanted: [f32; 4],
+    scale: f32,
+) -> Option<[i32; 4]> {
+    if !scale.is_finite() || scale <= 0.0 {
+        return None;
+    }
+    let close = |a: f32, b: f32| (a - b).abs() <= 2.0;
+    let (_, visible) = screens.iter().find(|(frame, _)| {
+        close(frame[0], wanted[0])
+            && close(frame[1], wanted[1])
+            && close(frame[2], wanted[2])
+            && close(frame[3], wanted[3])
+    })?;
+    let rect = [
+        (visible[0] * scale).round() as i32,
+        (visible[1] * scale).round() as i32,
+        (visible[2] * scale).round() as i32,
+        (visible[3] * scale).round() as i32,
+    ];
+    (rect[2] > 0 && rect[3] > 0).then_some(rect)
 }
 
 /// AppKit measures from the bottom-left of the primary screen; a window position from the
@@ -1263,22 +1595,9 @@ pub fn primary_button_down() -> Option<bool> {
 /// server answers. One connection serves every call, since a tab drag asks every frame.
 #[cfg(target_os = "linux")]
 fn x11_pointer(pixels_per_point: f32) -> Option<(egui::Pos2, bool)> {
-    use x11rb::connection::Connection;
     use x11rb::protocol::xproto::ConnectionExt;
-    use x11rb::rust_connection::RustConnection;
 
-    static CONNECTION: std::sync::OnceLock<Option<(RustConnection, u32)>> =
-        std::sync::OnceLock::new();
-    let (connection, root) = CONNECTION
-        .get_or_init(|| {
-            if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty()) {
-                return None;
-            }
-            let (connection, screen) = x11rb::connect(None).ok()?;
-            let root = connection.setup().roots.get(screen)?.root;
-            Some((connection, root))
-        })
-        .as_ref()?;
+    let (connection, root) = x11_root()?;
     let reply = connection.query_pointer(*root).ok()?.reply().ok()?;
     pointer_from_x11(
         reply.root_x,
@@ -1435,9 +1754,95 @@ mod x11_pointer_tests {
     }
 }
 
+#[cfg(all(test, target_os = "linux"))]
+mod workarea_tests {
+    use super::*;
+
+    #[test]
+    fn x11_workarea_picks_the_current_desktop() {
+        let values = [
+            0u32, 0, 1920, 1080, // desktop 0
+            0, 30, 1920, 1050, // desktop 1
+        ];
+        assert_eq!(parse_x11_workarea(&values, 0), Some([0, 0, 1920, 1080]));
+        assert_eq!(parse_x11_workarea(&values, 1), Some([0, 30, 1920, 1050]));
+        assert_eq!(parse_x11_workarea(&values, 2), None);
+        assert_eq!(parse_x11_workarea(&values[..3], 0), None);
+    }
+
+    #[test]
+    fn x11_workarea_rejects_garbage() {
+        // u32::MAX does not fit in i32.
+        assert_eq!(parse_x11_workarea(&[u32::MAX, 0, 100, 100], 0), None);
+        // Zero or negative-looking sizes are useless.
+        assert_eq!(parse_x11_workarea(&[0, 0, 0, 100], 0), None);
+        assert_eq!(parse_x11_workarea(&[0, 0, 100, 0], 0), None);
+        // A desktop index whose offset overflows usize.
+        assert_eq!(parse_x11_workarea(&[0, 0, 100, 100], usize::MAX), None);
+    }
+
+    #[test]
+    fn workarea_intersection_uses_wide_arithmetic() {
+        assert_eq!(
+            intersect_rects([0, 0, 1920, 1080], [0, 30, 1920, 1050]),
+            Some([0, 30, 1920, 1050])
+        );
+        assert_eq!(
+            intersect_rects([0, 0, 100, 100], [200, 200, 100, 100]),
+            None
+        );
+        // Sums near i32::MAX overflow 32-bit arithmetic but work in 64-bit.
+        assert_eq!(
+            intersect_rects(
+                [i32::MAX - 10, 0, i32::MAX, 100],
+                [i32::MAX - 20, 0, i32::MAX, 100]
+            ),
+            Some([i32::MAX - 10, 0, i32::MAX - 10, 100])
+        );
+        // Out-of-range results are dropped rather than wrapped.
+        assert_eq!(intersect_rects([-10, 0, -5, 100], [-10, 0, -5, 100]), None);
+    }
+}
+
 #[cfg(test)]
 mod screen_tests {
     use super::*;
+
+    #[test]
+    fn mac_screens_below_or_above_match_their_work_area() {
+        // top-left frames (points) as produced from NSScreen frames, paired with visible frames.
+        let screens = vec![
+            ([0.0, 0.0, 1512.0, 982.0], [0.0, 38.0, 1512.0, 944.0]),
+            ([0.0, 982.0, 1920.0, 1080.0], [0.0, 982.0, 1920.0, 1040.0]),
+            (
+                [-2560.0, 200.0, 2560.0, 1200.0],
+                [-2560.0, 200.0, 2560.0, 1160.0],
+            ),
+        ];
+        // winit bounds/scale already are top-left points: do not flip them again.
+        assert_eq!(
+            mac_work_area_for_screen(&screens, [0.0, 0.0, 1512.0, 982.0], 1.0),
+            Some([0, 38, 1512, 944])
+        );
+        assert_eq!(
+            mac_work_area_for_screen(&screens, [0.0, 982.0, 1920.0, 1080.0], 1.0),
+            Some([0, 982, 1920, 1040])
+        );
+        assert_eq!(
+            mac_work_area_for_screen(&screens, [-2560.0, 200.0, 2560.0, 1200.0], 1.0),
+            Some([-2560, 200, 2560, 1160])
+        );
+        // A Retina screen: the wanted rect is in points, the returned area in physical pixels.
+        assert_eq!(
+            mac_work_area_for_screen(&screens, [0.0, 0.0, 1512.0, 982.0], 2.0),
+            Some([0, 76, 3024, 1888])
+        );
+        // No matching screen.
+        assert_eq!(
+            mac_work_area_for_screen(&screens, [5000.0, 0.0, 100.0, 100.0], 1.0),
+            None
+        );
+    }
 
     #[test]
     fn appkit_frames_flip_to_a_top_left_origin() {

@@ -1,5 +1,7 @@
 /// How long the window must hold still before its frame is written: a drag changes it every tick.
 const WINDOW_FRAME_SETTLE_MS: u64 = 1_000;
+/// How often the list of attached displays is read again while running.
+const MONITOR_REFRESH_MS: i64 = 5_000;
 
 mod alert;
 mod background;
@@ -57,6 +59,22 @@ use degenview_market_core::lock::lock;
 use eframe::egui;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// Converts the platform's main work area (native logical points, physical / native scale)
+/// into egui points (physical / (native scale * zoom factor)) for `Placement` and legacy restore.
+fn main_work_area_in_points(area: Option<[f32; 4]>, zoom_factor: f32) -> Option<egui::Rect> {
+    let zoom = if zoom_factor.is_finite() && zoom_factor > 0.0 {
+        zoom_factor
+    } else {
+        1.0
+    };
+    area.map(|[x, y, width, height]| {
+        egui::Rect::from_min_size(
+            egui::pos2(x / zoom, y / zoom),
+            egui::vec2(width / zoom, height / zoom),
+        )
+    })
+}
 
 fn open_system_settings(pane: &str) {
     let _ = std::process::Command::new("/usr/bin/open")
@@ -214,6 +232,12 @@ pub struct DegenViewApp {
     session: SessionState,
     /// Present / backend prefs from Settings ▸ Graphics; applied to the surface each logic frame.
     graphics_prefs: crate::graphics::prefs::GraphicsPrefs,
+    /// The hidden root window, kept to refresh the attached displays while running.
+    monitor_window: Option<Arc<winit::window::Window>>,
+    /// Displays attached as last seen; refreshed every few seconds (and on exit).
+    monitors: Vec<crate::model::tab::monitor::MonitorSnapshot>,
+    /// Wall-clock milliseconds when `monitors` was last read.
+    monitors_at: i64,
 }
 
 impl DegenViewApp {
@@ -457,15 +481,27 @@ impl DegenViewApp {
             (tabs, next_id)
         };
 
-        let work_area = native_bridge::main_work_area().map(|[x, y, width, height]| {
-            egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(width, height))
-        });
+        let zoom_factor = creation.egui_ctx.zoom_factor();
+        let work_area = main_work_area_in_points(native_bridge::main_work_area(), zoom_factor);
+        // The displays the application sees now: a saved frame returns to its own display by
+        // descriptor (id, name/size/scale, overlap), falling back to the primary when it is gone.
+        let monitor_window = creation.winit_window().cloned();
+        let monitors = monitor_window
+            .as_deref()
+            .map(native_bridge::monitor_snapshots)
+            .unwrap_or_default();
         // Where the user left the window, if that still fits these displays.
         let saved_window = lock(&store).setting::<SavedWindow>(saved_window::KEY);
         let first_window = saved_window
             .as_ref()
             .and_then(|saved| {
-                Placement::from_saved(saved, &native_bridge::screen_layout(), work_area)
+                Placement::from_saved_on_monitors(
+                    saved,
+                    &monitors,
+                    &native_bridge::screen_layout(),
+                    work_area,
+                    zoom_factor,
+                )
             })
             .unwrap_or_else(|| Placement::for_work_area(work_area));
         let tabs = TabState::restore(slots, next_id, first_window, tab_title_host, tab_link_host);
@@ -519,7 +555,18 @@ impl DegenViewApp {
             actions,
             session: SessionState::new(kept),
             graphics_prefs,
+            monitor_window,
+            monitors,
+            monitors_at: now_ms(),
         }
+    }
+
+    /// Reads the attached displays again from the root window's windowing system handles.
+    fn refresh_monitors(&mut self, now: i64) {
+        if let Some(window) = self.monitor_window.as_deref() {
+            self.monitors = native_bridge::monitor_snapshots(window);
+        }
+        self.monitors_at = now;
     }
 
     /// Flushes pending editor themes, chart layout autosaves, and the session snapshot so no
@@ -533,6 +580,7 @@ impl DegenViewApp {
         self.tabs.each_chart(|workspace| {
             workspace.flush_autosave();
         });
+        self.refresh_monitors(now_ms());
         self.save_window_frame(0);
         self.save_session();
     }
@@ -590,10 +638,15 @@ impl eframe::App for DegenViewApp {
         self.tick_paper_sound();
         self.broker_host.tick_quotes();
         self.tabs.tick_links(ctx);
-        self.tabs.windows().restore_frames(
+        let now = now_ms();
+        if now.saturating_sub(self.monitors_at) >= MONITOR_REFRESH_MS || now < self.monitors_at {
+            self.refresh_monitors(now);
+        }
+        self.tabs.windows().restore_frames_on_monitors(
             ctx,
             native_bridge::screen_layout(),
-            now_ms().max(0) as u64,
+            &self.monitors,
+            now.max(0) as u64,
         );
         self.save_window_frame(WINDOW_FRAME_SETTLE_MS);
         if self.session.is_due() {
@@ -643,9 +696,11 @@ impl DegenViewApp {
     fn save_window_frame(&self, settle_ms: u64) {
         let now = now_ms().max(0) as u64;
         // The windows draw between ticks: read them again, so a change just before Quit is kept.
-        self.tabs
-            .windows()
-            .note_views(&native_bridge::screen_layout(), now);
+        self.tabs.windows().note_views_on_monitors(
+            &native_bridge::screen_layout(),
+            &self.monitors,
+            now,
+        );
         let Some(saved) = self.tabs.windows().unsaved_frame(now, settle_ms) else {
             return;
         };

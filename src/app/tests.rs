@@ -136,3 +136,29 @@ fn old_chart_tab_shape_and_portfolio_tab_both_decode() {
         })
     );
 }
+
+#[test]
+fn the_main_work_area_is_converted_to_egui_points_at_non_unit_zoom() {
+    let area =
+        main_work_area_in_points(Some([0.0, 38.0, 1512.0, 944.0]), 1.25).expect("known work area");
+    assert!((area.min.x - 0.0).abs() < 0.01);
+    assert!((area.min.y - 30.4).abs() < 0.01);
+    assert!((area.width() - 1209.6).abs() < 0.01);
+    assert!((area.height() - 755.2).abs() < 0.01);
+    // Placement::for_work_area works in egui points and uses this converted area.
+    let placement = Placement::for_work_area(Some(area));
+    assert!((placement.size.x - 967.68).abs() < 0.01);
+    assert!((placement.size.y - 679.68).abs() < 0.01);
+    let position = placement.position.expect("centered");
+    assert!((position.x - 120.96).abs() < 0.01);
+    assert!((position.y - 68.16).abs() < 0.01);
+    // An unusable zoom falls back to 1.0 rather than dividing by zero.
+    assert_eq!(
+        main_work_area_in_points(Some([10.0, 20.0, 300.0, 400.0]), 0.0),
+        Some(egui::Rect::from_min_size(
+            egui::pos2(10.0, 20.0),
+            egui::vec2(300.0, 400.0)
+        ))
+    );
+    assert_eq!(main_work_area_in_points(None, 1.25), None);
+}

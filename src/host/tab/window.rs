@@ -6,7 +6,8 @@
 //! tab contents (new tab, close with an unsaved-script prompt) is queued as a [`TabRequest`] for
 //! `DegenViewApp::process_commands`.
 
-use crate::model::tab::saved_window::{SavedWindow, WindowMode, WindowState};
+use crate::model::tab::monitor::MonitorSnapshot;
+use crate::model::tab::saved_window::{ObservedFrame, SavedWindow, WindowMode, WindowState};
 use crate::model::tab::window_frames::{Frame, FrameMemory, Layout, Sample};
 use crate::model::tab::windows::{
     LAST_WINDOW_QUITS, TabId, TabWindow, TabWindows, WindowClose, WindowId,
@@ -15,7 +16,7 @@ use crate::ui::window::chrome;
 use crate::ui::window::tab_bar::{self, TabBarEvent};
 use degenview_market_core::lock::lock;
 use eframe::egui::{self, Pos2, Rect, Vec2, ViewportCommand, ViewportId, vec2};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Where and how big a window first opens. Constant for the window's lifetime so repeated
@@ -26,6 +27,11 @@ pub struct Placement {
     pub size: Vec2,
     /// Maximized or fullscreen once the window has drawn, with `size` the frame to leave it to.
     pub mode: WindowMode,
+    /// Target display for fullscreen, resolved afresh from the saved descriptor at launch.
+    pub monitor: Option<usize>,
+    /// Target outer position in physical pixels, to correct a builder placement mis-scaled by
+    /// the platform after the first frame.
+    pub physical_position: Option<[f32; 2]>,
 }
 
 impl Placement {
@@ -52,6 +58,8 @@ impl Placement {
             position: Some(area.center() - wanted / 2.0),
             size: wanted,
             mode: WindowMode::Normal,
+            monitor: None,
+            physical_position: None,
         }
     }
 
@@ -73,6 +81,7 @@ impl Placement {
     }
 
     /// The first window as the user last left it, where that can be used on these displays.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn from_saved(saved: &SavedWindow, screens: &Layout, area: Option<Rect>) -> Option<Self> {
         let area = area.map(|area| [area.min.x, area.min.y, area.width(), area.height()]);
         let restored = saved.restore(screens, area)?;
@@ -80,6 +89,29 @@ impl Placement {
             position: restored.position.map(Pos2::from),
             size: Vec2::from(restored.size),
             mode: restored.mode,
+            monitor: None,
+            physical_position: None,
+        })
+    }
+
+    /// The first window as the user last left it, on the displays attached now: the display is
+    /// resolved from its saved descriptor, the frame restored in that display's logical points,
+    /// and fullscreen/maximized remembered on its own display without losing the ordinary frame.
+    pub fn from_saved_on_monitors(
+        saved: &SavedWindow,
+        monitors: &[MonitorSnapshot],
+        screens: &Layout,
+        area: Option<Rect>,
+        zoom_factor: f32,
+    ) -> Option<Self> {
+        let area = area.map(|area| [area.min.x, area.min.y, area.width(), area.height()]);
+        let restored = saved.restore_on_monitors(monitors, screens, area, zoom_factor)?;
+        Some(Self {
+            position: restored.position.map(Pos2::from),
+            size: Vec2::from(restored.size),
+            mode: restored.mode,
+            monitor: restored.mode_monitor.or(restored.monitor),
+            physical_position: restored.physical_position,
         })
     }
 }
@@ -90,6 +122,8 @@ impl Default for Placement {
             position: None,
             size: Self::DEFAULT_SIZE,
             mode: WindowMode::Normal,
+            monitor: None,
+            physical_position: None,
         }
     }
 }
@@ -189,6 +223,8 @@ struct State {
     /// The last ordinary frame each window had, which the saved frame keeps while the window is
     /// maximized or fullscreen: one window's frame must never stand in for another's.
     ordinary: HashMap<WindowId, SavedWindow>,
+    /// Windows whose restored physical position was checked against what the platform placed.
+    placed: HashSet<WindowId>,
     /// The window that opens maximized or fullscreen, until it has gone through that.
     opening: Option<Opening>,
     /// A window a drag had hidden when the drag ended without bringing it back.
@@ -200,8 +236,12 @@ struct State {
 struct View {
     /// The outer rect's top-left, where the platform says.
     position: Option<Pos2>,
+    /// The outer rect's size, where the platform says.
+    outer_size: Option<Vec2>,
     /// The content's size.
     size: Vec2,
+    /// Native pixels per point of the window when this view was published.
+    scale_factor: f32,
     state: WindowState,
 }
 
@@ -215,6 +255,8 @@ struct View {
 struct Opening {
     window: WindowId,
     mode: WindowMode,
+    /// Target display for fullscreen, resolved at launch from the saved descriptor.
+    monitor: Option<usize>,
     /// When it was first looked at, in wall-clock milliseconds.
     since: Option<u64>,
     /// The switch into the mode was sent.
@@ -249,6 +291,7 @@ impl State {
         self.geometry.retain(|id, _| windows.window(*id).is_some());
         self.views.retain(|id, _| windows.window(*id).is_some());
         self.ordinary.retain(|id, _| windows.window(*id).is_some());
+        self.placed.retain(|id| windows.window(*id).is_some());
         // A drag ends with the window its press is in, and shows again what it had hidden.
         if let Some(drag) = self.drag
             && windows.window(drag.source).is_none()
@@ -283,7 +326,7 @@ impl State {
 
     /// The window to switch into its mode now: it has drawn, is not there yet and was not sent
     /// there yet.
-    fn entering(&mut self, now: u64) -> Option<(WindowId, WindowMode)> {
+    fn entering(&mut self, now: u64) -> Option<(WindowId, WindowMode, Option<usize>)> {
         let opening = self.opening.as_mut()?;
         opening.since.get_or_insert(now);
         let view = self.views.get(&opening.window)?;
@@ -292,7 +335,7 @@ impl State {
             return None;
         }
         opening.entered = true;
-        Some((opening.window, opening.mode))
+        Some((opening.window, opening.mode, opening.monitor))
     }
 
     /// Whether the window is on its way into the mode it opened in, when what it shows says
@@ -315,7 +358,7 @@ impl State {
 
     /// Notes how the focused window is shown, for the next launch. A window that is minimized,
     /// or not reporting yet, leaves what was noted.
-    fn remember(&mut self, screens: &Layout, now: u64) {
+    fn remember(&mut self, screens: &Layout, monitors: &[MonitorSnapshot], now: u64) {
         if self.settling(now) {
             return;
         }
@@ -325,13 +368,19 @@ impl State {
         let Some(view) = self.views.get(&window) else {
             return;
         };
-        let frame = (
-            view.position.map(<[f32; 2]>::from),
-            <[f32; 2]>::from(view.size),
-        );
-        let Some(saved) =
-            SavedWindow::observe(self.ordinary.get(&window), view.state, frame, screens)
-        else {
+        let frame = ObservedFrame {
+            position: view.position.map(<[f32; 2]>::from),
+            size: <[f32; 2]>::from(view.size),
+            outer_size: view.outer_size.map(<[f32; 2]>::from),
+            scale_factor: view.scale_factor,
+        };
+        let Some(saved) = SavedWindow::observe_on_monitors(
+            self.ordinary.get(&window),
+            view.state,
+            frame,
+            screens,
+            monitors,
+        ) else {
             return;
         };
         if saved.mode == WindowMode::Normal {
@@ -341,6 +390,57 @@ impl State {
             self.remembered = Some(saved);
             self.remembered_at = now;
         }
+    }
+
+    /// One-time physical position corrections for restored windows whose platform placed them
+    /// with another display's scale factor. Purely checks each window once; minimized windows are
+    /// left unmarked until they report a position, and windows already in a mode are not moved.
+    fn placement_corrections(&mut self) -> Vec<(WindowId, Pos2)> {
+        let mut corrections = Vec::new();
+        let ids: Vec<WindowId> = self
+            .windows
+            .windows()
+            .iter()
+            .map(|window| window.id)
+            .collect();
+        for id in ids {
+            if self.placed.contains(&id) {
+                continue;
+            }
+            let Some(placement) = self.placement.get(&id).copied() else {
+                self.placed.insert(id);
+                continue;
+            };
+            let Some(physical) = placement.physical_position else {
+                self.placed.insert(id);
+                continue;
+            };
+            let Some(view) = self.views.get(&id).copied() else {
+                continue;
+            };
+            match view.state {
+                WindowState::Minimized => {}
+                WindowState::Normal => {
+                    // Only mark once a position was actually reported; a first frame without
+                    // one (Wayland, or before the window mapped) must not lose the correction.
+                    if let Some(position) = view.position {
+                        self.placed.insert(id);
+                        let scale = view.scale_factor;
+                        let actual = [position.x * scale, position.y * scale];
+                        if (actual[0] - physical[0]).abs() > 3.0
+                            || (actual[1] - physical[1]).abs() > 3.0
+                        {
+                            corrections
+                                .push((id, Pos2::new(physical[0] / scale, physical[1] / scale)));
+                        }
+                    }
+                }
+                WindowState::Maximized | WindowState::Fullscreen => {
+                    self.placed.insert(id);
+                }
+            }
+        }
+        corrections
     }
 
     fn size_of(&self, window: WindowId) -> Vec2 {
@@ -379,6 +479,7 @@ impl TabWindowHost {
                 state.opening = state.windows.windows().first().map(|window| Opening {
                     window: window.id,
                     mode: first.mode,
+                    monitor: first.monitor,
                     since: None,
                     entered: false,
                 });
@@ -440,6 +541,8 @@ impl TabWindowHost {
             window,
             Placement {
                 mode: WindowMode::Normal,
+                monitor: None,
+                physical_position: None,
                 ..first
             },
         );
@@ -587,6 +690,8 @@ impl TabWindowHost {
                 position,
                 size,
                 mode: WindowMode::Normal,
+                monitor: None,
+                physical_position: None,
             },
         );
         Some(window)
@@ -633,9 +738,10 @@ impl TabWindowHost {
     pub fn publish_view(
         &self,
         window: WindowId,
-        position: Option<Pos2>,
+        outer: Option<Rect>,
         size: Vec2,
         state: WindowState,
+        scale_factor: f32,
     ) {
         let mut host = self.lock();
         // Seen in the mode, a window is done opening and what it shows next is the user's choice.
@@ -646,11 +752,18 @@ impl TabWindowHost {
         {
             host.opening = None;
         }
+        let scale_factor = if scale_factor.is_finite() && scale_factor > 0.0 {
+            scale_factor
+        } else {
+            1.0
+        };
         host.views.insert(
             window,
             View {
-                position,
+                position: outer.map(|outer| outer.min),
+                outer_size: outer.map(|outer| outer.size()),
                 size,
+                scale_factor,
                 state,
             },
         );
@@ -689,7 +802,20 @@ impl TabWindowHost {
     /// Puts windows the OS moved or shrank (a sleep that dropped the displays) back where they
     /// were for this arrangement of displays. `layout` is empty where the platform cannot say,
     /// and `now` is wall-clock milliseconds, since sleep stops a monotonic clock.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn restore_frames(&self, ctx: &egui::Context, layout: Layout, now: u64) {
+        self.restore_frames_on_monitors(ctx, layout, &[], now);
+    }
+
+    /// Like [`Self::restore_frames`], with the attached displays: the remembered frame also
+    /// notes the display and its physical anchor for the next launch.
+    pub fn restore_frames_on_monitors(
+        &self,
+        ctx: &egui::Context,
+        layout: Layout,
+        monitors: &[MonitorSnapshot],
+        now: u64,
+    ) {
         let mut state = self.lock();
         if state.drag.is_some() {
             return;
@@ -713,19 +839,28 @@ impl TabWindowHost {
         let moves = state.frames.observe(now, layout.clone(), &samples);
         let reveal = state.reveal.take();
         let entering = state.entering(now);
-        state.remember(&layout, now);
+        state.remember(&layout, monitors, now);
+        let corrections = state.placement_corrections();
         drop(state);
         if let Some(window) = reveal {
             let viewport = Self::viewport_id(window);
             ctx.send_viewport_cmd_to(viewport, ViewportCommand::Visible(true));
             ctx.request_repaint_of(viewport);
         }
-        if let Some((window, mode)) = entering {
+        for (window, position) in corrections {
+            let viewport = Self::viewport_id(window);
+            ctx.send_viewport_cmd_to(viewport, ViewportCommand::OuterPosition(position));
+            ctx.request_repaint_of(viewport);
+        }
+        if let Some((window, mode, monitor)) = entering {
             let viewport = Self::viewport_id(window);
             ctx.send_viewport_cmd_to(
                 viewport,
                 match mode {
-                    WindowMode::Fullscreen => ViewportCommand::Fullscreen(true),
+                    WindowMode::Fullscreen => match monitor {
+                        Some(index) => ViewportCommand::SetMonitor(index),
+                        None => ViewportCommand::Fullscreen(true),
+                    },
                     _ => ViewportCommand::Maximized(true),
                 },
             );
@@ -772,8 +907,14 @@ impl TabWindowHost {
 
     /// Takes what the windows show now. A window draws more often than the app's tick, so
     /// before the app quits this is read again: a resize just before Quit must not be lost.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn note_views(&self, screens: &Layout, now: u64) {
-        self.lock().remember(screens, now);
+        self.lock().remember(screens, &[], now);
+    }
+
+    /// Like [`Self::note_views`], with the attached displays known.
+    pub fn note_views_on_monitors(&self, screens: &Layout, monitors: &[MonitorSnapshot], now: u64) {
+        self.lock().remember(screens, monitors, now);
     }
 
     /// The store holds `saved`: it is not offered again until the window changes.
@@ -1024,6 +1165,8 @@ impl TabWindowHost {
                 position,
                 size,
                 mode: WindowMode::Normal,
+                monitor: None,
+                physical_position: None,
             },
         );
         Some(window)
@@ -1433,7 +1576,7 @@ mod tests {
         let inner = Rect::from_min_size(pos2(outer_x, 128.0), vec2(800.0, 600.0));
         let outer = Rect::from_min_size(pos2(outer_x, 100.0), vec2(800.0, 628.0));
         host.publish_geometry(window, Some(outer), Some(inner), strip, 0.0, state);
-        host.publish_view(window, Some(outer.min), inner.size(), state);
+        host.publish_view(window, Some(outer), inner.size(), state, 1.0);
     }
 
     fn tick(host: &TabWindowHost, now: u64) {
@@ -1484,7 +1627,7 @@ mod tests {
     fn a_window_that_hides_its_position_is_still_remembered() {
         let host = TabWindowHost::restore([1], Placement::default());
         let window = host.focused_window().unwrap();
-        host.publish_view(window, None, vec2(1100.0, 700.0), WindowState::Normal);
+        host.publish_view(window, None, vec2(1100.0, 700.0), WindowState::Normal, 1.0);
         host.restore_frames(&egui::Context::default(), Vec::new(), 10_000);
         let saved = host.unsaved_frame(10_000, 0).expect("noted");
         assert_eq!(saved.position, None);
@@ -1498,6 +1641,11 @@ mod tests {
             size: [1300.0, 800.0],
             mode: WindowMode::Maximized,
             screens: vec![[0, 0, 1512, 982]],
+            monitor: None,
+            anchor_px: None,
+            outer_px: None,
+            scale_factor: None,
+            mode_monitor: None,
         };
         let host = TabWindowHost::restore([1], Placement::default());
         host.seed_saved(saved.clone());
@@ -1550,6 +1698,8 @@ mod tests {
             position: Some(pos2(120.0, 80.0)),
             size: vec2(1300.0, 800.0),
             mode,
+            monitor: None,
+            physical_position: None,
         };
         let build = |mode| at(mode).apply(egui::ViewportBuilder::default());
         let maximized = build(WindowMode::Maximized);
@@ -1568,6 +1718,11 @@ mod tests {
             size: [1300.0, 800.0],
             mode: WindowMode::Maximized,
             screens: vec![[0, 0, 1512, 982]],
+            monitor: None,
+            anchor_px: None,
+            outer_px: None,
+            scale_factor: None,
+            mode_monitor: None,
         };
         let placement = Placement::from_saved(
             &saved,
@@ -1585,6 +1740,8 @@ mod tests {
             position: Some(pos2(120.0, 80.0)),
             size: vec2(1300.0, 800.0),
             mode,
+            monitor: None,
+            physical_position: None,
         };
         let host = TabWindowHost::restore([1], first);
         let window = host.focused_window().unwrap();
@@ -1598,7 +1755,7 @@ mod tests {
         show(&host, window, 120.0, WindowState::Normal);
         assert_eq!(
             host.lock().entering(1_250),
-            Some((window, WindowMode::Fullscreen))
+            Some((window, WindowMode::Fullscreen, None))
         );
         assert_eq!(host.lock().entering(1_500), None, "only once");
     }
@@ -1616,10 +1773,10 @@ mod tests {
     #[test]
     fn a_mode_is_entered_where_window_positions_are_unknown() {
         let (host, window) = opening_host(WindowMode::Fullscreen);
-        host.publish_view(window, None, vec2(1300.0, 800.0), WindowState::Normal);
+        host.publish_view(window, None, vec2(1300.0, 800.0), WindowState::Normal, 1.0);
         assert_eq!(
             host.lock().entering(1_000),
-            Some((window, WindowMode::Fullscreen))
+            Some((window, WindowMode::Fullscreen, None))
         );
     }
 
@@ -1667,12 +1824,17 @@ mod tests {
             size: [1300.0, 800.0],
             mode: WindowMode::Fullscreen,
             screens: vec![[0, 0, 1512, 982]],
+            monitor: None,
+            anchor_px: None,
+            outer_px: None,
+            scale_factor: None,
+            mode_monitor: None,
         });
         // A window manager that maximizes a large new window, before the app has looked.
         show(&host, window, 0.0, WindowState::Maximized);
         assert_eq!(
             host.lock().entering(1_000),
-            Some((window, WindowMode::Fullscreen))
+            Some((window, WindowMode::Fullscreen, None))
         );
         tick(&host, 1_250);
         assert_eq!(host.unsaved_frame(1_250, 0), None, "still on its way");
@@ -1689,6 +1851,11 @@ mod tests {
             size: [1300.0, 800.0],
             mode: WindowMode::Fullscreen,
             screens: vec![[0, 0, 1512, 982]],
+            monitor: None,
+            anchor_px: None,
+            outer_px: None,
+            scale_factor: None,
+            mode_monitor: None,
         });
         show(&host, window, 120.0, WindowState::Normal);
         tick(&host, 1_000);
@@ -1732,6 +1899,172 @@ mod tests {
         assert_ne!(saved.position, Some([100.0, 100.0]));
     }
 
+    fn test_monitors() -> Vec<MonitorSnapshot> {
+        vec![
+            MonitorSnapshot {
+                native_id: Some("1".into()),
+                name: Some("Built-in".into()),
+                bounds: [0, 0, 1920, 1080],
+                work_area: Some([0, 60, 1920, 1020]),
+                scale_factor: 2.0,
+                refresh_millihertz: Some(60_000),
+                primary: true,
+            },
+            MonitorSnapshot {
+                native_id: Some("2".into()),
+                name: Some("External".into()),
+                bounds: [1920, 0, 2560, 1440],
+                work_area: Some([1920, 30, 2560, 1410]),
+                scale_factor: 1.0,
+                refresh_millihertz: Some(60_000),
+                primary: false,
+            },
+        ]
+    }
+
+    fn saved_on_secondary(mode: WindowMode, mode_monitor: Option<usize>) -> SavedWindow {
+        let monitors = test_monitors();
+        SavedWindow {
+            position: Some([100.0, 80.0]),
+            size: [1200.0, 800.0],
+            mode,
+            screens: Vec::new(),
+            monitor: Some(monitors[1].to_ref()),
+            anchor_px: Some([80.0, 100.0]),
+            outer_px: Some([1204.0, 830.0]),
+            scale_factor: Some(1.0),
+            mode_monitor: mode_monitor.map(|index| monitors[index].to_ref()),
+        }
+    }
+
+    #[test]
+    fn a_saved_frame_returns_to_its_own_display() {
+        let monitors = test_monitors();
+        let saved = saved_on_secondary(WindowMode::Normal, None);
+        let placement =
+            Placement::from_saved_on_monitors(&saved, &monitors, &Vec::new(), None, 1.0)
+                .expect("usable");
+        assert_eq!(placement.position, Some(pos2(2000.0, 100.0)));
+        assert_eq!(placement.physical_position, Some([2000.0, 100.0]));
+        assert_eq!(placement.size, vec2(1200.0, 800.0));
+        assert_eq!(placement.mode, WindowMode::Normal);
+        assert_eq!(placement.monitor, Some(1));
+    }
+
+    #[test]
+    fn fullscreen_on_a_secondary_display_places_there_and_switches_that_display() {
+        let monitors = test_monitors();
+        let saved = saved_on_secondary(WindowMode::Fullscreen, Some(1));
+        let placement =
+            Placement::from_saved_on_monitors(&saved, &monitors, &Vec::new(), None, 1.0)
+                .expect("usable");
+        assert_eq!(placement.mode, WindowMode::Fullscreen);
+        assert_eq!(placement.monitor, Some(1));
+        // The ordinary frame was on the secondary display in this fixture, so placement stays
+        // there at its saved place; the opening switch targets the same display index.
+        let host = TabWindowHost::restore([1], placement);
+        let window = host.focused_window().unwrap();
+        host.publish_view(
+            window,
+            Some(Rect::from_min_size(
+                pos2(2000.0, 100.0),
+                vec2(1204.0, 830.0),
+            )),
+            vec2(1200.0, 800.0),
+            WindowState::Normal,
+            1.0,
+        );
+        assert_eq!(
+            host.lock().entering(1_000),
+            Some((window, WindowMode::Fullscreen, Some(1)))
+        );
+    }
+
+    #[test]
+    fn a_maximized_window_on_another_display_opens_there() {
+        let monitors = test_monitors();
+        let saved = saved_on_secondary(WindowMode::Maximized, Some(0));
+        let placement =
+            Placement::from_saved_on_monitors(&saved, &monitors, &Vec::new(), None, 1.0)
+                .expect("usable");
+        assert_eq!(placement.mode, WindowMode::Maximized);
+        assert_eq!(placement.monitor, Some(0));
+        // The ordinary frame was on monitor 1; the maximized mode belongs to monitor 0, so the
+        // window is created centered on monitor 0 (logical work area [0, 30, 960, 510]).
+        let pos = placement.position.expect("placed on the mode display");
+        assert!(pos.x >= 0.0 && pos.x <= 960.0);
+        assert!(pos.y >= 30.0 && pos.y <= 540.0);
+        let builder = placement.apply(egui::ViewportBuilder::default());
+        assert_eq!(builder.maximized, Some(true));
+        assert_eq!(builder.position, placement.position);
+    }
+
+    #[test]
+    fn a_running_window_saves_its_display_anchor_and_mode_display() {
+        let monitors = test_monitors();
+        let host = TabWindowHost::restore([1], Placement::default());
+        let window = host.focused_window().unwrap();
+        host.publish_view(
+            window,
+            Some(Rect::from_min_size(
+                pos2(2000.0, 100.0),
+                vec2(1210.0, 830.0),
+            )),
+            vec2(1200.0, 800.0),
+            WindowState::Normal,
+            1.0,
+        );
+        host.restore_frames_on_monitors(&egui::Context::default(), Vec::new(), &monitors, 10_000);
+        let saved = host.unsaved_frame(10_000, 0).expect("noted");
+        assert_eq!(saved.monitor, Some(monitors[1].to_ref()));
+        assert_eq!(saved.anchor_px, Some([80.0, 100.0]));
+        assert_eq!(saved.outer_px, Some([1210.0, 830.0]));
+        assert_eq!(saved.scale_factor, Some(1.0));
+        host.mark_saved(saved.clone());
+
+        // Fullscreen on the primary display: the mode and its display are noted, the ordinary
+        // frame on the secondary display stays untouched.
+        // Logical rect at 2x: 960x540 points are 1920x1080 physical pixels of the primary.
+        host.publish_view(
+            window,
+            Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(960.0, 540.0))),
+            vec2(960.0, 540.0),
+            WindowState::Fullscreen,
+            2.0,
+        );
+        host.restore_frames_on_monitors(&egui::Context::default(), Vec::new(), &monitors, 10_250);
+        let fullscreen = host.unsaved_frame(10_250, 0).expect("mode changed");
+        assert_eq!(fullscreen.mode, WindowMode::Fullscreen);
+        assert_eq!(fullscreen.mode_monitor, Some(monitors[0].to_ref()));
+        assert_eq!(fullscreen.monitor, Some(monitors[1].to_ref()));
+        assert_eq!(fullscreen.anchor_px, Some([80.0, 100.0]));
+        assert_eq!(fullscreen.position, Some([2000.0, 100.0]));
+        assert_eq!(fullscreen.size, [1200.0, 800.0]);
+    }
+
+    #[test]
+    fn a_minimized_window_with_displays_known_keeps_the_saved_frame() {
+        let monitors = test_monitors();
+        let host = TabWindowHost::restore([1], Placement::default());
+        let window = host.focused_window().unwrap();
+        host.publish_view(
+            window,
+            Some(Rect::from_min_size(
+                pos2(2000.0, 100.0),
+                vec2(1204.0, 830.0),
+            )),
+            vec2(1200.0, 800.0),
+            WindowState::Normal,
+            1.0,
+        );
+        host.restore_frames_on_monitors(&egui::Context::default(), Vec::new(), &monitors, 10_000);
+        let before = host.unsaved_frame(10_000, 0);
+        assert!(before.is_some());
+        host.publish_view(window, None, vec2(10.0, 10.0), WindowState::Minimized, 1.0);
+        host.restore_frames_on_monitors(&egui::Context::default(), Vec::new(), &monitors, 10_250);
+        assert_eq!(host.unsaved_frame(10_250, 0), before);
+    }
+
     #[test]
     fn a_change_just_before_quit_is_taken_from_the_windows_not_the_last_tick() {
         let host = TabWindowHost::restore([1], Placement::default());
@@ -1742,9 +2075,10 @@ mod tests {
         // The window is resized after the tick and Quit comes before the next one.
         host.publish_view(
             window,
-            Some(pos2(100.0, 100.0)),
+            Some(Rect::from_min_size(pos2(100.0, 100.0), vec2(1200.0, 750.0))),
             vec2(1200.0, 750.0),
             WindowState::Normal,
+            1.0,
         );
         assert_eq!(
             host.unsaved_frame(10_100, 0),
@@ -1755,6 +2089,243 @@ mod tests {
         assert_eq!(
             host.unsaved_frame(10_100, 0).map(|saved| saved.size),
             Some([1200.0, 750.0])
+        );
+    }
+    fn outer_position_commands(corrections: &[(WindowId, Pos2)], window: WindowId) -> Vec<Pos2> {
+        corrections
+            .iter()
+            .filter(|(id, _)| *id == window)
+            .map(|(_, position)| *position)
+            .collect()
+    }
+
+    fn placement_with_physical(physical_position: [f32; 2]) -> Placement {
+        Placement {
+            position: Some(pos2(0.0, 0.0)),
+            size: vec2(800.0, 600.0),
+            mode: WindowMode::Normal,
+            monitor: Some(0),
+            physical_position: Some(physical_position),
+        }
+    }
+
+    #[test]
+    fn a_wrong_first_placement_is_corrected_once_in_physical_pixels() {
+        let host = TabWindowHost::restore([1], placement_with_physical([250.0, 200.0]));
+        let window = host.focused_window().unwrap();
+        // Viewport points multiplier 2.5 (egui zoom 1.25 x native 2): logical (80, 60) is
+        // physical (200, 150), off the target (250, 200) by more than 3 px.
+        host.publish_view(
+            window,
+            Some(Rect::from_min_size(pos2(80.0, 60.0), vec2(800.0, 600.0))),
+            vec2(800.0, 600.0),
+            WindowState::Normal,
+            2.5,
+        );
+        let corrections = host.lock().placement_corrections();
+        // Correct logical = physical / scale = 250 / 2.5 = 100, 200 / 2.5 = 80.
+        assert_eq!(
+            outer_position_commands(&corrections, window),
+            vec![pos2(100.0, 80.0)]
+        );
+        // Seen once: the next check does not move it again even if it still reports the old place.
+        assert!(host.lock().placement_corrections().is_empty());
+        assert!(host.lock().placed.contains(&window));
+    }
+
+    #[test]
+    fn a_placement_within_three_physical_pixels_is_not_touched() {
+        let host = TabWindowHost::restore([1], placement_with_physical([202.0, 162.0]));
+        let window = host.focused_window().unwrap();
+        host.publish_view(
+            window,
+            Some(Rect::from_min_size(pos2(100.0, 80.0), vec2(800.0, 600.0))),
+            vec2(800.0, 600.0),
+            WindowState::Normal,
+            2.0,
+        );
+        let corrections = host.lock().placement_corrections();
+        assert!(outer_position_commands(&corrections, window).is_empty());
+        assert!(host.lock().placed.contains(&window));
+    }
+
+    #[test]
+    fn a_minimized_window_is_not_marked_and_is_corrected_when_it_returns() {
+        let host = TabWindowHost::restore([1], placement_with_physical([250.0, 200.0]));
+        let window = host.focused_window().unwrap();
+        host.publish_view(
+            window,
+            None,
+            vec2(800.0, 600.0),
+            WindowState::Minimized,
+            2.5,
+        );
+        let corrections = host.lock().placement_corrections();
+        assert!(!host.lock().placed.contains(&window));
+        assert!(outer_position_commands(&corrections, window).is_empty());
+
+        host.publish_view(
+            window,
+            Some(Rect::from_min_size(pos2(80.0, 60.0), vec2(800.0, 600.0))),
+            vec2(800.0, 600.0),
+            WindowState::Normal,
+            2.5,
+        );
+        let corrections = host.lock().placement_corrections();
+        assert_eq!(
+            outer_position_commands(&corrections, window),
+            vec![pos2(100.0, 80.0)]
+        );
+        assert!(host.lock().placed.contains(&window));
+    }
+
+    #[test]
+    fn a_normal_view_without_a_position_is_not_marked_and_corrects_when_it_reports_one() {
+        let host = TabWindowHost::restore([1], placement_with_physical([250.0, 200.0]));
+        let window = host.focused_window().unwrap();
+        host.publish_view(window, None, vec2(800.0, 600.0), WindowState::Normal, 2.5);
+        let corrections = host.lock().placement_corrections();
+        assert!(!host.lock().placed.contains(&window));
+        assert!(outer_position_commands(&corrections, window).is_empty());
+
+        host.publish_view(
+            window,
+            Some(Rect::from_min_size(pos2(80.0, 60.0), vec2(800.0, 600.0))),
+            vec2(800.0, 600.0),
+            WindowState::Normal,
+            2.5,
+        );
+        let corrections = host.lock().placement_corrections();
+        assert_eq!(
+            outer_position_commands(&corrections, window),
+            vec![pos2(100.0, 80.0)]
+        );
+        assert!(host.lock().placed.contains(&window));
+    }
+
+    #[test]
+    fn windows_already_in_maximized_or_fullscreen_are_marked_without_moving() {
+        for state in [WindowState::Maximized, WindowState::Fullscreen] {
+            let host = TabWindowHost::restore([1], placement_with_physical([250.0, 200.0]));
+            let window = host.focused_window().unwrap();
+            host.publish_view(
+                window,
+                Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1920.0, 1080.0))),
+                vec2(1920.0, 1080.0),
+                state,
+                2.0,
+            );
+            let corrections = host.lock().placement_corrections();
+            assert!(host.lock().placed.contains(&window));
+            assert!(outer_position_commands(&corrections, window).is_empty());
+            // Later leaving the mode does not retroactively correct the placement.
+            host.publish_view(
+                window,
+                Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))),
+                vec2(800.0, 600.0),
+                WindowState::Normal,
+                2.0,
+            );
+            let corrections = host.lock().placement_corrections();
+            assert!(outer_position_commands(&corrections, window).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_new_window_does_not_inherit_the_first_windows_physical_position() {
+        let first = placement_with_physical([250.0, 200.0]);
+        let host = TabWindowHost::restore([1], first);
+        // Closing the only window and adding a tab opens a fresh window with the first's size
+        // and position only, not its one-time physical correction target.
+        host.close_tab(1);
+        host.add_tab(2);
+        let windows = host.snapshot();
+        assert_eq!(windows.len(), 1);
+        let second = &windows[0].1;
+        assert_eq!(windows[0].0.tabs, vec![2]);
+        assert_eq!(second.physical_position, None);
+        assert_eq!(second.monitor, None);
+        assert_eq!(second.mode, WindowMode::Normal);
+        // Even when a new tab joins/opens a window, it is not a restored placement.
+        assert!(host.unsaved_frame(10_000, 0).is_none());
+    }
+
+    #[test]
+    fn reordered_displays_resolve_the_saved_monitor_and_mode_monitor_by_descriptor() {
+        let original = test_monitors();
+        let saved = SavedWindow {
+            position: Some([100.0, 80.0]),
+            size: [1200.0, 800.0],
+            mode: WindowMode::Fullscreen,
+            screens: Vec::new(),
+            monitor: Some(original[0].to_ref()),
+            anchor_px: Some([200.0, 160.0]),
+            outer_px: Some([2408.0, 1660.0]),
+            scale_factor: Some(2.0),
+            mode_monitor: Some(original[1].to_ref()),
+        };
+        // Display order changed at the next launch: the secondary is now index 0.
+        let mut reordered = vec![original[1].clone(), original[0].clone()];
+        reordered[0].primary = false;
+        reordered[1].primary = true;
+        let placement =
+            Placement::from_saved_on_monitors(&saved, &reordered, &Vec::new(), None, 1.0)
+                .expect("usable");
+        assert_eq!(placement.mode, WindowMode::Fullscreen);
+        // Fullscreen belongs to the old secondary, now index 0.
+        assert_eq!(placement.monitor, Some(0));
+        // Placement is centered on that reordered display (secondary logical work area).
+        let pos = placement.position.expect("placed on the mode display");
+        assert!(pos.x >= 1920.0 && pos.x <= 1920.0 + 2560.0);
+        assert!(pos.y >= 30.0 && pos.y <= 30.0 + 1410.0);
+
+        let host = TabWindowHost::restore([1], placement);
+        let window = host.focused_window().unwrap();
+        host.publish_view(
+            window,
+            Some(Rect::from_min_size(pos, placement.size)),
+            placement.size,
+            WindowState::Normal,
+            1.0,
+        );
+        assert_eq!(
+            host.lock().entering(1_000),
+            Some((window, WindowMode::Fullscreen, Some(0)))
+        );
+    }
+
+    #[test]
+    fn ordinary_frame_and_fullscreen_display_can_be_different_displays() {
+        let monitors = test_monitors();
+        // Ordinary frame on primary (monitor 0, 2x); fullscreen mode on secondary (monitor 1, 1x).
+        let saved = SavedWindow {
+            position: Some([100.0, 80.0]),
+            size: [1200.0, 800.0],
+            mode: WindowMode::Fullscreen,
+            screens: Vec::new(),
+            monitor: Some(monitors[0].to_ref()),
+            anchor_px: Some([200.0, 160.0]),
+            outer_px: Some([1200.0, 800.0]),
+            scale_factor: Some(2.0),
+            mode_monitor: Some(monitors[1].to_ref()),
+        };
+        let placement =
+            Placement::from_saved_on_monitors(&saved, &monitors, &Vec::new(), None, 1.0)
+                .expect("usable");
+        assert_eq!(placement.mode, WindowMode::Fullscreen);
+        assert_eq!(placement.monitor, Some(1));
+        let host = TabWindowHost::restore([1], placement);
+        let window = host.focused_window().unwrap();
+        host.publish_view(
+            window,
+            Some(Rect::from_min_size(pos2(1920.0, 0.0), vec2(2400.0, 1410.0))),
+            vec2(2400.0, 1410.0),
+            WindowState::Normal,
+            1.0,
+        );
+        assert_eq!(
+            host.lock().entering(1_000),
+            Some((window, WindowMode::Fullscreen, Some(1)))
         );
     }
 }
