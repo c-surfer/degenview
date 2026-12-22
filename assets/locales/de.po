@@ -109,10 +109,6 @@ msgstr "Vietnam-Indizes"
 msgid "VCI markets are written like FPT or VNINDEX"
 msgstr "VCI-Märkte werden zum Beispiel als FPT oder VNINDEX geschrieben"
 
-#: src/model/watchlist/text.rs
-msgid "MOEX markets are written like SBER or GAZP"
-msgstr "MOEX-Märkte werden zum Beispiel als SBER oder GAZP geschrieben"
-
 #: src/ui/setup/words.rs
 msgid "A few free keys unlock more markets and features. Every step is optional."
 msgstr "Ein paar kostenlose Schlüssel schalten weitere Märkte und Funktionen frei. Jeder Schritt ist optional."
@@ -5221,10 +5217,6 @@ msgstr "DegenView ist aktuell"
 #: src/ui/snapshot_studio/window/toolbar.rs
 msgid "DegenView mark"
 msgstr "DegenView-Logo"
-
-#: src/native_bridge.rs
-msgid "DegenView on GitHub"
-msgstr "DegenView auf GitHub"
 
 #: src/model/webhook/policy.rs
 msgid "DegenView sets this header itself."
@@ -13830,10 +13822,6 @@ msgstr "Verlauf"
 msgid "Run DegenView Snapshots on a server you control, or any host that implements the same protocol."
 msgstr "Betreibe DegenView Snapshots auf einem Server unter deiner Kontrolle oder nutze einen Host, der dasselbe Protokoll umsetzt."
 
-#: src/service/system/sandbox.rs
-msgid "Run flatpak update if you installed from the DegenView repository, or download the new .flatpak from the release page."
-msgstr "Führe flatpak update aus, wenn du aus dem DegenView-Repository installiert hast, oder lade das neue .flatpak von der Release-Seite herunter."
-
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "Run it on to the edge of the chart."
 msgstr "Bis zum Rand des Charts weiterführen."
@@ -15699,10 +15687,6 @@ msgstr "Supertrend-Wechsel"
 #: src/ui/settings/about.rs
 msgid "Support DegenView"
 msgstr "DegenView unterstützen"
-
-#: src/ui/window/tab_bar/mod.rs
-msgid "Support this project by buying me a coffee"
-msgstr "Dieses Projekt unterstützen und mir einen Kaffee spendieren"
 
 #: src/model/alert/mod.rs src/model/portfolio/mod.rs
 msgid "Swiss Franc"
@@ -18087,10 +18071,6 @@ msgstr "Gib eine Adresse ein, die mit wss:// beginnt."
 msgid "Type an index name or ticker: US500, DE30, JP225."
 msgstr "Gib einen Indexnamen oder Ticker ein: US500, DE30, JP225."
 
-#: src/ui/chart/symbol_picker/mod.rs
-msgid "US indices"
-msgstr "US-Indizes"
-
 #: src/model/session_stats/mod.rs
 msgid "US regular hours"
 msgstr "US-Haupthandelszeit"
@@ -18674,10 +18654,6 @@ msgstr "Mit „View“ kann DegenView Guthaben und Orders lesen. Mit „Trade“
 #: src/ui/settings/brokers.rs
 msgid "View only"
 msgstr "Nur ansehen"
-
-#: src/ui/window/tab_bar/mod.rs
-msgid "View project on GitHub"
-msgstr "Projekt auf GitHub ansehen"
 
 #: src/ui/portfolio/sheets.rs
 msgid "Viewing"
@@ -24256,10 +24232,6 @@ msgstr "Charts in der Größe ändern"
 msgid "Resize columns"
 msgstr "Spaltenbreite ändern"
 
-#: src/ui/workspace/toolbar.rs
-msgid "Chart grid"
-msgstr "Chart-Raster"
-
 #: src/model/chart/context/mod.rs
 msgid "Duplicate chart"
 msgstr "Chart duplizieren"
@@ -24271,16 +24243,6 @@ msgstr "Chart entfernen"
 #: src/ui/settings/data_sources/sheet.rs
 msgid "These dates also read day first. Month first was assumed: check the preview."
 msgstr "Diese Daten lassen sich auch mit dem Tag zuerst lesen. Angenommen wurde Monat zuerst: Vorschau prüfen."
-
-#: src/workspace/grid/preset.rs
-msgid "These leave this tab: {charts}. You can add them again from the symbol search."
-msgstr "Diese verlassen diesen Tab: {charts}. Du kannst sie über die Symbolsuche wieder hinzufügen."
-
-#: src/workspace/grid/preset.rs
-msgid "Remove {count} chart?"
-msgid_plural "Remove {count} charts?"
-msgstr[0] "{count} Chart entfernen?"
-msgstr[1] "{count} Charts entfernen?"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Sync symbol"
@@ -24587,15 +24549,6 @@ msgstr "Skala umkehren"
 
 msgid "Auto (fits data to screen)"
 msgstr "Auto (Daten an Bildschirm anpassen)"
-
-msgid "Scale price chart only"
-msgstr "Nur Preischart skalieren"
-
-msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
-msgstr "Der Preisbereich passt sich den Kerzen und verglichenen Märkten an; Indikatoren weit vom Preis entfernt werden außerhalb der Skala gezeichnet."
-
-msgid "The price range fits the candles, compared markets and every indicator on the price scale."
-msgstr "Der Preisbereich passt sich den Kerzen, verglichenen Märkten und allen Indikatoren auf der Preisskala an."
 
 msgid "Prices grow downward instead of upward."
 msgstr "Die Preise wachsen nach unten statt nach oben."
@@ -27182,3 +27135,295 @@ msgid "{count} second"
 msgid_plural "{count} seconds"
 msgstr[0] "{count} Sekunde"
 msgstr[1] "{count} Sekunden"
+
+#: src/model/chart/context/mod.rs
+msgid "Add to all charts"
+msgstr "Zu allen Charts hinzufügen"
+
+#: src/model/chart/context/mod.rs
+msgid "Add to these charts"
+msgstr "Zu diesen Charts hinzufügen"
+
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to chart MOEX markets in real time."
+msgstr "Hinterlege dein BCS-Trade-API-Token in den Einstellungen, um MOEX-Märkte "
+"in Echtzeit im Chart anzuzeigen."
+
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to see MOEX quotes in real time."
+msgstr "Hinterlege dein BCS-Trade-API-Token in den Einstellungen, um MOEX-Kurse "
+"in Echtzeit zu sehen."
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Add your BCS Trade API token to chart Moscow Exchange futures."
+msgstr "Hinterlege dein BCS-Trade-API-Token, um Futures der Moskauer Börse im "
+"Chart anzuzeigen."
+
+#: src/ui/drawing/layer/menu.rs
+msgid "Apply default template"
+msgstr "Standardvorlage anwenden"
+
+#: src/ui/settings/window.rs
+msgid "BCS"
+msgstr "BCS"
+
+#: src/service/provider_message.rs
+msgid ""
+"BCS refused your API token. Issue a new one in your BCS account and paste it "
+"in Settings."
+msgstr "BCS hat dein API-Token abgelehnt. Stelle in deinem BCS-Konto ein neues "
+"aus und füge es in den Einstellungen ein."
+
+#: src/model/watchlist/text.rs
+msgid "BCS tickers are written like SBER or SiZ6."
+msgstr "BCS-Ticker werden wie SBER oder SiZ6 geschrieben."
+
+#: src/ui/setup/words.rs
+msgid "Chart MOEX markets in real time with your BCS token."
+msgstr "Mit deinem BCS-Token MOEX-Märkte in Echtzeit im Chart anzeigen."
+
+#: src/ui/settings/window.rs
+msgid ""
+"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
+"Without a token shares come from MOEX ISS, fifteen minutes late; futures "
+"need a BCS token."
+msgstr "MOEX-Aktien und FORTS-Futures in Echtzeit über die BCS Trade API im "
+"Chart anzeigen. Ohne Token kommen Aktien mit 15 Minuten Verspätung von "
+"MOEX ISS; Futures benötigen ein BCS-Token."
+
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"Combines RSI, Stochastic, ATR Stop-Loss, and Pro multi-timeframe background, "
+"cloud ranges, and divergence detection."
+msgstr "Kombiniert RSI, Stochastik, ATR-Stop-Loss sowie Pro-Funktionen für "
+"Multi-Timeframe-Hintergrund, Wolkenbereiche und Divergenzerkennung."
+
+#: src/ui/setup/words.rs
+msgid "Connect BCS Trade API"
+msgstr "BCS Trade API verbinden"
+
+#: src/ui/surfer/mod.rs
+msgid "Could not remove the license: {error}"
+msgstr "Die Lizenz konnte nicht entfernt werden: {error}"
+
+#: src/ui/settings/api_keys.rs
+msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
+msgstr "Erstelle ein kostenloses Konto auf broker.ru (BCS Mir Investitsiy)."
+
+#: src/ui/theme/mod.rs
+msgid "Dark (old)"
+msgstr "Dunkel (alt)"
+
+#: src/ui/settings/appearance.rs
+msgid "Icon style"
+msgstr "Symbolstil"
+
+#: src/model/chart/context/mod.rs
+msgid "Ignore indicator scale"
+msgstr "Indikatorskala ignorieren"
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"In your account, open Profile → Accounts and tariffs → the account → API "
+"tokens and issue a token with the trade-api-read scope."
+msgstr "Öffne in deinem Konto Profil → Konten und Tarife → das Konto → "
+"API-Tokens und stelle ein Token mit dem Geltungsbereich trade-api-read "
+"aus."
+
+#: src/ui/surfer/mod.rs
+msgid "Inactive"
+msgstr "Inaktiv"
+
+#: src/ui/surfer/mod.rs
+msgid "License Key"
+msgstr "Lizenzschlüssel"
+
+#: src/ui/surfer/mod.rs
+msgid "License active until {end_date} (User: {nickname})"
+msgstr "Lizenz aktiv bis {end_date} (Benutzer: {nickname})"
+
+#: src/ui/surfer/mod.rs
+msgid "License of the Surfer PRO indicator"
+msgstr "Lizenz des Indikators Surfer PRO"
+
+#: src/ui/surfer/mod.rs
+msgid "License removed. Basic RSI mode is active."
+msgstr "Lizenz entfernt. Der Basis-RSI-Modus ist aktiv."
+
+#: src/ui/surfer/mod.rs
+msgid "License verification failed"
+msgstr "Lizenzprüfung fehlgeschlagen"
+
+#: src/ui/setup/words.rs
+msgid "MOEX shares and FORTS futures in real time"
+msgstr "MOEX-Aktien und FORTS-Futures in Echtzeit"
+
+#: src/ui/setup/words.rs
+msgid ""
+"MOEX shares come from BCS in real time once its token is saved. Without one "
+"they come from MOEX ISS, fifteen minutes late; FORTS futures need the token."
+msgstr "Sobald das Token gespeichert ist, kommen MOEX-Aktien in Echtzeit von BCS. "
+"Ohne Token kommen sie mit 15 Minuten Verspätung von MOEX ISS; "
+"FORTS-Futures benötigen das Token."
+
+#: src/model/watchlist/text.rs
+msgid "MOEX tickers are written like SBER or IMOEX"
+msgstr "MOEX-Ticker werden wie SBER oder IMOEX geschrieben"
+
+#: src/ui/drawing/layer/menu.rs
+msgid "Move drawing toolbar"
+msgstr "Zeichnungswerkzeugleiste verschieben"
+
+#: src/ui/replay/date_sheet.rs
+msgid "Next month"
+msgstr "Nächster Monat"
+
+#: src/ui/settings/api_keys.rs
+msgid "Open BCS API tokens"
+msgstr "BCS-API-Tokens öffnen"
+
+#: src/ui/settings/api_keys.rs
+msgid "Paste the refresh token here."
+msgstr "Füge das Refresh-Token hier ein."
+
+#: src/ui/replay/date_sheet.rs
+msgid "Previous month"
+msgstr "Vorheriger Monat"
+
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"RSI oscillator with Stochastic, ATR Stop-Loss, and Pro Clouds & Divergences."
+msgstr "RSI-Oszillator mit Stochastik, ATR-Stop-Loss sowie Pro-Wolken und "
+"Divergenzen."
+
+#: src/ui/settings/api_keys.rs
+msgid "Real time instead of the fifteen-minute delay"
+msgstr "Echtzeit statt der 15-minütigen Verzögerung"
+
+#: src/ui/settings/api_keys.rs
+msgid "Refresh token"
+msgstr "Refresh-Token"
+
+#: src/ui/surfer/mod.rs
+msgid "Remove License"
+msgstr "Lizenz entfernen"
+
+#: src/service/system/sandbox.rs
+msgid ""
+"Run flatpak update if you installed from the csurfer Flatpak remote, or "
+"download the new .flatpak from the release page."
+msgstr "Führe flatpak update aus, wenn du aus dem csurfer-Flatpak-Repository "
+"installiert hast, oder lade das neue .flatpak von der Release-Seite "
+"herunter."
+
+#: src/ui/workspace/toolbar.rs
+msgid "Select grid layout"
+msgstr "Rasterlayout auswählen"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS in Settings to chart MOEX markets in real time."
+msgstr "Richte BCS in den Einstellungen ein, um MOEX-Märkte in Echtzeit im Chart "
+"anzuzeigen."
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart FORTS futures"
+msgstr "BCS einrichten, um FORTS-Futures im Chart anzuzeigen"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart MOEX markets"
+msgstr "BCS einrichten, um MOEX-Märkte im Chart anzuzeigen"
+
+#: src/ui/settings/appearance.rs
+msgid "Size and spacing of the left drawing toolbar."
+msgstr "Größe und Abstand der linken Zeichen-Werkzeugleiste."
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Support this project"
+msgstr "Dieses Projekt unterstützen"
+
+#: src/ui/surfer/mod.rs
+msgid "Surfer PRO"
+msgstr "Surfer PRO"
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Surfer PRO licence"
+msgstr "Surfer-PRO-Lizenz"
+
+#: src/native_bridge.rs
+msgid "Surfer…"
+msgstr "Surfer…"
+
+#: src/ui/setup/words.rs
+msgid "The public MOEX ISS feed stays the fallback without a token"
+msgstr "Ohne Token bleibt der öffentliche MOEX-ISS-Feed die Ausweichquelle."
+
+#: src/trading/paper/backend.rs
+msgid ""
+"This exchange's sessions are not modelled yet, so paper trading skips it."
+msgstr "Die Sitzungen dieser Börse sind noch nicht modelliert, daher lässt "
+"Paper-Trading sie aus."
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"With a token, quotes and candles of MOEX shares and FORTS futures come from "
+"BCS in real time, and MOEX ISS is not asked for them. Without a token shares "
+"come from MOEX ISS, fifteen minutes late, and futures are not available. "
+"Indices stay on MOEX ISS. DegenView does not trade or count commissions."
+msgstr "Mit einem Token kommen Kurse und Kerzen von MOEX-Aktien und FORTS-Futures "
+"in Echtzeit von BCS, und MOEX ISS wird dafür nicht abgefragt. Ohne Token "
+"kommen Aktien mit 15 Minuten Verspätung von MOEX ISS, und Futures sind "
+"nicht verfügbar. Indizes bleiben auf MOEX ISS. DegenView handelt nicht "
+"und berechnet keine Provisionen."
+
+#: src/model/pine/bundled/mod.rs
+msgid "[s]RSI"
+msgstr "[s]RSI"
+
+#~ #: src/model/watchlist/text.rs
+#~ msgid "MOEX markets are written like SBER or GAZP"
+#~ msgstr "MOEX-Märkte werden zum Beispiel als SBER oder GAZP geschrieben"
+
+#~ #: src/native_bridge.rs
+#~ msgid "DegenView on GitHub"
+#~ msgstr "DegenView auf GitHub"
+
+#~ #: src/service/system/sandbox.rs
+#~ msgid "Run flatpak update if you installed from the DegenView repository, or download the new .flatpak from the release page."
+#~ msgstr "Führe flatpak update aus, wenn du aus dem DegenView-Repository installiert hast, oder lade das neue .flatpak von der Release-Seite herunter."
+
+#~ #: src/ui/window/tab_bar/mod.rs
+#~ msgid "Support this project by buying me a coffee"
+#~ msgstr "Dieses Projekt unterstützen und mir einen Kaffee spendieren"
+
+#~ #: src/ui/chart/symbol_picker/mod.rs
+#~ msgid "US indices"
+#~ msgstr "US-Indizes"
+
+#~ #: src/ui/window/tab_bar/mod.rs
+#~ msgid "View project on GitHub"
+#~ msgstr "Projekt auf GitHub ansehen"
+
+#~ #: src/ui/workspace/toolbar.rs
+#~ msgid "Chart grid"
+#~ msgstr "Chart-Raster"
+
+#~ #: src/workspace/grid/preset.rs
+#~ msgid "These leave this tab: {charts}. You can add them again from the symbol search."
+#~ msgstr "Diese verlassen diesen Tab: {charts}. Du kannst sie über die Symbolsuche wieder hinzufügen."
+
+#~ #: src/workspace/grid/preset.rs
+#~ msgid "Remove {count} chart?"
+#~ msgid_plural "Remove {count} charts?"
+#~ msgstr[0] "{count} Chart entfernen?"
+#~ msgstr[1] "{count} Charts entfernen?"
+
+#~ msgid "Scale price chart only"
+#~ msgstr "Nur Preischart skalieren"
+
+#~ msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
+#~ msgstr "Der Preisbereich passt sich den Kerzen und verglichenen Märkten an; Indikatoren weit vom Preis entfernt werden außerhalb der Skala gezeichnet."
+
+#~ msgid "The price range fits the candles, compared markets and every indicator on the price scale."
+#~ msgstr "Der Preisbereich passt sich den Kerzen, verglichenen Märkten und allen Indikatoren auf der Preisskala an."

@@ -122,10 +122,6 @@ msgstr "Индексы Вьетнама"
 msgid "VCI markets are written like FPT or VNINDEX"
 msgstr "Рынки VCI пишутся как FPT или VNINDEX"
 
-#: src/model/watchlist/text.rs
-msgid "MOEX markets are written like SBER or GAZP"
-msgstr "Рынки MOEX пишутся как SBER или GAZP"
-
 #: src/ui/setup/words.rs
 msgid "A few free keys unlock more markets and features. Every step is optional."
 msgstr "Несколько бесплатных ключей открывают больше рынков и функций. Каждый шаг необязателен."
@@ -5546,10 +5542,6 @@ msgstr "Установлена последняя версия DegenView"
 #: src/ui/snapshot_studio/window/toolbar.rs
 msgid "DegenView mark"
 msgstr "Значок DegenView"
-
-#: src/native_bridge.rs
-msgid "DegenView on GitHub"
-msgstr "DegenView на GitHub"
 
 #: src/model/webhook/policy.rs
 msgid "DegenView sets this header itself."
@@ -14676,14 +14668,6 @@ msgstr ""
 "Запускайте снимки DegenView на собственном сервере или на любом хосте с тем "
 "же протоколом."
 
-#: src/service/system/sandbox.rs
-msgid ""
-"Run flatpak update if you installed from the DegenView repository, or "
-"download the new .flatpak from the release page."
-msgstr ""
-"Выполните flatpak update, если устанавливали из репозитория DegenView, или "
-"скачайте новый .flatpak со страницы релизов."
-
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "Run it on to the edge of the chart."
 msgstr "Продлить до края графика."
@@ -16652,10 +16636,6 @@ msgstr "Разворот Supertrend"
 msgid "Support DegenView"
 msgstr "Поддержать DegenView"
 
-#: src/ui/window/tab_bar/mod.rs
-msgid "Support this project by buying me a coffee"
-msgstr "Поддержать этот проект, купив мне кофе"
-
 #: src/model/alert/mod.rs src/model/portfolio/mod.rs
 msgid "Swiss Franc"
 msgstr "Швейцарский франк"
@@ -16717,7 +16697,7 @@ msgstr "Синхронизировать везде"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Sync horizontal position"
-msgstr "Синхронизировать позицию по времени"
+msgstr "Синхр. позиция"
 
 #: src/ui/drawing/sync.rs
 msgid "Sync in layout"
@@ -16725,7 +16705,7 @@ msgstr "Синхронизировать в макете"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Sync timeframe"
-msgstr "Синхронизировать таймфрейм"
+msgstr "Синхр. таймфрейм"
 
 #: src/ui/settings/sync.rs
 msgid ""
@@ -16749,7 +16729,7 @@ msgstr "Что синхронизировать"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Sync zoom level"
-msgstr "Синхронизировать масштаб"
+msgstr "Синхр. масштаб"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Off, the timeframe you pick applies to the selected chart only."
@@ -19330,10 +19310,6 @@ msgstr "Введите адрес, начинающийся с wss://."
 msgid "Type an index name or ticker: US500, DE30, JP225."
 msgstr "Введите название или тикер индекса: US500, DE30, JP225."
 
-#: src/ui/chart/symbol_picker/mod.rs
-msgid "US indices"
-msgstr "Индексы США"
-
 #: src/model/session_stats/mod.rs
 msgid "US regular hours"
 msgstr "Основные часы торгов США"
@@ -19890,7 +19866,7 @@ msgstr "Вертикальная линия"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Vertical scales remain independent."
-msgstr "Вертикальные ценовые шкалы остаются независимыми."
+msgstr "Ценовые шкалы независимые"
 
 #: src/pine_studio/menu_bar/mod.rs
 msgid "View"
@@ -19942,10 +19918,6 @@ msgstr ""
 #: src/ui/settings/brokers.rs
 msgid "View only"
 msgstr "Только просмотр"
-
-#: src/ui/window/tab_bar/mod.rs
-msgid "View project on GitHub"
-msgstr "Открыть проект на GitHub"
 
 #: src/ui/portfolio/sheets.rs
 msgid "Viewing"
@@ -23940,27 +23912,27 @@ msgstr "До"
 #: src/ui/chart/card/crosshair.rs
 msgctxt "readout label"
 msgid "Vol"
-msgstr "Объём"
+msgstr "Vol"
 
 #: src/ui/chart/card/crosshair.rs
 msgctxt "readout label: close"
 msgid "C"
-msgstr "З"
+msgstr "C"
 
 #: src/ui/chart/card/crosshair.rs
 msgctxt "readout label: high"
 msgid "H"
-msgstr "В"
+msgstr "H"
 
 #: src/ui/chart/card/crosshair.rs
 msgctxt "readout label: low"
 msgid "L"
-msgstr "Н"
+msgstr "L"
 
 #: src/ui/chart/card/crosshair.rs
 msgctxt "readout label: open"
 msgid "O"
-msgstr "О"
+msgstr "O"
 
 #: src/ui/window/update_sheet/mod.rs
 msgctxt "release notes heading"
@@ -25887,10 +25859,6 @@ msgstr "Изменить размер графиков"
 msgid "Resize columns"
 msgstr "Изменить ширину столбцов"
 
-#: src/ui/workspace/toolbar.rs
-msgid "Chart grid"
-msgstr "Сетка графиков"
-
 #: src/model/chart/context/mod.rs
 msgid "Duplicate chart"
 msgstr "Дублировать график"
@@ -25903,20 +25871,9 @@ msgstr "Удалить график"
 msgid "These dates also read day first. Month first was assumed: check the preview."
 msgstr "Эти даты читаются и в порядке «день, месяц». Принято «месяц, день»: проверьте предпросмотр."
 
-#: src/workspace/grid/preset.rs
-msgid "These leave this tab: {charts}. You can add them again from the symbol search."
-msgstr "Эти графики покинут вкладку: {charts}. Их можно снова добавить через поиск символов."
-
-#: src/workspace/grid/preset.rs
-msgid "Remove {count} chart?"
-msgid_plural "Remove {count} charts?"
-msgstr[0] "Удалить {count} график?"
-msgstr[1] "Удалить {count} графика?"
-msgstr[2] "Удалить {count} графиков?"
-
 #: src/ui/workspace/link_charts.rs
 msgid "Sync symbol"
-msgstr "Синхронизировать символ"
+msgstr "Синхр. символ"
 
 #: src/ui/workspace/link_charts.rs
 msgid "Changing the market of one chart changes the others."
@@ -26220,15 +26177,6 @@ msgstr "Перевернуть шкалу"
 msgid "Auto (fits data to screen)"
 msgstr "Авто (подгонять данные под экран)"
 
-msgid "Scale price chart only"
-msgstr "Масштабировать только график цены"
-
-msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
-msgstr "Диапазон цен подгоняется под свечи и сравниваемые рынки; индикаторы, далёкие от цены, рисуются за пределами шкалы."
-
-msgid "The price range fits the candles, compared markets and every indicator on the price scale."
-msgstr "Диапазон цен подгоняется под свечи, сравниваемые рынки и все индикаторы на шкале цен."
-
 msgid "Prices grow downward instead of upward."
 msgstr "Цены растут вниз, а не вверх."
 
@@ -26356,7 +26304,7 @@ msgstr "Вернуть удалённые стандартные"
 
 #: src/ui/kit/timeframe_picker/mod.rs
 msgid "Star one to put it on the toolbar"
-msgstr "Отметьте звёздочкой, чтобы вынести на панель"
+msgstr "Звёздочка = вынести на панель"
 
 #: src/ui/kit/timeframe_picker/mod.rs
 msgid "Timeframes"
@@ -26368,7 +26316,7 @@ msgstr "Недели"
 
 #: src/ui/kit/timeframe_picker/mod.rs
 msgid "chart and add"
-msgstr "открыть и добавить"
+msgstr "закрепить"
 
 #: src/model/alert/draft/mod.rs
 msgid "A percentage alert has nothing to count from while the value is zero."
@@ -27279,7 +27227,6 @@ msgstr "{path} могут прочитать другие пользовател
 
 #: src/mcp/transport/tls.rs
 msgid "{path} is not a regular file, so it was not used"
-
 msgstr "{path} не является обычным файлом, поэтому не был использован"
 
 #: src/model/mcp/mod.rs
@@ -28824,3 +28771,306 @@ msgid_plural "{count} seconds"
 msgstr[0] "{count} секунда"
 msgstr[1] "{count} секунды"
 msgstr[2] "{count} секунд"
+
+#: src/model/chart/context/mod.rs
+msgid "Add to all charts"
+msgstr "Добавить на все графики"
+
+#: src/model/chart/context/mod.rs
+msgid "Add to these charts"
+msgstr "Добавить на эти графики"
+
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to chart MOEX markets in real time."
+msgstr ""
+"Добавьте токен BCS Trade API в настройках, чтобы получать рынки Мосбиржи в "
+"реальном времени."
+
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to see MOEX quotes in real time."
+msgstr ""
+"Добавьте токен BCS Trade API в настройках, чтобы видеть котировки Мосбиржи в "
+"реальном времени."
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Add your BCS Trade API token to chart Moscow Exchange futures."
+msgstr ""
+"Добавьте токен BCS Trade API, чтобы строить графики фьючерсов Мосбиржи."
+
+#: src/ui/drawing/layer/menu.rs
+msgid "Apply default template"
+msgstr "Применить шаблон по умолчанию"
+
+#: src/ui/settings/window.rs
+msgid "BCS"
+msgstr "БКС"
+
+#: src/service/provider_message.rs
+msgid ""
+"BCS refused your API token. Issue a new one in your BCS account and paste it "
+"in Settings."
+msgstr ""
+"БКС отклонил ваш API-токен. Выпустите новый в личном кабинете БКС и вставьте "
+"его в настройках."
+
+#: src/model/watchlist/text.rs
+msgid "BCS tickers are written like SBER or SiZ6."
+msgstr "Тикеры БКС пишутся как SBER или SiZ6."
+
+#: src/ui/setup/words.rs
+msgid "Chart MOEX markets in real time with your BCS token."
+msgstr "Рынки Мосбиржи в реальном времени по токену БКС."
+
+#: src/ui/settings/window.rs
+msgid ""
+"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
+"Without a token shares come from MOEX ISS, fifteen minutes late; futures "
+"need a BCS token."
+msgstr ""
+"Акции Мосбиржи и фьючерсы FORTS в реальном времени через BCS Trade API. Без "
+"токена акции идут из MOEX ISS с задержкой 15 минут, а для фьючерсов нужен "
+"токен БКС."
+
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"Combines RSI, Stochastic, ATR Stop-Loss, and Pro multi-timeframe background, "
+"cloud ranges, and divergence detection."
+msgstr ""
+"Объединяет RSI, Stochastic, ATR Stop-Loss и Pro-функции: мультитаймфреймовый "
+"фон, облачные диапазоны и поиск дивергенций."
+
+#: src/ui/setup/words.rs
+msgid "Connect BCS Trade API"
+msgstr "Подключить BCS Trade API"
+
+#: src/ui/surfer/mod.rs
+msgid "Could not remove the license: {error}"
+msgstr "Не удалось удалить лицензию: {error}"
+
+#: src/ui/settings/api_keys.rs
+msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
+msgstr "Создайте бесплатный счёт в БКС Мир инвестиций (broker.ru)."
+
+#: src/ui/theme/mod.rs
+msgid "Dark (old)"
+msgstr "Тёмная (старая)"
+
+#: src/ui/settings/appearance.rs
+msgid "Icon style"
+msgstr "Стиль иконок"
+
+#: src/model/chart/context/mod.rs
+msgid "Ignore indicator scale"
+msgstr "Игнорировать шкалу индикаторов"
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"In your account, open Profile → Accounts and tariffs → the account → API "
+"tokens and issue a token with the trade-api-read scope."
+msgstr ""
+"В личном кабинете откройте Профиль → Счета и тарифы → счёт → Токены API и "
+"выпустите токен с правом trade-api-read."
+
+#: src/ui/surfer/mod.rs
+msgid "Inactive"
+msgstr "Не активна"
+
+#: src/ui/surfer/mod.rs
+msgid "License Key"
+msgstr "Лицензионный ключ"
+
+#: src/ui/surfer/mod.rs
+msgid "License active until {end_date} (User: {nickname})"
+msgstr "Лицензия активна до {end_date} (Пользователь: {nickname})"
+
+#: src/ui/surfer/mod.rs
+msgid "License of the Surfer PRO indicator"
+msgstr "Лицензия индикатора Surfer PRO"
+
+#: src/ui/surfer/mod.rs
+msgid "License removed. Basic RSI mode is active."
+msgstr "Лицензия удалена. Включён базовый режим RSI."
+
+#: src/ui/surfer/mod.rs
+msgid "License verification failed"
+msgstr "Ошибка проверки лицензии"
+
+#: src/ui/setup/words.rs
+msgid "MOEX shares and FORTS futures in real time"
+msgstr "Акции Мосбиржи и фьючерсы FORTS в реальном времени"
+
+#: src/ui/setup/words.rs
+msgid ""
+"MOEX shares come from BCS in real time once its token is saved. Without one "
+"they come from MOEX ISS, fifteen minutes late; FORTS futures need the token."
+msgstr ""
+"Акции Мосбиржи идут из БКС в реальном времени после сохранения токена. Без "
+"него они идут из MOEX ISS с задержкой 15 минут; для фьючерсов FORTS нужен "
+"токен."
+
+#: src/model/watchlist/text.rs
+msgid "MOEX tickers are written like SBER or IMOEX"
+msgstr "Тикеры MOEX записываются, например, как SBER или IMOEX"
+
+#: src/ui/drawing/layer/menu.rs
+msgid "Move drawing toolbar"
+msgstr "Переместить панель инструментов рисунка"
+
+#: src/ui/replay/date_sheet.rs
+msgid "Next month"
+msgstr "Следующий месяц"
+
+#: src/ui/settings/api_keys.rs
+msgid "Open BCS API tokens"
+msgstr "Открыть страницу токенов БКС"
+
+#: src/ui/settings/api_keys.rs
+msgid "Paste the refresh token here."
+msgstr "Вставьте refresh-токен сюда."
+
+#: src/ui/replay/date_sheet.rs
+msgid "Previous month"
+msgstr "Предыдущий месяц"
+
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"RSI oscillator with Stochastic, ATR Stop-Loss, and Pro Clouds & Divergences."
+msgstr ""
+"Осциллятор RSI со Stochastic, ATR Stop-Loss и Pro-облаками и дивергенциями."
+
+#: src/ui/settings/api_keys.rs
+msgid "Real time instead of the fifteen-minute delay"
+msgstr "Реальное время вместо задержки 15 минут"
+
+#: src/ui/settings/api_keys.rs
+msgid "Refresh token"
+msgstr "Refresh-токен"
+
+#: src/ui/surfer/mod.rs
+msgid "Remove License"
+msgstr "Удалить лицензию"
+
+#: src/service/system/sandbox.rs
+msgid ""
+"Run flatpak update if you installed from the csurfer Flatpak remote, or "
+"download the new .flatpak from the release page."
+msgstr ""
+"Выполните flatpak update, если устанавливали из Flatpak-репозитория csurfer, "
+"или скачайте новый .flatpak со страницы релизов."
+
+#: src/ui/workspace/toolbar.rs
+msgid "Select grid layout"
+msgstr "Выбрать сетку графиков"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS in Settings to chart MOEX markets in real time."
+msgstr ""
+"Настройте БКС в настройках, чтобы получать рынки Мосбиржи в реальном времени."
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart FORTS futures"
+msgstr "Настройте БКС для графиков фьючерсов FORTS"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart MOEX markets"
+msgstr "Настройте БКС, чтобы получать рынки Мосбиржи"
+
+#: src/ui/settings/appearance.rs
+msgid "Size and spacing of the left drawing toolbar."
+msgstr "Размер и отступы левой панели инструментов рисования."
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Support this project"
+msgstr "Поддержать проект"
+
+#: src/ui/surfer/mod.rs
+msgid "Surfer PRO"
+msgstr "Surfer PRO"
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Surfer PRO licence"
+msgstr "Лицензия Surfer PRO"
+
+#: src/native_bridge.rs
+msgid "Surfer…"
+msgstr "Surfer…"
+
+#: src/ui/setup/words.rs
+msgid "The public MOEX ISS feed stays the fallback without a token"
+msgstr "Без токена остаётся публичная лента MOEX ISS"
+
+#: src/trading/paper/backend.rs
+msgid ""
+"This exchange's sessions are not modelled yet, so paper trading skips it."
+msgstr ""
+"Сессии этой биржи пока не смоделированы, поэтому демо-торговля её пропускает."
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"With a token, quotes and candles of MOEX shares and FORTS futures come from "
+"BCS in real time, and MOEX ISS is not asked for them. Without a token shares "
+"come from MOEX ISS, fifteen minutes late, and futures are not available. "
+"Indices stay on MOEX ISS. DegenView does not trade or count commissions."
+msgstr ""
+"С токеном котировки и свечи акций Мосбиржи и фьючерсов FORTS идут из БКС в "
+"реальном времени, а MOEX ISS для них не опрашивается. Без токена акции идут "
+"из MOEX ISS с задержкой 15 минут, а фьючерсы недоступны. Индексы остаются на "
+"MOEX ISS. DegenView не торгует и не считает комиссии."
+
+#: src/model/pine/bundled/mod.rs
+msgid "[s]RSI"
+msgstr "[s]RSI"
+
+#~ #: src/model/watchlist/text.rs
+#~ msgid "MOEX markets are written like SBER or GAZP"
+#~ msgstr "Рынки MOEX пишутся как SBER или GAZP"
+
+#~ #: src/native_bridge.rs
+#~ msgid "DegenView on GitHub"
+#~ msgstr "DegenView на GitHub"
+
+#~ #: src/service/system/sandbox.rs
+#~ msgid ""
+#~ "Run flatpak update if you installed from the DegenView repository, or "
+#~ "download the new .flatpak from the release page."
+#~ msgstr ""
+#~ "Выполните flatpak update, если устанавливали из репозитория DegenView, или "
+#~ "скачайте новый .flatpak со страницы релизов."
+
+#~ #: src/ui/window/tab_bar/mod.rs
+#~ msgid "Support this project by buying me a coffee"
+#~ msgstr "Поддержать этот проект, купив мне кофе"
+
+#~ #: src/ui/chart/symbol_picker/mod.rs
+#~ msgid "US indices"
+#~ msgstr "Индексы США"
+
+#~ #: src/ui/window/tab_bar/mod.rs
+#~ msgid "View project on GitHub"
+#~ msgstr "Открыть проект на GitHub"
+
+#~ #: src/ui/workspace/toolbar.rs
+#~ msgid "Chart grid"
+#~ msgstr "Сетка графиков"
+
+#~ #: src/workspace/grid/preset.rs
+#~ msgid "These leave this tab: {charts}. You can add them again from the symbol search."
+#~ msgstr "Эти графики покинут вкладку: {charts}. Их можно снова добавить через поиск символов."
+
+#~ #: src/workspace/grid/preset.rs
+#~ msgid "Remove {count} chart?"
+#~ msgid_plural "Remove {count} charts?"
+#~ msgstr[0] "Удалить {count} график?"
+#~ msgstr[1] "Удалить {count} графика?"
+#~ msgstr[2] "Удалить {count} графиков?"
+
+#~ msgid "Scale price chart only"
+#~ msgstr "Масштабировать только график цены"
+
+#~ msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
+#~ msgstr "Диапазон цен подгоняется под свечи и сравниваемые рынки; индикаторы, далёкие от цены, рисуются за пределами шкалы."
+
+#~ msgid "The price range fits the candles, compared markets and every indicator on the price scale."
+#~ msgstr "Диапазон цен подгоняется под свечи, сравниваемые рынки и все индикаторы на шкале цен."

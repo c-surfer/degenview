@@ -3406,10 +3406,6 @@ msgstr "圖表基本樣式"
 msgid "Chart every choice together"
 msgstr "將所有選項繪製在同一張圖表"
 
-#: src/ui/workspace/toolbar.rs
-msgid "Chart grid"
-msgstr "圖表網格"
-
 #: src/model/drawings/tool.rs
 msgid "Chart patterns"
 msgstr "圖表型態"
@@ -5613,10 +5609,6 @@ msgstr "DegenView 標記"
 #: src/ui/settings/alpaca_sign_in.rs
 msgid "DegenView never sees your Alpaca password."
 msgstr "DegenView 永遠看不到你的 Alpaca 密碼。"
-
-#: src/native_bridge.rs
-msgid "DegenView on GitHub"
-msgstr "GitHub 上的 DegenView"
 
 #: src/ui/setup/words.rs
 msgid "DegenView reads TradingView’s data only when you choose to import."
@@ -10408,10 +10400,6 @@ msgstr "無法保護 MCP 憑證不被這台 Mac 上資料庫的修改影響（{e
 msgid "MCP credentials cannot be protected against edits to the database on this computer ({error})"
 msgstr "無法保護 MCP 憑證不被這台電腦上資料庫的修改影響（{error}）"
 
-#: src/model/watchlist/text.rs
-msgid "MOEX markets are written like SBER or GAZP"
-msgstr "MOEX 市場的寫法如 SBER 或 GAZP"
-
 #: src/ui/settings/mcp/security.rs
 msgid "Made when you apply an address"
 msgstr "套用位址時產生"
@@ -14744,11 +14732,6 @@ msgstr "移除監看"
 msgid "Remove {chart}?"
 msgstr "移除 {chart}？"
 
-#: src/workspace/grid/preset.rs
-msgid "Remove {count} chart?"
-msgid_plural "Remove {count} charts?"
-msgstr[0] "移除 {count} 個圖表？"
-
 #: src/model/chart/context/mod.rs
 msgid "Remove {count} drawing"
 msgid_plural "Remove {count} drawings"
@@ -15510,10 +15493,6 @@ msgstr "走勢"
 #: src/service/snapshot/providers/self_hosted.rs
 msgid "Run DegenView Snapshots on a server you control, or any host that implements the same protocol."
 msgstr "在你自己掌控的伺服器上執行 DegenView Snapshots，或使用任何實作了相同通訊協定的主機。"
-
-#: src/service/system/sandbox.rs
-msgid "Run flatpak update if you installed from the DegenView repository, or download the new .flatpak from the release page."
-msgstr "如果你是從 DegenView 軟體庫安裝的，執行 flatpak update；也可以從發行頁面下載新的 .flatpak。"
 
 #: src/ui/drawing/properties/forecast_pages.rs
 msgid "Run it on to the edge of the chart."
@@ -17617,10 +17596,6 @@ msgstr "超級趨勢翻轉"
 msgid "Support DegenView"
 msgstr "支持 DegenView"
 
-#: src/ui/window/tab_bar/mod.rs
-msgid "Support this project by buying me a coffee"
-msgstr "請我喝杯咖啡，支持這個專案"
-
 #: src/model/alert/mod.rs src/model/portfolio/mod.rs
 msgid "Swiss Franc"
 msgstr "瑞士法郎"
@@ -19329,10 +19304,6 @@ msgstr "這些 K 線混合了盤前和一般時段的成交。請顯示一般交
 msgid "These dates also read day first. Month first was assumed: check the preview."
 msgstr "這些日期也可依日在前讀取。目前依月在前處理，請檢查預覽。"
 
-#: src/workspace/grid/preset.rs
-msgid "These leave this tab: {charts}. You can add them again from the symbol search."
-msgstr "以下圖表將從此分頁移除：{charts}。你可以透過標的搜尋重新加入。"
-
 #: src/ui/settings/sync.rs
 msgid "These would have left a portfolio with more sold than bought, so they wait until the missing transactions arrive."
 msgstr "這些紀錄會導致某個投資組合賣出多於買進，因此會等遺漏的交易紀錄抵達後再處理。"
@@ -20375,10 +20346,6 @@ msgstr "排版"
 msgid "US Dollar"
 msgstr "美元"
 
-#: src/ui/chart/symbol_picker/mod.rs
-msgid "US indices"
-msgstr "美國指數"
-
 #: src/model/session_stats/mod.rs
 msgid "US regular hours"
 msgstr "美股一般交易時段"
@@ -21018,10 +20985,6 @@ msgstr "View 允許 DegenView 讀取餘額和委託單。Trade 允許它下單�
 #: src/ui/settings/brokers.rs
 msgid "View only"
 msgstr "僅限檢視"
-
-#: src/ui/window/tab_bar/mod.rs
-msgid "View project on GitHub"
-msgstr "在 GitHub 上檢視專案"
 
 #: src/ui/portfolio/sheets.rs
 msgid "Viewing"
@@ -25826,15 +25789,6 @@ msgstr "在圖表上開啟內建指標並設定其週期。"
 msgid "Auto (fits data to screen)"
 msgstr "自動（資料適應螢幕）"
 
-msgid "Scale price chart only"
-msgstr "僅縮放價格圖表"
-
-msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
-msgstr "價格範圍適應 K 線和比較市場；遠離價格的指標會繪製在刻度之外。"
-
-msgid "The price range fits the candles, compared markets and every indicator on the price scale."
-msgstr "價格範圍適應 K 線、比較市場，以及價格刻度上的所有指標。"
-
 #: src/ui/settings/broker_words.rs
 msgid "Sign in to app.alpaca.markets and switch to your live account (Alpaca's trading API for a funded brokerage account; US stocks and ETFs only)."
 msgstr "登入 app.alpaca.markets，切換到你的實盤帳戶（Alpaca 面向已入金經紀帳戶的交易 API；僅限美股和 ETF）。"
@@ -27057,3 +27011,292 @@ msgstr "只有 1Y 代表一年；更短的週期最多用 12M"
 msgid "{count} second"
 msgid_plural "{count} seconds"
 msgstr[0] "{count} 秒"
+
+#: src/model/chart/context/mod.rs
+msgid "Add to all charts"
+msgstr "加入所有圖表"
+
+#: src/model/chart/context/mod.rs
+msgid "Add to these charts"
+msgstr "加入這些圖表"
+
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to chart MOEX markets in real time."
+msgstr "在設定中新增 BCS Trade API 權杖，即可即時繪製 MOEX "
+"市場圖表。"
+
+#: src/service/provider_message.rs
+msgid ""
+"Add your BCS Trade API token in Settings to see MOEX quotes in real time."
+msgstr "在設定中新增 BCS Trade API 權杖，即可即時查看 MOEX "
+"報價。"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Add your BCS Trade API token to chart Moscow Exchange futures."
+msgstr "新增 BCS Trade API "
+"權杖，即可繪製莫斯科交易所期貨圖表。"
+
+#: src/ui/drawing/layer/menu.rs
+msgid "Apply default template"
+msgstr "套用預設範本"
+
+#: src/ui/settings/window.rs
+msgid "BCS"
+msgstr "BCS"
+
+#: src/service/provider_message.rs
+msgid ""
+"BCS refused your API token. Issue a new one in your BCS account and paste it "
+"in Settings."
+msgstr "BCS 拒絕了你的 API 權杖。請在你的 BCS "
+"帳戶中簽發新的權杖，並在設定中貼上。"
+
+#: src/model/watchlist/text.rs
+msgid "BCS tickers are written like SBER or SiZ6."
+msgstr "BCS 代碼的寫法如 SBER 或 SiZ6。"
+
+#: src/ui/setup/words.rs
+msgid "Chart MOEX markets in real time with your BCS token."
+msgstr "使用 BCS 權杖即時繪製 MOEX 市場圖表。"
+
+#: src/ui/settings/window.rs
+msgid ""
+"Chart MOEX shares and FORTS futures in real time through BCS Trade API. "
+"Without a token shares come from MOEX ISS, fifteen minutes late; futures "
+"need a BCS token."
+msgstr "透過 BCS Trade API 即時繪製 MOEX 股票與 FORTS "
+"期貨圖表。沒有權杖時，股票由 MOEX ISS 提供，延遲 15 "
+"分鐘；期貨需要 BCS 權杖。"
+
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"Combines RSI, Stochastic, ATR Stop-Loss, and Pro multi-timeframe background, "
+"cloud ranges, and divergence detection."
+msgstr "結合 RSI、隨機指標、ATR 停損，以及 Pro "
+"多時間框架背景、雲帶區間與背離偵測。"
+
+#: src/ui/setup/words.rs
+msgid "Connect BCS Trade API"
+msgstr "連線 BCS Trade API"
+
+#: src/ui/surfer/mod.rs
+msgid "Could not remove the license: {error}"
+msgstr "無法移除授權：{error}"
+
+#: src/ui/settings/api_keys.rs
+msgid "Create a free account at broker.ru (BCS Mir Investitsiy)."
+msgstr "在 broker.ru（BCS Mir Investitsiy）建立免費帳戶。"
+
+#: src/ui/theme/mod.rs
+msgid "Dark (old)"
+msgstr "深色（舊）"
+
+#: src/ui/settings/appearance.rs
+msgid "Icon style"
+msgstr "圖示樣式"
+
+#: src/model/chart/context/mod.rs
+msgid "Ignore indicator scale"
+msgstr "忽略指標刻度"
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"In your account, open Profile → Accounts and tariffs → the account → API "
+"tokens and issue a token with the trade-api-read scope."
+msgstr "在你的帳戶中，依序開啟「個人資料」 → "
+"「帳戶與費率」 → 該帳戶 → 「API "
+"權杖」，並簽發具有 trade-api-read 權限範圍的權杖。"
+
+#: src/ui/surfer/mod.rs
+msgid "Inactive"
+msgstr "未啟用"
+
+#: src/ui/surfer/mod.rs
+msgid "License Key"
+msgstr "授權金鑰"
+
+#: src/ui/surfer/mod.rs
+msgid "License active until {end_date} (User: {nickname})"
+msgstr "授權有效至 {end_date}（使用者：{nickname}）"
+
+#: src/ui/surfer/mod.rs
+msgid "License of the Surfer PRO indicator"
+msgstr "Surfer PRO 指標的授權"
+
+#: src/ui/surfer/mod.rs
+msgid "License removed. Basic RSI mode is active."
+msgstr "已移除授權。已啟用基本 RSI 模式。"
+
+#: src/ui/surfer/mod.rs
+msgid "License verification failed"
+msgstr "授權驗證失敗"
+
+#: src/ui/setup/words.rs
+msgid "MOEX shares and FORTS futures in real time"
+msgstr "MOEX 股票與 FORTS 期貨即時行情"
+
+#: src/ui/setup/words.rs
+msgid ""
+"MOEX shares come from BCS in real time once its token is saved. Without one "
+"they come from MOEX ISS, fifteen minutes late; FORTS futures need the token."
+msgstr "儲存權杖後，MOEX 股票會由 BCS "
+"即時提供。沒有權杖時，股票由 MOEX ISS 提供，延遲 15 "
+"分鐘；FORTS 期貨需要該權杖。"
+
+#: src/model/watchlist/text.rs
+msgid "MOEX tickers are written like SBER or IMOEX"
+msgstr "MOEX 代碼的寫法如 SBER 或 IMOEX"
+
+#: src/ui/drawing/layer/menu.rs
+msgid "Move drawing toolbar"
+msgstr "移動繪圖工具列"
+
+#: src/ui/replay/date_sheet.rs
+msgid "Next month"
+msgstr "下個月"
+
+#: src/ui/settings/api_keys.rs
+msgid "Open BCS API tokens"
+msgstr "開啟 BCS API 權杖頁面"
+
+#: src/ui/settings/api_keys.rs
+msgid "Paste the refresh token here."
+msgstr "將重新整理權杖貼到這裡。"
+
+#: src/ui/replay/date_sheet.rs
+msgid "Previous month"
+msgstr "上個月"
+
+#: src/model/pine/bundled/mod.rs
+msgid ""
+"RSI oscillator with Stochastic, ATR Stop-Loss, and Pro Clouds & Divergences."
+msgstr "具備隨機指標、ATR 停損，以及 Pro 雲帶與背離的 RSI "
+"震盪指標。"
+
+#: src/ui/settings/api_keys.rs
+msgid "Real time instead of the fifteen-minute delay"
+msgstr "即時取代 15 分鐘延遲"
+
+#: src/ui/settings/api_keys.rs
+msgid "Refresh token"
+msgstr "重新整理權杖"
+
+#: src/ui/surfer/mod.rs
+msgid "Remove License"
+msgstr "移除授權"
+
+#: src/service/system/sandbox.rs
+msgid ""
+"Run flatpak update if you installed from the csurfer Flatpak remote, or "
+"download the new .flatpak from the release page."
+msgstr "如果你是從 csurfer 的 Flatpak 軟體庫安裝的，執行 flatpak "
+"update；也可以從發行頁面下載新的 .flatpak。"
+
+#: src/ui/workspace/toolbar.rs
+msgid "Select grid layout"
+msgstr "選擇網格版面配置"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS in Settings to chart MOEX markets in real time."
+msgstr "在設定中設定 BCS，即可即時繪製 MOEX 市場圖表。"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart FORTS futures"
+msgstr "設定 BCS 以繪製 FORTS 期貨圖表"
+
+#: src/ui/chart/symbol_picker/notice.rs
+msgid "Set up BCS to chart MOEX markets"
+msgstr "設定 BCS 以繪製 MOEX 市場圖表"
+
+#: src/ui/settings/appearance.rs
+msgid "Size and spacing of the left drawing toolbar."
+msgstr "左側繪圖工具列的大小與間距。"
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Support this project"
+msgstr "支持本專案"
+
+#: src/ui/surfer/mod.rs
+msgid "Surfer PRO"
+msgstr "Surfer PRO"
+
+#: src/ui/window/tab_bar/mod.rs
+msgid "Surfer PRO licence"
+msgstr "Surfer PRO 授權"
+
+#: src/native_bridge.rs
+msgid "Surfer…"
+msgstr "Surfer…"
+
+#: src/ui/setup/words.rs
+msgid "The public MOEX ISS feed stays the fallback without a token"
+msgstr "沒有權杖時，公開的 MOEX ISS 資料來源仍會作為備援"
+
+#: src/trading/paper/backend.rs
+msgid ""
+"This exchange's sessions are not modelled yet, so paper trading skips it."
+msgstr "此交易所的交易時段尚未建立模型，因此模擬交易會跳"
+"過它。"
+
+#: src/ui/settings/api_keys.rs
+msgid ""
+"With a token, quotes and candles of MOEX shares and FORTS futures come from "
+"BCS in real time, and MOEX ISS is not asked for them. Without a token shares "
+"come from MOEX ISS, fifteen minutes late, and futures are not available. "
+"Indices stay on MOEX ISS. DegenView does not trade or count commissions."
+msgstr "有權杖時，MOEX 股票與 FORTS 期貨的報價和 K 線會由 BCS "
+"即時提供，不會向 MOEX ISS "
+"請求這些資料。沒有權杖時，股票由 MOEX ISS 提供，延遲 "
+"15 分鐘，且期貨無法使用。指數仍由 MOEX ISS "
+"提供。DegenView 不會交易，也不會計算手續費。"
+
+#: src/model/pine/bundled/mod.rs
+msgid "[s]RSI"
+msgstr "[s]RSI"
+
+#~ #: src/ui/workspace/toolbar.rs
+#~ msgid "Chart grid"
+#~ msgstr "圖表網格"
+
+#~ #: src/native_bridge.rs
+#~ msgid "DegenView on GitHub"
+#~ msgstr "GitHub 上的 DegenView"
+
+#~ #: src/model/watchlist/text.rs
+#~ msgid "MOEX markets are written like SBER or GAZP"
+#~ msgstr "MOEX 市場的寫法如 SBER 或 GAZP"
+
+#~ #: src/workspace/grid/preset.rs
+#~ msgid "Remove {count} chart?"
+#~ msgid_plural "Remove {count} charts?"
+#~ msgstr[0] "移除 {count} 個圖表？"
+
+#~ #: src/service/system/sandbox.rs
+#~ msgid "Run flatpak update if you installed from the DegenView repository, or download the new .flatpak from the release page."
+#~ msgstr "如果你是從 DegenView 軟體庫安裝的，執行 flatpak update；也可以從發行頁面下載新的 .flatpak。"
+
+#~ #: src/ui/window/tab_bar/mod.rs
+#~ msgid "Support this project by buying me a coffee"
+#~ msgstr "請我喝杯咖啡，支持這個專案"
+
+#~ #: src/workspace/grid/preset.rs
+#~ msgid "These leave this tab: {charts}. You can add them again from the symbol search."
+#~ msgstr "以下圖表將從此分頁移除：{charts}。你可以透過標的搜尋重新加入。"
+
+#~ #: src/ui/chart/symbol_picker/mod.rs
+#~ msgid "US indices"
+#~ msgstr "美國指數"
+
+#~ #: src/ui/window/tab_bar/mod.rs
+#~ msgid "View project on GitHub"
+#~ msgstr "在 GitHub 上檢視專案"
+
+#~ msgid "Scale price chart only"
+#~ msgstr "僅縮放價格圖表"
+
+#~ msgid "The price range fits the candles and compared markets; indicators far from the price are drawn off the scale."
+#~ msgstr "價格範圍適應 K 線和比較市場；遠離價格的指標會繪製在刻度之外。"
+
+#~ msgid "The price range fits the candles, compared markets and every indicator on the price scale."
+#~ msgstr "價格範圍適應 K 線、比較市場，以及價格刻度上的所有指標。"
