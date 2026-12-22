@@ -38,9 +38,8 @@ fn defaults() -> [Colors; 2] {
 }
 
 /// What says which theme is showing: whether the light palette is active (set from the context's
-/// resolved theme every frame, so System follows the Mac as it switches), the theme picked in
-/// Settings as an index into [`AppTheme::ALL`] (starting at the default, Dark), and the colours
-/// worn in each appearance.
+/// resolved theme every frame, so System follows the Mac as it switches), the appearance picked
+/// in Settings, and the colours worn in each appearance.
 ///
 /// In the app they are process-wide. Under `cfg(test)` every test thread has its own, so a test
 /// that switches the theme can never be seen by another that renders, compares pixels or checks

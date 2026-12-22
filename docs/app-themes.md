@@ -1,9 +1,10 @@
 # App themes
 
 Every colour of the app's interface, its market colours and the default colours of its charts come
-from one theme. Built-ins: Dark, Light, Midnight, Dracula, Nord, Solarized Dark, Solarized Light. A
-person can duplicate any of them and change its colours. The Pine editor has its own themes
-([Editor themes](editor-themes.md)); its "Automatic" follows whether the app theme is light or dark.
+from one theme. Built-ins: Dark, Light, Dark (old) (`builtin.dark-old`), Midnight, Dracula, Nord,
+Solarized Dark, Solarized Light. A person can duplicate any of them and change its colours. The Pine
+editor has its own themes ([Editor themes](editor-themes.md)); its "Automatic" follows whether the
+app theme is light or dark.
 
 ## Where it lives
 
@@ -28,7 +29,8 @@ person can duplicate any of them and change its colours. The Pine editor has its
   background or a dialog is worn as one that can be read (mid grey when one of the two surfaces is
   light and the other dark), and the editor says so: a theme can never make Settings unusable.
 - **Two slots.** `app.themeSlots` names the theme of a light and of a dark appearance; `appTheme`
-  (System, Light, Dark) says which shows. Picking a theme fills its slot and switches to that
+  (System, Light, Dark) says which shows. The fork's older `appTheme = "DarkOld"` loads as the
+  built-in Dark (old) in the dark slot. Picking a theme fills its slot and switches to that
   appearance. Older versions know only `appTheme` and still follow it. A slot naming a theme that is
   not here wears the built-in Light or Dark, without rewriting the choice.
 - **Charts.** A chart's own colours and its template win. Without either, it takes the theme's chart

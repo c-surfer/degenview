@@ -146,6 +146,7 @@ const fn dark_old(key: AppColor) -> Rgba {
         C::TextTertiary => Rgba::hex(0x626266),
         C::TabIdleText => Rgba::hex(0x98989D),
         C::Border | C::Separator => Rgba::hex(0x2C3539),
+        C::ChartScaleLine => Rgba::hex(0x394449),
         C::Grid => Rgba::hex(0x242C30),
         C::Widget => Rgba::hex(0x333D42),
         C::WidgetHovered => Rgba::hex(0x414C51),

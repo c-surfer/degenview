@@ -272,7 +272,6 @@ impl<F: FnMut(&mut egui::Ui)> ClickerSave for &mut F {
     }
 }
 
-
 /// Every text shape of a frame, grouped shapes opened: the one walk `Screen::words` and
 /// `Screen::truncated_text` share.
 fn painted_texts(output: &egui::FullOutput) -> Vec<&egui::epaint::TextShape> {

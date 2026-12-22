@@ -986,6 +986,7 @@ impl ChartCard {
                 None => MagnetMode::Off,
             };
             body::report_hover(
+                self,
                 &mut pointer,
                 &response,
                 &layout,

@@ -126,10 +126,6 @@ pub struct ThemeColors {
     pub border: Color32,
     pub watermark: Color32,
     pub crosshair: Color32,
-    /// What the bottom of a gradient background leans towards.
-    pub gradient: Color32,
-    /// How far the default gradient's bottom leans towards the accent.
-    pub gradient_tint: f32,
 }
 
 impl ThemeColors {
@@ -141,8 +137,6 @@ impl ThemeColors {
             border: theme::color(AppColor::ChartScaleLine),
             watermark: theme::color(AppColor::ChartWatermark),
             crosshair: theme::color(AppColor::ChartCrosshair),
-            gradient: theme::color(AppColor::ChartGradient),
-            gradient_tint: theme::pick_value(0.16, 0.10),
         }
     }
 }
@@ -563,8 +557,6 @@ mod tests {
             border: Color32::from_rgb(44, 53, 57),
             watermark: Color32::from_white_alpha(22),
             crosshair: Color32::from_gray(135).gamma_multiply(0.6),
-            gradient: theme::SYSTEM_ACCENT,
-            gradient_tint: 0.16,
         }
     }
 
@@ -576,8 +568,6 @@ mod tests {
             border: Color32::from_rgb(208, 209, 213),
             watermark: Color32::from_black_alpha(22),
             crosshair: Color32::from_gray(135).gamma_multiply(0.6),
-            gradient: theme::SYSTEM_ACCENT,
-            gradient_tint: 0.10,
         }
     }
 

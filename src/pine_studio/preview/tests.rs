@@ -684,12 +684,10 @@ fn the_preview_chart_follows_the_look_new_charts_get() {
     preview.follow_default_look();
     assert_eq!(
         canvas(&preview),
-        crate::model::chart::template::built_in(
-            crate::model::chart::template::DEFAULT_PRESET
-        )
-        .expect("Default Dark is a built-in preset")
-        .appearance()
-        .canvas
+        crate::model::chart::template::built_in(crate::model::chart::template::DEFAULT_PRESET)
+            .expect("Default Dark is a built-in preset")
+            .appearance()
+            .canvas
     );
     let own_type = preview.card.appearance().style.chart_type;
 

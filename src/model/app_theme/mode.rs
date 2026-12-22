@@ -19,8 +19,6 @@ pub enum AppTheme {
 }
 
 impl AppTheme {
-    pub const ALL: [Self; 4] = [Self::System, Self::Light, Self::Dark, Self::DarkOld];
-
     pub fn title(self) -> &'static str {
         match self {
             Self::System => tr!("System"),
