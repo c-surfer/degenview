@@ -212,6 +212,11 @@ fn show_window(
             .show(ui)
         })
         .inner;
+    // `Context::input` holds the context write lock while the closure runs, so read the zoom
+    // factor and pixels per point before entering it: calling back into `ui.ctx()` inside the
+    // closure would lock the same context recursively and deadlock the first frame.
+    let zoom = ui.ctx().zoom_factor();
+    let pixels_per_point = ui.ctx().pixels_per_point();
     let (outer, inner, state, scale_factor) = ui.input(|input| {
         let viewport = input.viewport();
         let state = if viewport.minimized == Some(true) {
@@ -225,10 +230,9 @@ fn show_window(
         };
         // `ViewportInfo` rects are in egui points = physical / (zoom * native), the same
         // multiplier `ViewportCommand::OuterPosition` and `ViewportBuilder::with_position` use.
-        let zoom = ui.ctx().zoom_factor();
         let scale_factor = viewport
             .native_pixels_per_point
-            .map_or_else(|| ui.ctx().pixels_per_point(), |native| zoom * native);
+            .map_or(pixels_per_point, |native| zoom * native);
         (
             viewport.outer_rect,
             viewport.inner_rect,
