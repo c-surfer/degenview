@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Instant;
-use worker::{PineWorker, WorkerConfig, WorkerRequest};
+use worker::{PineWorker, WorkerBars, WorkerConfig, WorkerRequest, WorkerResult};
 
 /// Whether a script asks where the chart is scrolled (`chart.left_visible_bar_time` and its
 /// right-hand twin), the only thing about the viewport a run can depend on.
@@ -54,8 +54,8 @@ pub(crate) fn last_candle_is_closed(candles: &[Kline], now_ms: i64) -> bool {
     candles.last().is_some_and(|bar| bar.close_time <= now_ms)
 }
 
-/// What a run over a series of bars depends on besides the script: the bars (by fingerprint), the
-/// visible range for a script that reads it, and whether the last bar has closed.
+/// What a run over a series of bars depends on besides the script: the bars (by the chart's data
+/// revision), the visible range for a script that reads it, and whether the last bar has closed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct RunRevision {
     candles: u64,
@@ -64,6 +64,7 @@ pub(crate) struct RunRevision {
 }
 
 impl RunRevision {
+    #[cfg(test)]
     pub(crate) fn of(candles: &[Kline], visible_range: Option<(i64, i64)>, now_ms: i64) -> Self {
         Self {
             candles: candles_fingerprint(candles),
@@ -71,10 +72,34 @@ impl RunRevision {
             last_is_closed: last_candle_is_closed(candles, now_ms),
         }
     }
+
+    pub(crate) fn from_token(
+        token: u64,
+        visible_range: Option<(i64, i64)>,
+        last_is_closed: bool,
+    ) -> Self {
+        Self {
+            candles: token,
+            visible_range,
+            last_is_closed,
+        }
+    }
+}
+
+/// The chart's bars' data revision: [`revision`](Self::revision) increments on every change of
+/// the bars (a fetched or restored candle, a live tick, older history, a replay cut, the chart's
+/// construction), and [`full`](Self::full) names the revision of the last change that was not a
+/// single forming-bar tick. A change whose `full` is at most the revision a consumer last saw is
+/// a tail change alone: only the newest bar differs from what it saw.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct BarsRevision {
+    pub revision: u64,
+    pub full: u64,
 }
 
 /// Whether two series are the same bars, field for field and bit for bit: what equal
 /// [`candles_fingerprint`]s say, without hashing. Newest first, where a live series changes.
+#[cfg(test)]
 fn same_bars(a: &[Kline], b: &[Kline]) -> bool {
     a.len() == b.len()
         && a.iter().rev().zip(b.iter().rev()).all(|(a, b)| {
@@ -115,6 +140,8 @@ pub struct Series {
 pub struct ChartFrame<'a> {
     /// The bars the chart is: the market's candles, or the bars a price-based type built.
     pub bars: &'a [Kline],
+    /// The revision of `bars`: its monotonic id and the id of its last non-tail change.
+    pub bars_revision: BarsRevision,
     /// What those bars are.
     pub series: Series,
     /// The colours the chart is drawn on: what `chart.bg_color` and `chart.fg_color` read.
@@ -153,6 +180,13 @@ struct Styling {
     map: Option<BarMap>,
 }
 
+/// Where a run's output lay among the chart's bars, valid while both bar snapshots are the same.
+struct MapCache {
+    bars: Arc<Vec<Kline>>,
+    output_bars: Arc<Vec<Kline>>,
+    map: Option<BarMap>,
+}
+
 /// What a script has shown of itself, which holds whatever bars it runs over: where it draws and
 /// what can be restyled. The output these are read from may be of other bars than the run holding
 /// this, so nothing else of it is handed out.
@@ -184,6 +218,11 @@ struct Run {
     requested: Option<RunRevision>,
     /// The bars of that request: what the next result is computed over.
     requested_bars: Arc<Vec<Kline>>,
+    /// The full-bar epoch the worker's controller has been sent (`None` before its first request).
+    sent_full: Option<u64>,
+    /// Where the last output's bars lie among the chart's, kept for as long as neither the
+    /// chart's full bars snapshot nor the output's bars changed.
+    map_cache: Option<MapCache>,
     generation: u64,
     /// Which run of this chart this is; a restart (new source, inputs, symbol) is a new epoch.
     epoch: u64,
@@ -275,7 +314,35 @@ impl Run {
             crate::perf::count("restyle_early", 1);
             return;
         }
-        let map = self.bar_map(bars);
+        let map = match self
+            .output
+            .as_ref()
+            .map(|computed| Arc::clone(&computed.bars))
+        {
+            Some(output_bars) => {
+                if let Some(cache) = &self.map_cache
+                    && Arc::ptr_eq(&cache.bars, bars)
+                    && Arc::ptr_eq(&cache.output_bars, &output_bars)
+                {
+                    crate::perf::count("bar_map_cache_hits", 1);
+                    cache.map.clone()
+                } else {
+                    let map = self.bar_map(bars);
+                    self.map_cache = Some(MapCache {
+                        bars: Arc::clone(bars),
+                        output_bars,
+                        map: map.clone(),
+                    });
+                    map
+                }
+            }
+            None => {
+                // No output yet: there is no map to remember, and caching `None` would hide the
+                // first result that arrives on the same chart bars.
+                self.map_cache = None;
+                None
+            }
+        };
         if self.styled_as(overrides, map.as_ref()).is_none() {
             self.styled = self.drawing(overrides, map.as_ref());
         }
@@ -287,11 +354,57 @@ impl Run {
     }
 }
 
-/// The bars the runs were last handed, shared by every request made from them, with their
-/// fingerprint: worked out again only when the chart's bars differ from these.
+/// What identifies a bar series as it changes for the runs: its length and the ends of its
+/// history. Checked in O(1) to notice a caller that changed bars without a revision (tests) or a
+/// tail tick (whose full change was a revision ago).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct BarsMeta {
+    len: usize,
+    first_open: i64,
+    last_open: i64,
+    last_close_time: i64,
+    last_open_bits: u64,
+    last_high_bits: u64,
+    last_low_bits: u64,
+    last_close_bits: u64,
+    last_volume_bits: u64,
+}
+
+impl BarsMeta {
+    fn of(bars: &[Kline]) -> Self {
+        let last = bars.last();
+        Self {
+            len: bars.len(),
+            first_open: bars.first().map_or(0, |bar| bar.open_time),
+            last_open: last.map_or(0, |bar| bar.open_time),
+            last_close_time: last.map_or(0, |bar| bar.close_time),
+            last_open_bits: last.map_or(0, |bar| bar.open.to_bits()),
+            last_high_bits: last.map_or(0, |bar| bar.high.to_bits()),
+            last_low_bits: last.map_or(0, |bar| bar.low.to_bits()),
+            last_close_bits: last.map_or(0, |bar| bar.close.to_bits()),
+            last_volume_bits: last.map_or(0, |bar| bar.volume.to_bits()),
+        }
+    }
+}
+
+/// The bars the runs were last handed, shared by every request made from them. `full` keeps the
+/// last full snapshot's values (their open times are all styling and bar maps read); a tail
+/// tick's newest bar lives in `tail` until the next full change. Tests also keep a fingerprint
+/// of the full snapshot, checked only under `cfg(test)`.
 struct HandedBars {
-    bars: Arc<Vec<Kline>>,
+    full: Arc<Vec<Kline>>,
+    #[cfg(test)]
     fingerprint: u64,
+    /// The effective revision token of the latest bars state (changes with every revision or
+    /// with an unannounced bar change seen here).
+    token: u64,
+    /// The token of the last full (non-tail) change: the epoch tail requests belong to.
+    full_epoch: u64,
+    /// The newest bar after a tail tick, until a full change replaces `full`.
+    tail: Option<Kline>,
+    /// The caller's revision last seen.
+    input_revision: u64,
+    meta: BarsMeta,
 }
 
 /// The runs of the scripts on one chart, by instance id.
@@ -305,6 +418,8 @@ pub struct ChartRuns {
     /// keeps running; only what it writes from now on is left out.
     logging_paused: HashSet<u64>,
     handed: Option<HandedBars>,
+    /// The next effective bars token, handed to runs as their data revision.
+    handed_tokens: u64,
 }
 
 impl ChartRuns {
@@ -461,16 +576,23 @@ impl ChartRuns {
                 return Vec::new();
             }
             let now_ms = crate::clock::now_ms();
-            let bars = self.handed_bars(chart.bars);
-            let revision = RunRevision {
-                candles: bars.fingerprint,
-                visible_range: chart.visible_range,
-                last_is_closed: last_candle_is_closed(
+            let (full, tail, token, full_epoch) = {
+                let handed = self.handed_bars(chart.bars, chart.bars_revision);
+                (
+                    Arc::clone(&handed.full),
+                    handed.tail.clone(),
+                    handed.token,
+                    handed.full_epoch,
+                )
+            };
+            let revision = RunRevision::from_token(
+                token,
+                chart.visible_range,
+                last_candle_is_closed(
                     chart.bars,
                     chart.series.symbol.market_time_ms(now_ms),
                 ),
-            };
-            let bars = Arc::clone(&bars.bars);
+            );
             let visible_ids: HashSet<u64> = instances
                 .iter()
                 .filter(|instance| instance.visible)
@@ -492,33 +614,55 @@ impl ChartRuns {
                     continue;
                 };
                 while let Ok(result) = run.worker.results.try_recv() {
-                    let mut batch = result.logs;
+                    let WorkerResult {
+                        generation,
+                        output,
+                        changed,
+                        error,
+                        mut logs,
+                        placement_known,
+                        reload,
+                    } = result;
                     if self.logging_paused.contains(&instance.id) {
-                        batch.events.retain(|event| !event.realtime);
+                        logs.events.retain(|event| !event.realtime);
                     }
-                    run.logs.apply(batch);
-                    if result.generation != run.generation {
+                    run.logs.apply(logs);
+                    if generation != run.generation {
                         crate::perf::count("run_stale_results", 1);
                         continue;
                     }
                     run.busy_since = None;
-                    let computed = Computed {
-                        output: Arc::new(result.output),
-                        bars: Arc::clone(&run.requested_bars),
-                    };
-                    let shown = match (&result.error, run.last_valid.clone()) {
-                        (None, _) => {
-                            run.last_valid = Some(computed.clone());
-                            computed
+                    if reload {
+                        // The tail lacked its full snapshot: ask for a full request again.
+                        run.sent_full = None;
+                        run.requested = None;
+                    } else {
+                        run.error = error.clone();
+                        if changed {
+                            let computed = Computed {
+                                output,
+                                bars: Arc::clone(&run.requested_bars),
+                            };
+                            let shown = match (&error, run.last_valid.clone()) {
+                                (None, _) => {
+                                    run.last_valid = Some(computed.clone());
+                                    computed
+                                }
+                                (Some(_), Some(valid)) => valid,
+                                (Some(_), None) => computed,
+                            };
+                            let compiled = placement_known || run.last_valid.is_some();
+                            run.declared = compiled.then(|| Declared(Arc::clone(&shown.output)));
+                            run.output = Some(shown);
+                            run.styled_with = None;
+                            run.map_cache = None;
+                        } else if placement_known && run.declared.is_none() {
+                            if let Some(existing) = run.output.as_ref() {
+                                run.declared = Some(Declared(Arc::clone(&existing.output)));
+                                run.styled_with = None;
+                            }
                         }
-                        (Some(_), Some(valid)) => valid,
-                        (Some(_), None) => computed,
-                    };
-                    let compiled = result.placement_known || run.last_valid.is_some();
-                    run.declared = compiled.then(|| Declared(Arc::clone(&shown.output)));
-                    run.output = Some(shown);
-                    run.error = result.error;
-                    run.styled_with = None;
+                    }
                 }
                 // Only a script that reads the visible range depends on where the chart is scrolled:
                 // for every other one, panning is not a reason to run it again.
@@ -536,14 +680,40 @@ impl ChartRuns {
                 if run.requested != Some(revision) {
                     run.generation = run.generation.wrapping_add(1);
                     run.requested = Some(revision);
-                    run.requested_bars = Arc::clone(&bars);
                     crate::perf::count("run_worker_requests", 1);
                     if visible_range.is_some() {
                         crate::perf::count("run_visible_range_requests", 1);
                     }
+                    let bars = if run.sent_full == Some(full_epoch) {
+                        if let Some(last) = &tail {
+                            crate::perf::count("run_tail_requests", 1);
+                            WorkerBars::Tail {
+                                last: last.clone(),
+                                revision: token,
+                                full_revision: full_epoch,
+                            }
+                        } else {
+                            run.requested_bars = Arc::clone(&full);
+                            WorkerBars::Full {
+                                bars: Arc::clone(&full),
+                                tail: None,
+                                revision: token,
+                                full_revision: full_epoch,
+                            }
+                        }
+                    } else {
+                        run.sent_full = Some(full_epoch);
+                        run.requested_bars = Arc::clone(&full);
+                        WorkerBars::Full {
+                            bars: Arc::clone(&full),
+                            tail: tail.clone(),
+                            revision: token,
+                            full_revision: full_epoch,
+                        }
+                    };
                     run.worker.request(WorkerRequest {
                         generation: run.generation,
-                        bars: Arc::clone(&bars),
+                        bars,
                         visible_range,
                         now_ms,
                     });
@@ -557,7 +727,7 @@ impl ChartRuns {
                 }
                 crate::perf::count("run_restyles", 1);
                 crate::perf::timing("restyle.ns", || {
-                    run.restyle(&instance.style_overrides, &bars)
+                    run.restyle(&instance.style_overrides, &full)
                 });
                 if run.declared.is_some() {
                     outputs.push((Arc::clone(&run.styled), instance.visual_order, instance.id));
@@ -606,6 +776,8 @@ impl ChartRuns {
                 held_series,
                 requested: None,
                 requested_bars: Arc::default(),
+                sent_full: None,
+                map_cache: None,
                 generation: 0,
                 epoch: self.epochs,
                 logs: LogHistory::default(),
@@ -620,25 +792,75 @@ impl ChartRuns {
         );
     }
 
-    /// `bars` as the runs are handed them: the copy made last time while they are the same bars,
-    /// else a new copy and fingerprint. Comparing is a cheaper pass over the series than hashing.
-    fn handed_bars(&mut self, bars: &[Kline]) -> &HandedBars {
-        crate::perf::timing("handed_bars.ns", || {
-            if self
-                .handed
-                .as_ref()
-                .is_some_and(|handed| same_bars(&handed.bars, bars))
+    /// `bars` as the runs are handed them: a new snapshot only on a full change; on a tail tick
+    /// just the newest bar is kept, and an unchanged revision or unchanged displayed bars touch
+    /// nothing.
+    fn handed_bars(&mut self, bars: &[Kline], revision: BarsRevision) -> &HandedBars {
+        enum Action {
+            Idle,
+            Sync,
+            Tail,
+            Full,
+        }
+        let meta = BarsMeta::of(bars);
+        let action = match &self.handed {
+            None => Action::Full,
+            Some(handed) if handed.input_revision == revision.revision && handed.meta == meta => {
+                Action::Idle
+            }
+            Some(handed)
+                if revision.full <= handed.input_revision
+                    && meta == handed.meta
+                    && !bars.is_empty() =>
             {
-                crate::perf::count("handed_same_calls", 1);
-                crate::perf::count("handed_same_bars", bars.len() as u64);
-            } else {
+                // The caller numbered a new tick, but the displayed bars are identical to what
+                // the runs already saw: only remember the caller's revision.
+                Action::Sync
+            }
+            Some(handed) => {
+                let tail = revision.full <= handed.input_revision
+                    && meta.len == handed.meta.len
+                    && meta.first_open == handed.meta.first_open
+                    && meta.last_open == handed.meta.last_open
+                    && !bars.is_empty();
+                if tail { Action::Tail } else { Action::Full }
+            }
+        };
+        crate::perf::timing("handed_bars.ns", || match action {
+            Action::Idle => {
+                crate::perf::count("handed_revision_hits", 1);
+            }
+            Action::Sync => {
+                crate::perf::count("handed_revision_hits", 1);
+                let handed = self.handed.as_mut().expect("bars were handed before");
+                handed.input_revision = revision.revision;
+            }
+            Action::Tail => {
+                crate::perf::count("handed_tail_calls", 1);
+                crate::perf::count("handed_tail_bars", 1);
+                self.handed_tokens = self.handed_tokens.wrapping_add(1);
+                let token = self.handed_tokens;
+                let last = bars.last().expect("a tail change has a newest bar").clone();
+                let handed = self.handed.as_mut().expect("bars were handed before");
+                handed.tail = Some(last);
+                handed.token = token;
+                handed.input_revision = revision.revision;
+                handed.meta = meta;
+            }
+            Action::Full => {
                 crate::perf::count("handed_copy_calls", 1);
                 crate::perf::count("handed_copy_bars", bars.len() as u64);
-                crate::perf::count("handed_hash_calls", 1);
-                crate::perf::count("handed_hash_bars", bars.len() as u64);
+                self.handed_tokens = self.handed_tokens.wrapping_add(1);
+                let token = self.handed_tokens;
                 self.handed = Some(HandedBars {
-                    bars: Arc::new(bars.to_vec()),
+                    full: Arc::new(bars.to_vec()),
+                    #[cfg(test)]
                     fingerprint: candles_fingerprint(bars),
+                    token,
+                    full_epoch: token,
+                    tail: None,
+                    input_revision: revision.revision,
+                    meta,
                 });
             }
         });

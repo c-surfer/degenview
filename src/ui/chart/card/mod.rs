@@ -5,8 +5,10 @@
 //! Pine scripts on the chart (`scripts`).
 
 use crate::host::pine::chart::{
-    ChartFrame, ChartRuns, InstanceStatus, PineLogs, RunRevision, Series,
+    BarsRevision, ChartFrame, ChartRuns, InstanceStatus, PineLogs, Series,
 };
+#[cfg(test)]
+use crate::host::pine::chart::RunRevision;
 use crate::host::pine::declaration::{Declarations, ScriptDeclaration};
 use crate::i18n::tr;
 use crate::model::IndicatorKey;
@@ -474,6 +476,22 @@ pub struct ChartCard {
     /// The bars a price-based chart type constructed from the candles, kept until the candles or
     /// the construction change. Restyling never rebuilds it.
     constructed: Option<Arc<ConstructedSeries>>,
+    /// What the kept constructed series was built from.
+    constructed_key: Option<ConstructedKey>,
+    /// The source candles' revision, for [`crate::service::chart_series`]: grows only when the
+    /// chart's own candles change, never for a chart construction or a replay cut.
+    source_revision: u64,
+    /// The bars' data revision: increments on every change of the source candles and on every
+    /// changed constructed series.
+    data_revision: u64,
+    /// The revision of the last change that was not a forming-bar tail tick alone.
+    data_full_revision: u64,
+    /// The candle shape last seen by [`Self::constructed_series`], to notice a caller that
+    /// changed the candles without a revision (headless tests) in O(1).
+    seen_candles: Option<SeenCandles>,
+    seen_revision: u64,
+    /// The revision of the bars the frame hands scripts: the candles' or the constructed series'.
+    bars_revision: BarsRevision,
     /// The workspace's timeframe, for the watermark.
     timeframe: Option<Timeframe>,
     /// Whether the market has volume at the timeframe asked for
@@ -607,10 +625,73 @@ pub struct ChartCard {
 /// The bars a price-based type built, with what they were built from.
 struct ConstructedSeries {
     construction: Construction,
-    revision: RunRevision,
     series: SyntheticSeries,
     /// `series` as the candles scripts, indicators and the price scale read.
     klines: Vec<Kline>,
+}
+
+/// The O(1) shape of the candles, bits included: catches a direct caller mutating the last bar
+/// or the length; a full data change in the app comes with its revision.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct CandleShape {
+    len: usize,
+    first_open: i64,
+    last_open: i64,
+    last_close_time: i64,
+    last_open_bits: u64,
+    last_high_bits: u64,
+    last_low_bits: u64,
+    last_close_bits: u64,
+    last_volume_bits: u64,
+}
+
+impl CandleShape {
+    fn of(candles: &[Kline]) -> Self {
+        let last = candles.last();
+        Self {
+            len: candles.len(),
+            first_open: candles.first().map_or(0, |bar| bar.open_time),
+            last_open: last.map_or(0, |bar| bar.open_time),
+            last_close_time: last.map_or(0, |bar| bar.close_time),
+            last_open_bits: last.map_or(0, |bar| bar.open.to_bits()),
+            last_high_bits: last.map_or(0, |bar| bar.high.to_bits()),
+            last_low_bits: last.map_or(0, |bar| bar.low.to_bits()),
+            last_close_bits: last.map_or(0, |bar| bar.close.to_bits()),
+            last_volume_bits: last.map_or(0, |bar| bar.volume.to_bits()),
+        }
+    }
+}
+
+/// Whether two bar series are the same bar for bar, bit for bit (NaNs equal themselves).
+fn same_klines_bits(a: &[Kline], b: &[Kline]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(a, b)| {
+            a.open_time == b.open_time
+                && a.close_time == b.close_time
+                && a.open.to_bits() == b.open.to_bits()
+                && a.high.to_bits() == b.high.to_bits()
+                && a.low.to_bits() == b.low.to_bits()
+                && a.close.to_bits() == b.close.to_bits()
+                && a.volume.to_bits() == b.volume.to_bits()
+        })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct SeenCandles {
+    /// The slice's address: a replaced vector is noticed even with the same ends.
+    ptr: usize,
+    shape: CandleShape,
+}
+
+/// What a constructed series was built from: the revision of the candles it read, the
+/// construction (which includes chart type and its parameters), whether the newest candle was
+/// still forming, and the candle shape for direct callers.
+#[derive(Clone, Debug, PartialEq)]
+struct ConstructedKey {
+    data_revision: u64,
+    construction: Construction,
+    last_is_closed: bool,
+    shape: CandleShape,
 }
 
 /// The instance the Pine Studio's single-script preview chart runs.
@@ -673,6 +754,13 @@ impl Default for ChartCard {
             pine: ChartRuns::default(),
             pick_kind: overlay::PickKind::default(),
             constructed: None,
+            constructed_key: None,
+            source_revision: 0,
+            data_revision: 0,
+            data_full_revision: 0,
+            seen_candles: None,
+            seen_revision: 0,
+            bars_revision: BarsRevision::default(),
             timeframe: None,
             market_volume: true,
             stale: false,
@@ -1049,6 +1137,66 @@ impl ChartCard {
         Construction::of(&style)
     }
 
+    /// Bumps the bars' revision when the displayed bars changed, without saying anything about
+    /// the source candles the alerts read.
+    fn note_bars_changed(&mut self) {
+        self.data_revision = self.data_revision.wrapping_add(1);
+        self.data_full_revision = self.data_revision;
+    }
+
+    /// Records a change of the chart's source candles that rewrote or replaced history (a fetch,
+    /// an older page, a new bar or a clear).
+    pub(crate) fn note_candles_changed(&mut self) {
+        self.source_revision = self.source_revision.wrapping_add(1);
+        self.note_bars_changed();
+    }
+
+    /// Records a live tick of the forming bar alone: only the newest candle changed.
+    pub(crate) fn note_candle_tick(&mut self) {
+        self.source_revision = self.source_revision.wrapping_add(1);
+        self.data_revision = self.data_revision.wrapping_add(1);
+    }
+
+    /// The revision of the chart's source candles, for [`crate::service::chart_series`].
+    pub(crate) fn candles_revision(&self) -> u64 {
+        self.source_revision
+    }
+
+    /// Notices a caller that handed different candles without announcing a change (headless
+    /// card tests do; the app always calls [`Self::note_candles_changed`] or
+    /// [`Self::note_candle_tick`]). A changed displayed slice (a replay cutoff moving to another
+    /// bar) bumps only the bars' revision: the source candles alerts read did not change.
+    fn sync_candles(&mut self, candles: &[Kline]) {
+        let seen = SeenCandles {
+            ptr: candles.as_ptr() as usize,
+            shape: CandleShape::of(candles),
+        };
+        if self.seen_candles != Some(seen) {
+            if self.data_revision == self.seen_revision {
+                self.note_bars_changed();
+            }
+            self.seen_candles = Some(seen);
+        }
+        self.seen_revision = self.data_revision;
+    }
+
+    /// Publishes the bars' current revision to the frame and the indicator cache. Values and
+    /// shape of what changed are not stored here; the revision says it all.
+    fn finish_bars_revision(&mut self) {
+        self.bars_revision = BarsRevision {
+            revision: self.data_revision,
+            full: self.data_full_revision,
+        };
+        degenview_market_core::lock::lock(&self.indicator_cache)
+            .set_revision(self.bars_revision.revision, self.bars_revision.full);
+    }
+
+    /// Marks the indicator cache as drawing a snapshot's bars, so it never reuses the revisioned
+    /// series of the chart's own bars for another slice of the same shape.
+    pub(super) fn set_snapshot_indicators(&self, snapshot: bool) {
+        degenview_market_core::lock::lock(&self.indicator_cache).set_snapshot(snapshot);
+    }
+
     /// The bars `chart_type` constructs from `candles`, or `None` for a type that draws the
     /// provider's candles as they are. Rebuilt only when the candles or the construction change.
     fn constructed_series(
@@ -1057,9 +1205,59 @@ impl ChartCard {
         chart_type: ChartType,
         market: (&str, DataSource),
     ) -> Option<Arc<ConstructedSeries>> {
-        let built = self.constructed_for(candles, chart_type, market);
-        self.constructed.clone_from(&built);
-        built
+        crate::perf::count("constructed_check", 1);
+        self.sync_candles(candles);
+        let Some((construction, key, now_ms)) = self.constructed_key(candles, chart_type, market)
+        else {
+            if self.constructed.is_some() {
+                // Leaving a price-based type for the provider's own candles is another series.
+                self.note_bars_changed();
+            }
+            self.constructed = None;
+            self.constructed_key = None;
+            self.finish_bars_revision();
+            return None;
+        };
+        if self.constructed.is_some() && self.constructed_key.as_ref() == Some(&key) {
+            let built = Arc::clone(self.constructed.as_ref().expect("checked above"));
+            self.finish_bars_revision();
+            return Some(built);
+        }
+        if let Some(old) = self.constructed.clone()
+            && old.construction == construction
+        {
+            crate::perf::count("constructed_build", 1);
+            let candidate = self.build_constructed(candles, construction, now_ms);
+            if same_klines_bits(&candidate.klines, &old.klines) {
+                // The bricks/boxes did not move (e.g. a Renko or P&F tick without a new one):
+                // the script's bars are the same series, so no full revision.
+                self.constructed_key = Some(key);
+                self.finish_bars_revision();
+                return Some(old);
+            }
+            self.note_bars_changed();
+            let key = ConstructedKey {
+                data_revision: self.data_revision,
+                ..key
+            };
+            let built = Arc::new(candidate);
+            self.constructed = Some(Arc::clone(&built));
+            self.constructed_key = Some(key);
+            self.finish_bars_revision();
+            return Some(built);
+        }
+        // Another construction or no previous series: a new series, with its own full revision.
+        crate::perf::count("constructed_build", 1);
+        self.note_bars_changed();
+        let key = ConstructedKey {
+            data_revision: self.data_revision,
+            ..key
+        };
+        let built = Arc::new(self.build_constructed(candles, construction, now_ms));
+        self.constructed = Some(Arc::clone(&built));
+        self.constructed_key = Some(key);
+        self.finish_bars_revision();
+        Some(built)
     }
 
     /// The bars the chart draws and its scripts and indicators read when its type builds its own
@@ -1083,30 +1281,53 @@ impl ChartCard {
         &self,
         candles: &[Kline],
         chart_type: ChartType,
-        (symbol, source): (&str, DataSource),
+        market: (&str, DataSource),
     ) -> Option<Arc<ConstructedSeries>> {
+        let (construction, key, now_ms) = self.constructed_key(candles, chart_type, market)?;
+        crate::perf::count("constructed_check", 1);
+        if self.constructed.is_some() && self.constructed_key.as_ref() == Some(&key) {
+            return self.constructed.clone();
+        }
+        crate::perf::count("constructed_build", 1);
+        Some(Arc::new(self.build_constructed(
+            candles,
+            construction,
+            now_ms,
+        )))
+    }
+
+    /// The construction the chart type asks for, what it was built from, and the market time.
+    fn constructed_key(
+        &self,
+        candles: &[Kline],
+        chart_type: ChartType,
+        (symbol, source): (&str, DataSource),
+    ) -> Option<(Construction, ConstructedKey, i64)> {
         let construction = self.construction_of(chart_type)?;
         // The market's own time: a late market's last candle is still filling after its close.
         let now_ms = source.market_time_ms(symbol, self.session, current_time_ms());
-        crate::perf::count("constructed_fingerprint", 1);
-        let revision = crate::perf::timing("constructed_fp.ns", || {
-            RunRevision::of(candles, None, now_ms)
-        });
-        if let Some(built) = &self.constructed
-            && built.construction == construction
-            && built.revision == revision
-        {
-            return Some(Arc::clone(built));
-        }
-        crate::perf::count("constructed_build", 1);
+        let key = ConstructedKey {
+            data_revision: self.data_revision,
+            construction,
+            last_is_closed: crate::host::pine::chart::last_candle_is_closed(candles, now_ms),
+            shape: CandleShape::of(candles),
+        };
+        Some((construction, key, now_ms))
+    }
+
+    fn build_constructed(
+        &self,
+        candles: &[Kline],
+        construction: Construction,
+        now_ms: i64,
+    ) -> ConstructedSeries {
         let series = chart::synthetic::build_with(construction, candles, now_ms);
         let klines = series.klines();
-        Some(Arc::new(ConstructedSeries {
+        ConstructedSeries {
             construction,
-            revision,
             series,
             klines,
-        }))
+        }
     }
 
     pub fn title(&self) -> Option<&str> {
@@ -1122,6 +1343,8 @@ impl ChartCard {
     }
 
     pub fn set_series_cutoff(&mut self, cutoff: Option<i64>) {
+        // The displayed slice is noticed by `sync_candles`: a cut inside the same bar or past
+        // its end keeps the same slice and does not bump the bars' revision.
         self.series_cutoff = cutoff;
     }
 

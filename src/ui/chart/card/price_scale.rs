@@ -2,6 +2,7 @@
 
 use super::*;
 use degenview_chart_core::axis::price::{self, PriceAxis};
+use std::cell::RefCell;
 
 /// The one map between a price and a height, and what the axis says at a height.
 ///
@@ -27,6 +28,7 @@ pub(in crate::ui) struct PriceScale {
 
 /// The labelled prices of an axis, which of them are bold, and the distance between two of them as
 /// the axis reads it.
+#[derive(Clone)]
 pub(in crate::ui) struct AxisTicks {
     pub(in crate::ui) prices: Vec<f64>,
     /// Whether each price is a round one, drawn bold.
@@ -42,6 +44,27 @@ impl AxisTicks {
             step: 0.0,
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct AxisTicksKey {
+    minimum: u64,
+    maximum: u64,
+    top: u32,
+    height: u32,
+    logarithmic: bool,
+    inverted: bool,
+    mode: PriceScaleMode,
+    reference: Option<u64>,
+    gap: u32,
+}
+
+/// Enough slots for every card on screen with provisional and final scales: a handful of cards
+/// with different ranges must not evict one another's ticks every frame.
+const KEPT_AXIS_TICKS: usize = 32;
+
+thread_local! {
+    static AXIS_TICKS_CACHE: RefCell<Vec<(AxisTicksKey, AxisTicks)>> = RefCell::new(Vec::new());
 }
 
 impl PriceScale {
@@ -79,7 +102,40 @@ impl PriceScale {
     /// its ticks in the change it shows, so they are round there (`-10%`, `0%`, `+10%`) and `0%`
     /// sits on the reference, and maps them back to prices.
     pub(in crate::ui) fn axis_ticks(&self, gap: f32) -> AxisTicks {
+        let key = AxisTicksKey {
+            minimum: self.minimum.to_bits(),
+            maximum: self.maximum.to_bits(),
+            top: self.top.to_bits(),
+            height: self.height.to_bits(),
+            logarithmic: self.logarithmic,
+            inverted: self.inverted,
+            mode: self.mode,
+            reference: self.reference.map(|value| value.to_bits()),
+            gap: gap.to_bits(),
+        };
+        let hit = AXIS_TICKS_CACHE.with(|cache| {
+            cache
+                .borrow()
+                .iter()
+                .find(|(seen, _)| *seen == key)
+                .map(|(_, ticks)| ticks.clone())
+        });
+        if let Some(ticks) = hit {
+            return ticks;
+        }
         crate::perf::count("axis_ticks", 1);
+        let ticks = self.compute_axis_ticks(gap);
+        AXIS_TICKS_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if cache.len() >= KEPT_AXIS_TICKS {
+                cache.remove(0);
+            }
+            cache.push((key, ticks.clone()));
+        });
+        ticks
+    }
+
+    fn compute_axis_ticks(&self, gap: f32) -> AxisTicks {
         // The plot's first and last row, which is what the scale is read at.
         let (top, bottom) = (self.top, self.top + (self.height - 1.0).max(0.0));
         let Some((mode, reference)) = self.reading() else {

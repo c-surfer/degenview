@@ -653,6 +653,90 @@ fn constructed_bars_are_kept_until_the_candles_or_the_construction_change() {
 }
 
 #[test]
+fn an_equal_renko_tick_keeps_the_series_and_its_full_revision() {
+    let candles = hourly(&[10.0, 12.5, 11.0, 11.2]);
+    let mut card = renko_card(1.0);
+    let first = card
+        .constructed_series(&candles, ChartType::Renko, MARKET)
+        .expect("renko");
+    let before = card.bars_revision;
+    let mut ticked = candles.clone();
+    let last = ticked.last_mut().expect("bar");
+    last.open = 11.25;
+    last.high = 11.25;
+    last.low = 11.25;
+    last.close = 11.25;
+    card.note_candle_tick();
+    let again = card
+        .constructed_series(&ticked, ChartType::Renko, MARKET)
+        .expect("renko");
+    assert!(
+        Arc::ptr_eq(&first, &again),
+        "the same bricks are the same series"
+    );
+    assert_eq!(
+        card.bars_revision.full, before.full,
+        "a tick without a new brick is not a full change"
+    );
+    assert_eq!(card.bars_revision.revision, before.revision + 1);
+
+    // A tick that forms another brick rebuilds the series with a full revision.
+    let mut bricked = ticked.clone();
+    let last = bricked.last_mut().expect("bar");
+    last.open = 13.0;
+    last.high = 13.0;
+    last.low = 13.0;
+    last.close = 13.0;
+    card.note_candle_tick();
+    let changed = card
+        .constructed_series(&bricked, ChartType::Renko, MARKET)
+        .expect("renko");
+    assert!(!Arc::ptr_eq(&again, &changed));
+    assert!(card.bars_revision.full > before.full);
+}
+
+#[test]
+fn a_cutoff_that_keeps_the_same_displayed_bars_does_not_bump_the_revision() {
+    let candles = hourly(&[10.0, 11.0, 12.0, 13.0]);
+    let mut card = ChartCard::default();
+    let shown = &candles[..3];
+    card.set_series_cutoff(Some(candles[2].open_time + 1));
+    assert!(
+        card.constructed_series(shown, ChartType::Candles, MARKET)
+            .is_none()
+    );
+    let before = card.bars_revision;
+    let source_before = card.candles_revision();
+    // Moving the cutoff inside the same last bar keeps the displayed slice.
+    card.set_series_cutoff(Some(candles[2].open_time + 500));
+    assert!(
+        card.constructed_series(shown, ChartType::Candles, MARKET)
+            .is_none()
+    );
+    assert_eq!(
+        card.bars_revision, before,
+        "the same displayed bars keep their revision"
+    );
+    assert_eq!(
+        card.candles_revision(),
+        source_before,
+        "the source candles did not change"
+    );
+    // Cutting before an earlier bar changes the slice: a full revision for the scripts.
+    card.set_series_cutoff(Some(candles[1].open_time));
+    assert!(
+        card.constructed_series(&candles[..2], ChartType::Candles, MARKET)
+            .is_none()
+    );
+    assert!(card.bars_revision.full > before.full);
+    assert_eq!(
+        card.candles_revision(),
+        source_before,
+        "the source candles still did not change"
+    );
+}
+
+#[test]
 fn a_replay_prefix_builds_the_prefix_of_the_bars_without_the_future() {
     let candles = hourly(&[10.0, 12.5, 11.0, 9.0, 14.0, 6.0]);
     let mut card = renko_card(1.0);

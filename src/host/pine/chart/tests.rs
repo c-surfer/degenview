@@ -45,8 +45,17 @@ fn symbol() -> SymbolInfo {
 }
 
 fn frame<'a>(bars: &'a [Kline], symbol: &SymbolInfo) -> ChartFrame<'a> {
+    frame_revised(bars, symbol, BarsRevision::default())
+}
+
+fn frame_revised<'a>(
+    bars: &'a [Kline],
+    symbol: &SymbolInfo,
+    bars_revision: BarsRevision,
+) -> ChartFrame<'a> {
     ChartFrame {
         bars,
+        bars_revision,
         series: Series {
             symbol: symbol.clone(),
             timeframe: None,
@@ -139,16 +148,56 @@ fn the_same_bars_are_what_equal_fingerprints_say() {
 fn the_bars_are_copied_and_hashed_again_only_when_they_change() {
     let mut runs = ChartRuns::default();
     let bars = hourly(20);
-    let first = Arc::clone(&runs.handed_bars(&bars).bars);
-    let again = Arc::clone(&runs.handed_bars(&bars.clone()).bars);
+    let first_revision = BarsRevision {
+        revision: 1,
+        full: 1,
+    };
+    let first = Arc::clone(&runs.handed_bars(&bars, first_revision).full);
+    let again = Arc::clone(&runs.handed_bars(&bars.clone(), first_revision).full);
     assert!(
         Arc::ptr_eq(&first, &again),
         "the same bars are handed again"
     );
+    assert!(runs.handed.as_ref().unwrap().tail.is_none());
+
+    // A forming-bar tick: its newest bar is kept, the full snapshot is shared unchanged.
+    let mut ticked = bars.clone();
+    ticked.last_mut().expect("a bar").close += 1.0;
+    let tailed = runs.handed_bars(
+        &ticked,
+        BarsRevision {
+            revision: 2,
+            full: 1,
+        },
+    );
+    assert!(Arc::ptr_eq(&first, &tailed.full), "a tail copies no bars");
+    assert_eq!(tailed.tail.as_ref(), ticked.last());
+    let token_after_tail = tailed.token;
+
+    // A numbered tick whose displayed bars did not change only remembers the revision.
+    let synced = runs.handed_bars(
+        &ticked,
+        BarsRevision {
+            revision: 3,
+            full: 1,
+        },
+    );
+    assert_eq!(synced.token, token_after_tail, "same bars keep the same token");
+    assert_eq!(synced.input_revision, 3);
+    assert_eq!(synced.tail.as_ref(), ticked.last());
+
+    // A change anywhere else is a full change: copied and fingerprinted again.
     let mut inner = bars.clone();
     inner[3].high += 1.0;
-    let handed = runs.handed_bars(&inner);
-    assert!(!Arc::ptr_eq(&first, &handed.bars));
+    let handed = runs.handed_bars(
+        &inner,
+        BarsRevision {
+            revision: 4,
+            full: 4,
+        },
+    );
+    assert!(!Arc::ptr_eq(&first, &handed.full));
+    assert!(handed.tail.is_none());
     assert_eq!(handed.fingerprint, candles_fingerprint(&inner));
 }
 
@@ -163,10 +212,18 @@ fn a_run_restarts_when_any_bar_changes_and_never_for_the_same_bars() {
     let requested = runs.generation_for_tests(1).unwrap();
     runs.update(&ctx, &frame(&bars.clone(), &symbol), &instances);
     assert_eq!(runs.generation_for_tests(1), Some(requested));
-    // A change behind the newest bar is a change of data too, as it was with every bar hashed.
+    // A change behind the newest bar is a change of data too, with its revision.
     let mut inner = bars.clone();
     inner[5].close += 0.5;
-    runs.update(&ctx, &frame(&inner, &symbol), &instances);
+    let revised = frame_revised(
+        &inner,
+        &symbol,
+        BarsRevision {
+            revision: 1,
+            full: 1,
+        },
+    );
+    runs.update(&ctx, &revised, &instances);
     assert_eq!(runs.generation_for_tests(1), Some(requested + 1));
 }
 
@@ -580,16 +637,21 @@ fn append_app_counters(
 }
 
 const PERF_TICK_KEYS: &[&str] = &[
-    "handed_same_calls",
-    "handed_same_bars",
+    "handed_revision_hits",
+    "handed_tail_calls",
+    "handed_tail_bars",
     "handed_copy_calls",
     "handed_copy_bars",
-    "handed_hash_calls",
-    "handed_hash_bars",
     "run_worker_requests",
+    "run_tail_requests",
     "run_visible_range_requests",
     "run_stale_results",
     "run_restyles",
+    "constructed_check",
+    "ind_revision_hits",
+    "ind_tail_updates",
+    "ind_tail_values",
+    "publish_same_revision",
     "worker_requests",
     "worker_pending_replaced",
     "worker_compile.ns",
@@ -639,20 +701,28 @@ fn perf_tick_pipeline() {
         crate::perf::reset();
         degenview_pine::perf::reset();
         let mut tick_samples = Vec::with_capacity(100);
+        let mut revision = 0u64;
+        let tick_revision = |revision: u64| BarsRevision {
+            revision,
+            full: 0,
+        };
         for _ in 0..100 {
             let last = bars.last_mut().expect("bar");
             last.close += 0.01;
             last.high = last.high.max(last.open.max(last.close));
             last.low = last.low.min(last.open.min(last.close));
+            revision += 1;
+            let chart = frame_revised(&bars, &symbol, tick_revision(revision));
             let start = Instant::now();
-            let shown = runs.update(&ctx, &frame(&bars, &symbol), &instances);
+            let shown = runs.update(&ctx, &chart, &instances);
             tick_samples.push(start.elapsed().as_nanos() as u64);
             let _ = std::hint::black_box(shown);
         }
         let tick_app = crate::perf::snapshot();
         let final_close = bars.last().expect("bar").close;
+        let latest = frame_revised(&bars, &symbol, tick_revision(revision));
         wait_until("the tick pipeline never caught up", || {
-            runs.update(&ctx, &frame(&bars, &symbol), &instances);
+            runs.update(&ctx, &latest, &instances);
             runs.status(1)
                 .and_then(|status| status.output.plots.first())
                 .and_then(|plot| plot.values.last().copied().flatten())

@@ -16,22 +16,44 @@ use std::sync::{
     mpsc::{self, Receiver, Sender},
 };
 
+/// What the chart's bars are for one request: a complete snapshot (a full change, a new run, or
+/// a visible-range change) or just the newest bar (a forming-bar tick in the same full epoch).
+pub(super) enum WorkerBars {
+    Full {
+        /// The complete bars of the full epoch, shared across runs and frames.
+        bars: Arc<Vec<Kline>>,
+        /// The newest bar after later tails, when this full snapshot's last value is behind.
+        tail: Option<Kline>,
+        revision: u64,
+        full_revision: u64,
+    },
+    Tail {
+        last: Kline,
+        revision: u64,
+        full_revision: u64,
+    },
+}
+
 pub(super) struct WorkerRequest {
     pub(super) generation: u64,
-    /// The bars to run over, shared with every other request made from the same bars.
-    pub(super) bars: Arc<Vec<Kline>>,
+    pub(super) bars: WorkerBars,
     pub(super) visible_range: Option<(i64, i64)>,
     pub(super) now_ms: i64,
 }
 
 pub(super) struct WorkerResult {
     pub(super) generation: u64,
-    pub(super) output: VisualOutput,
+    pub(super) output: Arc<VisualOutput>,
+    /// Whether the output is new; when false the run keeps the one it showed and its styling.
+    pub(super) changed: bool,
     pub(super) error: Option<Diagnostic>,
     pub(super) logs: LogBatch,
     /// The controller compiled the declaration, so `output.overlay` is authoritative even when
     /// execution stopped with a runtime error.
     pub(super) placement_known: bool,
+    /// A tail arrived without the full snapshot it belongs to: the host asks for a full request
+    /// instead of keeping an output that was never computed over these bars.
+    pub(super) reload: bool,
 }
 
 /// What the controller is built from, on the first request.
@@ -57,6 +79,9 @@ enum WorkerEngine {
 struct WorkerState {
     engine: Option<WorkerEngine>,
     pending: Option<WorkerRequest>,
+    /// The last complete bars snapshot requested, to rebuild a tail if one ever arrives before
+    /// its full epoch has reached the controller.
+    latest_full: Option<(Arc<Vec<Kline>>, u64)>,
     running: bool,
     cancelled: bool,
 }
@@ -71,6 +96,58 @@ pub(super) struct PineWorker {
     cancellation: Arc<AtomicBool>,
 }
 
+/// Merges `new` over an earlier pending request: a full snapshot stays the base and takes the
+/// newer tail; a newer full replaces it; tails of one epoch replace one another. The newest
+/// request's generation, visible range and clock win.
+fn merge_requests(old: WorkerRequest, new: WorkerRequest) -> WorkerRequest {
+    let WorkerRequest {
+        generation,
+        bars: new_bars,
+        visible_range,
+        now_ms,
+    } = new;
+    let bars = match (old.bars, new_bars) {
+        (
+            WorkerBars::Full {
+                bars,
+                full_revision: old_full,
+                ..
+            },
+            WorkerBars::Tail {
+                last,
+                revision,
+                full_revision,
+            },
+        ) if old_full == full_revision => WorkerBars::Full {
+            bars,
+            tail: Some(last),
+            revision,
+            full_revision,
+        },
+        (_, bars) => bars,
+    };
+    WorkerRequest {
+        generation,
+        bars,
+        visible_range,
+        now_ms,
+    }
+}
+
+/// Complete `bars` with a later `tail`, when one came after the snapshot.
+fn bars_with_tail(bars: &[Kline], tail: Option<&Kline>) -> Option<Vec<Kline>> {
+    let last = tail?;
+    if bars.last() == Some(last) {
+        return None;
+    }
+    let mut current = bars.to_vec();
+    match current.last_mut() {
+        Some(slot) => *slot = last.clone(),
+        None => current.push(last.clone()),
+    }
+    Some(current)
+}
+
 impl PineWorker {
     pub(super) fn new(config: WorkerConfig, repaint: egui::Context) -> Self {
         let (result_sender, results) = mpsc::channel();
@@ -78,6 +155,7 @@ impl PineWorker {
             state: Arc::new(Mutex::new(WorkerState {
                 engine: Some(WorkerEngine::Uninitialized(config)),
                 pending: None,
+                latest_full: None,
                 running: false,
                 cancelled: false,
             })),
@@ -97,9 +175,22 @@ impl PineWorker {
             if state.cancelled {
                 return;
             }
-            if state.pending.replace(request).is_some() {
-                crate::perf::count("worker_pending_replaced", 1);
+            let request = match state.pending.take() {
+                Some(pending) => {
+                    crate::perf::count("worker_pending_replaced", 1);
+                    merge_requests(pending, request)
+                }
+                None => request,
+            };
+            if let WorkerBars::Full {
+                bars,
+                full_revision,
+                ..
+            } = &request.bars
+            {
+                state.latest_full = Some((Arc::clone(bars), *full_revision));
             }
+            state.pending = Some(request);
             if state.running {
                 false
             } else {
@@ -116,7 +207,7 @@ impl PineWorker {
         let cancellation = Arc::clone(&self.cancellation);
         crate::service::work_queue::SCRIPTS.submit(move || {
             loop {
-                let (request, engine) = {
+                let (request, engine, latest_full) = {
                     let Ok(mut state) = state.lock() else {
                         return;
                     };
@@ -129,7 +220,8 @@ impl PineWorker {
                         return;
                     };
                     let engine = state.engine.take().expect("worker engine");
-                    (request, engine)
+                    let latest_full = state.latest_full.clone();
+                    (request, engine, latest_full)
                 };
                 let mut engine = match engine {
                     WorkerEngine::Uninitialized(config) => {
@@ -168,29 +260,95 @@ impl PineWorker {
                     }
                     engine => engine,
                 };
+                let WorkerRequest {
+                    generation,
+                    bars,
+                    visible_range,
+                    now_ms,
+                } = request;
+                let mut reload = false;
                 let result = match &mut engine {
                     WorkerEngine::Ready(controller) => {
-                        let update = crate::perf::timing("worker_update.ns", || {
-                            controller.update(&request.bars, request.visible_range, request.now_ms)
+                        let update = crate::perf::timing("worker_update.ns", || match bars {
+                            WorkerBars::Full {
+                                bars,
+                                tail,
+                                revision,
+                                full_revision,
+                            } => {
+                                if let Some(current) = bars_with_tail(&bars, tail.as_ref()) {
+                                    controller.update_revised(
+                                        &current,
+                                        revision,
+                                        full_revision,
+                                        visible_range,
+                                        now_ms,
+                                    )
+                                } else {
+                                    controller.update_revised(
+                                        &bars,
+                                        revision,
+                                        full_revision,
+                                        visible_range,
+                                        now_ms,
+                                    )
+                                }
+                            }
+                            WorkerBars::Tail {
+                                last,
+                                revision,
+                                full_revision,
+                            } => {
+                                if controller.can_apply_tail(full_revision) {
+                                    controller.update_tail(
+                                        last,
+                                        revision,
+                                        full_revision,
+                                        visible_range,
+                                        now_ms,
+                                    )
+                                } else if let Some((bars, full)) = latest_full
+                                    && full == full_revision
+                                {
+                                    let current = bars_with_tail(&bars, Some(&last))
+                                        .unwrap_or_else(|| bars.as_ref().clone());
+                                    controller.update_revised(
+                                        &current,
+                                        revision,
+                                        full_revision,
+                                        visible_range,
+                                        now_ms,
+                                    )
+                                } else {
+                                    // No full snapshot for this tail reached this controller: ask
+                                    // the host for one rather than reporting unchanged output.
+                                    reload = true;
+                                    controller.unchanged_update()
+                                }
+                            }
                         });
                         #[cfg(test)]
                         if update.rebuilt {
                             crate::perf::count("worker_rebuilds", 1);
                         }
                         WorkerResult {
-                            generation: request.generation,
+                            generation,
                             output: update.output,
+                            changed: update.changed,
                             error: update.error,
                             logs: update.logs,
                             placement_known: true,
+                            reload,
                         }
                     }
                     WorkerEngine::Failed(error) => WorkerResult {
-                        generation: request.generation,
-                        output: VisualOutput::default(),
+                        generation,
+                        output: Arc::new(VisualOutput::default()),
+                        changed: true,
                         error: Some(error.clone()),
                         logs: LogBatch::default(),
                         placement_known: false,
+                        reload: false,
                     },
                     WorkerEngine::Uninitialized(_) => unreachable!(),
                 };

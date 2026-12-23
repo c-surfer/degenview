@@ -423,7 +423,11 @@ impl Chart {
     /// timeframe the chart is leaving, and so do the error shown and the request still out. The
     /// caller fetches.
     pub(super) fn forget_candles(&mut self) {
+        let had_candles = !self.candles.is_empty();
         self.candles.clear();
+        if had_candles {
+            self.chart.note_candles_changed();
+        }
         self.series_publisher = None;
         self.series_gap_since_ms = None;
         self.data_as_of_ms = None;
@@ -600,6 +604,7 @@ impl Chart {
         } else {
             &[]
         };
+        let revision = self.chart.candles_revision();
         if let Some(publisher) = &self.series_publisher {
             let warmed = bars.len() >= market::history::SCRIPT_DEPTH
                 || self.older.is_exhausted()
@@ -610,9 +615,10 @@ impl Chart {
             let stream_gap = self
                 .series_gap_since_ms
                 .map(|_| ProviderError::interrupted(self.source));
-            publisher.publish(
+            publisher.publish_revision(
                 now,
                 &bars[start..],
+                revision,
                 self.candles_restated,
                 self.error.as_ref().or(stream_gap.as_ref()),
                 service::chart_series::Freshness {
@@ -911,6 +917,10 @@ impl Chart {
                         market::history::prepend(&mut self.candles, page)
                     });
                     crate::perf::count("older_added", added as u64);
+                    if added > 0 {
+                        // Older history in front is another series: scripts replay from it.
+                        self.chart.note_candles_changed();
+                    }
                     self.older.arrived(added);
                 }
                 Err(error) if matches!(error.kind, ErrorKind::NoData | ErrorKind::NoOlderData) => {
@@ -964,8 +974,17 @@ impl Chart {
                         crate::perf::count("fetch_restarted", 1);
                         self.reset_history();
                     }
-                    self.candles = refreshed.candles;
+                    let change =
+                        refreshed_change(&self.candles, &refreshed.candles, refreshed.restarted);
+                    if change != CandlesChange::Same {
+                        self.candles = refreshed.candles;
+                    }
                     self.candles_restated = self.data_version.restated;
+                    match change {
+                        CandlesChange::Same => {}
+                        CandlesChange::Tail => self.chart.note_candle_tick(),
+                        CandlesChange::Full => self.chart.note_candles_changed(),
+                    }
                     if !self.pm_series.is_empty() {
                         self.chart
                             .set_series(SeriesLine::build(&self.pm_series, fetched.series));
@@ -987,7 +1006,11 @@ impl Chart {
                     // The user's data was cleared or replaced by nothing: what was drawn is gone.
                     if self.source.restates_history(&self.symbol) && error.kind == ErrorKind::NoData
                     {
+                        let had_candles = !self.candles.is_empty();
                         self.candles.clear();
+                        if had_candles {
+                            self.chart.note_candles_changed();
+                        }
                         self.reset_history();
                     }
                     self.error = Some(error);
@@ -1005,6 +1028,50 @@ pub(super) struct OlderRequest {
     symbol: String,
     session: SessionMode,
     timeframe: Timeframe,
+}
+
+/// What a refresh did to the chart's candles, as far as scripts and readers care.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CandlesChange {
+    Same,
+    /// Only the newest candle's values changed.
+    Tail,
+    /// Candles were added, removed or rewritten somewhere else.
+    Full,
+}
+
+/// Whether two bars are the same bit for bit (NaNs equal themselves, `-0.0` is not `0.0`).
+fn same_bar_bits(a: &Kline, b: &Kline) -> bool {
+    a.open_time == b.open_time
+        && a.close_time == b.close_time
+        && a.open.to_bits() == b.open.to_bits()
+        && a.high.to_bits() == b.high.to_bits()
+        && a.low.to_bits() == b.low.to_bits()
+        && a.close.to_bits() == b.close.to_bits()
+        && a.volume.to_bits() == b.volume.to_bits()
+}
+
+fn same_bars_bits(a: &[Kline], b: &[Kline]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_bar_bits(a, b))
+}
+
+/// Classifies a refresh's answer against the held candles; a refreshed restarted history is
+/// always full. Comparison happens once per fetch answer, never per frame or tick.
+fn refreshed_change(old: &[Kline], new: &[Kline], restarted: bool) -> CandlesChange {
+    if restarted {
+        return CandlesChange::Full;
+    }
+    if same_bars_bits(old, new) {
+        return CandlesChange::Same;
+    }
+    if old.len() == new.len()
+        && !old.is_empty()
+        && old[0].open_time == new[0].open_time
+        && same_bars_bits(&old[..old.len() - 1], &new[..new.len() - 1])
+    {
+        return CandlesChange::Tail;
+    }
+    CandlesChange::Full
 }
 
 pub(super) fn displayed_candles(candles: &[Kline], replay_ms: Option<i64>) -> &[Kline] {

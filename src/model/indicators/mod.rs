@@ -319,6 +319,58 @@ impl IndicatorSeries {
         }
         series
     }
+
+    /// Updates the readings a changed newest bar affects, in place. Only the EMA and the
+    /// Bollinger window ending at the newest bar read it; the supertrend's newest flip is
+    /// suppressed, so its earlier readings stay and its last stays `None`.
+    fn update_tail(&mut self, candles: &[Kline], config: &IndicatorConfig) {
+        let len = candles.len();
+        if len == 0 {
+            return;
+        }
+        if config.show_ema {
+            let period = config.ema_period;
+            if period > 0 && len >= period && self.ema.len() == len {
+                if len == period {
+                    let mut seed = 0.0;
+                    for candle in &candles[..period] {
+                        seed += candle.close;
+                    }
+                    self.ema[period - 1] = Some(seed / period as f64);
+                } else if let Some(previous) = self.ema[len - 2] {
+                    let alpha = 2.0 / (period as f64 + 1.0);
+                    let close = candles[len - 1].close;
+                    self.ema[len - 1] = Some(close * alpha + previous * (1.0 - alpha));
+                }
+            }
+        }
+        if config.show_bollinger
+            && let Some(bands) = self.bollinger.as_mut()
+            && BOLLINGER_PERIOD >= 2
+            && len >= BOLLINGER_PERIOD
+            && bands.upper.len() == len
+            && bands.middle.len() == len
+            && bands.lower.len() == len
+        {
+            let i = len - 1;
+            let start = i + 1 - BOLLINGER_PERIOD;
+            let window = BOLLINGER_PERIOD as f64;
+            let mut sum = 0.0;
+            for candle in &candles[start..=i] {
+                sum += candle.close;
+            }
+            let mean = sum / window;
+            let mut squared_deviation = 0.0;
+            for candle in &candles[start..=i] {
+                let d = candle.close - mean;
+                squared_deviation += d * d;
+            }
+            let deviation = (squared_deviation / window).sqrt() * BOLLINGER_MULTIPLIER;
+            bands.middle[i] = Some(mean);
+            bands.upper[i] = Some(mean + deviation);
+            bands.lower[i] = Some(mean - deviation);
+        }
+    }
 }
 
 /// Exponential moving average of closes, seeded with the simple average of the
@@ -489,20 +541,88 @@ pub fn supertrend_flips(candles: &[Kline], period: usize, multiplier: f64) -> Ve
     flips
 }
 
+/// The cheap O(1) shape of a candle series: enough to notice a tail tick or a caller that
+/// changed the series without a revision (the direct-call tests), and never a pass over the bars.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct BarsShape {
+    len: usize,
+    first_open: i64,
+    last_open: i64,
+    last_close_time: i64,
+    last_open_bits: u64,
+    last_high_bits: u64,
+    last_low_bits: u64,
+    last_close_bits: u64,
+    last_volume_bits: u64,
+}
+
+impl BarsShape {
+    fn of(candles: &[Kline]) -> Self {
+        let last = candles.last();
+        Self {
+            len: candles.len(),
+            first_open: candles.first().map_or(0, |bar| bar.open_time),
+            last_open: last.map_or(0, |bar| bar.open_time),
+            last_close_time: last.map_or(0, |bar| bar.close_time),
+            last_open_bits: last.map_or(0, |bar| bar.open.to_bits()),
+            last_high_bits: last.map_or(0, |bar| bar.high.to_bits()),
+            last_low_bits: last.map_or(0, |bar| bar.low.to_bits()),
+            last_close_bits: last.map_or(0, |bar| bar.close.to_bits()),
+            last_volume_bits: last.map_or(0, |bar| bar.volume.to_bits()),
+        }
+    }
+}
+
 /// A chart's built-in series, kept from one frame to the next: computing them walks every bar,
 /// several times over, and most frames draw bars that have not changed.
 #[derive(Debug, Default)]
 pub struct IndicatorCache {
-    /// What `series` was computed from.
+    /// The bars as held when no revision was supplied (direct callers and unit tests); a chart
+    /// supplies its revision through [`Self::set_revision`] and the cache never copies them.
     bars: Vec<Kline>,
     config: IndicatorConfig,
     series: Option<Arc<IndicatorSeries>>,
+    /// Whether the cards sync a data revision before each frame.
+    managed: bool,
+    input_revision: u64,
+    input_full_revision: u64,
+    computed_revision: u64,
+    computed_full_revision: u64,
+    key: Option<BarsShape>,
+    /// The address of the bars the managed series was computed from: a different slice (a
+    /// snapshot's copy, or another vector of the same shape) is not the same series.
+    computed_ptr: usize,
+    /// A snapshot paints bars of its own without a revision, through the same cache.
+    snapshot_mode: bool,
+    snapshot_bars: Vec<Kline>,
+    snapshot_config: IndicatorConfig,
+    snapshot_series: Option<Arc<IndicatorSeries>>,
 }
 
 impl IndicatorCache {
+    /// Says the revision of the bars the next [`Self::series`] call is for: a chart calls this
+    /// with its bars revision every frame before painting, so an unchanged frame and a tail tick
+    /// never compare or copy the series.
+    pub fn set_revision(&mut self, revision: u64, full_revision: u64) {
+        self.managed = true;
+        self.input_revision = revision;
+        self.input_full_revision = full_revision;
+        if !self.bars.is_empty() {
+            self.bars.clear();
+            self.bars.shrink_to_fit();
+        }
+    }
+
+    /// Whether [`Self::series`] is being called for a snapshot's bars instead of the chart's own
+    /// revisioned bars. A snapshot has no revision, and another slice of the same shape must not
+    /// reuse the live series.
+    pub fn set_snapshot(&mut self, snapshot: bool) {
+        self.snapshot_mode = snapshot;
+    }
+
     /// [`IndicatorSeries::compute`] of `candles` under `config`, computed again only when either
-    /// differs from last time. The bars are compared one by one, which costs far less than the
-    /// indicators and cannot miss a change anywhere in them.
+    /// differs from last time. With a revision from a chart, an unchanged frame is a key check and
+    /// a tail tick updates only the newest readings; without one, the bars are compared as before.
     pub fn series(&mut self, candles: &[Kline], config: &IndicatorConfig) -> Arc<IndicatorSeries> {
         crate::perf::count("ind_series_calls", 1);
         // Nothing to compute, so nothing worth keeping a copy of the bars for.
@@ -510,23 +630,118 @@ impl IndicatorCache {
             *self = Self::default();
             return Arc::default();
         }
-        if let Some(series) = &self.series
+        if self.snapshot_mode {
+            return self.series_snapshot(candles, config);
+        }
+        if !self.managed {
+            if let Some(series) = &self.series
+                && self.config == *config
+            {
+                crate::perf::count("ind_compare_bars", self.bars.len().min(candles.len()) as u64);
+                if self.bars == candles {
+                    return Arc::clone(series);
+                }
+            }
+            return self.recompute(candles, config, BarsShape::of(candles));
+        }
+        let shape = BarsShape::of(candles);
+        let ptr = candles.as_ptr() as usize;
+        if self.series.is_some()
             && self.config == *config
+            && self.input_revision == self.computed_revision
+            && self.input_full_revision == self.computed_full_revision
+            && self.computed_ptr == ptr
+            && self.key == Some(shape)
         {
-            crate::perf::count("ind_compare_bars", self.bars.len().min(candles.len()) as u64);
-            if self.bars == candles {
+            crate::perf::count("ind_revision_hits", 1);
+            return Arc::clone(self.series.as_ref().expect("checked above"));
+        }
+        let tail_only = self.series.is_some()
+            && self.config == *config
+            && self.input_revision != self.computed_revision
+            && self.input_full_revision == self.computed_full_revision
+            && self.computed_ptr == ptr
+            && self.key.is_some_and(|old| {
+                old.len == shape.len
+                    && old.first_open == shape.first_open
+                    && old.last_open == shape.last_open
+            });
+        if tail_only {
+            crate::perf::count("ind_tail_updates", 1);
+            let cached = self.series.as_mut().expect("checked above");
+            if config.show_ema || config.show_bollinger {
+                let series = Arc::make_mut(cached);
+                series.update_tail(candles, config);
+            }
+            crate::perf::count("ind_tail_values", 1);
+            let result = Arc::clone(cached);
+            self.computed_revision = self.input_revision;
+            self.computed_full_revision = self.input_full_revision;
+            self.computed_ptr = ptr;
+            self.key = Some(shape);
+            return result;
+        }
+        self.recompute(candles, config, shape)
+    }
+
+    /// Snapshot bars: compared and kept separately from the revisioned chart cache, since a
+    /// snapshot carries no revision and paints a slice the live chart may not hold.
+    fn series_snapshot(
+        &mut self,
+        candles: &[Kline],
+        config: &IndicatorConfig,
+    ) -> Arc<IndicatorSeries> {
+        if let Some(series) = &self.snapshot_series
+            && self.snapshot_config == *config
+        {
+            crate::perf::count(
+                "ind_compare_bars",
+                self.snapshot_bars.len().min(candles.len()) as u64,
+            );
+            if self.snapshot_bars == candles {
                 return Arc::clone(series);
             }
         }
         crate::perf::count("ind_recompute", 1);
         let series = crate::perf::timing("ind_recompute.ns", || {
-            self.bars.clear();
-            self.bars.extend_from_slice(candles);
-            crate::perf::count("ind_copy_bars", candles.len() as u64);
+            Arc::new(IndicatorSeries::compute(candles, config))
+        });
+        self.snapshot_bars.clear();
+        self.snapshot_bars.extend_from_slice(candles);
+        crate::perf::count("ind_copy_bars", candles.len() as u64);
+        self.snapshot_config = *config;
+        self.snapshot_series = Some(Arc::clone(&series));
+        series
+    }
+
+    fn recompute(
+        &mut self,
+        candles: &[Kline],
+        config: &IndicatorConfig,
+        shape: BarsShape,
+    ) -> Arc<IndicatorSeries> {
+        crate::perf::count("ind_recompute", 1);
+        let series = crate::perf::timing("ind_recompute.ns", || {
+            if !self.managed {
+                self.bars.clear();
+                self.bars.extend_from_slice(candles);
+                crate::perf::count("ind_copy_bars", candles.len() as u64);
+            }
             self.config = *config;
             Arc::new(IndicatorSeries::compute(candles, config))
         });
         self.series = Some(Arc::clone(&series));
+        self.key = Some(shape);
+        if self.managed {
+            self.computed_revision = self.input_revision;
+            self.computed_full_revision = self.input_full_revision;
+            self.computed_ptr = candles.as_ptr() as usize;
+        } else {
+            // Direct callers do not number revisions: later comparisons use their stored copy.
+            self.computed_revision = 0;
+            self.computed_full_revision = 0;
+            self.computed_ptr = 0;
+        }
         series
     }
 }
@@ -675,6 +890,118 @@ mod tests {
                 started.elapsed() / runs
             );
         }
+    }
+
+    #[test]
+    fn with_a_revision_tail_ticks_update_only_the_newest_readings_exactly() {
+        let mut candles: Vec<Kline> = (0..80)
+            .map(|index| {
+                let close = 100.0 + (index as f64 * 0.37).sin() * 8.0 + index as f64 * 0.05;
+                Kline {
+                    open_time: index * 60_000,
+                    close_time: (index + 1) * 60_000 - 1,
+                    open: close - 0.5,
+                    high: close + 1.0,
+                    low: close - 1.0,
+                    close,
+                    volume: 1.0 + index as f64,
+                }
+            })
+            .collect();
+        let config = IndicatorConfig {
+            show_ema: true,
+            ema_period: 9,
+            show_bollinger: true,
+            show_trend_flips: true,
+            ..IndicatorConfig::default()
+        };
+        let mut cache = IndicatorCache::default();
+        cache.set_revision(1, 1);
+        let first = cache.series(&candles, &config);
+        assert!(cache.bars.is_empty(), "a numbered cache copies no bars");
+        assert_eq!(first.ema, IndicatorSeries::compute(&candles, &config).ema);
+
+        let last = candles.last_mut().expect("a bar");
+        last.close += 2.5;
+        last.high = last.high.max(last.close);
+        last.low = last.low.min(last.close);
+        cache.set_revision(2, 1);
+        let ticked = cache.series(&candles, &config);
+        let expected = IndicatorSeries::compute(&candles, &config);
+        assert_eq!(ticked.ema, expected.ema);
+        let ticked_bands = ticked.bollinger.as_ref().expect("bands");
+        let expected_bands = expected.bollinger.as_ref().expect("bands");
+        assert_eq!(ticked_bands.upper, expected_bands.upper);
+        assert_eq!(ticked_bands.middle, expected_bands.middle);
+        assert_eq!(ticked_bands.lower, expected_bands.lower);
+        assert_eq!(ticked.trend_flips, expected.trend_flips);
+
+        // A correction further back is a full change: the whole series is computed again.
+        candles[10].close += 1.0;
+        cache.set_revision(3, 3);
+        let corrected = cache.series(&candles, &config);
+        let expected = IndicatorSeries::compute(&candles, &config);
+        assert_eq!(corrected.ema, expected.ema);
+        assert_eq!(
+            corrected.bollinger.as_ref().expect("bands").upper,
+            expected.bollinger.as_ref().expect("bands").upper
+        );
+        assert_eq!(corrected.trend_flips, expected.trend_flips);
+    }
+
+    #[test]
+    fn a_snapshot_of_the_same_shape_never_reuses_the_revisioned_series() {
+        let candles: Vec<Kline> = (0..40)
+            .map(|index| {
+                let close = 100.0 + index as f64;
+                Kline {
+                    open_time: index * 60_000,
+                    close_time: (index + 1) * 60_000 - 1,
+                    open: close,
+                    high: close,
+                    low: close,
+                    close,
+                    volume: 1.0,
+                }
+            })
+            .collect();
+        let config = IndicatorConfig {
+            show_ema: true,
+            ema_period: 9,
+            show_bollinger: true,
+            ..IndicatorConfig::default()
+        };
+        let mut cache = IndicatorCache::default();
+        cache.set_revision(1, 1);
+        let live = cache.series(&candles, &config);
+
+        // A snapshot slice with the same shape (length, first and last open times) but another
+        // middle and last close: paints on its own bars, never returning the live series.
+        let mut snapshot = candles.clone();
+        snapshot[10].close = 1_000.0;
+        snapshot[39].close = 500.0;
+        assert_eq!(
+            (snapshot.len(), snapshot[0].open_time, snapshot[39].open_time),
+            (candles.len(), candles[0].open_time, candles[39].open_time)
+        );
+        cache.set_snapshot(true);
+        let drawn = cache.series(&snapshot, &config);
+        cache.set_snapshot(false);
+        let expected = IndicatorSeries::compute(&snapshot, &config);
+        assert_eq!(drawn.ema, expected.ema);
+        assert_eq!(
+            drawn.bollinger.as_ref().expect("bands").upper,
+            expected.bollinger.as_ref().expect("bands").upper
+        );
+        // The live series is still the live one for the chart's bars.
+        let again = cache.series(&candles, &config);
+        assert_eq!(again.ema, live.ema);
+
+        // Even without the snapshot flag, another vector of the same shape is not a revision hit.
+        let other = snapshot.clone();
+        let computed = cache.series(&other, &config);
+        let expected = IndicatorSeries::compute(&other, &config);
+        assert_eq!(computed.ema, expected.ema);
     }
 
     #[test]

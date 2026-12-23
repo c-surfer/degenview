@@ -15,7 +15,48 @@ use degenview_pine::outputs::{
     TableOutput, TablePosition, TextAlign, Vertical, YLocation, index_is_known,
 };
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Vec2};
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
+// What one live frame may keep between the passes that read the same script geometry: the caches
+// keyed by `frame_epoch` (the script pane geometry, view, overlay and script-pane memos) are
+// scoped by the epoch of the frame being drawn. Not every cache in the card is: the axis ticks
+// (`price_scale.rs`) and the card's width table are keyed by their inputs and outlive a frame.
+// Outside a live frame (snapshots, tests that read the geometry directly) there is no epoch and
+// everything is worked out from scratch, as before.
+thread_local! {
+    static FRAME_EPOCH: Cell<Option<u64>> = Cell::new(None);
+    static NEXT_FRAME_EPOCH: Cell<u64> = Cell::new(0);
+}
+
+#[must_use]
+pub(in crate::ui) struct FrameScope {
+    previous: Option<u64>,
+}
+
+impl Drop for FrameScope {
+    fn drop(&mut self) {
+        FRAME_EPOCH.with(|epoch| epoch.set(self.previous));
+    }
+}
+
+/// Starts the cache scope of one frame on this thread.
+pub(in crate::ui) fn begin_frame_scope() -> FrameScope {
+    let next = NEXT_FRAME_EPOCH.with(|next| {
+        let epoch = next.get().wrapping_add(1);
+        next.set(epoch);
+        epoch
+    });
+    let previous = FRAME_EPOCH.with(|epoch| epoch.replace(Some(next)));
+    FrameScope { previous }
+}
+
+/// The frame being drawn on this thread, `None` outside a live frame.
+pub(in crate::ui) fn frame_epoch() -> Option<u64> {
+    FRAME_EPOCH.with(|epoch| epoch.get())
+}
 
 // MARK: Colour and size
 
@@ -1409,11 +1450,116 @@ pub fn bar_anchors(pine: &VisualOutput, shown: &[Kline], tail: usize) -> Vec<f64
     anchors
 }
 
+/// Identifies the bars and script output a pane geometry value was worked out from within one
+/// frame.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PaneKey {
+    pine: usize,
+    visible: VisibleBars,
+    shown: usize,
+    shown_len: usize,
+}
+
+impl PaneKey {
+    fn of(pine: &VisualOutput, visible: VisibleBars, shown: &[Kline]) -> Self {
+        Self {
+            pine: pine as *const VisualOutput as usize,
+            visible,
+            shown: shown.as_ptr() as usize,
+            shown_len: shown.len(),
+        }
+    }
+}
+
+/// What one script pane's domain is: its raw value bounds, whether it has any value to scale,
+/// and which callers already counted their work for this frame.
+#[derive(Clone, Copy)]
+struct PaneEntry {
+    bounds: Option<(f64, f64)>,
+    has_scale: bool,
+    domain_counted: bool,
+    has_scale_counted: bool,
+}
+
+impl PaneEntry {
+    fn compute(pine: &VisualOutput, visible: VisibleBars, shown: &[Kline]) -> Self {
+        let mut values = pane_values(pine, visible);
+        values.extend(bar_anchors(pine, shown, visible.tail));
+        let has_scale = !values.is_empty();
+        Self {
+            bounds: raw_bounds(&values),
+            has_scale,
+            domain_counted: false,
+            has_scale_counted: false,
+        }
+    }
+}
+
+#[derive(Default)]
+struct PaneCache {
+    epoch: Option<u64>,
+    entries: Vec<(PaneKey, PaneEntry)>,
+}
+
+thread_local! {
+    static PANE_CACHE: RefCell<PaneCache> = RefCell::new(PaneCache::default());
+}
+
+fn with_pane_cache<R>(epoch: u64, f: impl FnOnce(&mut PaneCache) -> R) -> R {
+    PANE_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.epoch != Some(epoch) {
+            cache.epoch = Some(epoch);
+            cache.entries.clear();
+        }
+        f(&mut cache)
+    })
+}
+
+fn pane_entry_index(
+    epoch: u64,
+    key: PaneKey,
+    pine: &VisualOutput,
+    visible: VisibleBars,
+    shown: &[Kline],
+) -> usize {
+    let existing = with_pane_cache(epoch, |cache| {
+        cache.entries.iter().position(|(seen, _)| *seen == key)
+    });
+    match existing {
+        Some(index) => index,
+        None => {
+            let entry = PaneEntry::compute(pine, visible, shown);
+            with_pane_cache(epoch, |cache| {
+                cache.entries.push((key, entry));
+                cache.entries.len() - 1
+            })
+        }
+    }
+}
+
 /// Whether the pane's output stands for any value. Without one its scale is a placeholder, and
 /// nothing may be read off it.
 pub fn pane_has_scale(pine: &VisualOutput, visible: VisibleBars, shown: &[Kline]) -> bool {
-    crate::perf::count("pane_has_scale", 1);
-    !pane_values(pine, visible).is_empty() || !bar_anchors(pine, shown, visible.tail).is_empty()
+    let Some(epoch) = frame_epoch() else {
+        crate::perf::count("pane_has_scale", 1);
+        return !pane_values(pine, visible).is_empty()
+            || !bar_anchors(pine, shown, visible.tail).is_empty();
+    };
+    let key = PaneKey::of(pine, visible, shown);
+    let index = pane_entry_index(epoch, key, pine, visible, shown);
+    let (has_scale, counted) = with_pane_cache(epoch, |cache| {
+        let entry = &mut cache.entries[index].1;
+        let newly = !entry.has_scale_counted;
+        if newly {
+            entry.has_scale_counted = true;
+        }
+        (entry.has_scale, newly)
+    });
+    if counted {
+        crate::perf::count("pane_has_scale", 1);
+    }
+    has_scale
 }
 
 /// What a script's own values span over the `visible` bars, padded so nothing touches the frame
@@ -1431,17 +1577,36 @@ pub fn pane_domain(
     shown: &[Kline],
     padding: f64,
 ) -> (f64, f64) {
-    crate::perf::count("pane_domain", 1);
-    let mut values = pane_values(pine, visible);
-    values.extend(bar_anchors(pine, shown, visible.tail));
-    padded_range(&values, padding)
+    let Some(epoch) = frame_epoch() else {
+        crate::perf::count("pane_domain", 1);
+        let mut values = pane_values(pine, visible);
+        values.extend(bar_anchors(pine, shown, visible.tail));
+        return padded_range(&values, padding);
+    };
+    let key = PaneKey::of(pine, visible, shown);
+    let index = pane_entry_index(epoch, key, pine, visible, shown);
+    let (bounds, counted) = with_pane_cache(epoch, |cache| {
+        let entry = &mut cache.entries[index].1;
+        let newly = !entry.domain_counted;
+        if newly {
+            entry.domain_counted = true;
+        }
+        (entry.bounds, newly)
+    });
+    if counted {
+        crate::perf::count("pane_domain", 1);
+    }
+    padded_bounds(bounds, padding)
 }
 
-fn padded_range(values: &[f64], padding: f64) -> (f64, f64) {
-    let (Some(low), Some(high)) = (
-        values.iter().copied().reduce(f64::min),
-        values.iter().copied().reduce(f64::max),
-    ) else {
+fn raw_bounds(values: &[f64]) -> Option<(f64, f64)> {
+    let low = values.iter().copied().reduce(f64::min)?;
+    let high = values.iter().copied().reduce(f64::max)?;
+    Some((low, high))
+}
+
+fn padded_bounds(bounds: Option<(f64, f64)>, padding: f64) -> (f64, f64) {
+    let Some((low, high)) = bounds else {
         return (0.0, 1.0);
     };
     if low == high {
@@ -1450,6 +1615,10 @@ fn padded_range(values: &[f64], padding: f64) -> (f64, f64) {
     }
     let inset = (high - low) * padding;
     (low - inset, high + inset)
+}
+
+fn padded_range(values: &[f64], padding: f64) -> (f64, f64) {
+    padded_bounds(raw_bounds(values), padding)
 }
 
 /// The most slots ever reserved past the last candle: as many as the fewest candles a chart shows,
@@ -1501,6 +1670,41 @@ pub struct OverlayExtent {
     pub markers: Vec<ShownMarker>,
     /// Their `label.new` bubbles on screen, which need it too ([`label_room`]).
     pub labels: Vec<ShownLabel>,
+}
+
+impl OverlayExtent {
+    /// A fingerprint of everything in this extent a fitted view depends on: its values, the room
+    /// its markers and labels ask for, and its free slots. A view cached against an extent checks
+    /// this too, so changing the extent in place within one frame still refits it.
+    pub(crate) fn fingerprint(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.future_bars.hash(&mut hasher);
+        self.values.len().hash(&mut hasher);
+        for value in &self.values {
+            value.to_bits().hash(&mut hasher);
+        }
+        self.markers.len().hash(&mut hasher);
+        for marker in &self.markers {
+            std::mem::discriminant(&marker.location).hash(&mut hasher);
+            std::mem::discriminant(&marker.shape).hash(&mut hasher);
+            std::mem::discriminant(&marker.size).hash(&mut hasher);
+            if let Size::Points(points) = marker.size {
+                points.hash(&mut hasher);
+            }
+            marker.character.hash(&mut hasher);
+            marker.lines.hash(&mut hasher);
+        }
+        self.labels.len().hash(&mut hasher);
+        for label in &self.labels {
+            std::mem::discriminant(&label.style).hash(&mut hasher);
+            std::mem::discriminant(&label.size).hash(&mut hasher);
+            if let Size::Points(points) = label.size {
+                points.hash(&mut hasher);
+            }
+            std::mem::discriminant(&label.yloc).hash(&mut hasher);
+        }
+        hasher.finish()
+    }
 }
 
 /// Slots past the last candle that the overlay scripts in `outputs` ask the chart to keep free.

@@ -3438,7 +3438,7 @@ fn perf_print_card(
     let time_labels = per_frame("time_labels");
     let extent_of = per_frame("extent_of");
     let visible_open_range = per_frame("visible_open_range");
-    let constructed_fingerprint = per_frame("constructed_fingerprint");
+    let constructed_check = per_frame("constructed_check");
     let constructed_build = per_frame("constructed_build");
     let ind_series_calls = per_frame("ind_series_calls");
     let ind_compare_bars = per_frame("ind_compare_bars");
@@ -3446,6 +3446,14 @@ fn perf_print_card(
     let ind_copy_bars = per_frame("ind_copy_bars");
     let ind_window_calls = per_frame("ind_window_calls");
     let ind_window_values = per_frame("ind_window_values");
+    let ind_revision_hits = per_frame("ind_revision_hits");
+    let ind_tail_updates = per_frame("ind_tail_updates");
+    let ind_tail_values = per_frame("ind_tail_values");
+    let publish_same_revision = per_frame("publish_same_revision");
+    let handed_revision_hits = per_frame("handed_revision_hits");
+    let handed_tail_calls = per_frame("handed_tail_calls");
+    let handed_tail_bars = per_frame("handed_tail_bars");
+    let run_tail_requests = per_frame("run_tail_requests");
     let body_us = per_us("body.ns");
     let pine_outputs_us = per_us("pine_outputs.ns");
     let extent_us = per_us("extent.ns");
@@ -3456,7 +3464,7 @@ fn perf_print_card(
     let ind_recompute_us = per_us("ind_recompute.ns");
     let (shapes, shapes_total) = shapes;
     println!(
-        "PERF card scenario={scenario} bars={bars} frames={frames} frame_us_med={med:.1} frame_us_min={min:.1} frame_us_max={max:.1} shapes={shapes} shapes_total={shapes_total} calls: view_with_total={view_with_total} per_frame={view_with:.2} view_with={view_with:.2} view_bars={view_bars:.2} overlay_frame={overlay_frame:.2} overlay_memo_hit={overlay_memo_hit:.2} overlay_memo_miss={overlay_memo_miss:.2} overlay_extent={overlay_extent:.2} overlay_extent_geom={overlay_extent_geom:.2} overlay_future_bars={overlay_future_bars:.2} axis_ticks={axis_ticks:.2} pane_domain={pane_domain:.2} pane_scale={pane_scale:.2} pane_labels={pane_labels:.2} pane_has_scale={pane_has_scale:.2} time_labels={time_labels:.2} extent_of={extent_of:.2} visible_open_range={visible_open_range:.2} constructed_fingerprint={constructed_fingerprint:.2} constructed_build={constructed_build:.2} ind_series_calls={ind_series_calls:.2} ind_compare_bars={ind_compare_bars:.2} ind_recompute={ind_recompute:.2} ind_copy_bars={ind_copy_bars:.2} ind_window_calls={ind_window_calls:.2} ind_window_values={ind_window_values:.2} body_us={body_us:.1} pine_outputs_us={pine_outputs_us:.1} extent_us={extent_us:.1} layout_us={layout_us:.1} input_us={input_us:.1} paint_us={paint_us:.1} constructed_fp_us={constructed_fp_us:.1} ind_recompute_us={ind_recompute_us:.1}"
+        "PERF card scenario={scenario} bars={bars} frames={frames} frame_us_med={med:.1} frame_us_min={min:.1} frame_us_max={max:.1} shapes={shapes} shapes_total={shapes_total} calls: view_with_total={view_with_total} per_frame={view_with:.2} view_with={view_with:.2} view_bars={view_bars:.2} overlay_frame={overlay_frame:.2} overlay_memo_hit={overlay_memo_hit:.2} overlay_memo_miss={overlay_memo_miss:.2} overlay_extent={overlay_extent:.2} overlay_extent_geom={overlay_extent_geom:.2} overlay_future_bars={overlay_future_bars:.2} axis_ticks={axis_ticks:.2} pane_domain={pane_domain:.2} pane_scale={pane_scale:.2} pane_labels={pane_labels:.2} pane_has_scale={pane_has_scale:.2} time_labels={time_labels:.2} extent_of={extent_of:.2} visible_open_range={visible_open_range:.2} constructed_check={constructed_check:.2} constructed_build={constructed_build:.2} ind_series_calls={ind_series_calls:.2} ind_compare_bars={ind_compare_bars:.2} ind_recompute={ind_recompute:.2} ind_copy_bars={ind_copy_bars:.2} ind_window_calls={ind_window_calls:.2} ind_window_values={ind_window_values:.2} ind_revision_hits={ind_revision_hits:.2} ind_tail_updates={ind_tail_updates:.2} ind_tail_values={ind_tail_values:.2} publish_same_revision={publish_same_revision:.2} handed_revision_hits={handed_revision_hits:.2} handed_tail_calls={handed_tail_calls:.2} handed_tail_bars={handed_tail_bars:.2} run_tail_requests={run_tail_requests:.2} body_us={body_us:.1} pine_outputs_us={pine_outputs_us:.1} extent_us={extent_us:.1} layout_us={layout_us:.1} input_us={input_us:.1} paint_us={paint_us:.1} constructed_fp_us={constructed_fp_us:.1} ind_recompute_us={ind_recompute_us:.1}"
     );
 }
 
@@ -3524,4 +3532,111 @@ fn perf_card_frame_calls() {
     )]);
     harness.candles = series(500);
     perf_card_scenario("idle_overlay_500", harness, frames);
+}
+
+#[test]
+fn a_cached_view_refits_when_margins_or_extent_change_within_one_frame() {
+    let _scope = crate::ui::pine::geometry::begin_frame_scope();
+    let mut card = ChartCard::default();
+    card.set_visible_candles(40);
+    let candles = series(60);
+    let plot = Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 300.0));
+    let view = |card: &ChartCard| {
+        card.view(
+            card.framing(),
+            &candles,
+            (plot, 0.0),
+            PriceScaleMode::Regular,
+            ChartType::Candles,
+        )
+        .expect("view")
+    };
+    let plain = view(&card);
+    card.appearance_mut().canvas.margins.top = 35;
+    let taller = view(&card);
+    assert!(taller.scale.maximum > plain.scale.maximum);
+    card.script_extent = OverlayExtent {
+        values: vec![1.0e6],
+        ..OverlayExtent::default()
+    };
+    let low = view(&card);
+    assert!(low.scale.maximum >= 1.0e6);
+    card.script_extent = OverlayExtent {
+        values: vec![2.0e6],
+        ..OverlayExtent::default()
+    };
+    let high = view(&card);
+    assert!(high.scale.maximum >= 2.0e6);
+    assert!(high.scale.maximum > low.scale.maximum);
+}
+
+#[test]
+fn a_cached_view_refits_when_a_line_chart_changes_its_value_source() {
+    let _scope = crate::ui::pine::geometry::begin_frame_scope();
+    let mut card = ChartCard::default();
+    card.set_visible_candles(40);
+    card.appearance_mut().style.chart_type = ChartType::Line;
+    let mut candles = series(60);
+    for bar in &mut candles {
+        bar.high = bar.close + 50.0;
+    }
+    let plot = Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 300.0));
+    let view = |card: &ChartCard| {
+        card.view(
+            card.framing(),
+            &candles,
+            (plot, 0.0),
+            PriceScaleMode::Regular,
+            ChartType::Line,
+        )
+        .expect("view")
+    };
+    let close = view(&card);
+    card.appearance_mut().style.line.source = crate::model::chart::kind::PriceSource::High;
+    let high = view(&card);
+    assert!(high.scale.maximum > close.scale.maximum + 20.0);
+}
+
+#[test]
+fn an_overlay_frame_refits_when_a_feed_revision_changes_within_one_frame() {
+    let bars = super::overlay_tests::market(40, |n| 100.0 + n as f64);
+    let mut harness = super::overlay_tests::harness(&[(
+        "ETHUSDT",
+        super::overlay_tests::market(40, |n| 4_000.0 + n as f64),
+    )]);
+    let _scope = crate::ui::pine::geometry::begin_frame_scope();
+    let reference = Some(bars[0].close);
+    let first = {
+        let frame =
+            harness
+                .card
+                .overlay_frame(&bars, 0, bars.len(), ChartType::Candles, reference);
+        assert_eq!(frame.lines[0].state, super::overlays::LineState::Drawn);
+        *frame.lines[0]
+            .values
+            .iter()
+            .flatten()
+            .last()
+            .expect("a value in view")
+    };
+    {
+        harness.card.replace_overlay_feed_for_test(
+            0,
+            super::overlay_tests::market(40, |n| 5_000.0 + n as f64),
+            2,
+        );
+    }
+    let second = {
+        let frame =
+            harness
+                .card
+                .overlay_frame(&bars, 0, bars.len(), ChartType::Candles, reference);
+        *frame.lines[0]
+            .values
+            .iter()
+            .flatten()
+            .last()
+            .expect("a value in view")
+    };
+    assert!(second > first, "{second} should follow the new feed");
 }

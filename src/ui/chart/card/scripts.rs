@@ -8,6 +8,68 @@ use crate::model::chart::price_format::MAX_DECIMALS;
 use crate::model::chart::value_format::ValueFormat;
 use crate::model::pine::command::ScriptCommand;
 use degenview_pine::outputs::{MarkerLocation, YLocation};
+use std::cell::RefCell;
+
+/// Identifies the inputs a script pane's marker/label room was measured from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PaneRoomKey {
+    pine: usize,
+    visible: VisibleBars,
+    slot: u32,
+}
+
+/// Identifies the pane and resolved inputs a value scale was fitted from.
+#[derive(Clone, Copy, PartialEq)]
+struct PaneScaleKey {
+    id: u64,
+    pine: usize,
+    visible: VisibleBars,
+    shown: usize,
+    shown_len: usize,
+    top: u32,
+    height: u32,
+    room_above: u32,
+    room_below: u32,
+    viewport: PaneViewport,
+}
+
+/// Identifies the inputs a pane's value labels were written from.
+#[derive(Clone, Copy, PartialEq)]
+struct PaneLabelsKey {
+    pine: usize,
+    minimum: u64,
+    maximum: u64,
+    height: u32,
+    gap: u32,
+}
+
+/// What the passes of one frame reuse for the script panes.
+#[derive(Default)]
+struct PaneMemo {
+    epoch: Option<u64>,
+    rooms: Vec<(PaneRoomKey, crate::ui::pine::geometry::ScriptRoom)>,
+    scales: Vec<(PaneScaleKey, PriceScale)>,
+    labels: Vec<(PaneLabelsKey, Vec<(f64, String, bool)>)>,
+}
+
+thread_local! {
+    static PANE_MEMO: RefCell<PaneMemo> = RefCell::new(PaneMemo::default());
+}
+
+/// Runs `f` over this frame's pane memo, if a live frame is being drawn on this thread.
+fn with_pane_memo<R>(f: impl FnOnce(&mut PaneMemo) -> R) -> Option<R> {
+    let epoch = crate::ui::pine::geometry::frame_epoch()?;
+    PANE_MEMO.with(|cell| {
+        let mut memo = cell.borrow_mut();
+        if memo.epoch != Some(epoch) {
+            *memo = PaneMemo {
+                epoch: Some(epoch),
+                ..PaneMemo::default()
+            };
+        }
+        Some(f(&mut memo))
+    })
+}
 
 impl ChartCard {
     pub fn pine_instances(&self) -> &[PineInstance] {
@@ -145,8 +207,38 @@ impl ChartCard {
         plot: Rect,
         slot: f32,
     ) -> PriceScale {
+        let viewport = self.pane_viewport(id);
+        let room = pane_room(pine, visible, slot);
+        let key = PaneScaleKey {
+            id,
+            pine: pine as *const VisualOutput as usize,
+            visible,
+            shown: shown.as_ptr() as usize,
+            shown_len: shown.len(),
+            top: plot.top().to_bits(),
+            height: plot.height().to_bits(),
+            room_above: room.above.to_bits(),
+            room_below: room.below.to_bits(),
+            viewport,
+        };
+        let cached = with_pane_memo(|memo| {
+            memo.scales
+                .iter()
+                .find(|(seen, _)| *seen == key)
+                .map(|(_, scale)| scale.clone())
+        })
+        .flatten();
+        if let Some(scale) = cached {
+            return scale;
+        }
         crate::perf::count("pane_scale", 1);
-        pane_scale_with(self.pane_viewport(id), pine, visible, shown, plot, slot)
+        let (low, high) =
+            crate::ui::pine::geometry::pane_domain(pine, visible, shown, PANE_VALUE_PADDING);
+        let (low, high) = pane_range_from_domain(low, high, room, plot.height());
+        let range = viewport.resolve(PriceRange::new(low, high));
+        let scale = PriceScale::linear(range.minimum, range.maximum, plot.top(), plot.height());
+        let _ = with_pane_memo(|memo| memo.scales.push((key, scale.clone())));
+        scale
     }
 
     /// Whether the script pane `id` has a drawn, readable value scale this frame: room to show
@@ -427,6 +519,7 @@ impl ChartCard {
     ) -> Vec<frame::Placed> {
         let chart = ChartFrame {
             bars,
+            bars_revision: self.bars_revision,
             series,
             // What `chart.bg_color` and `chart.fg_color` read: the colours the chart is drawn on.
             theme: if theme::is_light() {
@@ -580,12 +673,30 @@ pub(super) fn pane_labels(
     scale: &PriceScale,
     style: &CanvasStyle,
 ) -> Vec<(f64, String, bool)> {
+    let initial_gap = style.price_label_gap();
+    let key = PaneLabelsKey {
+        pine: pine as *const VisualOutput as usize,
+        minimum: scale.minimum.to_bits(),
+        maximum: scale.maximum.to_bits(),
+        height: scale.height.to_bits(),
+        gap: initial_gap.to_bits(),
+    };
+    let cached = with_pane_memo(|memo| {
+        memo.labels
+            .iter()
+            .find(|(seen, _)| *seen == key)
+            .map(|(_, labels)| labels.clone())
+    })
+    .flatten();
+    if let Some(labels) = cached {
+        return labels;
+    }
     crate::perf::count("pane_labels", 1);
     let (low, high) = (scale.minimum, scale.maximum);
     let plot_height = scale.height;
     let y = |value: f64| (f64::from(plot_height) * (high - value) / (high - low)) as f32;
     // A pane is short: it keeps at least two labels, closer together if it must.
-    let mut gap = style.price_label_gap();
+    let mut gap = initial_gap;
     let mut marks = Vec::new();
     for _ in 0..4 {
         marks = degenview_chart_core::axis::price::marks(
@@ -607,7 +718,7 @@ pub(super) fn pane_labels(
     let ticks: Vec<f64> = marks.iter().map(|mark| mark.value).collect();
     let step = tick_step(&ticks);
     let format = pane_format(pine);
-    marks
+    let labels: Vec<(f64, String, bool)> = marks
         .into_iter()
         .map(|mark| {
             // A tick that is zero up to rounding is zero: "0", not eight decimals of nothing, or
@@ -619,7 +730,9 @@ pub(super) fn pane_labels(
             };
             (mark.value, label, mark.bold)
         })
-        .collect()
+        .collect();
+    let _ = with_pane_memo(|memo| memo.labels.push((key, labels.clone())));
+    labels
 }
 
 /// Points a script pane leaves above and below its values, for the outermost axis labels.
@@ -647,6 +760,54 @@ fn room_shares(room: crate::ui::pine::geometry::ScriptRoom, height: f32) -> (f64
     )
 }
 
+/// The room a script pane keeps past its values for the markers and labels it draws on the
+/// `visible` bars, at `slot` points from bar to bar.
+fn pane_room(
+    pine: &VisualOutput,
+    visible: VisibleBars,
+    slot: f32,
+) -> crate::ui::pine::geometry::ScriptRoom {
+    let key = PaneRoomKey {
+        pine: pine as *const VisualOutput as usize,
+        visible,
+        slot: slot.to_bits(),
+    };
+    let cached = with_pane_memo(|memo| {
+        memo.rooms
+            .iter()
+            .find(|(seen, _)| *seen == key)
+            .map(|(_, room)| *room)
+    })
+    .flatten();
+    if let Some(room) = cached {
+        return room;
+    }
+    let room = {
+        use crate::ui::pine::geometry::{label_room, marker_room, shown_labels, shown_markers};
+        marker_room(shown_markers(pine, visible), slot)
+            .max(label_room(shown_labels(pine, visible), slot))
+    };
+    let _ = with_pane_memo(|memo| memo.rooms.push((key, room)));
+    room
+}
+
+/// A pane's value range from its padded domain, its marker/label room and plot height.
+fn pane_range_from_domain(
+    low: f64,
+    high: f64,
+    room: crate::ui::pine::geometry::ScriptRoom,
+    height: f32,
+) -> (f64, f64) {
+    let (above, below) = room_shares(room, height);
+    // The room gives way as on the price axis, here the padding being the margins.
+    let spare = chart::canvas::MARKER_ROOM_SHARE
+        * (1.0 - 2.0 * PANE_VALUE_PADDING / (1.0 + 2.0 * PANE_VALUE_PADDING));
+    let fit = (spare / (above + below)).min(1.0);
+    let (above, below) = (above * fit, below * fit);
+    let total = (high - low) / (1.0 - above - below);
+    (low - total * below, high + total * above)
+}
+
 /// The values at the bottom and top of a script pane `height` points high with `slot` points
 /// from bar to bar: what the script draws and the chart prices it hangs things off, padded, with
 /// room past them for its markers and labels.
@@ -657,20 +818,10 @@ fn pane_range(
     height: f32,
     slot: f32,
 ) -> (f64, f64) {
-    use crate::ui::pine::geometry::{
-        label_room, marker_room, pane_domain, shown_labels, shown_markers,
-    };
-    let (low, high) = pane_domain(pine, visible, shown, PANE_VALUE_PADDING);
-    let room = marker_room(shown_markers(pine, visible), slot)
-        .max(label_room(shown_labels(pine, visible), slot));
-    let (above, below) = room_shares(room, height);
-    // The room gives way as on the price axis, here the padding being the margins.
-    let spare = chart::canvas::MARKER_ROOM_SHARE
-        * (1.0 - 2.0 * PANE_VALUE_PADDING / (1.0 + 2.0 * PANE_VALUE_PADDING));
-    let fit = (spare / (above + below)).min(1.0);
-    let (above, below) = (above * fit, below * fit);
-    let total = (high - low) / (1.0 - above - below);
-    (low - total * below, high + total * above)
+    let (low, high) =
+        crate::ui::pine::geometry::pane_domain(pine, visible, shown, PANE_VALUE_PADDING);
+    let room = pane_room(pine, visible, slot);
+    pane_range_from_domain(low, high, room, height)
 }
 
 /// The automatic value range of a script pane, fitted to what the script draws over the
@@ -687,6 +838,7 @@ pub(super) fn pane_auto_range(
 }
 
 /// The range a script pane shows: its placed range if it has one, else the automatic range.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn pane_range_with(
     viewport: PaneViewport,
     pine: &VisualOutput,
@@ -701,6 +853,7 @@ pub(super) fn pane_range_with(
 
 /// The value scale of a script pane in `plot`: the automatic range fitted to what the script
 /// draws over the `visible` bars, unless the user placed the pane's range.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn pane_scale_with(
     viewport: PaneViewport,
     pine: &VisualOutput,

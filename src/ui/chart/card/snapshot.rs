@@ -370,6 +370,7 @@ impl ChartCard {
                 painter: painter.clone(),
                 include_trading: input.include_trading,
             };
+            self.set_snapshot_indicators(true);
             self.paint_frame(
                 painter,
                 data,
@@ -386,6 +387,7 @@ impl ChartCard {
                 },
                 &mut overlays,
             );
+            self.set_snapshot_indicators(false);
         })
     }
 

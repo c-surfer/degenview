@@ -4,11 +4,14 @@
 use super::frame;
 use super::scripts;
 use super::*;
+use crate::model::chart::canvas::ChartMargins;
+use crate::model::chart::kind::PriceSource;
 use crate::model::chart::snapshot::framing::Base;
 use crate::model::chart::viewport::zoom::{self, Selection, Slots};
 use crate::model::chart::viewport::{BarWidths, HorizontalViewport, VerticalViewport};
-use crate::ui::pine::geometry::{label_room, marker_room};
+use crate::ui::pine::geometry::{ShownLabel, ShownMarker, label_room, marker_room};
 use degenview_market_core::market::bucket::Calendar;
+use std::cell::RefCell;
 
 /// The geometry of the last frame, as a test needs it to aim a pointer.
 #[cfg(test)]
@@ -62,7 +65,7 @@ pub(super) struct Framing<'a> {
 }
 
 /// One frame of a zoom's transition, drawn in place of the viewport's own window.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Eased {
     /// Slots across the plot, free slots past the newest bar included, and the right offset.
     pub(super) span: f64,
@@ -84,6 +87,153 @@ impl Eased {
         } else {
             width
         }
+    }
+}
+
+/// Everything that decides the fitted prices and window of a view, independent of the plot's
+/// width (the axis width pass measures on a provisional plot of another width). Every field
+/// `base_fit` reads has to be here: a view fitted from older inputs must never be reused.
+#[derive(Clone, Copy, PartialEq)]
+struct FitKey {
+    candles: usize,
+    candles_len: usize,
+    chart_type: ChartType,
+    viewport: ChartViewport,
+    extent: usize,
+    /// `OverlayExtent::fingerprint`: the extent's content, not only its address.
+    extent_fingerprint: u64,
+    reserved: usize,
+    extended: Option<u64>,
+    eased: Option<Eased>,
+    ignore_indicators: bool,
+    height: u32,
+    mode: PriceScaleMode,
+    inverted: bool,
+    margins: ChartMargins,
+    /// What a line, area, baseline or column chart follows (`ChartStyle::value_source`).
+    value_source: PriceSource,
+    /// The prediction-market lines fitted alongside the candles, and their replay cutoff.
+    series: usize,
+    series_len: usize,
+    series_cutoff: Option<i64>,
+}
+
+/// What a view is fitted from before the plot's width is known. The width only enters the slot
+/// width, the room markers and labels ask for, and the eased slot width; all of that is resolved
+/// per plot rect from this, so the fit is worked out once a frame.
+struct BaseFit {
+    widths: Option<Arc<BarWidths>>,
+    fit: Window,
+    eased: Option<(Eased, Window)>,
+    eased_reference: Option<f64>,
+    low: f64,
+    high: f64,
+    logarithmic: bool,
+    reference: Option<f64>,
+    markers: Vec<ShownMarker>,
+    labels: Vec<ShownLabel>,
+    vertical: VerticalViewport,
+    mode: PriceScaleMode,
+    inverted: bool,
+    margins: chart::canvas::ChartMargins,
+    height: f32,
+    slot_span: f32,
+    reserved: usize,
+    bars_len: usize,
+}
+
+/// How many fitted views one frame may keep: the layout measures on a provisional plot, the
+/// live view may be eased by a zoom, and both are wanted again by the paint passes of the same
+/// frame. A few slots keep them from evicting one another while an epoch lasts.
+const FIT_CACHE_SLOTS: usize = 3;
+
+thread_local! {
+    static FIT_CACHE: RefCell<Vec<(u64, FitKey, Arc<BaseFit>)>> = RefCell::new(Vec::new());
+}
+
+fn fit_cache_get(epoch: u64, key: &FitKey) -> Option<Arc<BaseFit>> {
+    FIT_CACHE.with(|cache| {
+        cache
+            .borrow()
+            .iter()
+            .find(|(seen, seen_key, _)| *seen == epoch && seen_key == key)
+            .map(|(_, _, base)| base.clone())
+    })
+}
+
+fn fit_cache_put(epoch: u64, key: FitKey, base: Arc<BaseFit>) {
+    FIT_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.first().is_some_and(|(seen, _, _)| *seen != epoch) {
+            cache.clear();
+        }
+        if let Some((_, _, held)) = cache
+            .iter_mut()
+            .find(|(seen, seen_key, _)| *seen == epoch && *seen_key == key)
+        {
+            *held = base;
+            return;
+        }
+        if cache.len() >= FIT_CACHE_SLOTS {
+            cache.remove(0);
+        }
+        cache.push((epoch, key, base));
+    });
+}
+
+/// Puts a fitted view onto `plot` at the width it has now.
+fn resolve_view(base: &BaseFit, plot: Rect, top_inset: f32) -> View {
+    let height = base.height;
+    let fit_slot_width = plot.width() / base.slot_span;
+    let markers = marker_room(base.markers.iter().copied(), fit_slot_width);
+    let labels = label_room(base.labels.iter().copied(), fit_slot_width);
+    let screen = |above: f32, below: f32| {
+        let (above, below) = (f64::from(above / height), f64::from(below / height));
+        if base.inverted {
+            (below, above)
+        } else {
+            (above, below)
+        }
+    };
+    let labels = screen(labels.above, labels.below);
+    let room = (
+        f64::from(markers.above / height).max(labels.0),
+        f64::from(markers.below / height).max(labels.1),
+    );
+    let (minimum, maximum) =
+        chart::canvas::price_range(base.low, base.high, base.margins, room, base.logarithmic);
+    let fitted = base
+        .vertical
+        .resolve(PriceRange::new(minimum, maximum), base.logarithmic);
+    let (window, slot_width, PriceRange { minimum, maximum }, reference) = match &base.eased {
+        Some((eased, window)) => (
+            *window,
+            plot.width() / eased.span as f32,
+            eased
+                .from_prices
+                .interpolate(fitted, eased.progress, base.logarithmic),
+            base.eased_reference,
+        ),
+        None => (base.fit, fit_slot_width, fitted, base.reference),
+    };
+    View {
+        start: window.start,
+        end: window.end,
+        scale: PriceScale {
+            minimum,
+            maximum,
+            top: plot.top() + top_inset,
+            height,
+            logarithmic: base.logarithmic,
+            inverted: base.inverted,
+            mode: base.mode,
+            reference,
+        },
+        slot_width,
+        lead: window.lead,
+        widths: base.widths.clone(),
+        reserved: base.reserved,
+        visible: VisibleBars::from_window(window, base.bars_len),
     }
 }
 
@@ -345,6 +495,53 @@ impl ChartCard {
         (mode, inverted): (PriceScaleMode, bool),
         chart_type: ChartType,
     ) -> Option<View> {
+        let height = (plot.height() - top_inset).max(1.0);
+        let epoch = crate::ui::pine::geometry::frame_epoch();
+        let mut key = None;
+        if let Some(epoch) = epoch {
+            let candidate = FitKey {
+                candles: candles.as_ptr() as usize,
+                candles_len: candles.len(),
+                chart_type,
+                viewport: *framing.viewport,
+                extent: framing.extent as *const OverlayExtent as usize,
+                extent_fingerprint: framing.extent.fingerprint(),
+                reserved: framing.reserved,
+                extended: framing.extended.map(|value| value.to_bits()),
+                eased: framing.eased,
+                ignore_indicators: framing.ignore_indicators,
+                height: height.to_bits(),
+                mode,
+                inverted,
+                margins: self.appearance.canvas.margins,
+                value_source: self.appearance.style.value_source(),
+                series: self.series.as_ptr() as usize,
+                series_len: self.series.len(),
+                series_cutoff: self.series_cutoff,
+            };
+            if let Some(base) = fit_cache_get(epoch, &candidate) {
+                return Some(resolve_view(&base, plot, top_inset));
+            }
+            key = Some(candidate);
+        }
+        let base =
+            Arc::new(self.base_fit(framing, candles, (mode, inverted), chart_type, height)?);
+        if let (Some(epoch), Some(key)) = (epoch, key) {
+            fit_cache_put(epoch, key, base.clone());
+        }
+        Some(resolve_view(&base, plot, top_inset))
+    }
+
+    /// The part of a view that does not depend on the plot's width: everything the scale is
+    /// fitted to.
+    fn base_fit(
+        &self,
+        framing: Framing,
+        candles: &[Kline],
+        (mode, inverted): (PriceScaleMode, bool),
+        chart_type: ChartType,
+        height: f32,
+    ) -> Option<BaseFit> {
         crate::perf::count("view_with", 1);
         let widths = self.weigh(candles, chart_type);
         // What the viewport asks for decides the prices; a zoom in motion only moves what is drawn.
@@ -402,27 +599,7 @@ impl ChartCard {
         // A logarithm takes no price at or below zero. Such a view is drawn linear, the mode
         // staying chosen so the log scale comes back with the data.
         let logarithmic = mode.is_logarithmic() && chart::price_scale::can_draw_logarithmic(low);
-        let height = (plot.height() - top_inset).max(1.0);
-        let slot_width = self.slot_width(framing, plot);
-        // `price_range` reads its margins and room in prices: above is the high side. The
-        // margins and a label's style are of the screen, so an inverted scale, with the high
-        // prices at the bottom, swaps them. A marker hangs off its bar toward higher or lower
-        // prices, which is already a price.
-        let screen = |above: f32, below: f32| {
-            let (above, below) = (f64::from(above / height), f64::from(below / height));
-            if inverted {
-                (below, above)
-            } else {
-                (above, below)
-            }
-        };
-        let markers = marker_room(framing.extent.markers.iter().copied(), slot_width);
-        let labels = label_room(framing.extent.labels.iter().copied(), slot_width);
-        let labels = screen(labels.above, labels.below);
-        let room = (
-            f64::from(markers.above / height).max(labels.0),
-            f64::from(markers.below / height).max(labels.1),
-        );
+        let slot_span = (framing.viewport.horizontal.visible + framing.reserved) as f32;
         let margins = {
             let margins = self.appearance.canvas.margins;
             if inverted {
@@ -435,11 +612,6 @@ impl ChartCard {
                 margins
             }
         };
-        let (minimum, maximum) = chart::canvas::price_range(low, high, margins, room, logarithmic);
-        let fitted = framing
-            .viewport
-            .vertical
-            .resolve(PriceRange::new(minimum, maximum), logarithmic);
         // A transition from a log axis to a linear one (a bar at or below zero came into the
         // window or left it) has no common space to ease in: the new view is drawn at once.
         let eased = framing
@@ -455,39 +627,28 @@ impl ChartCard {
                 );
                 (window.start < window.end).then_some((eased, window))
             });
-        let (window, slot_width, PriceRange { minimum, maximum }, reference) = match eased {
-            Some((eased, window)) => (
-                window,
-                plot.width() / eased.span as f32,
-                eased
-                    .from_prices
-                    .interpolate(fitted, eased.progress, logarithmic),
-                // The first bar the moving window shows, as every pan moves it.
-                chart::price_scale::reference_from(candles[window.start].close),
-            ),
-            None => (fit, slot_width, fitted, reference),
-        };
-        Some(View {
-            start: window.start,
-            end: window.end,
-            scale: PriceScale {
-                minimum,
-                maximum,
-                // Below what covers the plot's top, so the bars clear the header by default.
-                top: plot.top() + top_inset,
-                height,
-                logarithmic,
-                inverted,
-                mode,
-                // Percent and Indexed measure from the first bar shown, so a pan moves the
-                // reference and the axis follows; the map itself does not change.
-                reference,
-            },
-            slot_width,
-            lead: window.lead,
+        let eased_reference = eased.as_ref().and_then(|(_, window)| {
+            chart::price_scale::reference_from(candles[window.start].close)
+        });
+        Some(BaseFit {
             widths,
+            fit,
+            eased,
+            eased_reference,
+            low,
+            high,
+            logarithmic,
+            reference,
+            markers: framing.extent.markers.clone(),
+            labels: framing.extent.labels.clone(),
+            vertical: framing.viewport.vertical,
+            mode,
+            inverted,
+            margins,
+            height,
+            slot_span,
             reserved: framing.reserved,
-            visible: VisibleBars::from_window(window, candles.len()),
+            bars_len: candles.len(),
         })
     }
 

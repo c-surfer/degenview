@@ -4813,6 +4813,15 @@ fn perf_print_drag(
     let ind_compare_bars = per_frame("ind_compare_bars");
     let ind_window_calls = per_frame("ind_window_calls");
     let ind_window_values = per_frame("ind_window_values");
+    let ind_revision_hits = per_frame("ind_revision_hits");
+    let ind_tail_updates = per_frame("ind_tail_updates");
+    let ind_tail_values = per_frame("ind_tail_values");
+    let publish_same_revision = per_frame("publish_same_revision");
+    let handed_revision_hits = per_frame("handed_revision_hits");
+    let handed_tail_calls = per_frame("handed_tail_calls");
+    let handed_tail_bars = per_frame("handed_tail_bars");
+    let run_tail_requests = per_frame("run_tail_requests");
+    let constructed_check = per_frame("constructed_check");
     let run_worker_requests_total = total("run_worker_requests");
     let run_visible_range_requests_total = total("run_visible_range_requests");
     let run_stale_results_total = total("run_stale_results");
@@ -4831,7 +4840,7 @@ fn perf_print_drag(
     let paint_us = per_us("paint.ns");
     let (shapes, shapes_total) = shapes;
     println!(
-        "PERF drag scenario={scenario} bars={bars} frames={frames} frame_us_med={med:.1} frame_us_min={min:.1} frame_us_max={max:.1} shapes={shapes} shapes_total={shapes_total} calls: view_with_total={view_with_total} per_frame={view_with:.2} view_with={view_with:.2} view_bars={view_bars:.2} overlay_frame={overlay_frame:.2} axis_ticks={axis_ticks:.2} pane_domain={pane_domain:.2} time_labels={time_labels:.2} visible_open_range={visible_open_range:.2} ind_series_calls={ind_series_calls:.2} ind_compare_bars={ind_compare_bars:.2} ind_window_calls={ind_window_calls:.2} ind_window_values={ind_window_values:.2} run_worker_requests_total={run_worker_requests_total} run_worker_requests={run_worker_requests:.2} run_visible_range_requests_total={run_visible_range_requests_total} run_visible_range_requests={run_visible_range_requests:.2} run_stale_results_total={run_stale_results_total} run_stale_results={run_stale_results:.2} worker_requests_total={worker_requests_total} worker_requests={worker_requests:.2} worker_pending_replaced_total={worker_pending_replaced_total} worker_pending_replaced={worker_pending_replaced:.2} body_us={body_us:.1} pine_outputs_us={pine_outputs_us:.1} extent_us={extent_us:.1} layout_us={layout_us:.1} input_us={input_us:.1} paint_us={paint_us:.1}"
+        "PERF drag scenario={scenario} bars={bars} frames={frames} frame_us_med={med:.1} frame_us_min={min:.1} frame_us_max={max:.1} shapes={shapes} shapes_total={shapes_total} calls: view_with_total={view_with_total} per_frame={view_with:.2} view_with={view_with:.2} view_bars={view_bars:.2} overlay_frame={overlay_frame:.2} axis_ticks={axis_ticks:.2} pane_domain={pane_domain:.2} time_labels={time_labels:.2} visible_open_range={visible_open_range:.2} ind_series_calls={ind_series_calls:.2} ind_compare_bars={ind_compare_bars:.2} ind_window_calls={ind_window_calls:.2} ind_window_values={ind_window_values:.2} ind_revision_hits={ind_revision_hits:.2} ind_tail_updates={ind_tail_updates:.2} ind_tail_values={ind_tail_values:.2} publish_same_revision={publish_same_revision:.2} handed_revision_hits={handed_revision_hits:.2} handed_tail_calls={handed_tail_calls:.2} handed_tail_bars={handed_tail_bars:.2} run_tail_requests={run_tail_requests:.2} constructed_check={constructed_check:.2} run_worker_requests_total={run_worker_requests_total} run_worker_requests={run_worker_requests:.2} run_visible_range_requests_total={run_visible_range_requests_total} run_visible_range_requests={run_visible_range_requests:.2} run_stale_results_total={run_stale_results_total} run_stale_results={run_stale_results:.2} worker_requests_total={worker_requests_total} worker_requests={worker_requests:.2} worker_pending_replaced_total={worker_pending_replaced_total} worker_pending_replaced={worker_pending_replaced:.2} body_us={body_us:.1} pine_outputs_us={pine_outputs_us:.1} extent_us={extent_us:.1} layout_us={layout_us:.1} input_us={input_us:.1} paint_us={paint_us:.1}"
     );
 }
 

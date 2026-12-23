@@ -25,6 +25,9 @@ type Publication = Mutex<Published>;
 struct Published {
     at: Instant,
     chart: ChartSnapshot,
+    /// The chart's data revision `chart.snapshot.bars` was copied at; `None` while no readers
+    /// hold it.
+    bars_revision: Option<u64>,
 }
 
 pub(crate) const INITIAL_CANDLES: u32 = 500;
@@ -107,6 +110,7 @@ impl ChartPublisher {
         let publication = Arc::new(Mutex::new(Published {
             at: now,
             chart: ChartSnapshot::default(),
+            bars_revision: None,
         }));
         let mut charts = lock(&shared.charts);
         charts.retain(|chart| chart.strong_count() > 0);
@@ -127,10 +131,48 @@ impl ChartPublisher {
         self.shared.readers.load(Ordering::Acquire) > 0
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn publish(
         &self,
         now: Instant,
         bars: &[Kline],
+        restated: u64,
+        error: Option<&ProviderError>,
+        freshness: Freshness,
+        warmed: bool,
+    ) {
+        self.write_snapshot(now, bars, None, restated, error, freshness, warmed);
+    }
+
+    /// [`Self::publish`] for a chart that numbers its candles: the snapshot is copied only when
+    /// the revision differs from the one it holds, never compared bar by bar every frame.
+    pub(crate) fn publish_revision(
+        &self,
+        now: Instant,
+        bars: &[Kline],
+        revision: u64,
+        restated: u64,
+        error: Option<&ProviderError>,
+        freshness: Freshness,
+        warmed: bool,
+    ) {
+        self.write_snapshot(
+            now,
+            bars,
+            Some(revision),
+            restated,
+            error,
+            freshness,
+            warmed,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn write_snapshot(
+        &self,
+        now: Instant,
+        bars: &[Kline],
+        revision: Option<u64>,
         restated: u64,
         error: Option<&ProviderError>,
         freshness: Freshness,
@@ -141,17 +183,28 @@ impl ChartPublisher {
             let mut publication = lock(&self.publication);
             publication.at = now;
             publication.chart.warmed = warmed;
-            let snapshot = &mut publication.chart.snapshot;
             if !self.has_readers() {
-                snapshot.bars = Arc::default();
+                publication.chart.snapshot.bars = Arc::default();
+                publication.bars_revision = None;
             } else {
-                crate::perf::count("publish_cmp_bars", bars.len() as u64);
-                if snapshot.bars.as_slice() != bars {
+                let previous_revision = publication.bars_revision;
+                let changed = match revision {
+                    Some(revision) => previous_revision != Some(revision),
+                    None => {
+                        crate::perf::count("publish_cmp_bars", bars.len() as u64);
+                        publication.chart.snapshot.bars.as_slice() != bars
+                    }
+                };
+                if changed {
                     crate::perf::count("publish_copy_calls", 1);
                     crate::perf::count("publish_copy_bars", bars.len() as u64);
-                    snapshot.bars = Arc::new(bars.to_vec());
+                    publication.chart.snapshot.bars = Arc::new(bars.to_vec());
+                    publication.bars_revision = revision;
+                } else if revision.is_some() {
+                    crate::perf::count("publish_same_revision", 1);
                 }
             }
+            let snapshot = &mut publication.chart.snapshot;
             snapshot.restated = restated;
             snapshot.error = error.cloned();
             snapshot.freshness = freshness;

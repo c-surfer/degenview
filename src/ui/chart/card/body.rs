@@ -319,11 +319,19 @@ impl ChartCard {
         let zooming = self.zoom_is_live(layout.main_visible, replay.selecting);
         // A script's point being picked takes the clicks: nothing is drawn or selected.
         let picking = self.picking_point(drawing.tool, replay.selecting || held || zooming);
+        let (projection, calendar) = match &view {
+            Some(view) => {
+                let format = self.price_format();
+                let calendar = self.bar_calendar(data.chart_type, (data.symbol, data.source));
+                (
+                    Some(view.projection(plot, bars, data.candles, format, calendar, ui.ctx())),
+                    calendar,
+                )
+            }
+            None => (None, None),
+        };
         // A press on a marked script's point is taken before anything else on the plot.
-        if let Some(view) = &view {
-            let format = self.price_format();
-            let calendar = self.bar_calendar(data.chart_type, (data.symbol, data.source));
-            let projection = view.projection(plot, bars, data.candles, format, calendar, ui.ctx());
+        if let (Some(view), Some(projection)) = (&view, &projection) {
             let allowed = !picking
                 && !replay.selecting
                 && !held
@@ -335,7 +343,7 @@ impl ChartCard {
                 response,
                 layout,
                 view,
-                &projection,
+                projection,
                 drawing.magnet,
                 allowed,
             );
@@ -357,7 +365,6 @@ impl ChartCard {
         if replay.selecting || held || picking || moving {
             self.layer.clear_hover();
         } else if let Some(view) = &view {
-            let calendar = self.bar_calendar(data.chart_type, (data.symbol, data.source));
             let pane_projections = frame::drawing_pane_projections(
                 &pane_surfaces,
                 view,
@@ -366,23 +373,9 @@ impl ChartCard {
                 calendar,
                 ui.ctx(),
             );
-            let main_projection = layout.main_visible.then(|| {
-                view.projection(
-                    plot,
-                    layout.bars,
-                    data.candles,
-                    self.price_format(),
-                    calendar,
-                    ui.ctx(),
-                )
-            });
-            self.layer.update_with(
-                ui,
-                response,
-                main_projection.as_ref(),
-                &pane_projections,
-                drawing,
-            );
+            let main_projection = layout.main_visible.then_some(projection.as_ref()).flatten();
+            self.layer
+                .update_with(ui, response, main_projection, &pane_projections, drawing);
         }
         let taken = replay.selecting || held || picking || moving;
         self.watch_indicators(ui, response, drawing, taken);
@@ -396,21 +389,11 @@ impl ChartCard {
             let now = ui.input(|input| input.time);
             self.demo.end(now);
         }
-        if marks_allowed && let Some(view) = &view {
-            self.handle_demonstration(
-                ui,
-                response,
-                &view.projection(
-                    plot,
-                    bars,
-                    data.candles,
-                    self.price_format(),
-                    self.bar_calendar(data.chart_type, (data.symbol, data.source)),
-                    ui.ctx(),
-                ),
-                plot,
-            );
+        if marks_allowed && let Some(projection) = &projection {
+            self.handle_demonstration(ui, response, projection, plot);
         }
+        // The projection borrows `view`; let go of it before the view may be rebuilt below.
+        drop(projection);
         // Not while a drawing tool is armed: its press places anchors and drags out shapes, which
         // the drawing layer (run above, before this) has already begun by the time a hold shows.
         if layout.main_visible && !held && !picking && drawing.tool == crate::model::Tool::Cursor {
@@ -703,6 +686,7 @@ impl ChartCard {
         drawing: &mut DrawingFrame,
         replay: &mut ReplayChartFrame,
     ) -> ChartPointer {
+        let _frame_scope = crate::ui::pine::geometry::begin_frame_scope();
         let BodyArgs {
             symbol,
             candles,

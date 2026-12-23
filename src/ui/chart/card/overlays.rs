@@ -32,9 +32,13 @@ use crate::ui::{
     theme,
 };
 use degenview_market_core::lock::lock;
+use degenview_market_core::market::session::SessionMode;
 use degenview_market_core::{DataSource, Kline, Timeframe};
 use eframe::egui::{Align2, Color32, Painter, Pos2, Rect, Stroke};
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
 /// What the card holds of its overlays.
@@ -67,6 +71,100 @@ struct MemoKey {
     bar_ms: i64,
     /// How many of the market's candles a replay lets through.
     candles: usize,
+}
+
+/// What one overlay line was resolved to, without borrowing the card: kept for the other passes
+/// of the same frame.
+#[derive(Clone)]
+struct OverlayLineData {
+    values: Arc<Aligned>,
+    mapping: Mapping,
+    state: LineState,
+}
+
+/// Identifies the frame, bars and overlay inputs an `OverlayFrame` was resolved from. An empty
+/// resolution is the same whatever the viewport shows, so its view fields are left out.
+///
+/// The pointer fields (`bars`, `config`, `feeds`) are only compared inside one frame epoch, which
+/// each `body_inner` takes for itself: an allocation may be reused between frames, never within
+/// the frame that keys its passes by it. The content that can change under a live pointer (feed
+/// revisions, overlay sources and settings, the session grid) is hashed into the key as well.
+#[derive(Clone, Copy, PartialEq)]
+struct OverlayFrameKey {
+    bars: usize,
+    len: usize,
+    start: usize,
+    end: usize,
+    first: i64,
+    last: i64,
+    chart_type: ChartType,
+    reference: Option<u64>,
+    supported: bool,
+    config: usize,
+    config_len: usize,
+    config_hash: u64,
+    feeds: usize,
+    feeds_len: usize,
+    feeds_hash: u64,
+    bar_ms: i64,
+    session: SessionMode,
+    replay_end: Option<i64>,
+}
+
+/// How many resolved overlay frames (and extents) one frame may keep, for the provisional and the
+/// final/eased views of the same render pass.
+const OVERLAY_FRAME_SLOTS: usize = 3;
+const OVERLAY_EXTENT_SLOTS: usize = 4;
+
+thread_local! {
+    static OVERLAY_FRAME_CACHE: RefCell<Vec<(u64, OverlayFrameKey, Vec<OverlayLineData>)>> =
+        RefCell::new(Vec::new());
+    static OVERLAY_EXTENT_CACHE: RefCell<
+        Vec<(u64, OverlayFrameKey, bool, Option<(f64, f64)>)>,
+    > = RefCell::new(Vec::new());
+}
+
+/// Hashes the configuration fields the overlay resolution reads: identities, visibility, the
+/// value each line follows and its scale and label choices.
+fn overlay_config_hash(config: &OverlayList) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    config.len().hash(&mut hasher);
+    for overlay in config.iter() {
+        overlay.id.0.hash(&mut hasher);
+        overlay.visible.hash(&mut hasher);
+        overlay.source.hash(&mut hasher);
+        overlay.scale.hash(&mut hasher);
+        overlay.show_label.hash(&mut hasher);
+        overlay.instrument.source.hash(&mut hasher);
+        overlay.instrument.symbol.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// Hashes each feed's revision, candle buffer and status, so a tick or a status change under a
+/// reused `feeds` allocation still resolves a fresh frame.
+fn overlay_feeds_hash(feeds: &[OverlayFeed]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    feeds.len().hash(&mut hasher);
+    for feed in feeds {
+        feed.revision.hash(&mut hasher);
+        feed.candles.as_ptr().hash(&mut hasher);
+        feed.candles.len().hash(&mut hasher);
+        match &feed.status {
+            OverlayStatus::Queued => 0u8.hash(&mut hasher),
+            OverlayStatus::Loading => 1u8.hash(&mut hasher),
+            OverlayStatus::Ready => 2u8.hash(&mut hasher),
+            OverlayStatus::Error(reason) => {
+                3u8.hash(&mut hasher);
+                reason.as_ref().hash(&mut hasher);
+            }
+            OverlayStatus::Blocked(reason) => {
+                4u8.hash(&mut hasher);
+                reason.as_ref().hash(&mut hasher);
+            }
+        }
+    }
+    hasher.finish()
 }
 
 /// Why an overlay is or is not on the chart right now.
@@ -150,12 +248,28 @@ impl OverlayLine<'_> {
 
 pub(super) struct OverlayFrame<'a> {
     pub lines: Vec<OverlayLine<'a>>,
+    key: OverlayFrameKey,
 }
 
 impl OverlayFrame<'_> {
     /// The prices the main axis has to reach for the main-scale lines to be seen. A logarithmic
     /// axis cannot reach zero or below, so with one those are left off the chart.
     pub(super) fn extent(&self, logarithmic: bool) -> Option<(f64, f64)> {
+        let epoch = crate::ui::pine::geometry::frame_epoch();
+        if let Some(epoch) = epoch {
+            let hit = OVERLAY_EXTENT_CACHE.with(|cache| {
+                cache
+                    .borrow()
+                    .iter()
+                    .find(|(seen, key, seen_logarithmic, _)| {
+                        *seen == epoch && *key == self.key && *seen_logarithmic == logarithmic
+                    })
+                    .map(|(_, _, _, range)| *range)
+            });
+            if let Some(range) = hit {
+                return range;
+            }
+        }
         crate::perf::count("overlay_extent", 1);
         let mut range: Option<(f64, f64)> = None;
         for line in self.lines.iter().filter(|line| line.drawn()) {
@@ -174,6 +288,24 @@ impl OverlayFrame<'_> {
                     }));
                 }
             }
+        }
+        if let Some(epoch) = epoch {
+            OVERLAY_EXTENT_CACHE.with(|cache| {
+                let mut cache = cache.borrow_mut();
+                if cache.first().is_some_and(|(seen, _, _, _)| *seen != epoch) {
+                    cache.clear();
+                }
+                if let Some((_, _, _, held)) = cache.iter_mut().find(|(seen, key, log, _)| {
+                    *seen == epoch && *key == self.key && *log == logarithmic
+                }) {
+                    *held = range;
+                    return;
+                }
+                if cache.len() >= OVERLAY_EXTENT_SLOTS {
+                    cache.remove(0);
+                }
+                cache.push((epoch, self.key, logarithmic, range));
+            });
         }
         range
     }
@@ -228,6 +360,20 @@ impl ChartCard {
         state.config = config;
         state.feeds = feeds;
         state.stamp = Some((version, source, symbol.to_owned()));
+    }
+
+    /// Replaces one feed's candles under the same `feeds` allocation and bumps its revision, as
+    /// the hub's next publish would; for the cache's invalidation test.
+    #[cfg(test)]
+    pub(super) fn replace_overlay_feed_for_test(
+        &mut self,
+        index: usize,
+        candles: Vec<Kline>,
+        revision: u64,
+    ) {
+        let feed = &mut self.overlay.feeds[index];
+        feed.candles = Arc::new(candles);
+        feed.revision = revision;
     }
 
     /// The chart's overlays, in visual order.
@@ -289,14 +435,76 @@ impl ChartCard {
         chart_type: ChartType,
         reference: Option<f64>,
     ) -> OverlayFrame<'a> {
-        crate::perf::count("overlay_frame", 1);
         let state = &self.overlay;
-        if state.config.is_empty() || end <= start || end > bars.len() {
-            return OverlayFrame { lines: Vec::new() };
-        }
         let bar_ms = self.bar_ms();
         let supported = !chart_type.is_synthetic();
+        let empty = state.config.is_empty() || end <= start || end > bars.len();
+        let key = OverlayFrameKey {
+            bars: if empty { 0 } else { bars.as_ptr() as usize },
+            len: if empty { 0 } else { bars.len() },
+            start: if empty { 0 } else { start },
+            end: if empty { 0 } else { end },
+            first: if empty { 0 } else { bars[start].open_time },
+            last: if empty { 0 } else { bars[end - 1].open_time },
+            chart_type,
+            reference: if empty {
+                None
+            } else {
+                reference.map(|value| value.to_bits())
+            },
+            supported,
+            config: state.config.as_slice().as_ptr() as usize,
+            config_len: state.config.len(),
+            config_hash: if empty {
+                0
+            } else {
+                overlay_config_hash(&state.config)
+            },
+            feeds: state.feeds.as_ptr() as usize,
+            feeds_len: state.feeds.len(),
+            feeds_hash: if empty {
+                0
+            } else {
+                overlay_feeds_hash(&state.feeds)
+            },
+            bar_ms: if empty { 0 } else { bar_ms },
+            session: self.session,
+            replay_end: if empty { None } else { self.replay_end },
+        };
+        let epoch = crate::ui::pine::geometry::frame_epoch();
+        if let Some(epoch) = epoch {
+            let hit = OVERLAY_FRAME_CACHE.with(|cache| {
+                cache
+                    .borrow()
+                    .iter()
+                    .find(|(seen, seen_key, _)| *seen == epoch && *seen_key == key)
+                    .map(|(_, _, data)| data.clone())
+            });
+            if let Some(data) = hit {
+                return self.overlay_frame_from(data, key);
+            }
+        }
+        crate::perf::count("overlay_frame", 1);
+        if empty {
+            if let Some(epoch) = epoch {
+                OVERLAY_FRAME_CACHE.with(|cache| {
+                    let mut cache = cache.borrow_mut();
+                    if cache.first().is_some_and(|(seen, _, _)| *seen != epoch) {
+                        cache.clear();
+                    }
+                    if cache.len() >= OVERLAY_FRAME_SLOTS {
+                        cache.remove(0);
+                    }
+                    cache.push((epoch, key, Vec::new()));
+                });
+            }
+            return OverlayFrame {
+                lines: Vec::new(),
+                key,
+            };
+        }
         let (first, last) = (bars[start].open_time, bars[end - 1].open_time);
+        let bar_ms = self.bar_ms();
         let mut memo = lock(&state.memo);
         let mut resolved: Vec<(&ChartOverlay, &OverlayFeed, Arc<Aligned>)> = Vec::new();
         for (overlay, feed) in state.config.iter().zip(&state.feeds) {
@@ -360,7 +568,7 @@ impl ChartCard {
             .map(|(overlay, _, values)| (overlay.scale, values.as_slice()))
             .collect();
         let maps = mappings(&items, reference);
-        let lines = resolved
+        let data: Vec<OverlayLineData> = resolved
             .into_iter()
             .zip(maps)
             .map(|((overlay, feed, values), mapping)| {
@@ -379,15 +587,54 @@ impl ChartCard {
                 } else {
                     LineState::Drawn
                 };
-                OverlayLine {
-                    overlay,
+                OverlayLineData {
                     values,
                     mapping,
                     state,
                 }
             })
             .collect();
-        OverlayFrame { lines }
+        if let Some(epoch) = epoch {
+            OVERLAY_FRAME_CACHE.with(|cache| {
+                let mut cache = cache.borrow_mut();
+                if cache.first().is_some_and(|(seen, _, _)| *seen != epoch) {
+                    cache.clear();
+                }
+                if let Some((_, _, held)) = cache
+                    .iter_mut()
+                    .find(|(seen, seen_key, _)| *seen == epoch && *seen_key == key)
+                {
+                    *held = data.clone();
+                    return;
+                }
+                if cache.len() >= OVERLAY_FRAME_SLOTS {
+                    cache.remove(0);
+                }
+                cache.push((epoch, key, data.clone()));
+            });
+        }
+        self.overlay_frame_from(data, key)
+    }
+
+    /// The frame of a resolved overlay list, borrowing each overlay from the card's own config.
+    fn overlay_frame_from<'a>(
+        &'a self,
+        data: Vec<OverlayLineData>,
+        key: OverlayFrameKey,
+    ) -> OverlayFrame<'a> {
+        let lines = self
+            .overlay
+            .config
+            .iter()
+            .zip(data)
+            .map(|(overlay, data)| OverlayLine {
+                overlay,
+                values: data.values,
+                mapping: data.mapping,
+                state: data.state,
+            })
+            .collect();
+        OverlayFrame { lines, key }
     }
 
     /// What the axis column has to hold for the main-scale lines' last-value tags: their texts, so

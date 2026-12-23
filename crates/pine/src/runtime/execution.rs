@@ -21,7 +21,8 @@ use crate::{Diagnostic, DiagnosticCategory, DiagnosticSeverity, Limits, SourceRa
 
 #[derive(Clone, Debug)]
 pub struct ExecutionUpdate {
-    pub output: VisualOutput,
+    /// The script's output: shared, and the one it had before when an update changed nothing.
+    pub output: Arc<VisualOutput>,
     #[cfg(any(test, feature = "test-support"))]
     pub alerts: Vec<AlertEvent>,
     pub error: Option<Diagnostic>,
@@ -29,6 +30,9 @@ pub struct ExecutionUpdate {
     /// tick/close. Alert routers use this to avoid notifying for the initial snapshot.
     #[cfg(any(test, feature = "test-support"))]
     pub rebuilt: bool,
+    /// Whether `output` is newly materialized this update; when false the cached output was reused
+    /// and consumers keep what they were showing.
+    pub changed: bool,
     /// The `log.*()` messages written during this update; empty unless
     /// [`ExecutionController::with_logs`] was asked for.
     pub logs: LogBatch,
@@ -59,9 +63,48 @@ struct Step {
     added: usize,
 }
 
+/// The cheap O(1) identity of a bar series: enough to recognize an unchanged newest bar within
+/// one full epoch without walking the history.
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct BarsShape {
+    len: usize,
+    first_open: i64,
+    last_open: i64,
+    last_close_time: i64,
+    last_open_bits: u64,
+    last_high_bits: u64,
+    last_low_bits: u64,
+    last_close_bits: u64,
+    last_volume_bits: u64,
+}
+
+impl BarsShape {
+    fn of(bars: &[Kline]) -> Self {
+        let last = bars.last();
+        Self {
+            len: bars.len(),
+            first_open: bars.first().map_or(0, |bar| bar.open_time),
+            last_open: last.map_or(0, |bar| bar.open_time),
+            last_close_time: last.map_or(0, |bar| bar.close_time),
+            last_open_bits: last.map_or(0, |bar| bar.open.to_bits()),
+            last_high_bits: last.map_or(0, |bar| bar.high.to_bits()),
+            last_low_bits: last.map_or(0, |bar| bar.low.to_bits()),
+            last_close_bits: last.map_or(0, |bar| bar.close.to_bits()),
+            last_volume_bits: last.map_or(0, |bar| bar.volume.to_bits()),
+        }
+    }
+}
+
 pub struct ExecutionController {
     session: Session,
     bars: Vec<Kline>,
+    /// The revision of `bars`: the chart's bars id and the full epoch it last changed in, when
+    /// the caller identifies its snapshots. `None` for the legacy slicing `update`.
+    bars_revision: Option<u64>,
+    bars_full_revision: u64,
+    /// The output last materialized, shared with consumers; an update in which the script did
+    /// not run reuses it instead of walking and cloning the session's state again.
+    last_output: Option<Arc<VisualOutput>>,
     visible_range: Option<(i64, i64)>,
     live_open_time: Option<i64>,
     /// A replay was interrupted between bars: its state is partial, and only another replay
@@ -124,6 +167,9 @@ impl ExecutionController {
         Ok(Self {
             session,
             bars: Vec::new(),
+            bars_revision: None,
+            bars_full_revision: 0,
+            last_output: None,
             visible_range,
             live_open_time: None,
             partial: false,
@@ -238,9 +284,101 @@ impl ExecutionController {
     ) -> ExecutionUpdate {
         perf::timing(PineCounter::ExecUpdateNs, || {
             perf::add(PineCounter::ExecUpdateCalls, 1);
-            let (alerts, error, rebuilt) = self.advance(bars, visible_range, now_ms, None, false);
-            self.result(alerts, error, rebuilt)
+            let (alerts, error, rebuilt, dirty) =
+                self.advance_known(bars, visible_range, now_ms, None, false, None);
+            self.result(alerts, error, rebuilt, dirty)
         })
+    }
+
+    /// [`Self::update`] for a caller that numbers its bar snapshots: `revision` changes on every
+    /// change of the bars (and `full_revision` names the last non-tail change's revision), so
+    /// unchanged snapshots skip the full comparison and a tail tick takes [`Self::update_tail`].
+    pub fn update_revised(
+        &mut self,
+        bars: &[Kline],
+        revision: u64,
+        full_revision: u64,
+        visible_range: Option<(i64, i64)>,
+        now_ms: i64,
+    ) -> ExecutionUpdate {
+        perf::timing(PineCounter::ExecUpdateNs, || {
+            perf::add(PineCounter::ExecUpdateCalls, 1);
+            // A caller that numbers its snapshots says one of two things: the revision is the
+            // same, or only the newest bar of the same full epoch changed. Within a full epoch
+            // an O(1) shape and last-bar check recognizes equal bars, so settled or partial state
+            // does not force a replay when the displayed bars did not change. A new full epoch
+            // is trusted as a change.
+            let same_shape = self.bars_revision.is_some()
+                && BarsShape::of(&self.bars) == BarsShape::of(bars);
+            let unchanged = same_shape
+                && (self.bars_revision == Some(revision)
+                    || full_revision == self.bars_full_revision);
+            let (alerts, error, rebuilt, dirty) = self.advance_known(
+                bars,
+                visible_range,
+                now_ms,
+                None,
+                false,
+                Some(unchanged),
+            );
+            self.bars_revision = Some(revision);
+            self.bars_full_revision = full_revision;
+            self.result(alerts, error, rebuilt, dirty)
+        })
+    }
+
+    /// Advances a forming-bar tail: only the newest bar changed since the previous snapshot.
+    /// It updates that bar in place without comparing, hashing or copying the history, and runs
+    /// the realtime tick or close the same way a full snapshot would.
+    pub fn update_tail(
+        &mut self,
+        last: Kline,
+        revision: u64,
+        full_revision: u64,
+        visible_range: Option<(i64, i64)>,
+        now_ms: i64,
+    ) -> ExecutionUpdate {
+        perf::timing(PineCounter::ExecUpdateNs, || {
+            perf::add(PineCounter::ExecUpdateCalls, 1);
+            let (alerts, error, rebuilt, dirty) =
+                self.advance_tail(last, visible_range, now_ms);
+            self.bars_revision = Some(revision);
+            self.bars_full_revision = full_revision;
+            self.result(alerts, error, rebuilt, dirty)
+        })
+    }
+
+    /// Whether this controller has the full epoch a tail request belongs to and can apply it
+    /// incrementally; otherwise the worker rebuilds a full snapshot to be safe.
+    pub fn can_apply_tail(&self, full_revision: u64) -> bool {
+        self.bars_revision.is_some()
+            && self.bars_full_revision == full_revision
+            && !self.bars.is_empty()
+    }
+
+    /// An update that leaves the output as it was, without touching the session (used if a tail
+    /// request ever arrives without the full snapshot it follows). Materializing an output is a
+    /// change consumers must store: reporting `changed: false` would leave their run empty.
+    pub fn unchanged_update(&mut self) -> ExecutionUpdate {
+        perf::add(PineCounter::ExecResultCalls, 1);
+        let materialized = self.last_output.is_none();
+        let output = match self.last_output.clone() {
+            Some(cached) => {
+                perf::add(PineCounter::ExecOutputSkipped, 1);
+                cached
+            }
+            None => self.materialize_output(),
+        };
+        ExecutionUpdate {
+            output,
+            #[cfg(any(test, feature = "test-support"))]
+            alerts: Vec::new(),
+            error: self.last_error.clone(),
+            #[cfg(any(test, feature = "test-support"))]
+            rebuilt: false,
+            changed: materialized,
+            logs: self.session.logs.take(),
+        }
     }
 
     /// Advances an alert-only run without materializing plots or a strategy report. `as_of_ms` is
@@ -253,18 +391,12 @@ impl ExecutionController {
         as_of_ms: Option<i64>,
         replay: bool,
     ) -> Vec<AlertEvent> {
-        let (alerts, _, rebuilt) = self.advance(bars, None, now_ms, as_of_ms, replay);
+        let (alerts, _, rebuilt, _) =
+            self.advance_known(bars, None, now_ms, as_of_ms, replay, None);
         if rebuilt { Vec::new() } else { alerts }
     }
 
-    fn advance(
-        &mut self,
-        bars: &[Kline],
-        visible_range: Option<(i64, i64)>,
-        now_ms: i64,
-        as_of_ms: Option<i64>,
-        replay: bool,
-    ) -> (Vec<AlertEvent>, Option<Diagnostic>, bool) {
+    fn begin_clock(&mut self, now_ms: i64, as_of_ms: Option<i64>) -> Clock {
         self.session.logs.set_clock(now_ms);
         self.session.now_ms = Some(now_ms);
         if self
@@ -274,22 +406,139 @@ impl ExecutionController {
             self.watching_since_ms = now_ms;
         }
         self.last_update_ms = Some(now_ms);
-        let clock = Clock {
+        Clock {
             now_ms,
             settle_ms: as_of_ms.map_or(now_ms, |as_of| as_of.min(now_ms)),
             watching_since_ms: self.watching_since_ms,
-        };
+        }
+    }
+
+    fn advance_tail(
+        &mut self,
+        last: Kline,
+        visible_range: Option<(i64, i64)>,
+        now_ms: i64,
+    ) -> (Vec<AlertEvent>, Option<Diagnostic>, bool, bool) {
+        let clock = self.begin_clock(now_ms, None);
+        let live_bar_has_closed = self.live_open_time.is_some()
+            && self.has_settled(&last, clock.settle_ms);
+        let old_last = self.bars.last();
+        let same_open = old_last.is_some_and(|bar| bar.open_time == last.open_time);
+        let same_last = old_last.is_some_and(|bar| *bar == last);
+        let keeps_view = !self.bars.is_empty() && self.visible_range == visible_range;
+        if keeps_view && same_open && same_last && !live_bar_has_closed {
+            // The revision moved but the displayed bars are the ones already seen: nothing runs
+            // and no copy is made, settled or partial state included.
+            perf::add(PineCounter::ExecNoop, 1);
+            return (Vec::new(), self.last_error.clone(), false, false);
+        }
+        if keeps_view && same_open && self.session.is_halted() {
+            // A stopped script runs nothing: a tail keeps it stopped and its output unchanged.
+            self.note_tail_snapshot(last, clock.settle_ms);
+            return (Vec::new(), self.last_error.clone(), false, false);
+        }
+        if !keeps_view {
+            // Another visible range (or no bars yet): the general rebuild, in place when the
+            // newest bar is the one already held.
+            if !self.bars.is_empty() {
+                perf::add(PineCounter::ExecKeepsViewFalse, 1);
+            }
+            self.visible_range = visible_range;
+            self.session.visible_range = visible_range;
+            apply_tail_to_bars(&mut self.bars, last);
+            let snapshot = std::mem::take(&mut self.bars);
+            let (alerts, error, rebuilt) = self.rebuild_owned(snapshot, clock.settle_ms);
+            return (alerts, error, rebuilt, true);
+        }
+        if same_open && !self.partial && self.live_open_time == Some(last.open_time) {
+            self.visible_range = visible_range;
+            self.session.visible_range = visible_range;
+            let old_last = self
+                .bars
+                .last()
+                .cloned()
+                .expect("a tail has bars before it");
+            let mut alerts = Vec::new();
+            let mut error = None;
+            let mut ran = false;
+            if last != old_last || live_bar_has_closed {
+                let (phase, deliver) = if self.has_settled(&last, clock.settle_ms) {
+                    (
+                        BarPhase::RealtimeClose { is_new: false },
+                        self.delivers_close(&last, clock),
+                    )
+                } else {
+                    (BarPhase::RealtimeTick { is_new: false }, true)
+                };
+                ran = self.execute_event(
+                    last.clone(),
+                    phase,
+                    deliver,
+                    &mut alerts,
+                    &mut error,
+                );
+            }
+            self.note_tail_snapshot(last, clock.settle_ms);
+            if ran {
+                self.last_error = error.clone();
+            } else {
+                error = self.last_error.clone();
+            }
+            return (alerts, error, false, ran);
+        }
+        if same_open {
+            // A settled tail correction or an interrupted replay: replace the newest bar in
+            // place and replay the series without copying the history first.
+            apply_tail_to_bars(&mut self.bars, last);
+            let snapshot = std::mem::take(&mut self.bars);
+            let (alerts, error, rebuilt) = self.rebuild_owned(snapshot, clock.settle_ms);
+            return (alerts, error, rebuilt, true);
+        }
+        // Another newest bar (a new or retracted bar): never overwrite the old newest one.
+        // Append a newer bar, or drop the bars after a retracted one; the general path decides
+        // whether it continues the history or replays it.
+        let mut snapshot = self.bars.clone();
+        match snapshot.last() {
+            Some(old) if last.open_time > old.open_time => snapshot.push(last),
+            Some(_) => {
+                snapshot.retain(|bar| bar.open_time < last.open_time);
+                snapshot.push(last);
+            }
+            None => snapshot.push(last),
+        }
+        let (alerts, error, rebuilt, dirty) =
+            self.advance_known(&snapshot, visible_range, now_ms, None, false, Some(false));
+        (alerts, error, rebuilt, dirty)
+    }
+
+    fn advance_known(
+        &mut self,
+        bars: &[Kline],
+        visible_range: Option<(i64, i64)>,
+        now_ms: i64,
+        as_of_ms: Option<i64>,
+        replay: bool,
+        known_unchanged: Option<bool>,
+    ) -> (Vec<AlertEvent>, Option<Diagnostic>, bool, bool) {
+        let clock = self.begin_clock(now_ms, as_of_ms);
         let live_bar_has_closed = self.live_open_time.is_some()
             && bars
                 .last()
                 .is_some_and(|bar| self.has_settled(bar, clock.settle_ms));
-        let unchanged_bars = !replay && {
-            perf::add(PineCounter::ExecCompareCalls, 1);
-            perf::timing(PineCounter::ExecCompareNs, || self.bars == bars)
-        };
+        let unchanged_bars = !replay
+            && match known_unchanged {
+                Some(unchanged) => {
+                    perf::add(PineCounter::ExecCompareSkipped, 1);
+                    unchanged
+                }
+                None => {
+                    perf::add(PineCounter::ExecCompareCalls, 1);
+                    perf::timing(PineCounter::ExecCompareNs, || self.bars == bars)
+                }
+            };
         if unchanged_bars && self.visible_range == visible_range && !live_bar_has_closed {
             perf::add(PineCounter::ExecNoop, 1);
-            return (Vec::new(), self.last_error.clone(), false);
+            return (Vec::new(), self.last_error.clone(), false, false);
         }
         if bars.is_empty() {
             self.bars.clear();
@@ -299,7 +548,7 @@ impl ExecutionController {
             self.session.visible_range = visible_range;
             self.session.reset(None);
             self.last_error = None;
-            return (Vec::new(), None, true);
+            return (Vec::new(), None, true, true);
         }
 
         if !replay && !self.bars.is_empty() && self.visible_range != visible_range {
@@ -312,23 +561,24 @@ impl ExecutionController {
         // one after its close, adding the next) is no reason to replay and start it again.
         if keeps_view && self.session.is_halted() && has_same_history(&self.bars, bars) {
             self.note_snapshot(bars, clock.settle_ms);
-            return (Vec::new(), self.last_error.clone(), false);
+            return (Vec::new(), self.last_error.clone(), false, false);
         }
         let Some(step) = keeps_view
             .then(|| self.continuation(bars, clock.settle_ms))
             .flatten()
         else {
-            return self.rebuild(bars, clock.settle_ms);
+            let (alerts, error, rebuilt) = self.rebuild(bars, clock.settle_ms);
+            return (alerts, error, rebuilt, true);
         };
-        let (alerts, error) = self.catch_up(bars, step, clock, live_bar_has_closed);
+        let (alerts, error, ran) = self.catch_up(bars, step, clock, live_bar_has_closed);
         if step.trimmed > 0 {
             // The window moved on: what fell out of it is no restatement, so the bars that came
             // were run as they came. The run then starts again on the window as it is now, so it
             // holds no more than the window does; that warm-up says nothing.
             let (_, error, _) = self.rebuild(bars, clock.settle_ms);
-            return (alerts, error, false);
+            return (alerts, error, false, true);
         }
-        (alerts, error, false)
+        (alerts, error, false, ran)
     }
 
     /// Runs the bars that `step` says follow the ones seen: the forming bar's close if it was
@@ -341,7 +591,7 @@ impl ExecutionController {
         step: Step,
         clock: Clock,
         live_bar_has_closed: bool,
-    ) -> (Vec<AlertEvent>, Option<Diagnostic>) {
+    ) -> (Vec<AlertEvent>, Option<Diagnostic>, bool) {
         let mut alerts = Vec::new();
         let mut error = None;
         // Whether the script ran at all: a tick a strategy skips tells nothing new about a failure.
@@ -402,7 +652,7 @@ impl ExecutionController {
         } else {
             error = self.last_error.clone();
         }
-        (alerts, error)
+        (alerts, error, ran)
     }
 
     /// Keeps `bars` as the snapshot seen. Which bar is forming is a fact about the snapshot,
@@ -416,12 +666,32 @@ impl ExecutionController {
         self.bars = bars.to_vec();
     }
 
+    /// Keeps only the newest bar of a tail snapshot, in place: no copy of the history.
+    fn note_tail_snapshot(&mut self, newest: Kline, settle_ms: i64) {
+        self.live_open_time = (!self.has_settled(&newest, settle_ms)).then_some(newest.open_time);
+        perf::add(PineCounter::ExecNoteTailCalls, 1);
+        match self.bars.last_mut() {
+            Some(slot) => *slot = newest,
+            None => self.bars.push(newest),
+        }
+    }
+
     /// Runs `bars` from the start: history, then the forming bar's tick. Nothing it emits is
     /// delivered, so it leaves no once-per-bar guard behind either: an `alert()` true on the
     /// forming bar is still delivered by the bar's next tick.
     fn rebuild(
         &mut self,
         bars: &[Kline],
+        settle_ms: i64,
+    ) -> (Vec<AlertEvent>, Option<Diagnostic>, bool) {
+        self.rebuild_owned(bars.to_vec(), settle_ms)
+    }
+
+    /// [`Self::rebuild`] over an owned snapshot, so a caller that already took the bars (a
+    /// corrected tail or a visible-range rebuild) never copies the history again.
+    fn rebuild_owned(
+        &mut self,
+        bars: Vec<Kline>,
         settle_ms: i64,
     ) -> (Vec<AlertEvent>, Option<Diagnostic>, bool) {
         perf::add(PineCounter::ExecRebuildCalls, 1);
@@ -462,7 +732,7 @@ impl ExecutionController {
             }
             self.partial = !takes_ticks;
             self.live_open_time = live.map(|bar| bar.open_time).filter(|_| takes_ticks);
-            self.bars = bars.to_vec();
+            self.bars = bars;
             self.last_error = error.clone();
             (alerts, error, true)
         })
@@ -580,12 +850,20 @@ impl ExecutionController {
         alerts: Vec<AlertEvent>,
         error: Option<Diagnostic>,
         rebuilt: bool,
+        dirty: bool,
     ) -> ExecutionUpdate {
         #[cfg(not(any(test, feature = "test-support")))]
         let _ = (alerts, rebuilt);
         perf::add(PineCounter::ExecResultCalls, 1);
-        let output = perf::timing(PineCounter::ExecOutputNs, || self.session.output());
-        perf::add(PineCounter::ExecOutputBars, output.bar_count as u64);
+        let (output, changed) = if dirty || self.last_output.is_none() {
+            (self.materialize_output(), true)
+        } else {
+            perf::add(PineCounter::ExecOutputSkipped, 1);
+            (
+                Arc::clone(self.last_output.as_ref().expect("materialized above")),
+                false,
+            )
+        };
         ExecutionUpdate {
             output,
             #[cfg(any(test, feature = "test-support"))]
@@ -593,8 +871,17 @@ impl ExecutionController {
             error,
             #[cfg(any(test, feature = "test-support"))]
             rebuilt,
+            changed,
             logs: self.session.logs.take(),
         }
+    }
+
+    fn materialize_output(&mut self) -> Arc<VisualOutput> {
+        let output = perf::timing(PineCounter::ExecOutputNs, || self.session.output());
+        perf::add(PineCounter::ExecOutputBars, output.bar_count as u64);
+        let output = Arc::new(output);
+        self.last_output = Some(Arc::clone(&output));
+        output
     }
 }
 
@@ -627,6 +914,15 @@ fn has_same_history(seen: &[Kline], next: &[Kline]) -> bool {
     next.len() >= seen.len()
         && seen.first().map(|bar| bar.open_time) == next.first().map(|bar| bar.open_time)
         && seen[..settled] == next[..settled]
+}
+
+/// Puts a tail's newest bar into `bars` in place when it replaces the newest one, and appends it
+/// when it is another bar; an older bar is never overwritten by a newer one.
+fn apply_tail_to_bars(bars: &mut Vec<Kline>, last: Kline) {
+    match bars.last_mut() {
+        Some(slot) if slot.open_time == last.open_time => *slot = last,
+        _ => bars.push(last),
+    }
 }
 
 #[cfg(test)]
@@ -672,6 +968,105 @@ mod tests {
         assert!(!second.rebuilt);
         assert_eq!(second.output.bar_count, 1);
         assert_eq!(second.output.plots[0].values.last(), Some(&Some(20.0)));
+    }
+
+    #[test]
+    fn a_tail_tick_updates_the_forming_bar_like_a_full_snapshot() {
+        const SOURCE: &str = "//@version=6\nindicator(\"T\")\nplot(close)";
+        let mut by_tail = controller(SOURCE);
+        let mut by_full = controller(SOURCE);
+        let bars = history(3);
+        let first_tail = by_tail.update_revised(&bars, 1, 1, None, 150_000);
+        let first_full = by_full.update(&bars, None, 150_000);
+        assert_eq!(
+            first_tail.output.plots[0].values,
+            first_full.output.plots[0].values
+        );
+
+        let mut ticked = bars.clone();
+        ticked.last_mut().expect("a bar").close = 15.0;
+        let tail = by_tail.update_tail(
+            ticked.last().expect("a bar").clone(),
+            2,
+            1,
+            None,
+            160_000,
+        );
+        let full = by_full.update(&ticked, None, 160_000);
+        assert!(!tail.rebuilt);
+        assert!(tail.changed);
+        assert_eq!(tail.output.plots[0].values, full.output.plots[0].values);
+        assert_eq!(tail.error.is_some(), full.error.is_some());
+    }
+
+    #[test]
+    fn a_tail_of_equal_bars_is_a_no_op_even_when_settled() {
+        let mut controller = controller("//@version=6\nindicator(\"T\")\nplot(close)");
+        let bars = history(3);
+        let first = controller.update_revised(&bars, 1, 1, None, AFTER);
+        let again = controller.update_tail(
+            bars.last().expect("a bar").clone(),
+            2,
+            1,
+            None,
+            AFTER,
+        );
+        assert!(!again.rebuilt);
+        assert!(!again.changed);
+        assert!(Arc::ptr_eq(&first.output, &again.output));
+        assert_eq!(controller.bars_revision, Some(2));
+        assert_eq!(controller.bars_full_revision, 1);
+        assert_eq!(controller.bars, bars, "the history was not copied or replayed");
+    }
+
+    #[test]
+    fn a_revised_tail_epoch_with_equal_bars_keeps_a_settled_series() {
+        let mut controller = controller("//@version=6\nindicator(\"T\")\nplot(close)");
+        let bars = history(3);
+        let first = controller.update_revised(&bars, 1, 1, None, AFTER);
+        let again = controller.update_revised(&bars, 2, 1, None, AFTER);
+        assert!(!again.rebuilt, "identical bars in the same epoch do not rebuild");
+        assert!(!again.changed);
+        assert!(Arc::ptr_eq(&first.output, &again.output));
+        assert_eq!(controller.bars_revision, Some(2));
+        assert_eq!(controller.bars_full_revision, 1);
+    }
+
+    #[test]
+    fn a_tail_of_a_new_bar_appends_instead_of_overwriting_the_oldest_newest_one() {
+        let mut controller = controller("//@version=6\nindicator(\"T\")\nplot(close)");
+        let bars = history(2);
+        controller.update_revised(&bars, 1, 1, None, 150_000);
+        let next = bar(120_000, 20.0);
+        let update = controller.update_tail(next.clone(), 2, 1, None, 160_000);
+        assert!(!update.rebuilt);
+        assert_eq!(update.output.bar_count, 3);
+        assert_eq!(update.output.plots[0].values.last(), Some(&Some(20.0)));
+        assert_eq!(
+            controller.bars,
+            [bars[0].clone(), bars[1].clone(), next],
+            "the old newest bar stays in the history"
+        );
+    }
+
+    #[test]
+    fn unchanged_update_reports_a_materialized_output_as_changed() {
+        let mut controller = controller("//@version=6\nindicator(\"T\")\nplot(close)");
+        let first = controller.unchanged_update();
+        assert!(first.changed, "a newly materialized output is a change");
+        let again = controller.unchanged_update();
+        assert!(!again.changed, "the cached output is reused");
+        assert!(Arc::ptr_eq(&first.output, &again.output));
+    }
+
+    #[test]
+    fn an_unchanged_revision_reuses_its_cached_output() {
+        let mut controller = controller("//@version=6\nindicator(\"T\")\nplot(close)");
+        let bars = history(3);
+        let first = controller.update_revised(&bars, 1, 1, None, AFTER);
+        let again = controller.update_revised(&bars, 1, 1, None, AFTER);
+        assert!(!again.changed);
+        assert!(Arc::ptr_eq(&first.output, &again.output));
     }
 
     #[test]
@@ -1043,7 +1438,11 @@ mod tests {
         let mut controller = controller(source);
         let failed = controller.update(&history(5), None, AFTER);
         assert!(failed.error.is_some());
-        let report = failed.output.strategy.expect("a strategy report");
+        let report = failed
+            .output
+            .strategy
+            .clone()
+            .expect("a strategy report");
         assert!(report.open_trades.is_empty(), "{:?}", report.open_trades);
         assert_eq!(report.equity.len(), 3);
     }

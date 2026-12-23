@@ -198,6 +198,7 @@ impl ChartWorkspace {
             let grid = chart.grid();
             if market::live::extend_live(grid, timeframe, &mut chart.candles, seen).is_some() {
                 chart.note_live_arrival(timeframe, crate::clock::now_ms());
+                chart.chart.note_candle_tick();
             }
         }
     }
@@ -213,6 +214,7 @@ impl ChartWorkspace {
         let shared = self.shared_timeframe;
         for chart in Self::streamed_charts(&mut self.charts, shared, listing, base, symbol) {
             let timeframe = chart.timeframe_in(shared);
+            let before = chart.candles.len();
             if let Some(open_time) = chart.live_fold.apply(
                 chart.grid(),
                 timeframe,
@@ -227,6 +229,11 @@ impl ChartWorkspace {
                 chart.live = Some(LiveMark::new(open_time, now));
                 chart.confirm_closed |= closed;
                 chart.note_live_arrival(timeframe, crate::clock::now_ms());
+                if chart.candles.len() == before {
+                    chart.chart.note_candle_tick();
+                } else {
+                    chart.chart.note_candles_changed();
+                }
             }
         }
     }
@@ -333,6 +340,7 @@ impl ChartWorkspace {
                         .is_some()
                     {
                         chart.note_arrival(timeframe, now_ms);
+                        chart.chart.note_candle_tick();
                     }
                 }
             }
