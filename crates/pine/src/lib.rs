@@ -15,6 +15,7 @@ pub mod footprint;
 pub mod inputs;
 pub mod logs;
 pub mod outputs;
+pub mod perf;
 pub mod profile;
 pub mod runtime;
 pub mod strategy;

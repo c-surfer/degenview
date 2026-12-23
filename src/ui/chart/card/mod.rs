@@ -1088,13 +1088,17 @@ impl ChartCard {
         let construction = self.construction_of(chart_type)?;
         // The market's own time: a late market's last candle is still filling after its close.
         let now_ms = source.market_time_ms(symbol, self.session, current_time_ms());
-        let revision = RunRevision::of(candles, None, now_ms);
+        crate::perf::count("constructed_fingerprint", 1);
+        let revision = crate::perf::timing("constructed_fp.ns", || {
+            RunRevision::of(candles, None, now_ms)
+        });
         if let Some(built) = &self.constructed
             && built.construction == construction
             && built.revision == revision
         {
             return Some(Arc::clone(built));
         }
+        crate::perf::count("constructed_build", 1);
         let series = chart::synthetic::build_with(construction, candles, now_ms);
         let klines = series.klines();
         Some(Arc::new(ConstructedSeries {

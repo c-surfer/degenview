@@ -79,6 +79,7 @@ impl PriceScale {
     /// its ticks in the change it shows, so they are round there (`-10%`, `0%`, `+10%`) and `0%`
     /// sits on the reference, and maps them back to prices.
     pub(in crate::ui) fn axis_ticks(&self, gap: f32) -> AxisTicks {
+        crate::perf::count("axis_ticks", 1);
         // The plot's first and last row, which is what the scale is read at.
         let (top, bottom) = (self.top, self.top + (self.height - 1.0).max(0.0));
         let Some((mode, reference)) = self.reading() else {

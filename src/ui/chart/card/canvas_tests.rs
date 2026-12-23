@@ -3369,3 +3369,159 @@ fn a_picks_tag_is_clear_of_the_status_line_and_the_legend() {
         );
     }
 }
+
+// MARK: Performance counters
+
+fn perf_shape_count(shape: &Shape) -> usize {
+    match shape {
+        Shape::Vec(shapes) => 1 + shapes.iter().map(perf_shape_count).sum::<usize>(),
+        _ => 1,
+    }
+}
+
+fn perf_shape_counts(shapes: &[ClippedShape]) -> (usize, usize) {
+    let total = shapes
+        .iter()
+        .map(|clipped| perf_shape_count(&clipped.shape))
+        .sum();
+    (shapes.len(), total)
+}
+
+fn perf_stats_us(durations: &[f64]) -> (f64, f64, f64) {
+    if durations.is_empty() {
+        return (0.0, 0.0, 0.0);
+    }
+    let mut sorted = durations.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let middle = sorted.len() / 2;
+    let median = if sorted.len() % 2 == 0 {
+        (sorted[middle - 1] + sorted[middle]) / 2.0
+    } else {
+        sorted[middle]
+    };
+    (median, sorted[0], sorted[sorted.len() - 1])
+}
+
+fn perf_counter(snapshot: &[(&'static str, u64)], name: &str) -> u64 {
+    snapshot
+        .iter()
+        .find(|(key, _)| *key == name)
+        .map_or(0, |(_, value)| *value)
+}
+
+fn perf_print_card(
+    scenario: &str,
+    bars: usize,
+    frames: usize,
+    durations_us: &[f64],
+    shapes: (usize, usize),
+    snapshot: &[(&'static str, u64)],
+) {
+    let (med, min, max) = perf_stats_us(durations_us);
+    let total = |name| perf_counter(snapshot, name);
+    let per_frame = |name| perf_counter(snapshot, name) as f64 / frames.max(1) as f64;
+    let per_us = |name| per_frame(name) / 1_000.0;
+    let view_with_total = total("view_with");
+    let view_with = per_frame("view_with");
+    let view_bars = per_frame("view_bars");
+    let overlay_frame = per_frame("overlay_frame");
+    let overlay_memo_hit = per_frame("overlay_memo_hit");
+    let overlay_memo_miss = per_frame("overlay_memo_miss");
+    let overlay_extent = per_frame("overlay_extent");
+    let overlay_extent_geom = per_frame("overlay_extent_geom");
+    let overlay_future_bars = per_frame("overlay_future_bars");
+    let axis_ticks = per_frame("axis_ticks");
+    let pane_domain = per_frame("pane_domain");
+    let pane_scale = per_frame("pane_scale");
+    let pane_labels = per_frame("pane_labels");
+    let pane_has_scale = per_frame("pane_has_scale");
+    let time_labels = per_frame("time_labels");
+    let extent_of = per_frame("extent_of");
+    let visible_open_range = per_frame("visible_open_range");
+    let constructed_fingerprint = per_frame("constructed_fingerprint");
+    let constructed_build = per_frame("constructed_build");
+    let ind_series_calls = per_frame("ind_series_calls");
+    let ind_compare_bars = per_frame("ind_compare_bars");
+    let ind_recompute = per_frame("ind_recompute");
+    let ind_copy_bars = per_frame("ind_copy_bars");
+    let ind_window_calls = per_frame("ind_window_calls");
+    let ind_window_values = per_frame("ind_window_values");
+    let body_us = per_us("body.ns");
+    let pine_outputs_us = per_us("pine_outputs.ns");
+    let extent_us = per_us("extent.ns");
+    let layout_us = per_us("layout.ns");
+    let input_us = per_us("input.ns");
+    let paint_us = per_us("paint.ns");
+    let constructed_fp_us = per_us("constructed_fp.ns");
+    let ind_recompute_us = per_us("ind_recompute.ns");
+    let (shapes, shapes_total) = shapes;
+    println!(
+        "PERF card scenario={scenario} bars={bars} frames={frames} frame_us_med={med:.1} frame_us_min={min:.1} frame_us_max={max:.1} shapes={shapes} shapes_total={shapes_total} calls: view_with_total={view_with_total} per_frame={view_with:.2} view_with={view_with:.2} view_bars={view_bars:.2} overlay_frame={overlay_frame:.2} overlay_memo_hit={overlay_memo_hit:.2} overlay_memo_miss={overlay_memo_miss:.2} overlay_extent={overlay_extent:.2} overlay_extent_geom={overlay_extent_geom:.2} overlay_future_bars={overlay_future_bars:.2} axis_ticks={axis_ticks:.2} pane_domain={pane_domain:.2} pane_scale={pane_scale:.2} pane_labels={pane_labels:.2} pane_has_scale={pane_has_scale:.2} time_labels={time_labels:.2} extent_of={extent_of:.2} visible_open_range={visible_open_range:.2} constructed_fingerprint={constructed_fingerprint:.2} constructed_build={constructed_build:.2} ind_series_calls={ind_series_calls:.2} ind_compare_bars={ind_compare_bars:.2} ind_recompute={ind_recompute:.2} ind_copy_bars={ind_copy_bars:.2} ind_window_calls={ind_window_calls:.2} ind_window_values={ind_window_values:.2} body_us={body_us:.1} pine_outputs_us={pine_outputs_us:.1} extent_us={extent_us:.1} layout_us={layout_us:.1} input_us={input_us:.1} paint_us={paint_us:.1} constructed_fp_us={constructed_fp_us:.1} ind_recompute_us={ind_recompute_us:.1}"
+    );
+}
+
+fn perf_card_scenario(scenario: &str, mut harness: Harness, frames: usize) {
+    crate::perf::enable_for_tests();
+    let bars = harness.candles.len();
+    for _ in 0..5 {
+        let _ = harness.frame();
+    }
+    crate::perf::reset();
+    let mut durations = Vec::with_capacity(frames);
+    let mut shapes = (0, 0);
+    for _ in 0..frames {
+        let started = std::time::Instant::now();
+        let (painted, _) = harness.frame();
+        durations.push(started.elapsed().as_secs_f64() * 1_000_000.0);
+        shapes = perf_shape_counts(&painted);
+    }
+    let snapshot = crate::perf::snapshot();
+    crate::perf::reset();
+    perf_print_card(scenario, bars, frames, &durations, shapes, &snapshot);
+}
+
+/// Prints counters and frame times of idle charts and scripts. Counters are process-global, so
+/// run with
+/// `cargo test --release --lib perf_card_frame_calls -- --ignored --nocapture --test-threads=1`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn perf_card_frame_calls() {
+    let frames = 100;
+
+    let mut harness = Harness::new(ChartCanvas::default());
+    harness.candles = series(500);
+    perf_card_scenario("idle_500", harness, frames);
+
+    let mut harness = Harness::new(ChartCanvas::default());
+    harness.candles = series(5000);
+    perf_card_scenario("idle_5000", harness, frames);
+
+    let mut harness = Harness::new(ChartCanvas::default());
+    harness.candles = series(500);
+    harness.indicators = super::snapshot_tests::everything_on();
+    perf_card_scenario("idle_500_indicators", harness, frames);
+
+    let mut harness = Harness::new(ChartCanvas::default());
+    harness.candles = series(5000);
+    harness.indicators = super::snapshot_tests::everything_on();
+    perf_card_scenario("idle_5000_indicators", harness, frames);
+
+    let mut harness = Harness::new(ChartCanvas::default());
+    harness.candles = series(500);
+    let first = harness.card.add_pine_instance(None, "Pane", PANE_SCRIPT);
+    let second = harness.card.add_pine_instance(None, "Second", PANE_SCRIPT_B);
+    wait_for_run(&mut harness, first);
+    wait_for_run(&mut harness, second);
+    wait_until("the two script panes did not draw", || {
+        harness.frame();
+        harness.card.pane_count() == 2
+    });
+    perf_card_scenario("idle_2_panes_500", harness, frames);
+
+    let mut harness = super::overlay_tests::harness(&[(
+        "ETHUSDT",
+        super::overlay_tests::market(500, |n| 4_000.0 + n as f64),
+    )]);
+    harness.candles = series(500);
+    perf_card_scenario("idle_overlay_500", harness, frames);
+}

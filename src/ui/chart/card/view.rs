@@ -345,6 +345,7 @@ impl ChartCard {
         (mode, inverted): (PriceScaleMode, bool),
         chart_type: ChartType,
     ) -> Option<View> {
+        crate::perf::count("view_with", 1);
         let widths = self.weigh(candles, chart_type);
         // What the viewport asks for decides the prices; a zoom in motion only moves what is drawn.
         let fit = self.window(framing, candles.len(), widths.as_deref());
@@ -353,6 +354,7 @@ impl ChartCard {
         if shown.is_empty() {
             return None;
         }
+        crate::perf::count("view_bars", shown.len() as u64);
         let (mut low, mut high) = self.value_range(shown, chart_type);
         if low > high {
             (low, high) = (0.0, 1.0);
@@ -492,6 +494,7 @@ impl ChartCard {
     /// The open times of the first and last candle the plot shows: what `chart.left_visible_bar_time`
     /// and `chart.right_visible_bar_time` read. A run that reads them is given this range.
     pub(crate) fn visible_open_range(&self, candles: &[Kline]) -> Option<(i64, i64)> {
+        crate::perf::count("visible_open_range", 1);
         let widths = self.bar_widths(candles);
         let window = self.window(self.framing(), candles.len(), widths.as_deref());
         candles

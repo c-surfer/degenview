@@ -522,6 +522,7 @@ impl Chart {
         if !self.is_market() || self.hidden {
             return;
         }
+        crate::perf::count("fetch_submit", 1);
         // A bar the socket closed since the last fetch is confirmed by this one: the venue is
         // asked with a tail that reads past every cache, and the flag goes here so that no later
         // fetch reads it again.
@@ -551,6 +552,7 @@ impl Chart {
                 .upgrade()
                 .is_some_and(|state| state.load(Ordering::Acquire) == generation)
             {
+                crate::perf::count("fetch_stale_start", 1);
                 return;
             }
             let result = if choices.is_empty() {
@@ -827,25 +829,38 @@ impl Chart {
         };
         // Near the oldest candle, ahead of the user once, while the scripts on the chart have
         // fewer candles than they are meant to run over, or for a replay that starts further back.
+        let near_oldest = self.chart.near_oldest_bar();
+        let untouched = self.older.untouched();
+        let short_scripts = market::history::short_for_scripts(
+            self.chart.runs_scripts()
+                || self
+                    .series_publisher
+                    .as_ref()
+                    .is_some_and(service::chart_series::ChartPublisher::has_readers),
+            self.candles.len(),
+        );
         let short_for_replay = self.replay_wants_older(timeframe, replay_cut);
         let wanted = self.older.should_request(
             crate::service::pages_back(self.source, timeframe),
-            self.chart.near_oldest_bar()
-                || self.older.untouched()
-                || market::history::short_for_scripts(
-                    self.chart.runs_scripts()
-                        || self
-                            .series_publisher
-                            .as_ref()
-                            .is_some_and(service::chart_series::ChartPublisher::has_readers),
-                    self.candles.len(),
-                )
-                || short_for_replay,
+            near_oldest || untouched || short_scripts || short_for_replay,
             self.candles.len(),
             Instant::now(),
         );
         if !wanted {
             return;
+        }
+        crate::perf::count("older_submit", 1);
+        if untouched {
+            crate::perf::count("older_untouched", 1);
+        }
+        if near_oldest {
+            crate::perf::count("older_near_oldest", 1);
+        }
+        if short_scripts {
+            crate::perf::count("older_short_scripts", 1);
+        }
+        if short_for_replay {
+            crate::perf::count("older_replay", 1);
         }
         let (sender, receiver) = mpsc::channel();
         let (source, symbol) = (self.source, self.symbol.clone());
@@ -868,102 +883,117 @@ impl Chart {
     }
 
     pub(super) fn receive_older(&mut self, timeframe: Timeframe) {
-        let Some(request) = &self.older_inbox else {
-            return;
-        };
-        let result = match request.receiver.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Err(ProviderError::interrupted(request.source))
+        crate::perf::timing("older_receive.ns", || {
+            let Some(request) = &self.older_inbox else {
+                return;
+            };
+            let result = match request.receiver.try_recv() {
+                Ok(result) => result,
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Err(ProviderError::interrupted(request.source))
+                }
+            };
+            crate::perf::count("older_received", 1);
+            let current = request.source == self.source
+                && request.symbol == self.symbol
+                && request.session == self.shown_session
+                && request.timeframe == timeframe;
+            self.older_inbox = None;
+            if !current {
+                crate::perf::count("older_stale", 1);
+                self.older.abandoned();
+                return;
             }
-        };
-        let current = request.source == self.source
-            && request.symbol == self.symbol
-            && request.session == self.shown_session
-            && request.timeframe == timeframe;
-        self.older_inbox = None;
-        if !current {
-            self.older.abandoned();
-            return;
-        }
-        match result {
-            Ok(page) => {
-                let added = market::history::prepend(&mut self.candles, page);
-                self.older.arrived(added);
+            match result {
+                Ok(page) => {
+                    let added = crate::perf::timing("older_prepend.ns", || {
+                        market::history::prepend(&mut self.candles, page)
+                    });
+                    crate::perf::count("older_added", added as u64);
+                    self.older.arrived(added);
+                }
+                Err(error) if matches!(error.kind, ErrorKind::NoData | ErrorKind::NoOlderData) => {
+                    self.older.arrived(0);
+                }
+                Err(_) => self.older.failed(Instant::now()),
             }
-            Err(error) if matches!(error.kind, ErrorKind::NoData | ErrorKind::NoOlderData) => {
-                self.older.arrived(0);
-            }
-            Err(_) => self.older.failed(Instant::now()),
-        }
+        });
     }
 
     pub(super) fn receive_fetch(&mut self, timeframe: Timeframe) {
-        let Some(receiver) = &self.inbox else {
-            return;
-        };
-        let result = match receiver.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => Err(ProviderError::interrupted(self.source)),
-        };
+        crate::perf::timing("fetch_receive.ns", || {
+            let Some(receiver) = &self.inbox else {
+                return;
+            };
+            let result = match receiver.try_recv() {
+                Ok(result) => result,
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Err(ProviderError::interrupted(self.source))
+                }
+            };
+            crate::perf::count("fetch_received", 1);
 
-        self.loading = false;
-        self.inbox = None;
-        match result {
-            Ok(fetched) => {
-                let fetched_len = fetched.candles.len();
-                let live_open = self.live.and_then(|mark| mark.guard_for(self.last_fetch));
-                let grid = self.grid();
-                let fresh = self.live_fold.merge_fetched(
-                    grid,
-                    timeframe,
-                    fetched.candles,
-                    fetched.bars,
-                    &self.candles,
-                    live_open,
-                    market::history::refresh_count(
-                        self.source,
-                        &self.symbol,
-                        fetched_len,
-                        CANDLE_LIMIT,
-                    ) as usize,
-                );
-                let rewritten = self.data_version.restated != self.candles_restated;
-                let refreshed =
-                    market::history::refreshed(self.source, &self.candles, fresh, rewritten);
-                if refreshed.restarted {
-                    self.reset_history();
+            self.loading = false;
+            self.inbox = None;
+            match result {
+                Ok(fetched) => {
+                    let fetched_len = fetched.candles.len();
+                    let live_open = self.live.and_then(|mark| mark.guard_for(self.last_fetch));
+                    let grid = self.grid();
+                    let fresh = self.live_fold.merge_fetched(
+                        grid,
+                        timeframe,
+                        fetched.candles,
+                        fetched.bars,
+                        &self.candles,
+                        live_open,
+                        market::history::refresh_count(
+                            self.source,
+                            &self.symbol,
+                            fetched_len,
+                            CANDLE_LIMIT,
+                        ) as usize,
+                    );
+                    let rewritten = self.data_version.restated != self.candles_restated;
+                    let refreshed = crate::perf::timing("history_refreshed.ns", || {
+                        market::history::refreshed(self.source, &self.candles, fresh, rewritten)
+                    });
+                    if refreshed.restarted {
+                        crate::perf::count("fetch_restarted", 1);
+                        self.reset_history();
+                    }
+                    self.candles = refreshed.candles;
+                    self.candles_restated = self.data_version.restated;
+                    if !self.pm_series.is_empty() {
+                        self.chart
+                            .set_series(SeriesLine::build(&self.pm_series, fetched.series));
+                    }
+                    self.error = None;
+                    // A REST snapshot accounts for the candles a reconnect missed only if it was
+                    // asked for after the stream broke: an older request can still be answered with
+                    // candles that stop short of the break.
+                    if self
+                        .series_gap_since_ms
+                        .is_some_and(|broke| self.fetch_began_ms > broke)
+                    {
+                        self.series_gap_since_ms = None;
+                    }
+                    self.data_as_of_ms = self.data_as_of_ms.max(Some(self.fetch_began_ms));
+                    self.note_arrival(timeframe, crate::clock::now_ms());
                 }
-                self.candles = refreshed.candles;
-                self.candles_restated = self.data_version.restated;
-                if !self.pm_series.is_empty() {
-                    self.chart
-                        .set_series(SeriesLine::build(&self.pm_series, fetched.series));
+                Err(error) => {
+                    // The user's data was cleared or replaced by nothing: what was drawn is gone.
+                    if self.source.restates_history(&self.symbol) && error.kind == ErrorKind::NoData
+                    {
+                        self.candles.clear();
+                        self.reset_history();
+                    }
+                    self.error = Some(error);
                 }
-                self.error = None;
-                // A REST snapshot accounts for the candles a reconnect missed only if it was
-                // asked for after the stream broke: an older request can still be answered with
-                // candles that stop short of the break.
-                if self
-                    .series_gap_since_ms
-                    .is_some_and(|broke| self.fetch_began_ms > broke)
-                {
-                    self.series_gap_since_ms = None;
-                }
-                self.data_as_of_ms = self.data_as_of_ms.max(Some(self.fetch_began_ms));
-                self.note_arrival(timeframe, crate::clock::now_ms());
             }
-            Err(error) => {
-                // The user's data was cleared or replaced by nothing: what was drawn is gone.
-                if self.source.restates_history(&self.symbol) && error.kind == ErrorKind::NoData {
-                    self.candles.clear();
-                    self.reset_history();
-                }
-                self.error = Some(error);
-            }
-        }
+        });
     }
 }
 
@@ -1753,6 +1783,92 @@ mod tests {
         assert_eq!(
             chart.replay_gap(quarter, before),
             Some(ReplayGap::Unavailable)
+        );
+    }
+
+    fn perf_value(snapshot: &[(&'static str, u64)], name: &str) -> u64 {
+        snapshot
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map_or(0, |(_, value)| *value)
+    }
+
+    /// Baseline of the workspace chart's backfill merge path, without a network request or a
+    /// script: an initial 500-bar series with 5 older pages of 1000 bars delivered to
+    /// `receive_older` (no `ChartRuns` on this level, so reruns is always 0; script reruns are
+    /// measured by the Pine pan/tick tests). Prints `PERF backfill ...` and a `history::refreshed`
+    /// copy over 5500 bars. Counters are process-global, so run it with
+    /// `cargo test --release --lib perf_backfill_pages -- --ignored --nocapture --test-threads=1`.
+    #[test]
+    #[ignore]
+    fn perf_backfill_pages() {
+        crate::perf::enable_for_tests();
+        let step = Timeframe::HOUR_1.nominal_ms();
+        let start = 10_000 * step;
+        let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+        chart.candles = (0..500)
+            .map(|index| candle(start + index as i64 * step, 1.0))
+            .collect();
+        let initial_bars = chart.candles.len();
+        crate::perf::reset();
+        let pages = 5usize;
+        let page_size = 1_000usize;
+        let started = Instant::now();
+        for _ in 0..pages {
+            let oldest = chart.candles.first().expect("some bars").open_time;
+            let page: Vec<Kline> = (0..page_size)
+                .map(|index| {
+                    let time = oldest - (page_size as i64 - index as i64) * step;
+                    candle(time, 1.0)
+                })
+                .collect();
+            let (sender, receiver) = mpsc::channel();
+            sender.send(Ok(page)).expect("the page is sent");
+            let session = chart.shown_session;
+            let symbol = chart.symbol.clone();
+            chart.older.started();
+            chart.older_inbox = Some(OlderRequest {
+                session,
+                receiver,
+                source: DataSource::Binance,
+                symbol,
+                timeframe: Timeframe::HOUR_1,
+            });
+            chart.receive_older(Timeframe::HOUR_1);
+        }
+        let ms = started.elapsed().as_secs_f64() * 1_000.0;
+        let refreshed_started = Instant::now();
+        // An empty fetch of a plain source copies `held` back unchanged: the merge cost over 5500
+        // bars, what `receive_fetch` pays when no newer candle arrived.
+        let refreshed = market::history::refreshed(
+            DataSource::Binance,
+            &chart.candles,
+            Vec::new(),
+            false,
+        );
+        let refreshed_ns = refreshed_started.elapsed().as_nanos() as u64;
+        let refresh_count = market::history::refresh_count(
+            DataSource::Binance,
+            &chart.symbol,
+            chart.candles.len(),
+            CANDLE_LIMIT,
+        );
+        let snapshot = crate::perf::snapshot();
+        // `older_submit` stays 0 on purpose: the test feeds pages straight to `receive_older`
+        // without a `request_older`/network pass (the submit path needs a windowed chart).
+        println!(
+            "PERF backfill pages={pages} bars={} reruns=0 ms={ms:.3} received={} added={} prepend_ns={} refreshed_ns={refreshed_ns} refreshed_bars={} refreshed_restarted={} prepend_ops={pages} refreshed_ops=1 short_scripts_before={} short_scripts_now={} short_scripts_no_scripts={} untouched={} refresh_count={refresh_count} older_submit={} older_submit_note=not_triggered_without_request_older",
+            chart.candles.len(),
+            perf_value(&snapshot, "older_received"),
+            perf_value(&snapshot, "older_added"),
+            perf_value(&snapshot, "older_prepend.ns"),
+            refreshed.candles.len(),
+            refreshed.restarted,
+            market::history::short_for_scripts(true, initial_bars),
+            market::history::short_for_scripts(true, chart.candles.len()),
+            market::history::short_for_scripts(false, chart.candles.len()),
+            chart.older.untouched(),
+            perf_value(&snapshot, "older_submit"),
         );
     }
 }

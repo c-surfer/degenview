@@ -30,7 +30,10 @@ pub struct ScriptDeclaration {
 
 impl ScriptDeclaration {
     pub fn of(source: &str) -> Self {
-        let program = compiler::compile(source, Limits::default(), &LibraryRegistry);
+        let program = crate::perf::timing("decl_compile.ns", || {
+            crate::perf::count("decl_compile", 1);
+            compiler::compile(source, Limits::default(), &LibraryRegistry)
+        });
         let valid = program.is_valid();
         let named = |title: &str| Some(title.trim().to_owned()).filter(|title| !title.is_empty());
         let declared = &program.declaration;
@@ -62,6 +65,7 @@ impl Declarations {
     /// What the script of instance `id` declares. The legend asks every frame, so the text is
     /// compared with the last one of the instance, which costs far less than hashing it.
     pub fn of_instance(&self, id: u64, source: &str) -> Arc<ScriptDeclaration> {
+        crate::perf::count("decl_calls", 1);
         let libraries = LibraryRegistry::revision();
         let mut compiled = self.0.borrow_mut();
         if compiled.libraries != libraries {
@@ -69,10 +73,12 @@ impl Declarations {
             compiled.by_instance.clear();
         }
         if let Some((text, declared)) = compiled.by_instance.get(&id)
-            && text == source
+            && crate::perf::timing("decl_source_cmp.ns", || text == source)
         {
+            crate::perf::count("decl_hits", 1);
             return Arc::clone(declared);
         }
+        crate::perf::count("decl_misses", 1);
         let declared = Arc::new(ScriptDeclaration::of(source));
         compiled
             .by_instance
@@ -150,5 +156,65 @@ mod tests {
         declarations.retain(|id| id == 1);
         assert!(removed.upgrade().is_none());
         assert_eq!(Arc::strong_count(&kept), 2);
+    }
+
+    fn snapshot_value(snapshot: &[(&'static str, u64)], name: &str) -> u64 {
+        snapshot
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map_or(0, |(_, value)| *value)
+    }
+
+    /// Baseline of the declaration cache over 1 and 4 scripts. Counters are process-global, so
+    /// run with `cargo test --release --lib perf_declaration_cache -- --ignored --nocapture
+    /// --test-threads=1`; it does not touch the shared `LibraryRegistry`.
+    #[test]
+    #[ignore]
+    fn perf_declaration_cache() {
+        crate::perf::enable_for_tests();
+        let sources: Vec<String> = (0..4)
+            .map(|index| format!("//@version=6\nindicator(\"Perf{index}\")\nplot(close)\n"))
+            .collect();
+        for scripts in [1usize, 4] {
+            let declarations = Declarations::default();
+            for id in 0..scripts {
+                let _ = declarations.of_instance(id as u64, &sources[id]);
+            }
+            let changed = format!("{}// changed\n", sources[0]);
+
+            crate::perf::reset();
+            let mut samples = Vec::with_capacity(1_000);
+            for call in 0..1_000u64 {
+                let id = call % scripts as u64;
+                let start = std::time::Instant::now();
+                let declared = declarations.of_instance(id, &sources[id as usize]);
+                samples.push(start.elapsed().as_nanos() as u64);
+                let _ = std::hint::black_box(&declared);
+            }
+            let hit_snapshot = crate::perf::snapshot();
+            samples.sort_unstable();
+            let hit_ns_med = samples[samples.len() / 2];
+            let hits = snapshot_value(&hit_snapshot, "decl_hits");
+            let compare_ns = snapshot_value(&hit_snapshot, "decl_source_cmp.ns");
+            let warm_misses = snapshot_value(&hit_snapshot, "decl_misses");
+
+            crate::perf::reset();
+            let start = std::time::Instant::now();
+            let _ = declarations.of_instance(0, &changed);
+            let compile_ns = start.elapsed().as_nanos() as u64;
+            let miss_snapshot = crate::perf::snapshot();
+            let misses = snapshot_value(&miss_snapshot, "decl_misses");
+            let compiles = snapshot_value(&miss_snapshot, "decl_compile");
+            let compile_timed_ns = snapshot_value(&miss_snapshot, "decl_compile.ns");
+            println!(
+                "PERF decl scripts={scripts} hits={hits} misses={misses} hit_ns_med={hit_ns_med} compile_ns={compile_ns} compiles={compiles} compile_timed_ns={compile_timed_ns} compare_ns_avg={} warm_misses={warm_misses}",
+                compare_ns / hits.max(1)
+            );
+            if hits == 0 || warm_misses != 0 {
+                println!(
+                    "PERF decl warning scripts={scripts} hits={hits} warm_misses={warm_misses} misses={misses} compiles={compiles}: cache hits were disturbed during the measurement"
+                );
+            }
+        }
     }
 }

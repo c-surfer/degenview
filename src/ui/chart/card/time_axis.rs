@@ -116,6 +116,7 @@ impl ChartCard {
         calendar: Option<Calendar>,
         grid: Grid,
     ) -> Vec<TimeLabel> {
+        crate::perf::count("time_labels", 1);
         // Uneven slots space the labels by the narrowest a bar can be, so none overlap.
         let slot_width = match view.widths {
             None => view.slot_width,

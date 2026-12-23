@@ -16,6 +16,7 @@ use crate::compiler::program::{
 };
 use crate::compiler::{self, LibraryResolver};
 use crate::logs::LogBatch;
+use crate::perf::{self, PineCounter};
 use crate::{Diagnostic, DiagnosticCategory, DiagnosticSeverity, Limits, SourceRange};
 
 #[derive(Clone, Debug)]
@@ -89,7 +90,10 @@ impl ExecutionController {
         security_data: Option<Box<dyn SecurityDataProvider>>,
         cancellation: Option<Arc<AtomicBool>>,
     ) -> Result<Self, Diagnostic> {
-        let program = compiler::compile(source, limits, libraries);
+        let program = perf::timing(PineCounter::ExecCompileNs, || {
+            perf::add(PineCounter::ExecCompileCalls, 1);
+            compiler::compile(source, limits, libraries)
+        });
         if !program.is_valid() || program.statements.is_empty() {
             return Err(program
                 .diagnostics
@@ -232,8 +236,11 @@ impl ExecutionController {
         visible_range: Option<(i64, i64)>,
         now_ms: i64,
     ) -> ExecutionUpdate {
-        let (alerts, error, rebuilt) = self.advance(bars, visible_range, now_ms, None, false);
-        self.result(alerts, error, rebuilt)
+        perf::timing(PineCounter::ExecUpdateNs, || {
+            perf::add(PineCounter::ExecUpdateCalls, 1);
+            let (alerts, error, rebuilt) = self.advance(bars, visible_range, now_ms, None, false);
+            self.result(alerts, error, rebuilt)
+        })
     }
 
     /// Advances an alert-only run without materializing plots or a strategy report. `as_of_ms` is
@@ -276,11 +283,12 @@ impl ExecutionController {
             && bars
                 .last()
                 .is_some_and(|bar| self.has_settled(bar, clock.settle_ms));
-        if !replay
-            && self.bars == bars
-            && self.visible_range == visible_range
-            && !live_bar_has_closed
-        {
+        let unchanged_bars = !replay && {
+            perf::add(PineCounter::ExecCompareCalls, 1);
+            perf::timing(PineCounter::ExecCompareNs, || self.bars == bars)
+        };
+        if unchanged_bars && self.visible_range == visible_range && !live_bar_has_closed {
+            perf::add(PineCounter::ExecNoop, 1);
             return (Vec::new(), self.last_error.clone(), false);
         }
         if bars.is_empty() {
@@ -294,6 +302,9 @@ impl ExecutionController {
             return (Vec::new(), None, true);
         }
 
+        if !replay && !self.bars.is_empty() && self.visible_range != visible_range {
+            perf::add(PineCounter::ExecKeepsViewFalse, 1);
+        }
         let keeps_view = !replay && !self.bars.is_empty() && self.visible_range == visible_range;
         self.visible_range = visible_range;
         self.session.visible_range = visible_range;
@@ -400,6 +411,8 @@ impl ExecutionController {
     fn note_snapshot(&mut self, bars: &[Kline], settle_ms: i64) {
         let newest = bars.last().expect("non-empty snapshot");
         self.live_open_time = (!self.has_settled(newest, settle_ms)).then_some(newest.open_time);
+        perf::add(PineCounter::ExecNoteCopyCalls, 1);
+        perf::add(PineCounter::ExecNoteCopyBars, bars.len() as u64);
         self.bars = bars.to_vec();
     }
 
@@ -411,45 +424,48 @@ impl ExecutionController {
         bars: &[Kline],
         settle_ms: i64,
     ) -> (Vec<AlertEvent>, Option<Diagnostic>, bool) {
-        let mut alerts = Vec::new();
-        let mut error = None;
-        let last_is_live = bars
-            .last()
-            .is_some_and(|bar| !self.has_settled(bar, settle_ms));
-        let history_len = bars.len().saturating_sub(usize::from(last_is_live));
-        let live = bars.last().filter(|_| last_is_live);
-        let history = &bars[..history_len];
-        let seed = bars
-            .last()
-            .map(|bar| (bar.close_time - bar.open_time).max(0) as f64 / 1000.0);
-        let replayed = self.session.load_history(history, live, seed);
-        // A replay interrupted between bars leaves a partial state that only another replay can
-        // continue from; one that finished, or stopped the script, takes ticks.
-        let takes_ticks = replayed.is_ok() || self.session.is_halted();
-        match replayed {
-            Err(run_error) => error = script_error(run_error),
-            Ok(_) => {
-                if let Some(live) = live {
-                    self.execute_event(
-                        live.clone(),
-                        BarPhase::RealtimeTick { is_new: true },
-                        true,
-                        &mut alerts,
-                        &mut error,
-                    );
-                    self.session.once_per_bar_ledger.clear();
+        perf::add(PineCounter::ExecRebuildCalls, 1);
+        perf::timing(PineCounter::ExecRebuildNs, || {
+            let mut alerts = Vec::new();
+            let mut error = None;
+            let last_is_live = bars
+                .last()
+                .is_some_and(|bar| !self.has_settled(bar, settle_ms));
+            let history_len = bars.len().saturating_sub(usize::from(last_is_live));
+            let live = bars.last().filter(|_| last_is_live);
+            let history = &bars[..history_len];
+            let seed = bars
+                .last()
+                .map(|bar| (bar.close_time - bar.open_time).max(0) as f64 / 1000.0);
+            let replayed = self.session.load_history(history, live, seed);
+            // A replay interrupted between bars leaves a partial state that only another replay can
+            // continue from; one that finished, or stopped the script, takes ticks.
+            let takes_ticks = replayed.is_ok() || self.session.is_halted();
+            match replayed {
+                Err(run_error) => error = script_error(run_error),
+                Ok(_) => {
+                    if let Some(live) = live {
+                        self.execute_event(
+                            live.clone(),
+                            BarPhase::RealtimeTick { is_new: true },
+                            true,
+                            &mut alerts,
+                            &mut error,
+                        );
+                        self.session.once_per_bar_ledger.clear();
+                    }
                 }
             }
-        }
-        // An interrupted replay is run again, so it has not yet said what the script reads.
-        if takes_ticks && let Some(provider) = &self.session.security_data {
-            provider.replay_finished();
-        }
-        self.partial = !takes_ticks;
-        self.live_open_time = live.map(|bar| bar.open_time).filter(|_| takes_ticks);
-        self.bars = bars.to_vec();
-        self.last_error = error.clone();
-        (alerts, error, true)
+            // An interrupted replay is run again, so it has not yet said what the script reads.
+            if takes_ticks && let Some(provider) = &self.session.security_data {
+                provider.replay_finished();
+            }
+            self.partial = !takes_ticks;
+            self.live_open_time = live.map(|bar| bar.open_time).filter(|_| takes_ticks);
+            self.bars = bars.to_vec();
+            self.last_error = error.clone();
+            (alerts, error, true)
+        })
     }
 
     /// Whether a closed bar is still within the time its feed takes to be done with it. A bar that
@@ -487,25 +503,27 @@ impl ExecutionController {
     /// seen, and agrees with them ([`Self::agrees_with`]); the newest seen may differ only while
     /// it was forming. Anything else is another history, replayed from the start.
     fn continuation(&self, next: &[Kline], settle_ms: i64) -> Option<Step> {
-        if self.partial {
-            return None;
-        }
-        let first = next.first()?.open_time;
-        let trimmed = self.bars.partition_point(|bar| bar.open_time < first);
-        let seen = &self.bars[trimmed..];
-        let (old_last, before) = seen.split_last()?;
-        if seen[0].open_time != first {
-            return None;
-        }
-        let now_last = next.get(before.len())?;
-        if now_last.open_time != old_last.open_time
-            || !self.agrees_with(before, &next[..before.len()], settle_ms)
-        {
-            return None;
-        }
-        let added = next.len() - seen.len();
-        let was_forming = self.live_open_time == Some(old_last.open_time);
-        (was_forming || (added > 0 && now_last == old_last)).then_some(Step { trimmed, added })
+        perf::timing(PineCounter::ExecAgreesNs, || {
+            if self.partial {
+                return None;
+            }
+            let first = next.first()?.open_time;
+            let trimmed = self.bars.partition_point(|bar| bar.open_time < first);
+            let seen = &self.bars[trimmed..];
+            let (old_last, before) = seen.split_last()?;
+            if seen[0].open_time != first {
+                return None;
+            }
+            let now_last = next.get(before.len())?;
+            if now_last.open_time != old_last.open_time
+                || !self.agrees_with(before, &next[..before.len()], settle_ms)
+            {
+                return None;
+            }
+            let added = next.len() - seen.len();
+            let was_forming = self.live_open_time == Some(old_last.open_time);
+            (was_forming || (added > 0 && now_last == old_last)).then_some(Step { trimmed, added })
+        })
     }
 
     /// Whether `next` has the bars `seen`, pairwise. A bar the feed may still be correcting counts
@@ -565,8 +583,11 @@ impl ExecutionController {
     ) -> ExecutionUpdate {
         #[cfg(not(any(test, feature = "test-support")))]
         let _ = (alerts, rebuilt);
+        perf::add(PineCounter::ExecResultCalls, 1);
+        let output = perf::timing(PineCounter::ExecOutputNs, || self.session.output());
+        perf::add(PineCounter::ExecOutputBars, output.bar_count as u64);
         ExecutionUpdate {
-            output: self.session.output(),
+            output,
             #[cfg(any(test, feature = "test-support"))]
             alerts,
             error,

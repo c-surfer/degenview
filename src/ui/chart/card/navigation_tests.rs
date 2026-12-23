@@ -4748,3 +4748,133 @@ fn the_duplicate_shortcut_copies_a_dangling_pane_drawing_as_a_hidden_copy() {
     assert_ne!(rig.added[0].id(), 77);
     assert_eq!(rig.selected, vec![rig.added[0].id()]);
 }
+
+// MARK: Performance counters
+
+fn perf_shape_count(shape: &egui::Shape) -> usize {
+    match shape {
+        egui::Shape::Vec(shapes) => 1 + shapes.iter().map(perf_shape_count).sum::<usize>(),
+        _ => 1,
+    }
+}
+
+fn perf_shape_counts(shapes: &[egui::epaint::ClippedShape]) -> (usize, usize) {
+    let total = shapes
+        .iter()
+        .map(|clipped| perf_shape_count(&clipped.shape))
+        .sum();
+    (shapes.len(), total)
+}
+
+fn perf_stats_us(durations: &[f64]) -> (f64, f64, f64) {
+    if durations.is_empty() {
+        return (0.0, 0.0, 0.0);
+    }
+    let mut sorted = durations.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let middle = sorted.len() / 2;
+    let median = if sorted.len() % 2 == 0 {
+        (sorted[middle - 1] + sorted[middle]) / 2.0
+    } else {
+        sorted[middle]
+    };
+    (median, sorted[0], sorted[sorted.len() - 1])
+}
+
+fn perf_counter(snapshot: &[(&'static str, u64)], name: &str) -> u64 {
+    snapshot
+        .iter()
+        .find(|(key, _)| *key == name)
+        .map_or(0, |(_, value)| *value)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn perf_print_drag(
+    scenario: &str,
+    bars: usize,
+    frames: usize,
+    durations_us: &[f64],
+    shapes: (usize, usize),
+    snapshot: &[(&'static str, u64)],
+) {
+    let (med, min, max) = perf_stats_us(durations_us);
+    let total = |name| perf_counter(snapshot, name);
+    let per_frame = |name| perf_counter(snapshot, name) as f64 / frames.max(1) as f64;
+    let per_us = |name| per_frame(name) / 1_000.0;
+    let view_with_total = total("view_with");
+    let view_with = per_frame("view_with");
+    let view_bars = per_frame("view_bars");
+    let overlay_frame = per_frame("overlay_frame");
+    let axis_ticks = per_frame("axis_ticks");
+    let pane_domain = per_frame("pane_domain");
+    let time_labels = per_frame("time_labels");
+    let visible_open_range = per_frame("visible_open_range");
+    let ind_series_calls = per_frame("ind_series_calls");
+    let ind_compare_bars = per_frame("ind_compare_bars");
+    let ind_window_calls = per_frame("ind_window_calls");
+    let ind_window_values = per_frame("ind_window_values");
+    let run_worker_requests_total = total("run_worker_requests");
+    let run_visible_range_requests_total = total("run_visible_range_requests");
+    let run_stale_results_total = total("run_stale_results");
+    let worker_requests_total = total("worker_requests");
+    let worker_pending_replaced_total = total("worker_pending_replaced");
+    let run_worker_requests = per_frame("run_worker_requests");
+    let run_visible_range_requests = per_frame("run_visible_range_requests");
+    let run_stale_results = per_frame("run_stale_results");
+    let worker_requests = per_frame("worker_requests");
+    let worker_pending_replaced = per_frame("worker_pending_replaced");
+    let body_us = per_us("body.ns");
+    let pine_outputs_us = per_us("pine_outputs.ns");
+    let extent_us = per_us("extent.ns");
+    let layout_us = per_us("layout.ns");
+    let input_us = per_us("input.ns");
+    let paint_us = per_us("paint.ns");
+    let (shapes, shapes_total) = shapes;
+    println!(
+        "PERF drag scenario={scenario} bars={bars} frames={frames} frame_us_med={med:.1} frame_us_min={min:.1} frame_us_max={max:.1} shapes={shapes} shapes_total={shapes_total} calls: view_with_total={view_with_total} per_frame={view_with:.2} view_with={view_with:.2} view_bars={view_bars:.2} overlay_frame={overlay_frame:.2} axis_ticks={axis_ticks:.2} pane_domain={pane_domain:.2} time_labels={time_labels:.2} visible_open_range={visible_open_range:.2} ind_series_calls={ind_series_calls:.2} ind_compare_bars={ind_compare_bars:.2} ind_window_calls={ind_window_calls:.2} ind_window_values={ind_window_values:.2} run_worker_requests_total={run_worker_requests_total} run_worker_requests={run_worker_requests:.2} run_visible_range_requests_total={run_visible_range_requests_total} run_visible_range_requests={run_visible_range_requests:.2} run_stale_results_total={run_stale_results_total} run_stale_results={run_stale_results:.2} worker_requests_total={worker_requests_total} worker_requests={worker_requests:.2} worker_pending_replaced_total={worker_pending_replaced_total} worker_pending_replaced={worker_pending_replaced:.2} body_us={body_us:.1} pine_outputs_us={pine_outputs_us:.1} extent_us={extent_us:.1} layout_us={layout_us:.1} input_us={input_us:.1} paint_us={paint_us:.1}"
+    );
+}
+
+fn perf_drag_scenario(scenario: &str, bars: usize, with_range_script: bool) {
+    crate::perf::enable_for_tests();
+    let mut rig = Rig::new();
+    rig.candles = series(bars);
+    if with_range_script {
+        let id = rig.card.add_pine_instance(None, "Range", RANGE_SCRIPT);
+        wait_for_script(&mut rig, id);
+    }
+    rig.frames(&[]);
+    let from = rig.in_plot();
+    rig.press(from);
+    for step in 1..=5 {
+        rig.frame(vec![egui::Event::PointerMoved(
+            from + Vec2::new(step as f32 * 3.0, step as f32 * 0.5),
+        )]);
+    }
+    crate::perf::reset();
+    let frames = 60;
+    let mut durations = Vec::with_capacity(frames);
+    let mut last = from;
+    for step in 0..frames {
+        let n = step + 6;
+        last = from + Vec2::new(n as f32 * 3.0, n as f32 * 0.5);
+        let started = std::time::Instant::now();
+        rig.frame(vec![egui::Event::PointerMoved(last)]);
+        durations.push(started.elapsed().as_secs_f64() * 1_000_000.0);
+    }
+    let shapes = perf_shape_counts(&rig.shapes);
+    let snapshot = crate::perf::snapshot();
+    perf_print_drag(scenario, bars, frames, &durations, shapes, &snapshot);
+    rig.release(last);
+    crate::perf::reset();
+}
+
+/// Prints counters and frame times of drag pans. Counters are process-global, so run with
+/// `cargo test --release --lib perf_card_drag_calls -- --ignored --nocapture --test-threads=1`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn perf_card_drag_calls() {
+    perf_drag_scenario("drag_400", 400, false);
+    perf_drag_scenario("drag_5000", 5000, false);
+    perf_drag_scenario("drag_5000_range_script", 5000, true);
+}

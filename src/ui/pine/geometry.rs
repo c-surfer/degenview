@@ -1412,6 +1412,7 @@ pub fn bar_anchors(pine: &VisualOutput, shown: &[Kline], tail: usize) -> Vec<f64
 /// Whether the pane's output stands for any value. Without one its scale is a placeholder, and
 /// nothing may be read off it.
 pub fn pane_has_scale(pine: &VisualOutput, visible: VisibleBars, shown: &[Kline]) -> bool {
+    crate::perf::count("pane_has_scale", 1);
     !pane_values(pine, visible).is_empty() || !bar_anchors(pine, shown, visible.tail).is_empty()
 }
 
@@ -1430,6 +1431,7 @@ pub fn pane_domain(
     shown: &[Kline],
     padding: f64,
 ) -> (f64, f64) {
+    crate::perf::count("pane_domain", 1);
     let mut values = pane_values(pine, visible);
     values.extend(bar_anchors(pine, shown, visible.tail));
     padded_range(&values, padding)
@@ -1504,6 +1506,7 @@ pub struct OverlayExtent {
 /// Slots past the last candle that the overlay scripts in `outputs` ask the chart to keep free.
 /// Scripts in their own pane add nothing.
 pub fn overlay_future_bars<'a>(outputs: impl IntoIterator<Item = &'a VisualOutput>) -> usize {
+    crate::perf::count("overlay_future_bars", 1);
     outputs
         .into_iter()
         .filter(|output| output.overlay)
@@ -1522,6 +1525,7 @@ pub fn overlay_extent<'a>(
     visible: VisibleBars,
     future_bars: usize,
 ) -> OverlayExtent {
+    crate::perf::count("overlay_extent_geom", 1);
     let mut extent = OverlayExtent {
         future_bars,
         values: Vec::new(),

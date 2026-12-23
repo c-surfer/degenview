@@ -18,6 +18,7 @@ impl ChartWorkspace {
     /// the live feeds. Needs no window, so it serves a tab that is drawn and one that is only
     /// watched (a script alert on a tab that is not on screen).
     pub fn update_market_data(&mut self, ctx: &egui::Context) {
+        crate::perf::count("update_market_data_calls", 1);
         let shared = self.shared_timeframe;
         for chart in &mut self.charts {
             // A chart a smaller preset hid is kept, not watched: nothing is asked of the

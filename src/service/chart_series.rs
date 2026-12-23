@@ -136,18 +136,26 @@ impl ChartPublisher {
         freshness: Freshness,
         warmed: bool,
     ) {
-        let mut publication = lock(&self.publication);
-        publication.at = now;
-        publication.chart.warmed = warmed;
-        let snapshot = &mut publication.chart.snapshot;
-        if !self.has_readers() {
-            snapshot.bars = Arc::default();
-        } else if snapshot.bars.as_slice() != bars {
-            snapshot.bars = Arc::new(bars.to_vec());
-        }
-        snapshot.restated = restated;
-        snapshot.error = error.cloned();
-        snapshot.freshness = freshness;
+        crate::perf::timing("publish.ns", || {
+            crate::perf::count("publish_calls", 1);
+            let mut publication = lock(&self.publication);
+            publication.at = now;
+            publication.chart.warmed = warmed;
+            let snapshot = &mut publication.chart.snapshot;
+            if !self.has_readers() {
+                snapshot.bars = Arc::default();
+            } else {
+                crate::perf::count("publish_cmp_bars", bars.len() as u64);
+                if snapshot.bars.as_slice() != bars {
+                    crate::perf::count("publish_copy_calls", 1);
+                    crate::perf::count("publish_copy_bars", bars.len() as u64);
+                    snapshot.bars = Arc::new(bars.to_vec());
+                }
+            }
+            snapshot.restated = restated;
+            snapshot.error = error.cloned();
+            snapshot.freshness = freshness;
+        });
     }
 }
 

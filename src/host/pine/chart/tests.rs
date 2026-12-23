@@ -555,3 +555,175 @@ fn a_restarted_run_keeps_the_series_until_it_has_run() {
         cache.live() == 0
     });
 }
+
+fn perf_value(snapshot: &[(&'static str, u64)], name: &str) -> u64 {
+    snapshot
+        .iter()
+        .find(|(key, _)| *key == name)
+        .map_or(0, |(_, value)| *value)
+}
+
+fn median_ns(samples: &mut [u64]) -> u64 {
+    samples.sort_unstable();
+    samples[samples.len() / 2]
+}
+
+fn append_app_counters(
+    line: &mut String,
+    prefix: &str,
+    snapshot: &[(&'static str, u64)],
+    keys: &[&str],
+) {
+    for key in keys {
+        line.push_str(&format!(" {prefix}{key}={}", perf_value(snapshot, key)));
+    }
+}
+
+const PERF_TICK_KEYS: &[&str] = &[
+    "handed_same_calls",
+    "handed_same_bars",
+    "handed_copy_calls",
+    "handed_copy_bars",
+    "handed_hash_calls",
+    "handed_hash_bars",
+    "run_worker_requests",
+    "run_visible_range_requests",
+    "run_stale_results",
+    "run_restyles",
+    "worker_requests",
+    "worker_pending_replaced",
+    "worker_compile.ns",
+    "worker_update.ns",
+    "worker_results",
+    "worker_rebuilds",
+];
+
+/// Baseline of the per-frame script pipeline over three series lengths: 100 idle frames with the
+/// same bars, then 100 realtime ticks changing the forming bar's close. Prints `PERF tick ...`.
+/// Counters are process-global: run with
+/// `cargo test --release --lib perf_tick_pipeline -- --ignored --nocapture --test-threads=1`.
+#[test]
+#[ignore]
+fn perf_tick_pipeline() {
+    crate::perf::enable_for_tests();
+    degenview_pine::perf::enable_for_tests();
+    let ctx = egui::Context::default();
+    let symbol = symbol();
+    let instances = vec![PineInstance::new(1, None, "Plain", PLAIN)];
+    let step = 3_600_000i64;
+    for n in [500usize, 1_500, 5_000] {
+        let mut bars = hourly(n);
+        // Put the newest bar around now so it is forming: changing its close is a realtime tick,
+        // not a rewrite of history.
+        let last_open = crate::clock::now_ms() - step / 2;
+        let shift = last_open - (n as i64 - 1) * step;
+        for bar in &mut bars {
+            bar.open_time += shift;
+            bar.close_time += shift;
+        }
+        let mut runs = ChartRuns::default();
+        wait_for_plots(&mut runs, &frame(&bars, &symbol), &instances);
+
+        crate::perf::reset();
+        degenview_pine::perf::reset();
+        let mut idle_samples = Vec::with_capacity(100);
+        for _ in 0..100 {
+            let start = Instant::now();
+            let shown = runs.update(&ctx, &frame(&bars, &symbol), &instances);
+            idle_samples.push(start.elapsed().as_nanos() as u64);
+            let _ = std::hint::black_box(shown);
+        }
+        let idle_app = crate::perf::snapshot();
+        let idle_pine = degenview_pine::perf::snapshot();
+
+        crate::perf::reset();
+        degenview_pine::perf::reset();
+        let mut tick_samples = Vec::with_capacity(100);
+        for _ in 0..100 {
+            let last = bars.last_mut().expect("bar");
+            last.close += 0.01;
+            last.high = last.high.max(last.open.max(last.close));
+            last.low = last.low.min(last.open.min(last.close));
+            let start = Instant::now();
+            let shown = runs.update(&ctx, &frame(&bars, &symbol), &instances);
+            tick_samples.push(start.elapsed().as_nanos() as u64);
+            let _ = std::hint::black_box(shown);
+        }
+        let tick_app = crate::perf::snapshot();
+        let final_close = bars.last().expect("bar").close;
+        wait_until("the tick pipeline never caught up", || {
+            runs.update(&ctx, &frame(&bars, &symbol), &instances);
+            runs.status(1)
+                .and_then(|status| status.output.plots.first())
+                .and_then(|plot| plot.values.last().copied().flatten())
+                .is_some_and(|value| value == final_close)
+        });
+        let tick_pine = degenview_pine::perf::snapshot();
+
+        let mut line = format!(
+            "PERF tick n={n} idle_us_med={:.2} tick_us_med={:.2}",
+            median_ns(&mut idle_samples) as f64 / 1_000.0,
+            median_ns(&mut tick_samples) as f64 / 1_000.0
+        );
+        append_app_counters(&mut line, "idle_", &idle_app, PERF_TICK_KEYS);
+        append_app_counters(&mut line, "", &tick_app, PERF_TICK_KEYS);
+        for (key, value) in &idle_pine {
+            line.push_str(&format!(" idle_{key}={value}"));
+        }
+        for (key, value) in &tick_pine {
+            line.push_str(&format!(" {key}={value}"));
+        }
+        println!("{line}");
+    }
+}
+
+/// Baseline of a script reading `chart.left_visible_bar_time` while the viewport pans one bar at a
+/// time: waits for each answer so the counts are deterministic. Prints `PERF pan ...`. Counters
+/// are process-global: run with
+/// `cargo test --release --lib perf_visible_range_pan -- --ignored --nocapture --test-threads=1`.
+#[test]
+#[ignore]
+fn perf_visible_range_pan() {
+    crate::perf::enable_for_tests();
+    degenview_pine::perf::enable_for_tests();
+    let ctx = egui::Context::default();
+    let symbol = symbol();
+    let bars = hourly(200);
+    let mut runs = ChartRuns::default();
+    let script =
+        "//@version=6\nindicator(\"Range\", overlay = true)\nplot(chart.left_visible_bar_time)\n";
+    let instances = vec![PineInstance::new(1, None, "Range", script)];
+
+    crate::perf::reset();
+    degenview_pine::perf::reset();
+    let frames = 60;
+    for index in 0..frames {
+        let from = index as i64 * 3_600_000;
+        let to = from + 50 * 3_600_000;
+        let mut chart = frame(&bars, &symbol);
+        chart.visible_range = Some((from, to));
+        runs.update(&ctx, &chart, &instances);
+        wait_until("the range script never answered", || {
+            runs.update(&ctx, &chart, &instances);
+            runs.status(1)
+                .and_then(|status| status.output.plots.first())
+                .and_then(|plot| plot.values.last().copied().flatten())
+                .is_some_and(|value| value == from as f64)
+        });
+    }
+    let app = crate::perf::snapshot();
+    let pine = degenview_pine::perf::snapshot();
+    let mut line = format!(
+        "PERF pan frames={frames} requests={} rebuilds={} stale={}",
+        perf_value(&app, "run_worker_requests"),
+        perf_value(&pine, "exec_rebuild_calls"),
+        perf_value(&app, "run_stale_results"),
+    );
+    for (key, value) in &app {
+        line.push_str(&format!(" app_{key}={value}"));
+    }
+    for (key, value) in &pine {
+        line.push_str(&format!(" {key}={value}"));
+    }
+    println!("{line}");
+}

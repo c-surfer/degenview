@@ -269,10 +269,11 @@ pub struct IndicatorSeries {
 impl IndicatorSeries {
     /// The readings of the bars `[start, end)`, from a series over all of them.
     pub fn window(&self, start: usize, end: usize) -> Self {
+        crate::perf::count("ind_window_calls", 1);
         let cut = |values: &[Option<f64>]| -> Vec<Option<f64>> {
             values.get(start..end).unwrap_or_default().to_vec()
         };
-        Self {
+        let series = Self {
             ema: cut(&self.ema),
             bollinger: self.bollinger.as_ref().map(|bands| BollingerSeries {
                 upper: cut(&bands.upper),
@@ -284,7 +285,14 @@ impl IndicatorSeries {
                 .get(start..end)
                 .unwrap_or_default()
                 .to_vec(),
-        }
+        };
+        let copied = series.ema.len()
+            + series.trend_flips.len()
+            + series.bollinger.as_ref().map_or(0, |bands| {
+                bands.upper.len() + bands.middle.len() + bands.lower.len()
+            });
+        crate::perf::count("ind_window_values", copied as u64);
+        series
     }
 
     /// Every enabled indicator over the whole `candles` buffer, so period indicators are warm
@@ -496,6 +504,7 @@ impl IndicatorCache {
     /// differs from last time. The bars are compared one by one, which costs far less than the
     /// indicators and cannot miss a change anywhere in them.
     pub fn series(&mut self, candles: &[Kline], config: &IndicatorConfig) -> Arc<IndicatorSeries> {
+        crate::perf::count("ind_series_calls", 1);
         // Nothing to compute, so nothing worth keeping a copy of the bars for.
         if !(config.show_ema || config.show_bollinger || config.show_trend_flips) {
             *self = Self::default();
@@ -503,14 +512,20 @@ impl IndicatorCache {
         }
         if let Some(series) = &self.series
             && self.config == *config
-            && self.bars == candles
         {
-            return Arc::clone(series);
+            crate::perf::count("ind_compare_bars", self.bars.len().min(candles.len()) as u64);
+            if self.bars == candles {
+                return Arc::clone(series);
+            }
         }
-        self.bars.clear();
-        self.bars.extend_from_slice(candles);
-        self.config = *config;
-        let series = Arc::new(IndicatorSeries::compute(candles, config));
+        crate::perf::count("ind_recompute", 1);
+        let series = crate::perf::timing("ind_recompute.ns", || {
+            self.bars.clear();
+            self.bars.extend_from_slice(candles);
+            crate::perf::count("ind_copy_bars", candles.len() as u64);
+            self.config = *config;
+            Arc::new(IndicatorSeries::compute(candles, config))
+        });
         self.series = Some(Arc::clone(&series));
         series
     }

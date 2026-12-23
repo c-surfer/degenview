@@ -145,6 +145,7 @@ impl ChartCard {
         plot: Rect,
         slot: f32,
     ) -> PriceScale {
+        crate::perf::count("pane_scale", 1);
         pane_scale_with(self.pane_viewport(id), pine, visible, shown, plot, slot)
     }
 
@@ -579,6 +580,7 @@ pub(super) fn pane_labels(
     scale: &PriceScale,
     style: &CanvasStyle,
 ) -> Vec<(f64, String, bool)> {
+    crate::perf::count("pane_labels", 1);
     let (low, high) = (scale.minimum, scale.maximum);
     let plot_height = scale.height;
     let y = |value: f64| (f64::from(plot_height) * (high - value) / (high - low)) as f32;

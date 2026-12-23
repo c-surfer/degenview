@@ -238,6 +238,8 @@ pub struct DegenViewApp {
     monitors: Vec<crate::model::tab::monitor::MonitorSnapshot>,
     /// Wall-clock milliseconds when `monitors` was last read.
     monitors_at: i64,
+    /// Frames seen by the opt-in performance report.
+    perf_frames: u64,
 }
 
 impl DegenViewApp {
@@ -558,6 +560,7 @@ impl DegenViewApp {
             monitor_window,
             monitors,
             monitors_at: now_ms(),
+            perf_frames: 0,
         }
     }
 
@@ -653,6 +656,7 @@ impl eframe::App for DegenViewApp {
             self.save_session();
         }
         ctx.request_repaint_after(Duration::from_millis(250));
+        self.report_perf();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -690,7 +694,44 @@ impl eframe::App for DegenViewApp {
     }
 }
 
+/// How many frames between `PERF` reports: `DEGENVIEW_PERF_EVERY` is read once, 120 when unset or
+/// invalid.
+fn perf_every() -> u64 {
+    static EVERY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *EVERY.get_or_init(|| {
+        std::env::var("DEGENVIEW_PERF_EVERY")
+            .ok()
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .filter(|every| *every > 0)
+            .unwrap_or(120)
+    })
+}
+
 impl DegenViewApp {
+    /// Once every `DEGENVIEW_PERF_EVERY` frames (120 by default), prints the collected app
+    /// counters and `pine.*` engine counters to stderr while `DEGENVIEW_PERF` is on and clears
+    /// both.
+    fn report_perf(&mut self) {
+        if !crate::perf::enabled() {
+            return;
+        }
+        self.perf_frames = self.perf_frames.wrapping_add(1);
+        let every = perf_every();
+        if self.perf_frames % every != 0 {
+            return;
+        }
+        let mut line = format!("PERF frames={}", self.perf_frames);
+        for (name, value) in crate::perf::snapshot() {
+            line.push_str(&format!(" {name}={value}"));
+        }
+        for (name, value) in degenview_pine::perf::snapshot() {
+            line.push_str(&format!(" pine.{name}={value}"));
+        }
+        eprintln!("{line}");
+        crate::perf::reset();
+        degenview_pine::perf::reset();
+    }
+
     /// Writes the window's frame for the next launch once it has held still for `settle_ms`; a
     /// failed write is offered again on the next tick.
     fn save_window_frame(&self, settle_ms: u64) {

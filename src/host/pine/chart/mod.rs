@@ -227,7 +227,10 @@ impl Run {
     /// Where the output's bars lie among `bars`; `None` while there is no output, or none that
     /// is of these bars.
     fn bar_map(&self, bars: &[Kline]) -> Option<BarMap> {
-        BarMap::new(&self.output.as_ref()?.bars, bars)
+        crate::perf::count("run_bar_maps", 1);
+        crate::perf::timing("bar_map.ns", || {
+            BarMap::new(&self.output.as_ref()?.bars, bars)
+        })
     }
 
     /// `output` with the style choices applied and laid on the chart's bars as `map` says, or
@@ -237,7 +240,8 @@ impl Run {
         overrides: &HashMap<String, String>,
         map: Option<&BarMap>,
     ) -> Arc<VisualOutput> {
-        match (&self.output, map) {
+        crate::perf::count("run_drawings", 1);
+        crate::perf::timing("drawing.ns", || match (&self.output, map) {
             (Some(computed), Some(map)) => Arc::new(
                 StyleOverrides::new(overrides.clone())
                     .apply(&computed.output)
@@ -248,7 +252,7 @@ impl Run {
                 .declared
                 .as_ref()
                 .map_or_else(Arc::default, Declared::placement),
-        }
+        })
     }
 
     /// The last drawing made, if it is the one `overrides` and `map` ask for.
@@ -268,6 +272,7 @@ impl Run {
             .as_ref()
             .is_some_and(|made| Arc::ptr_eq(&made.bars, bars) && made.overrides == *overrides)
         {
+            crate::perf::count("restyle_early", 1);
             return;
         }
         let map = self.bar_map(bars);
@@ -449,107 +454,117 @@ impl ChartRuns {
         chart: &ChartFrame<'_>,
         instances: &[PineInstance],
     ) -> Vec<(Arc<VisualOutput>, VisualOrder, u64)> {
-        if instances.iter().all(|instance| !instance.visible) {
-            self.runs.clear();
-            self.handed = None;
-            return Vec::new();
-        }
-        let now_ms = crate::clock::now_ms();
-        let bars = self.handed_bars(chart.bars);
-        let revision = RunRevision {
-            candles: bars.fingerprint,
-            visible_range: chart.visible_range,
-            last_is_closed: last_candle_is_closed(
-                chart.bars,
-                chart.series.symbol.market_time_ms(now_ms),
-            ),
-        };
-        let bars = Arc::clone(&bars.bars);
-        let visible_ids: HashSet<u64> = instances
-            .iter()
-            .filter(|instance| instance.visible)
-            .map(|instance| instance.id)
-            .collect();
-        self.runs.retain(|id, _| visible_ids.contains(id));
-        let mut outputs = Vec::new();
-        for instance in instances.iter().filter(|i| i.visible) {
-            let configured = self.runs.get(&instance.id).is_some_and(|run| {
-                run.is_of(instance, &chart.series)
-                    && run.theme == chart.theme
-                    // A series it requested was rewritten: its earlier bars are computed again.
-                    && !run.held_series.restated()
-            });
-            if !configured {
-                self.start(repaint, chart, instance);
+        crate::perf::timing("runs_update.ns", || {
+            if instances.iter().all(|instance| !instance.visible) {
+                self.runs.clear();
+                self.handed = None;
+                return Vec::new();
             }
-            let Some(run) = self.runs.get_mut(&instance.id) else {
-                continue;
+            let now_ms = crate::clock::now_ms();
+            let bars = self.handed_bars(chart.bars);
+            let revision = RunRevision {
+                candles: bars.fingerprint,
+                visible_range: chart.visible_range,
+                last_is_closed: last_candle_is_closed(
+                    chart.bars,
+                    chart.series.symbol.market_time_ms(now_ms),
+                ),
             };
-            while let Ok(result) = run.worker.results.try_recv() {
-                let mut batch = result.logs;
-                if self.logging_paused.contains(&instance.id) {
-                    batch.events.retain(|event| !event.realtime);
-                }
-                run.logs.apply(batch);
-                if result.generation != run.generation {
-                    continue;
-                }
-                run.busy_since = None;
-                let computed = Computed {
-                    output: Arc::new(result.output),
-                    bars: Arc::clone(&run.requested_bars),
-                };
-                let shown = match (&result.error, run.last_valid.clone()) {
-                    (None, _) => {
-                        run.last_valid = Some(computed.clone());
-                        computed
-                    }
-                    (Some(_), Some(valid)) => valid,
-                    (Some(_), None) => computed,
-                };
-                let compiled = result.placement_known || run.last_valid.is_some();
-                run.declared = compiled.then(|| Declared(Arc::clone(&shown.output)));
-                run.output = Some(shown);
-                run.error = result.error;
-                run.styled_with = None;
-            }
-            // Only a script that reads the visible range depends on where the chart is scrolled:
-            // for every other one, panning is not a reason to run it again.
-            let (revision, visible_range) = if reads_visible_range(&instance.source) {
-                (revision, chart.visible_range)
-            } else {
-                (
-                    RunRevision {
-                        visible_range: None,
-                        ..revision
-                    },
-                    None,
-                )
-            };
-            if run.requested != Some(revision) {
-                run.generation = run.generation.wrapping_add(1);
-                run.requested = Some(revision);
-                run.requested_bars = Arc::clone(&bars);
-                run.worker.request(WorkerRequest {
-                    generation: run.generation,
-                    bars: Arc::clone(&bars),
-                    visible_range,
-                    now_ms,
+            let bars = Arc::clone(&bars.bars);
+            let visible_ids: HashSet<u64> = instances
+                .iter()
+                .filter(|instance| instance.visible)
+                .map(|instance| instance.id)
+                .collect();
+            self.runs.retain(|id, _| visible_ids.contains(id));
+            let mut outputs = Vec::new();
+            for instance in instances.iter().filter(|i| i.visible) {
+                let configured = self.runs.get(&instance.id).is_some_and(|run| {
+                    run.is_of(instance, &chart.series)
+                        && run.theme == chart.theme
+                        // A series it requested was rewritten: its earlier bars are computed again.
+                        && !run.held_series.restated()
                 });
-                run.busy_since.get_or_insert_with(Instant::now);
-            }
-            if let Some(since) = run.busy_since {
-                // The chip shows the indicator from the first frame past the threshold.
-                if let Some(left) = SHOWN_AFTER.checked_sub(since.elapsed()) {
-                    repaint.request_repaint_after(left);
+                if !configured {
+                    self.start(repaint, chart, instance);
+                }
+                let Some(run) = self.runs.get_mut(&instance.id) else {
+                    continue;
+                };
+                while let Ok(result) = run.worker.results.try_recv() {
+                    let mut batch = result.logs;
+                    if self.logging_paused.contains(&instance.id) {
+                        batch.events.retain(|event| !event.realtime);
+                    }
+                    run.logs.apply(batch);
+                    if result.generation != run.generation {
+                        crate::perf::count("run_stale_results", 1);
+                        continue;
+                    }
+                    run.busy_since = None;
+                    let computed = Computed {
+                        output: Arc::new(result.output),
+                        bars: Arc::clone(&run.requested_bars),
+                    };
+                    let shown = match (&result.error, run.last_valid.clone()) {
+                        (None, _) => {
+                            run.last_valid = Some(computed.clone());
+                            computed
+                        }
+                        (Some(_), Some(valid)) => valid,
+                        (Some(_), None) => computed,
+                    };
+                    let compiled = result.placement_known || run.last_valid.is_some();
+                    run.declared = compiled.then(|| Declared(Arc::clone(&shown.output)));
+                    run.output = Some(shown);
+                    run.error = result.error;
+                    run.styled_with = None;
+                }
+                // Only a script that reads the visible range depends on where the chart is scrolled:
+                // for every other one, panning is not a reason to run it again.
+                let (revision, visible_range) = if reads_visible_range(&instance.source) {
+                    (revision, chart.visible_range)
+                } else {
+                    (
+                        RunRevision {
+                            visible_range: None,
+                            ..revision
+                        },
+                        None,
+                    )
+                };
+                if run.requested != Some(revision) {
+                    run.generation = run.generation.wrapping_add(1);
+                    run.requested = Some(revision);
+                    run.requested_bars = Arc::clone(&bars);
+                    crate::perf::count("run_worker_requests", 1);
+                    if visible_range.is_some() {
+                        crate::perf::count("run_visible_range_requests", 1);
+                    }
+                    run.worker.request(WorkerRequest {
+                        generation: run.generation,
+                        bars: Arc::clone(&bars),
+                        visible_range,
+                        now_ms,
+                    });
+                    run.busy_since.get_or_insert_with(Instant::now);
+                }
+                if let Some(since) = run.busy_since {
+                    // The chip shows the indicator from the first frame past the threshold.
+                    if let Some(left) = SHOWN_AFTER.checked_sub(since.elapsed()) {
+                        repaint.request_repaint_after(left);
+                    }
+                }
+                crate::perf::count("run_restyles", 1);
+                crate::perf::timing("restyle.ns", || {
+                    run.restyle(&instance.style_overrides, &bars)
+                });
+                if run.declared.is_some() {
+                    outputs.push((Arc::clone(&run.styled), instance.visual_order, instance.id));
                 }
             }
-            run.restyle(&instance.style_overrides, &bars);
-            if run.declared.is_some() {
-                outputs.push((Arc::clone(&run.styled), instance.visual_order, instance.id));
-            }
-        }
-        outputs
+            outputs
+        })
     }
 
     /// Starts a new run of `instance` over the chart's series, in a new epoch. Until it has its
@@ -608,16 +623,25 @@ impl ChartRuns {
     /// `bars` as the runs are handed them: the copy made last time while they are the same bars,
     /// else a new copy and fingerprint. Comparing is a cheaper pass over the series than hashing.
     fn handed_bars(&mut self, bars: &[Kline]) -> &HandedBars {
-        if !self
-            .handed
-            .as_ref()
-            .is_some_and(|handed| same_bars(&handed.bars, bars))
-        {
-            self.handed = Some(HandedBars {
-                bars: Arc::new(bars.to_vec()),
-                fingerprint: candles_fingerprint(bars),
-            });
-        }
+        crate::perf::timing("handed_bars.ns", || {
+            if self
+                .handed
+                .as_ref()
+                .is_some_and(|handed| same_bars(&handed.bars, bars))
+            {
+                crate::perf::count("handed_same_calls", 1);
+                crate::perf::count("handed_same_bars", bars.len() as u64);
+            } else {
+                crate::perf::count("handed_copy_calls", 1);
+                crate::perf::count("handed_copy_bars", bars.len() as u64);
+                crate::perf::count("handed_hash_calls", 1);
+                crate::perf::count("handed_hash_bars", bars.len() as u64);
+                self.handed = Some(HandedBars {
+                    bars: Arc::new(bars.to_vec()),
+                    fingerprint: candles_fingerprint(bars),
+                });
+            }
+        });
         self.handed.as_ref().expect("bars were just handed")
     }
 

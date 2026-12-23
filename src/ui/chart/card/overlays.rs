@@ -156,6 +156,7 @@ impl OverlayFrame<'_> {
     /// The prices the main axis has to reach for the main-scale lines to be seen. A logarithmic
     /// axis cannot reach zero or below, so with one those are left off the chart.
     pub(super) fn extent(&self, logarithmic: bool) -> Option<(f64, f64)> {
+        crate::perf::count("overlay_extent", 1);
         let mut range: Option<(f64, f64)> = None;
         for line in self.lines.iter().filter(|line| line.drawn()) {
             if !matches!(line.mapping, Mapping::Main { .. }) {
@@ -288,6 +289,7 @@ impl ChartCard {
         chart_type: ChartType,
         reference: Option<f64>,
     ) -> OverlayFrame<'a> {
+        crate::perf::count("overlay_frame", 1);
         let state = &self.overlay;
         if state.config.is_empty() || end <= start || end > bars.len() {
             return OverlayFrame { lines: Vec::new() };
@@ -316,8 +318,12 @@ impl ChartCard {
                     candles: candles.len(),
                 };
                 match memo.get(&overlay.id) {
-                    Some(held) if held.key == key => held.values.clone(),
+                    Some(held) if held.key == key => {
+                        crate::perf::count("overlay_memo_hit", 1);
+                        held.values.clone()
+                    }
                     _ => {
+                        crate::perf::count("overlay_memo_miss", 1);
                         let instrument = &overlay.instrument;
                         let align = if instrument.source.holds_last_value(&instrument.symbol) {
                             align_standing

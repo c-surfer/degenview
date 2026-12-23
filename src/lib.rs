@@ -14,6 +14,7 @@ mod mcp;
 mod model;
 mod native_bridge;
 mod paths;
+pub(crate) mod perf;
 mod pine_studio;
 mod platform;
 mod service;

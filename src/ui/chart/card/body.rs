@@ -177,6 +177,7 @@ impl ChartCard {
         (bars, chart_type): (&[Kline], ChartType),
         reserved: Option<usize>,
     ) -> OverlayExtent {
+        crate::perf::count("extent_of", 1);
         if line {
             return OverlayExtent::default();
         }
@@ -682,7 +683,9 @@ impl ChartCard {
         };
         self.quoted_decimals = source.quoted_decimals(symbol);
         self.quoted_in_units = source.quoted_in_units(symbol);
-        let pointer = self.body_inner(ui, &args, drawing, replay);
+        let pointer = crate::perf::timing("body.ns", || {
+            self.body_inner(ui, &args, drawing, replay)
+        });
         // A Duplicate asked for from outside is for this draw. One that could not make it (no
         // candles yet, a placeholder, a held pointer) must not make it later out of nowhere.
         self.layer.forget_clone_request();
@@ -768,7 +771,8 @@ impl ChartCard {
         self.keep_view_on_its_bars(bars);
         self.begin_sync_frame();
         let series = self.pine_series(symbol, source, self.timeframe, candles);
-        let placed = self.pine_outputs(ui.ctx(), series, bars);
+        let placed =
+            crate::perf::timing("pine_outputs.ns", || self.pine_outputs(ui.ctx(), series, bars));
         let outputs = frame::split_forced_overlays(placed, line);
         self.feed_table(
             bars,
@@ -778,7 +782,9 @@ impl ChartCard {
             indicators,
             &outputs,
         );
-        self.refresh_script_extent(&outputs, line, (bars, chart_type));
+        crate::perf::timing("extent.ns", || {
+            self.refresh_script_extent(&outputs, line, (bars, chart_type));
+        });
         let data = frame::FrameData {
             symbol,
             source,
@@ -798,25 +804,28 @@ impl ChartCard {
             delay: self.shown_delay(args.symbol, args.source),
         };
         self.advance_wheel_zoom(ui, &response, bars.len());
-        let layout = self.frame_layout(
-            &data,
-            view::Framing {
-                eased: self.live_eased(&data),
-                ..self.framing()
-            },
-            full_rect,
-            self.top_inset,
-            &painter,
-            &style,
-        );
+        let layout = crate::perf::timing("layout.ns", || {
+            self.frame_layout(
+                &data,
+                view::Framing {
+                    eased: self.live_eased(&data),
+                    ..self.framing()
+                },
+                full_rect,
+                self.top_inset,
+                &painter,
+                &style,
+            )
+        });
         self.keep_panes_in_step(&layout);
         self.handle_pane_dividers(ui, chart_id, &layout, replay.selecting);
         let plot = layout.plot;
         self.axis_width = full_rect.max.x - plot.max.x;
         let pane_rects = &layout.pane_rects;
         let chart_hovered = ui.rect_contains_pointer(full_rect);
-        let (regions, view, pane_surfaces) =
-            self.handle_frame_input(ui, &response, &data, &layout, drawing, replay);
+        let (regions, view, pane_surfaces) = crate::perf::timing("input.ns", || {
+            self.handle_frame_input(ui, &response, &data, &layout, drawing, replay)
+        });
 
         if self.wheel_zoom_moving() {
             ui.ctx().request_repaint();
@@ -889,22 +898,24 @@ impl ChartCard {
             markers_enabled,
             legend: Default::default(),
         };
-        self.paint_frame(
-            &painter,
-            &data,
-            &layout,
-            &view,
-            &pane_projections,
-            &mut layer,
-            drawing,
-            &frame::Decor {
-                chart_id,
-                replay_active: overlays.replay.active,
-                time_lock: true,
-                crosshair,
-            },
-            &mut overlays,
-        );
+        crate::perf::timing("paint.ns", || {
+            self.paint_frame(
+                &painter,
+                &data,
+                &layout,
+                &view,
+                &pane_projections,
+                &mut layer,
+                drawing,
+                &frame::Decor {
+                    chart_id,
+                    replay_active: overlays.replay.active,
+                    time_lock: true,
+                    crosshair,
+                },
+                &mut overlays,
+            );
+        });
         let LiveOverlays {
             pane_actions,
             alert_menu,

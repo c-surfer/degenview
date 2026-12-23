@@ -89,6 +89,7 @@ impl PineWorker {
     }
 
     pub(super) fn request(&self, request: WorkerRequest) {
+        crate::perf::count("worker_requests", 1);
         let should_start = {
             let Ok(mut state) = self.state.lock() else {
                 return;
@@ -96,7 +97,9 @@ impl PineWorker {
             if state.cancelled {
                 return;
             }
-            state.pending = Some(request);
+            if state.pending.replace(request).is_some() {
+                crate::perf::count("worker_pending_replaced", 1);
+            }
             if state.running {
                 false
             } else {
@@ -129,41 +132,51 @@ impl PineWorker {
                     (request, engine)
                 };
                 let mut engine = match engine {
-                    WorkerEngine::Uninitialized(config) => match ExecutionController::new(
-                        &config.source,
-                        config.inputs,
-                        config.symbol,
-                        request.visible_range,
-                        Limits::default(),
-                        &LibraryRegistry,
-                        Some(Box::new(KlineSecurityDataProvider::holding(
-                            config.series.clone(),
-                        ))),
-                        Some(Arc::clone(&cancellation)),
-                    ) {
-                        Ok(controller) => {
-                            let controller = controller.with_theme(config.theme).with_logs();
-                            let controller = match config.timeframe {
-                                Some(timeframe) => controller.with_timeframe(timeframe),
-                                None => controller,
-                            };
-                            WorkerEngine::Ready(Box::new(match config.bar_seconds {
-                                Some(seconds) => controller.with_bar_seconds(seconds),
-                                None => controller,
-                            }))
+                    WorkerEngine::Uninitialized(config) => {
+                        let compiled = crate::perf::timing("worker_compile.ns", || {
+                            ExecutionController::new(
+                                &config.source,
+                                config.inputs,
+                                config.symbol,
+                                request.visible_range,
+                                Limits::default(),
+                                &LibraryRegistry,
+                                Some(Box::new(KlineSecurityDataProvider::holding(
+                                    config.series.clone(),
+                                ))),
+                                Some(Arc::clone(&cancellation)),
+                            )
+                        });
+                        match compiled {
+                            Ok(controller) => {
+                                let controller = controller.with_theme(config.theme).with_logs();
+                                let controller = match config.timeframe {
+                                    Some(timeframe) => controller.with_timeframe(timeframe),
+                                    None => controller,
+                                };
+                                WorkerEngine::Ready(Box::new(match config.bar_seconds {
+                                    Some(seconds) => controller.with_bar_seconds(seconds),
+                                    None => controller,
+                                }))
+                            }
+                            Err(error) => {
+                                // A script that does not compile reads nothing.
+                                config.series.settle();
+                                WorkerEngine::Failed(error)
+                            }
                         }
-                        Err(error) => {
-                            // A script that does not compile reads nothing.
-                            config.series.settle();
-                            WorkerEngine::Failed(error)
-                        }
-                    },
+                    }
                     engine => engine,
                 };
                 let result = match &mut engine {
                     WorkerEngine::Ready(controller) => {
-                        let update =
-                            controller.update(&request.bars, request.visible_range, request.now_ms);
+                        let update = crate::perf::timing("worker_update.ns", || {
+                            controller.update(&request.bars, request.visible_range, request.now_ms)
+                        });
+                        #[cfg(test)]
+                        if update.rebuilt {
+                            crate::perf::count("worker_rebuilds", 1);
+                        }
                         WorkerResult {
                             generation: request.generation,
                             output: update.output,
@@ -191,6 +204,7 @@ impl PineWorker {
                         return;
                     }
                 }
+                crate::perf::count("worker_results", 1);
                 let _ = sender.send(result);
                 repaint.request_repaint();
             }
