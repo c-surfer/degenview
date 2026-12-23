@@ -135,7 +135,7 @@ impl ExecutionController {
     ) -> Result<Self, Diagnostic> {
         let program = perf::timing(PineCounter::ExecCompileNs, || {
             perf::add(PineCounter::ExecCompileCalls, 1);
-            compiler::compile(source, limits, libraries)
+            compiler::compile_cached(source, limits, libraries)
         });
         if !program.is_valid() || program.statements.is_empty() {
             return Err(program
@@ -308,19 +308,13 @@ impl ExecutionController {
             // an O(1) shape and last-bar check recognizes equal bars, so settled or partial state
             // does not force a replay when the displayed bars did not change. A new full epoch
             // is trusted as a change.
-            let same_shape = self.bars_revision.is_some()
-                && BarsShape::of(&self.bars) == BarsShape::of(bars);
+            let same_shape =
+                self.bars_revision.is_some() && BarsShape::of(&self.bars) == BarsShape::of(bars);
             let unchanged = same_shape
                 && (self.bars_revision == Some(revision)
                     || full_revision == self.bars_full_revision);
-            let (alerts, error, rebuilt, dirty) = self.advance_known(
-                bars,
-                visible_range,
-                now_ms,
-                None,
-                false,
-                Some(unchanged),
-            );
+            let (alerts, error, rebuilt, dirty) =
+                self.advance_known(bars, visible_range, now_ms, None, false, Some(unchanged));
             self.bars_revision = Some(revision);
             self.bars_full_revision = full_revision;
             self.result(alerts, error, rebuilt, dirty)
@@ -340,8 +334,7 @@ impl ExecutionController {
     ) -> ExecutionUpdate {
         perf::timing(PineCounter::ExecUpdateNs, || {
             perf::add(PineCounter::ExecUpdateCalls, 1);
-            let (alerts, error, rebuilt, dirty) =
-                self.advance_tail(last, visible_range, now_ms);
+            let (alerts, error, rebuilt, dirty) = self.advance_tail(last, visible_range, now_ms);
             self.bars_revision = Some(revision);
             self.bars_full_revision = full_revision;
             self.result(alerts, error, rebuilt, dirty)
@@ -420,8 +413,8 @@ impl ExecutionController {
         now_ms: i64,
     ) -> (Vec<AlertEvent>, Option<Diagnostic>, bool, bool) {
         let clock = self.begin_clock(now_ms, None);
-        let live_bar_has_closed = self.live_open_time.is_some()
-            && self.has_settled(&last, clock.settle_ms);
+        let live_bar_has_closed =
+            self.live_open_time.is_some() && self.has_settled(&last, clock.settle_ms);
         let old_last = self.bars.last();
         let same_open = old_last.is_some_and(|bar| bar.open_time == last.open_time);
         let same_last = old_last.is_some_and(|bar| *bar == last);
@@ -470,13 +463,7 @@ impl ExecutionController {
                 } else {
                     (BarPhase::RealtimeTick { is_new: false }, true)
                 };
-                ran = self.execute_event(
-                    last.clone(),
-                    phase,
-                    deliver,
-                    &mut alerts,
-                    &mut error,
-                );
+                ran = self.execute_event(last.clone(), phase, deliver, &mut alerts, &mut error);
             }
             self.note_tail_snapshot(last, clock.settle_ms);
             if ran {
@@ -958,6 +945,23 @@ mod tests {
     }
 
     #[test]
+    fn controllers_compiling_one_source_share_the_compiled_program() {
+        let source = "//@version=6\nindicator(\"SharedControllers\")\nplot(close)\n";
+        let first = controller(source);
+        let second = controller(source);
+        assert!(
+            Arc::ptr_eq(&first.session.program, &second.session.program),
+            "the cache and prepared runtime form are shared"
+        );
+        let mut first = first;
+        let mut second = second;
+        let data = history(3);
+        let a = first.update(&data, None, 150_000);
+        let b = second.update(&data, None, 150_000);
+        assert_eq!(a.output.plots[0].values, b.output.plots[0].values);
+    }
+
+    #[test]
     fn forming_bar_updates_recompute_output_without_growing_history() {
         let mut controller = controller("//@version=6\nindicator(\"T\")\nplot(close)");
         let first = controller.update(&[bar(0, 10.0)], None, 30_000);
@@ -985,13 +989,7 @@ mod tests {
 
         let mut ticked = bars.clone();
         ticked.last_mut().expect("a bar").close = 15.0;
-        let tail = by_tail.update_tail(
-            ticked.last().expect("a bar").clone(),
-            2,
-            1,
-            None,
-            160_000,
-        );
+        let tail = by_tail.update_tail(ticked.last().expect("a bar").clone(), 2, 1, None, 160_000);
         let full = by_full.update(&ticked, None, 160_000);
         assert!(!tail.rebuilt);
         assert!(tail.changed);
@@ -1004,19 +1002,16 @@ mod tests {
         let mut controller = controller("//@version=6\nindicator(\"T\")\nplot(close)");
         let bars = history(3);
         let first = controller.update_revised(&bars, 1, 1, None, AFTER);
-        let again = controller.update_tail(
-            bars.last().expect("a bar").clone(),
-            2,
-            1,
-            None,
-            AFTER,
-        );
+        let again = controller.update_tail(bars.last().expect("a bar").clone(), 2, 1, None, AFTER);
         assert!(!again.rebuilt);
         assert!(!again.changed);
         assert!(Arc::ptr_eq(&first.output, &again.output));
         assert_eq!(controller.bars_revision, Some(2));
         assert_eq!(controller.bars_full_revision, 1);
-        assert_eq!(controller.bars, bars, "the history was not copied or replayed");
+        assert_eq!(
+            controller.bars, bars,
+            "the history was not copied or replayed"
+        );
     }
 
     #[test]
@@ -1025,7 +1020,10 @@ mod tests {
         let bars = history(3);
         let first = controller.update_revised(&bars, 1, 1, None, AFTER);
         let again = controller.update_revised(&bars, 2, 1, None, AFTER);
-        assert!(!again.rebuilt, "identical bars in the same epoch do not rebuild");
+        assert!(
+            !again.rebuilt,
+            "identical bars in the same epoch do not rebuild"
+        );
         assert!(!again.changed);
         assert!(Arc::ptr_eq(&first.output, &again.output));
         assert_eq!(controller.bars_revision, Some(2));
@@ -1438,11 +1436,7 @@ mod tests {
         let mut controller = controller(source);
         let failed = controller.update(&history(5), None, AFTER);
         assert!(failed.error.is_some());
-        let report = failed
-            .output
-            .strategy
-            .clone()
-            .expect("a strategy report");
+        let report = failed.output.strategy.clone().expect("a strategy report");
         assert!(report.open_trades.is_empty(), "{:?}", report.open_trades);
         assert_eq!(report.equity.len(), 3);
     }

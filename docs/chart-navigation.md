@@ -306,12 +306,44 @@ request. When the view is within two screens of the oldest candle held (`ChartCa
 or right after the first fetch (`OlderHistory::untouched`, so the first page is already there when
 the user scrolls), or while a script on the chart is visible and the chart holds fewer than
 `history::SCRIPT_DEPTH` candles (5,000, what TradingView's Basic plan runs a script over; a script
-keeps state over days, so over the first 500 candles it draws less than it does there), the chart
+keeps state over days, so over the initial 500-2,000 candles it draws less than it does there), the chart
 asks `service::fetch_candles` (`Span::Between` from 0) for the 1,000 candles before it,
 through the work queue. One request is out at a time, a failure waits 15 s, an empty page marks the
-start of history, and a page for a market or timeframe the chart has left is dropped; the chart
-holds at most 100,000 candles; a full series drops its oldest 1,000 at once and is not paged back
-where it was cut.
+start of history, and a page for a market or timeframe the chart has left is dropped (an older
+generation token also cancels a queued page before it reaches the provider and discards an answer
+that arrived after the change); the chart holds at most 100,000 candles; a full series drops its
+oldest 1,000 at once and is not paged back where it was cut.
+
+A chart's first load asks for `history::INITIAL_CANDLES` (2,000) newest candles only on a native
+timeframe of a fast unpaced source whose page holds at least 1,000 bars or a whole window
+(Binance, Bybit, Gate.io, KuCoin, Bitstamp, Bitvavo, Bitpanda, Hyperliquid, Vietcap, biquote);
+short-page sources (OKX 300, Coinbase 290, Bitget 200, MEXC/Robinhood/MOEX 500, Alpaca/BCS
+windows), folded timeframes (whose base candles multiply by `per_target`), paced sources and
+sources without a folding plan keep `history::REFRESH_CANDLES` (500). Every refresh asks for at
+most `REFRESH_CANDLES` (`history::refresh_count`), never the initial count, so a larger first
+load does not enlarge every poll. A failed, empty, cancelled or hidden-before-data first load
+resets the initial state, so its retry asks for the initial count again; success is recorded only
+after non-empty bars are accepted. An automatic script backfill (away from the oldest edge and
+not a replay step) collects pages in a buffer and applies them in one prepend once they reach
+`SCRIPT_DEPTH` (or a ten-page cap, end of history or a failure); a manual scroll at the edge or a
+replay step applies the buffer immediately and stops batching so the next page arrives on its own.
+Dropping the buffer or changing market/timeframe forgets what was buffered (a partial batch
+applies what it collected before backoff). A card's scripts run over a window of at most
+`SCRIPT_WINDOW` = `SCRIPT_DEPTH + PAGE` (6,000) bars: the newest tail normally, a page-aligned
+window ending at the visible region when panned further back, and when the visible region
+crosses the tail boundary it covers the visible region if it fits (a visible region wider than
+the window keeps its newer end, the tail when it reaches the newest bars). Their outputs are
+laid back on the full chart bars; the card caches that remap per visible script, keyed by output
+identity, bars revision, window range and both bar slices, and drops it on market/timeframe or
+revision changes and when the card or script closes.
+
+Rapid market or timeframe switches are coalesced: the first switch fetches at once, and repeats
+within 200 ms replace a pending request, so the first and last switch reach the provider and the
+intermediate ones are coalesced (`update_market_data` flushes the pending request when the quiet
+window ends). Flushing updates the last fetch time, fetch-begin wall time and data version to the
+actual launch, so live-bar guards, freshness and the next refresh count from it. A fetch that is
+already in flight checks its generation again after the network call and discards its answer if
+the chart has moved on.
 
 A refresh asks for the newest candles and never forgets the ones before them
 (`history::refreshed`), paged or not: a provider that answers a window of its latest candles moves

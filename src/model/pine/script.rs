@@ -70,6 +70,11 @@ impl CompileStatus {
 pub struct ScriptCompileRecord {
     pub source_hash: String,
     pub compiler_version: String,
+    /// The stable fingerprint of the library catalog the diagnostics were compiled against; a
+    /// record whose fingerprint differs from today's catalog (or has none, from before this field)
+    /// is stale, as libraries can change diagnostics.
+    #[serde(default)]
+    pub libraries_revision: Option<u64>,
     pub pine_version: Option<i64>,
     pub status: CompileStatus,
     pub diagnostics: Vec<Diagnostic>,

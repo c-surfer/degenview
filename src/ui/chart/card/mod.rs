@@ -4,11 +4,11 @@
 //! its readout (`crosshair`), the price scale (`price_scale`), what a frame shows (`view`) and the
 //! Pine scripts on the chart (`scripts`).
 
+#[cfg(test)]
+use crate::host::pine::chart::RunRevision;
 use crate::host::pine::chart::{
     BarsRevision, ChartFrame, ChartRuns, InstanceStatus, PineLogs, Series,
 };
-#[cfg(test)]
-use crate::host::pine::chart::RunRevision;
 use crate::host::pine::declaration::{Declarations, ScriptDeclaration};
 use crate::i18n::tr;
 use crate::model::IndicatorKey;
@@ -492,6 +492,10 @@ pub struct ChartCard {
     seen_revision: u64,
     /// The revision of the bars the frame hands scripts: the candles' or the constructed series'.
     bars_revision: BarsRevision,
+    /// Remapped script outputs for the last bounded script window, one per visible script id.
+    script_remaps: Vec<scripts::ScriptRemap>,
+    /// The market the script remap cache belongs to; a change clears it.
+    script_market: Option<(DataSource, String, Timeframe)>,
     /// The workspace's timeframe, for the watermark.
     timeframe: Option<Timeframe>,
     /// Whether the market has volume at the timeframe asked for
@@ -761,6 +765,8 @@ impl Default for ChartCard {
             seen_candles: None,
             seen_revision: 0,
             bars_revision: BarsRevision::default(),
+            script_remaps: Vec::new(),
+            script_market: None,
             timeframe: None,
             market_volume: true,
             stale: false,
@@ -887,7 +893,16 @@ impl ChartCard {
     }
 
     pub fn set_timeframe(&mut self, timeframe: Timeframe) {
+        if self.timeframe != Some(timeframe) {
+            self.script_remaps.clear();
+        }
         self.timeframe = Some(timeframe);
+    }
+
+    /// Whether the view is at the oldest bar, set by a card test that does not draw a frame.
+    #[cfg(test)]
+    pub(crate) fn set_near_oldest_for_test(&mut self, near_oldest: bool) {
+        self.near_oldest = near_oldest;
     }
 
     /// The hours of the day the candles drawn cover.
@@ -1078,6 +1093,18 @@ impl ChartCard {
     /// What the card has to know of the market it is about to draw: whether it has volume at this
     /// timeframe, and whether it is a series of values, which have chart types of their own.
     pub fn set_market(&mut self, source: DataSource, symbol: &str, timeframe: Timeframe) {
+        let changed = match &self.script_market {
+            Some((old_source, old_symbol, old_timeframe)) => {
+                *old_source != source || old_symbol != symbol || *old_timeframe != timeframe
+            }
+            None => false,
+        };
+        if changed {
+            self.script_remaps.clear();
+        }
+        if changed || self.script_market.is_none() {
+            self.script_market = Some((source, symbol.to_owned(), timeframe));
+        }
         self.set_market_volume(source.provides_volume(symbol, timeframe));
         if let Some(values) = source.series_of_values(symbol) {
             self.set_market_values(values);
@@ -1142,6 +1169,7 @@ impl ChartCard {
     fn note_bars_changed(&mut self) {
         self.data_revision = self.data_revision.wrapping_add(1);
         self.data_full_revision = self.data_revision;
+        self.script_remaps.clear();
     }
 
     /// Records a change of the chart's source candles that rewrote or replaced history (a fetch,
@@ -1155,6 +1183,7 @@ impl ChartCard {
     pub(crate) fn note_candle_tick(&mut self) {
         self.source_revision = self.source_revision.wrapping_add(1);
         self.data_revision = self.data_revision.wrapping_add(1);
+        self.script_remaps.clear();
     }
 
     /// The revision of the chart's source candles, for [`crate::service::chart_series`].

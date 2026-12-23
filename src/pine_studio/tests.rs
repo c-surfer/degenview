@@ -1148,7 +1148,7 @@ fn target(
 fn an_unknown_log_function_fails_the_editors_compile_not_just_the_run() {
     let source = "//@version=6\r\nindicator(\"T\")\r\n\r\nlog.hi(\"hiii\")\r\n";
     let mut editor = EditorState::new("id", source, source);
-    compile_into(&mut editor);
+    let _ = compile_into(&mut editor);
     assert_eq!(editor.status, CompileStatus::Error);
     let problem = editor
         .diagnostics
@@ -1547,4 +1547,67 @@ plot(show ? ta.sma(src, length) : na)
             }
         }
     });
+}
+
+#[test]
+fn compiling_the_editor_text_reuses_the_cached_program() {
+    let _guard = crate::store::scripts::registry::test_lock();
+    let source = "//@version=6\nindicator(\"Cached Studio\")\nplot(close)\n";
+    let mut editor = EditorState::new("cached-studio", source, source);
+    let first = compile_into(&mut editor);
+    let second = compile_into(&mut editor);
+    assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!(editor.status, CompileStatus::Valid);
+    assert_eq!(editor.diagnostics, first.diagnostics);
+}
+
+#[test]
+fn a_library_change_invalidates_the_saved_compile_record() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
+    let (mut manager, root) = manager("library-record");
+    let (library_id, script_id) = manager
+        .with_store(|store| {
+            let library = store.create(
+                "StudioCacheLib",
+                ScriptType::Library,
+                Some(
+                    "//@version=6\nlibrary(\"StudioCacheLib\")\nexport value() =>\n    1\n",
+                ),
+                false,
+            )?;
+            let script = store.create(
+                "UsesStudioCacheLib",
+                ScriptType::Indicator,
+                Some(
+                    "//@version=6\nindicator(\"UsesStudioCacheLib\", overlay=true)\nimport user/StudioCacheLib/1 as lib\nplot(lib.value())\n",
+                ),
+                false,
+            )?;
+            store.save(&script.id, &script.source)?;
+            Ok::<_, crate::store::scripts::ScriptStoreError>((library.id, script.id))
+        })
+        .expect("scripts saved");
+    manager.refresh();
+    manager.open_script(&script_id);
+    assert_eq!(
+        manager.open.as_ref().expect("open").editor.status,
+        CompileStatus::Valid
+    );
+    // The library changes (still valid itself, but no longer exports `value`): the script's
+    // cached diagnostics are stale and opening it compiles it again.
+    manager
+        .with_store(|store| {
+            store.save(
+                &library_id,
+                "//@version=6\nlibrary(\"StudioCacheLib\")\nexport other() =>\n    1\n",
+            )
+        })
+        .expect("library saved");
+    manager.refresh();
+    manager.open_script(&script_id);
+    assert_eq!(
+        manager.open.as_ref().expect("open").editor.status,
+        CompileStatus::Error
+    );
+    let _ = std::fs::remove_dir_all(root);
 }

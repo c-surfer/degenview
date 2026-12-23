@@ -7,7 +7,7 @@ use degenview_market::error::ProviderError;
 use degenview_market::venue::candles::CandleRequest;
 use degenview_market_core::lock::lock;
 use degenview_market_core::market::history;
-use degenview_market_core::{Kline, Timeframe, VenueSymbol};
+use degenview_market_core::{DataSource, Kline, Timeframe, VenueSymbol};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
@@ -30,7 +30,23 @@ struct Published {
     bars_revision: Option<u64>,
 }
 
-pub(crate) const INITIAL_CANDLES: u32 = 500;
+/// The newest candles a chart asks for when it first loads `market`'s `timeframe`:
+/// [`degenview_market_core::market::history::INITIAL_CANDLES`] for a native, unpaced timeframe
+/// of a fast source, else [`degenview_market_core::market::history::REFRESH_CANDLES`].
+pub(crate) fn initial_count_of(market: &VenueSymbol, timeframe: Timeframe) -> u32 {
+    let source = market.source();
+    let paced = source
+        .request_sources(market.as_str())
+        .into_iter()
+        .any(crate::service::is_paced);
+    let native = market.plan(timeframe).is_some_and(|plan| plan.is_native());
+    history::initial_count_for(source, native, paced)
+}
+
+/// [`initial_count_of`] for a market known only by its source and symbol text.
+pub(crate) fn initial_count(source: DataSource, symbol: &str, timeframe: Timeframe) -> u32 {
+    initial_count_of(&VenueSymbol::new(source, symbol), timeframe)
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct ChartSnapshot {

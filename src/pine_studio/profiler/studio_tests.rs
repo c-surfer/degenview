@@ -423,6 +423,29 @@ fn the_theme_the_chart_is_drawn_on_is_part_of_what_a_profile_is_of() {
 }
 
 #[test]
+fn a_library_change_makes_the_profile_stale() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
+    let mut rig = ready_on(
+        "profiler-libraries",
+        crate::pine_studio::debug::studio_tests::bars(45),
+    );
+    crate::store::scripts::registry::LibraryRegistry::publish(&[
+        crate::model::pine::script::LocalScript {
+            id: "profiler-lib".into(),
+            name: "ProfilerLib".into(),
+            script_type: crate::model::pine::script::ScriptType::Library,
+            source: "//@version=6\nlibrary(\"ProfilerLib\")\nexport value() => 1\n".into(),
+            latest_revision_id: None,
+            created_at_ms: 0,
+            modified_at_ms: 0,
+            is_favorite: false,
+            compile_record: None,
+        },
+    ]);
+    stale_after(&mut rig, "a library change");
+}
+
+#[test]
 fn the_same_ticker_on_another_source_is_another_profile() {
     use degenview_market_core::DataSource;
     let mut rig = ready_on(

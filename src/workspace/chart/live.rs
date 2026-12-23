@@ -28,6 +28,7 @@ impl ChartWorkspace {
             }
             let timeframe = chart.timeframe_in(shared);
             chart.mark_stale(crate::clock::now_ms());
+            chart.flush_pending_fetch(ctx, Instant::now());
             chart.receive_fetch(timeframe);
             chart.receive_older(timeframe);
             let cut = self.replay.cut_for(chart, shared);
@@ -395,6 +396,7 @@ mod tests {
                 candles: vec![candle(0, 5.0)],
                 bars: Vec::new(),
                 series: Vec::new(),
+                limit: crate::workspace::chart::CANDLE_LIMIT,
             }))
             .expect("send");
         chart.inbox = Some(receiver);
@@ -832,6 +834,7 @@ mod tests {
                 candles: vec![fetched],
                 bars: Vec::new(),
                 series: Vec::new(),
+                limit: crate::workspace::chart::CANDLE_LIMIT,
             }))
             .unwrap();
         chart.inbox = Some(receiver);
@@ -895,6 +898,7 @@ mod tests {
                 }],
                 bars,
                 series: Vec::new(),
+                limit: crate::workspace::chart::CANDLE_LIMIT,
             }))
             .unwrap();
         chart.inbox = Some(receiver);

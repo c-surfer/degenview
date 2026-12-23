@@ -53,7 +53,8 @@ impl PineStudio {
         let Some(open) = self.open.as_ref() else {
             return;
         };
-        let program = compiler::compile(&open.editor.source, Limits::default(), &LibraryRegistry);
+        let program =
+            compiler::compile_cached(&open.editor.source, Limits::default(), &LibraryRegistry);
         self.debug.set_map(
             program
                 .is_valid()

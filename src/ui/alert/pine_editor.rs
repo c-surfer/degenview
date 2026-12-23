@@ -513,8 +513,8 @@ fn describe(
     frozen: Option<&PineAlertSnapshot>,
 ) -> Result<ScriptDescription, String> {
     let program = match frozen {
-        Some(snapshot) => compiler::compile(&source, Limits::default(), snapshot),
-        None => compiler::compile(&source, Limits::default(), &LibraryRegistry),
+        Some(snapshot) => compiler::compile_cached(&source, Limits::default(), snapshot),
+        None => compiler::compile_cached(&source, Limits::default(), &LibraryRegistry),
     };
     if let Some(error) = program
         .diagnostics
@@ -528,7 +528,7 @@ fn describe(
         source,
         name,
         libraries: program.alert_libraries(),
-        schema: program.input_schema,
+        schema: program.input_schema.clone(),
         capabilities,
     })
 }

@@ -32,7 +32,7 @@ impl ScriptDeclaration {
     pub fn of(source: &str) -> Self {
         let program = crate::perf::timing("decl_compile.ns", || {
             crate::perf::count("decl_compile", 1);
-            compiler::compile(source, Limits::default(), &LibraryRegistry)
+            compiler::compile_cached(source, Limits::default(), &LibraryRegistry)
         });
         let valid = program.is_valid();
         let named = |title: &str| Some(title.trim().to_owned()).filter(|title| !title.is_empty());
@@ -44,7 +44,7 @@ impl ScriptDeclaration {
             precision: declared.precision,
             overlay: declared.overlay,
             points: points::points(&program.input_schema),
-            schema: program.input_schema,
+            schema: program.input_schema.clone(),
             valid,
         }
     }
@@ -105,6 +105,7 @@ mod tests {
 
     #[test]
     fn a_script_is_compiled_again_once_the_libraries_change() {
+        let _restore = crate::store::scripts::registry::CatalogRestore::new();
         let declarations = Declarations::default();
         let source = "//@version=6\nindicator(\"T\")\nimport me/DeclarationCacheLib/1 as lib\n\
                       plot(lib.one())";
@@ -127,6 +128,7 @@ mod tests {
 
     #[test]
     fn an_instance_follows_its_source() {
+        let _guard = crate::store::scripts::registry::test_lock();
         let declarations = Declarations::default();
         let one = "//@version=6\nindicator(\"One\")\nplot(close)";
         let two = "//@version=6\nindicator(\"Two\")\nplot(close)";
@@ -145,7 +147,33 @@ mod tests {
     }
 
     #[test]
+    fn a_declaration_uses_the_shared_compile_cache() {
+        let _guard = crate::store::scripts::registry::test_lock();
+        degenview_pine::perf::enable_for_tests();
+        let source = "//@version=6\nindicator(\"DeclCacheHit\")\nplot(close)\n";
+        let before = degenview_pine::perf::snapshot();
+        let first = ScriptDeclaration::of(source);
+        let after_first = degenview_pine::perf::snapshot();
+        let second = ScriptDeclaration::of(source);
+        let after_second = degenview_pine::perf::snapshot();
+        assert_eq!(first.title.as_deref(), Some("DeclCacheHit"));
+        assert_eq!(second.title, first.title);
+        assert!(first.valid && second.valid);
+        assert!(
+            snapshot_value(&after_first, "compile_cache_misses")
+                > snapshot_value(&before, "compile_cache_misses"),
+            "the first declaration compiles"
+        );
+        assert!(
+            snapshot_value(&after_second, "compile_cache_hits")
+                > snapshot_value(&after_first, "compile_cache_hits"),
+            "the second declaration reuses the cached program"
+        );
+    }
+
+    #[test]
     fn a_forgotten_instance_and_a_replaced_source_are_released() {
+        let _guard = crate::store::scripts::registry::test_lock();
         let declarations = Declarations::default();
         let one = "//@version=6\nindicator(\"One\")\nplot(close)";
         let two = "//@version=6\nindicator(\"Two\")\nplot(close)";

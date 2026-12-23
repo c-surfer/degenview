@@ -45,7 +45,9 @@ pub(crate) fn enable_for_tests() {
 }
 
 fn add(name: &'static str, amount: u64) {
-    let mut counts = COUNTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut counts = COUNTS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     *counts.entry(name).or_insert(0) += amount;
 }
 
@@ -70,15 +72,16 @@ pub(crate) fn timing<R>(name: &'static str, f: impl FnOnce() -> R) -> R {
 
 /// Every thread's counters, sorted by name.
 pub(crate) fn snapshot() -> Vec<(&'static str, u64)> {
-    let counts = COUNTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    counts
-        .iter()
-        .map(|(name, value)| (*name, *value))
-        .collect()
+    let counts = COUNTS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    counts.iter().map(|(name, value)| (*name, *value)).collect()
 }
 
 /// Clears every thread's counters.
 pub(crate) fn reset() {
-    let mut counts = COUNTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut counts = COUNTS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     counts.clear();
 }

@@ -3517,7 +3517,9 @@ fn perf_card_frame_calls() {
     let mut harness = Harness::new(ChartCanvas::default());
     harness.candles = series(500);
     let first = harness.card.add_pine_instance(None, "Pane", PANE_SCRIPT);
-    let second = harness.card.add_pine_instance(None, "Second", PANE_SCRIPT_B);
+    let second = harness
+        .card
+        .add_pine_instance(None, "Second", PANE_SCRIPT_B);
     wait_for_run(&mut harness, first);
     wait_for_run(&mut harness, second);
     wait_until("the two script panes did not draw", || {
@@ -3607,10 +3609,9 @@ fn an_overlay_frame_refits_when_a_feed_revision_changes_within_one_frame() {
     let _scope = crate::ui::pine::geometry::begin_frame_scope();
     let reference = Some(bars[0].close);
     let first = {
-        let frame =
-            harness
-                .card
-                .overlay_frame(&bars, 0, bars.len(), ChartType::Candles, reference);
+        let frame = harness
+            .card
+            .overlay_frame(&bars, 0, bars.len(), ChartType::Candles, reference);
         assert_eq!(frame.lines[0].state, super::overlays::LineState::Drawn);
         *frame.lines[0]
             .values
@@ -3627,10 +3628,9 @@ fn an_overlay_frame_refits_when_a_feed_revision_changes_within_one_frame() {
         );
     }
     let second = {
-        let frame =
-            harness
-                .card
-                .overlay_frame(&bars, 0, bars.len(), ChartType::Candles, reference);
+        let frame = harness
+            .card
+            .overlay_frame(&bars, 0, bars.len(), ChartType::Candles, reference);
         *frame.lines[0]
             .values
             .iter()

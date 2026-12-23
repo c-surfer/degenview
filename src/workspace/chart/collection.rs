@@ -647,14 +647,12 @@ impl ChartWorkspace {
         {
             self.crosshair = None;
         }
-        // Nothing is asked of the provider for it any more: the request still out is dropped.
+        // Nothing is asked of the provider for it any more: the requests out are cancelled.
         let chart = &mut self.charts[index];
         chart.hidden = true;
         // A hidden chart publishes no series: drop the publication so no alert reads stale bars.
         chart.series_publisher = None;
-        chart.inbox = None;
-        chart.older_inbox = None;
-        chart.loading = false;
+        chart.cancel_requests();
         chart.card_runtime = None;
         grid::remove(&mut self.columns, chart_id);
         if self.focused == Some(chart_id) {
@@ -755,7 +753,7 @@ impl ChartWorkspace {
             chart.chart.reset_view_for_market();
             chart.chart.set_visible_candles(visible);
             chart.chart.abort_drawing();
-            chart.fetch(timeframe, ctx);
+            chart.fetch_switch(timeframe, ctx);
         }
         // The replay moves onto the new market's bars at the moment it had reached. Until then
         // the charts stay cut by the bars it came from.

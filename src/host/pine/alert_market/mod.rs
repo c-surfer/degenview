@@ -3,7 +3,7 @@
 
 use super::resolve_symbol;
 pub(crate) use crate::service::chart_series::Snapshot as MarketSnapshot;
-use crate::service::chart_series::{ChartSnapshot, INITIAL_CANDLES, Reader};
+use crate::service::chart_series::{ChartSnapshot, Reader, initial_count_of};
 use crate::service::custom::changes::{self, Version};
 use crate::service::live::LiveFeed;
 use crate::service::notify::Notify;
@@ -263,6 +263,8 @@ struct Pending {
     _guard: Arc<()>,
     answer: Receiver<Result<LiveCandles, ProviderError>>,
     request: Request,
+    /// The number of newest candles a `Latest` request asked for.
+    count: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -415,12 +417,27 @@ impl Series {
             now_ms,
             notify,
         } = work;
-        let count = history::refresh_count(
-            key.market.source(),
-            key.market.as_str(),
-            self.snapshot.bars.len(),
-            INITIAL_CANDLES,
-        );
+        let first_load = matches!(request, Request::Latest)
+            && self.last_fetch.is_none()
+            && self.snapshot.bars.is_empty();
+        let count = match request {
+            Request::Latest => {
+                let newest = if first_load {
+                    initial_count_of(&key.market, key.timeframe)
+                } else {
+                    history::REFRESH_CANDLES
+                };
+                history::refresh_count(
+                    key.market.source(),
+                    key.market.as_str(),
+                    self.snapshot.bars.len(),
+                    newest,
+                )
+            }
+            // An older page asks for a page of base candles, not a newest series; its own
+            // counters belong to the older path, never `alert_fetch_initial/refresh`.
+            Request::Before(_) => 0,
+        };
         let (sender, answer) = mpsc::channel();
         let guard = Arc::new(());
         let current = Arc::downgrade(&guard);
@@ -436,7 +453,18 @@ impl Series {
             Box::new(move || {
                 if current.strong_count() > 0 {
                     let result = match request {
-                        Request::Latest => worker.fetch(&fetch_key, count),
+                        Request::Latest => {
+                            crate::perf::count(
+                                if first_load {
+                                    "alert_fetch_initial"
+                                } else {
+                                    "alert_fetch_refresh"
+                                },
+                                1,
+                            );
+                            crate::perf::count("alert_fetch_requested_bars", count as u64);
+                            worker.fetch(&fetch_key, count)
+                        }
                         Request::Before(end) => worker.page(&fetch_key, end).map(LiveCandles::from),
                     };
                     let _ = sender.send(result);
@@ -458,6 +486,7 @@ impl Series {
             _guard: guard,
             answer,
             request,
+            count,
         });
     }
 
@@ -471,6 +500,7 @@ impl Series {
             Err(TryRecvError::Disconnected) => Err(ProviderError::interrupted(key.market.source())),
         };
         let request = pending.request;
+        let requested_count = pending.count;
         self.pending = None;
         if matches!(request, Request::Before(_)) {
             self.receive_page(result, now);
@@ -478,12 +508,7 @@ impl Series {
         }
         match result {
             Ok(fresh) if !fresh.candles.is_empty() => {
-                let count = history::refresh_count(
-                    key.market.source(),
-                    key.market.as_str(),
-                    fresh.candles.len(),
-                    INITIAL_CANDLES,
-                );
+                let count = requested_count;
                 let live_open = self
                     .live
                     .zip(self.last_fetch)
@@ -536,6 +561,9 @@ impl Series {
                     self.snapshot.bars = Arc::default();
                 }
                 self.snapshot.error = Some(error);
+                // A failed or empty first load is not a completed initial load: the retry asks
+                // for the initial count again (and is ordered as a first load).
+                self.last_fetch = None;
                 let retry = if rationed_poll(key, None).is_some() {
                     PACED_RETRY
                 } else {

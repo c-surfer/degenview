@@ -54,6 +54,8 @@ pub(super) struct WorkerResult {
     /// A tail arrived without the full snapshot it belongs to: the host asks for a full request
     /// instead of keeping an output that was never computed over these bars.
     pub(super) reload: bool,
+    /// The library catalog revision the worker compiled with.
+    pub(super) libraries: u64,
 }
 
 /// What the controller is built from, on the first request.
@@ -68,6 +70,8 @@ pub(super) struct WorkerConfig {
     pub(super) timeframe: Option<Timeframe>,
     /// Keeps the `request.*` series the run reads.
     pub(super) series: SeriesHold,
+    /// The library catalog revision this worker was started for.
+    pub(super) libraries: u64,
 }
 
 enum WorkerEngine {
@@ -82,6 +86,8 @@ struct WorkerState {
     /// The last complete bars snapshot requested, to rebuild a tail if one ever arrives before
     /// its full epoch has reached the controller.
     latest_full: Option<(Arc<Vec<Kline>>, u64)>,
+    /// The library catalog revision the engine's program was compiled against.
+    libraries: u64,
     running: bool,
     cancelled: bool,
 }
@@ -151,11 +157,13 @@ fn bars_with_tail(bars: &[Kline], tail: Option<&Kline>) -> Option<Vec<Kline>> {
 impl PineWorker {
     pub(super) fn new(config: WorkerConfig, repaint: egui::Context) -> Self {
         let (result_sender, results) = mpsc::channel();
+        let libraries = config.libraries;
         Self {
             state: Arc::new(Mutex::new(WorkerState {
                 engine: Some(WorkerEngine::Uninitialized(config)),
                 pending: None,
                 latest_full: None,
+                libraries,
                 running: false,
                 cancelled: false,
             })),
@@ -207,7 +215,7 @@ impl PineWorker {
         let cancellation = Arc::clone(&self.cancellation);
         crate::service::work_queue::SCRIPTS.submit(move || {
             loop {
-                let (request, engine, latest_full) = {
+                let (request, engine, latest_full, libraries) = {
                     let Ok(mut state) = state.lock() else {
                         return;
                     };
@@ -221,10 +229,12 @@ impl PineWorker {
                     };
                     let engine = state.engine.take().expect("worker engine");
                     let latest_full = state.latest_full.clone();
-                    (request, engine, latest_full)
+                    let libraries = state.libraries;
+                    (request, engine, latest_full, libraries)
                 };
-                let mut engine = match engine {
+                let (mut engine, libraries) = match engine {
                     WorkerEngine::Uninitialized(config) => {
+                        let libraries = LibraryRegistry::revision();
                         let compiled = crate::perf::timing("worker_compile.ns", || {
                             ExecutionController::new(
                                 &config.source,
@@ -239,7 +249,7 @@ impl PineWorker {
                                 Some(Arc::clone(&cancellation)),
                             )
                         });
-                        match compiled {
+                        let compiled = match compiled {
                             Ok(controller) => {
                                 let controller = controller.with_theme(config.theme).with_logs();
                                 let controller = match config.timeframe {
@@ -256,9 +266,10 @@ impl PineWorker {
                                 config.series.settle();
                                 WorkerEngine::Failed(error)
                             }
-                        }
+                        };
+                        (compiled, libraries)
                     }
-                    engine => engine,
+                    engine => (engine, libraries),
                 };
                 let WorkerRequest {
                     generation,
@@ -339,6 +350,7 @@ impl PineWorker {
                             logs: update.logs,
                             placement_known: true,
                             reload,
+                            libraries,
                         }
                     }
                     WorkerEngine::Failed(error) => WorkerResult {
@@ -349,6 +361,7 @@ impl PineWorker {
                         logs: LogBatch::default(),
                         placement_known: false,
                         reload: false,
+                        libraries,
                     },
                     WorkerEngine::Uninitialized(_) => unreachable!(),
                 };
@@ -357,6 +370,7 @@ impl PineWorker {
                         return;
                     };
                     state.engine = Some(engine);
+                    state.libraries = libraries;
                     if state.cancelled {
                         state.running = false;
                         return;

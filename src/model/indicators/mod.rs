@@ -637,7 +637,10 @@ impl IndicatorCache {
             if let Some(series) = &self.series
                 && self.config == *config
             {
-                crate::perf::count("ind_compare_bars", self.bars.len().min(candles.len()) as u64);
+                crate::perf::count(
+                    "ind_compare_bars",
+                    self.bars.len().min(candles.len()) as u64,
+                );
                 if self.bars == candles {
                     return Arc::clone(series);
                 }
@@ -981,7 +984,11 @@ mod tests {
         snapshot[10].close = 1_000.0;
         snapshot[39].close = 500.0;
         assert_eq!(
-            (snapshot.len(), snapshot[0].open_time, snapshot[39].open_time),
+            (
+                snapshot.len(),
+                snapshot[0].open_time,
+                snapshot[39].open_time
+            ),
             (candles.len(), candles[0].open_time, candles[39].open_time)
         );
         cache.set_snapshot(true);

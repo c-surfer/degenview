@@ -11,7 +11,7 @@ use crate::mcp::types::{
     SourceVersion,
 };
 use crate::model::pine::script::{CompileStatus, ScriptId, ScriptType};
-use crate::store::scripts::{COMPILER_VERSION, ScriptStore, hash_source};
+use crate::store::scripts::{ScriptStore, compile_record_is_current, hash_source};
 use degenview_market_core::calendar::iso8601;
 use degenview_pine::compiler::program::ScriptType as DeclaredType;
 use degenview_pine::syntax::token::{Diagnostic, DiagnosticCategory, DiagnosticSeverity};
@@ -79,8 +79,7 @@ pub fn list_scripts(
                     .as_ref()
                     .map(|record| PineCompileSummary {
                         status: compile_state(record.status),
-                        current: record.source_hash == hash
-                            && record.compiler_version == COMPILER_VERSION,
+                        current: compile_record_is_current(record, &hash),
                         compiled_at: iso8601(record.compiled_at_ms),
                     }),
                 source_hash: hash,

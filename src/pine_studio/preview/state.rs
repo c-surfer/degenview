@@ -257,6 +257,7 @@ impl PreviewState {
             market: market.finish(),
             light,
             inputs: inputs_fingerprint(&self.input_values),
+            libraries: crate::store::scripts::registry::LibraryRegistry::fingerprint(),
             visible_range: crate::host::pine::chart::reads_visible_range(source)
                 .then(|| self.card.visible_open_range(&self.candles))
                 .flatten(),

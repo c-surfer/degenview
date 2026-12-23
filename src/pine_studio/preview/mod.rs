@@ -69,9 +69,10 @@ impl PreviewMarket {
 
 /// Everything about the preview's run, besides the script's text, that a script can see: the
 /// candles (every field, and whether the last one has closed), the market and timeframe, the
-/// appearance, the inputs and, for a script that reads it, the visible range. Two identities are
-/// equal exactly when running the script again would measure the same thing. It is `Copy` and made
-/// without allocating, because the Pine Studio asks for it every frame while the profiler is on.
+/// appearance, the inputs, the library catalog and, for a script that reads it, the visible
+/// range. Two identities are equal exactly when running the script again would measure the same
+/// thing. It is `Copy` and made without allocating, because the Pine Studio asks for it every
+/// frame while the profiler is on.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RunIdentity {
     candles: u64,
@@ -79,6 +80,7 @@ pub struct RunIdentity {
     market: u64,
     light: bool,
     inputs: u64,
+    libraries: u64,
     visible_range: Option<(i64, i64)>,
 }
 
@@ -92,6 +94,7 @@ impl RunIdentity {
             market: 0,
             light: false,
             inputs: 0,
+            libraries: 0,
             visible_range: None,
         }
     }

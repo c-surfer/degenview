@@ -259,8 +259,8 @@ fn text_of(
     Ok((script, source, draft))
 }
 
-fn compile_source(source: &str) -> CompiledProgram {
-    compiler::compile(source, Limits::default(), &LibraryRegistry)
+fn compile_source(source: &str) -> std::sync::Arc<CompiledProgram> {
+    compiler::compile_cached(source, Limits::default(), &LibraryRegistry)
 }
 
 fn count(diagnostics: &[Diagnostic], severity: DiagnosticSeverity) -> usize {

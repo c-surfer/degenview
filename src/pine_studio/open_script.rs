@@ -6,10 +6,7 @@ use super::{OpenDiskState, OpenScript, PineStudio, compile_into, editor, library
 use crate::clock::now_ms;
 use crate::i18n::tr;
 use crate::model::pine::script::{ScriptDraft, ScriptType};
-use crate::store::scripts::registry::LibraryRegistry;
-use crate::store::scripts::{COMPILER_VERSION, hash_source};
-use degenview_pine::compiler;
-use degenview_pine::syntax::token::Limits;
+use crate::store::scripts::{compile_record_is_current, hash_source};
 use eframe::egui;
 use std::time::Instant;
 
@@ -135,16 +132,21 @@ impl PineStudio {
             .map(|d| d.source)
             .unwrap_or_else(|| script.source.clone());
         let mut editor = EditorState::new(&script.id, &source, &script.source);
-        // A cached compile counts only when the compiler hasn't changed and the text matches.
-        let cached = script.compile_record.as_ref().filter(|r| {
-            r.compiler_version == COMPILER_VERSION && r.source_hash == hash_source(&source)
-        });
+        // A cached compile counts only when the compiler, the text and the library catalog it
+        // was compiled against still match.
+        let source_hash = hash_source(&source);
+        let cached = script
+            .compile_record
+            .as_ref()
+            .filter(|record| compile_record_is_current(record, &source_hash));
         match cached {
             Some(record) => {
                 editor.status = record.status;
                 editor.diagnostics = record.diagnostics.clone();
             }
-            None => compile_into(&mut editor),
+            None => {
+                let _ = compile_into(&mut editor);
+            }
         }
         self.preview.script_changed(&script.id);
         self.debug.script_changed(&script.id);
@@ -227,11 +229,10 @@ impl PineStudio {
     }
 
     /// Recompiles the open script after an edit, feeding the diagnostics back to the editor.
+    /// The same compiled program answers whether it can raise alerts and builds the debug map.
     pub(crate) fn editor_changed(&mut self) {
         if let Some(open) = self.open.as_mut() {
-            compile_into(&mut open.editor);
-            let program =
-                compiler::compile(&open.editor.source, Limits::default(), &LibraryRegistry);
+            let program = compile_into(&mut open.editor);
             open.has_alerts = program.is_valid()
                 && !degenview_pine::builtins::alert::call::call_sites(&program.statements)
                     .is_empty();

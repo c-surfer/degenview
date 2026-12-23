@@ -182,7 +182,10 @@ fn the_bars_are_copied_and_hashed_again_only_when_they_change() {
             full: 1,
         },
     );
-    assert_eq!(synced.token, token_after_tail, "same bars keep the same token");
+    assert_eq!(
+        synced.token, token_after_tail,
+        "same bars keep the same token"
+    );
     assert_eq!(synced.input_revision, 3);
     assert_eq!(synced.tail.as_ref(), ticked.last());
 
@@ -702,10 +705,7 @@ fn perf_tick_pipeline() {
         degenview_pine::perf::reset();
         let mut tick_samples = Vec::with_capacity(100);
         let mut revision = 0u64;
-        let tick_revision = |revision: u64| BarsRevision {
-            revision,
-            full: 0,
-        };
+        let tick_revision = |revision: u64| BarsRevision { revision, full: 0 };
         for _ in 0..100 {
             let last = bars.last_mut().expect("bar");
             last.close += 0.01;
@@ -748,12 +748,14 @@ fn perf_tick_pipeline() {
 }
 
 /// Baseline of a script reading `chart.left_visible_bar_time` while the viewport pans one bar at a
-/// time: waits for each answer so the counts are deterministic. Prints `PERF pan ...`. Counters
-/// are process-global: run with
+/// time: the pan is debounced, so 60 frames send no request until the hand pauses, then one
+/// request and one rebuild carry the latest range. Prints `PERF pan ...`. Counters are
+/// process-global: run with
 /// `cargo test --release --lib perf_visible_range_pan -- --ignored --nocapture --test-threads=1`.
 #[test]
 #[ignore]
 fn perf_visible_range_pan() {
+    let _guard = crate::store::scripts::registry::test_lock();
     crate::perf::enable_for_tests();
     degenview_pine::perf::enable_for_tests();
     let ctx = egui::Context::default();
@@ -763,28 +765,70 @@ fn perf_visible_range_pan() {
     let script =
         "//@version=6\nindicator(\"Range\", overlay = true)\nplot(chart.left_visible_bar_time)\n";
     let instances = vec![PineInstance::new(1, None, "Range", script)];
+    let start = Instant::now();
+    runs.set_test_now(Some(start));
+
+    // Warm up the first run (it compiles and replays the history once), so the measurement below
+    // is only the pan.
+    let mut chart = frame(&bars, &symbol);
+    chart.visible_range = Some((0, 50 * 3_600_000));
+    wait_until("the range script never answered its warm-up", || {
+        runs.update(&ctx, &chart, &instances);
+        runs.status(1)
+            .and_then(|status| status.output.plots.first())
+            .and_then(|plot| plot.values.last().copied().flatten())
+            .is_some_and(|value| value == 0.0)
+    });
 
     crate::perf::reset();
     degenview_pine::perf::reset();
-    let frames = 60;
+    let frames = 60i64;
+    let mut latest_from = 0i64;
     for index in 0..frames {
-        let from = index as i64 * 3_600_000;
+        let from = index * 3_600_000;
         let to = from + 50 * 3_600_000;
+        latest_from = from;
         let mut chart = frame(&bars, &symbol);
         chart.visible_range = Some((from, to));
         runs.update(&ctx, &chart, &instances);
-        wait_until("the range script never answered", || {
-            runs.update(&ctx, &chart, &instances);
-            runs.status(1)
-                .and_then(|status| status.output.plots.first())
-                .and_then(|plot| plot.values.last().copied().flatten())
-                .is_some_and(|value| value == from as f64)
-        });
     }
+    let during_app = crate::perf::snapshot();
+    let during_pine = degenview_pine::perf::snapshot();
+    let requests_during = perf_value(&during_app, "run_worker_requests");
+    let rebuilds_during = perf_value(&during_pine, "exec_rebuild_calls");
+
+    // The hand stops: once the debounce has passed, the newest range is requested once.
+    let paused_at = start + VISIBLE_RANGE_DEBOUNCE + Duration::from_millis(1);
+    runs.set_test_now(Some(paused_at));
+    let from = latest_from;
+    let to = from + 50 * 3_600_000;
+    let mut chart = frame(&bars, &symbol);
+    chart.visible_range = Some((from, to));
+    runs.update(&ctx, &chart, &instances);
+    let mut latest_matches = false;
+    wait_until("the debounced range script never answered", || {
+        runs.update(&ctx, &chart, &instances);
+        if runs
+            .status(1)
+            .and_then(|status| status.output.plots.first())
+            .and_then(|plot| plot.values.last().copied().flatten())
+            .is_some_and(|value| value == from as f64)
+        {
+            latest_matches = true;
+        }
+        latest_matches
+    });
     let app = crate::perf::snapshot();
     let pine = degenview_pine::perf::snapshot();
+    let requests_after = perf_value(&app, "run_worker_requests").saturating_sub(requests_during);
+    let rebuilds_after = perf_value(&pine, "exec_rebuild_calls").saturating_sub(rebuilds_during);
+    assert_eq!(requests_during, 0, "a pan alone waits for the debounce");
+    assert_eq!(rebuilds_during, 0, "no rebuild during a pan alone");
+    assert_eq!(requests_after, 1, "a pause sends one request");
+    assert_eq!(rebuilds_after, 1, "and rebuilds once");
+    assert!(latest_matches, "the answer carries the latest range");
     let mut line = format!(
-        "PERF pan frames={frames} requests={} rebuilds={} stale={}",
+        "PERF pan frames={frames} requests_during_pan={requests_during} rebuilds_during_pan={rebuilds_during} requests_after_debounce={requests_after} rebuilds_after_debounce={rebuilds_after} requests={} rebuilds={} stale={} latest_matches={latest_matches}",
         perf_value(&app, "run_worker_requests"),
         perf_value(&pine, "exec_rebuild_calls"),
         perf_value(&app, "run_stale_results"),
@@ -796,4 +840,134 @@ fn perf_visible_range_pan() {
         line.push_str(&format!(" {key}={value}"));
     }
     println!("{line}");
+}
+
+fn range_frame<'a>(bars: &'a [Kline], symbol: &SymbolInfo, from: i64, to: i64) -> ChartFrame<'a> {
+    let mut chart = frame(bars, symbol);
+    chart.visible_range = Some((from, to));
+    chart
+}
+
+fn range_value(runs: &ChartRuns, id: u64) -> Option<f64> {
+    runs.status(id)
+        .and_then(|status| status.output.plots.first())
+        .and_then(|plot| plot.values.last().copied().flatten())
+}
+
+const RANGE_SCRIPT: &str =
+    "//@version=6\nindicator(\"Range\", overlay = true)\nplot(chart.left_visible_bar_time)\n";
+
+#[test]
+fn a_visible_range_pan_is_debounced_and_coalesced() {
+    let ctx = egui::Context::default();
+    let symbol = symbol();
+    let bars = hourly(200);
+    let instances = vec![PineInstance::new(1, None, "Range", RANGE_SCRIPT)];
+    let mut runs = ChartRuns::default();
+    let start = Instant::now();
+    runs.set_test_now(Some(start));
+    let first = range_frame(&bars, &symbol, 0, 50 * 3_600_000);
+    wait_until("the range script never answered", || {
+        runs.update(&ctx, &first, &instances);
+        range_value(&runs, 1) == Some(0.0)
+    });
+    let requested = runs.generation_for_tests(1).unwrap();
+
+    // Continuous panning: many range changes, no request yet.
+    for step in 1..=10i64 {
+        let chart = range_frame(&bars, &symbol, step * 3_600_000, (step + 50) * 3_600_000);
+        runs.update(&ctx, &chart, &instances);
+        assert_eq!(runs.generation_for_tests(1), Some(requested));
+    }
+    // Half a debounce after the last change is still too early.
+    runs.set_test_now(Some(start + VISIBLE_RANGE_DEBOUNCE / 2));
+    let latest = range_frame(&bars, &symbol, 10 * 3_600_000, 60 * 3_600_000);
+    runs.update(&ctx, &latest, &instances);
+    assert_eq!(runs.generation_for_tests(1), Some(requested));
+    // Once the pause reaches the debounce, one request carries the latest range.
+    runs.set_test_now(Some(start + VISIBLE_RANGE_DEBOUNCE));
+    runs.update(&ctx, &latest, &instances);
+    assert_eq!(runs.generation_for_tests(1), Some(requested + 1));
+    wait_until("the debounced range never ran", || {
+        runs.update(&ctx, &latest, &instances);
+        range_value(&runs, 1) == Some((10 * 3_600_000) as f64)
+    });
+}
+
+#[test]
+fn a_data_change_is_not_delayed_by_a_pending_pan() {
+    let ctx = egui::Context::default();
+    let symbol = symbol();
+    let bars = hourly(200);
+    let instances = vec![PineInstance::new(1, None, "Range", RANGE_SCRIPT)];
+    let mut runs = ChartRuns::default();
+    let start = Instant::now();
+    runs.set_test_now(Some(start));
+    let first = range_frame(&bars, &symbol, 0, 50 * 3_600_000);
+    wait_until("the range script never answered", || {
+        runs.update(&ctx, &first, &instances);
+        range_value(&runs, 1) == Some(0.0)
+    });
+    let requested = runs.generation_for_tests(1).unwrap();
+    // A pan starts the wait...
+    runs.update(
+        &ctx,
+        &range_frame(&bars, &symbol, 3_600_000, 51 * 3_600_000),
+        &instances,
+    );
+    assert_eq!(runs.generation_for_tests(1), Some(requested));
+    // ...but a new bar/tick runs at once, with no debounce wait.
+    let mut ticked = bars.clone();
+    ticked.last_mut().expect("a bar").close += 1.0;
+    let revised = BarsRevision {
+        revision: 1,
+        full: 1,
+    };
+    let mut chart = frame_revised(&ticked, &symbol, revised);
+    chart.visible_range = Some((3_600_000, 51 * 3_600_000));
+    runs.update(&ctx, &chart, &instances);
+    assert_eq!(runs.generation_for_tests(1), Some(requested + 1));
+}
+
+const CHART_LIBRARY_SCRIPT: &str = "//@version=6\nindicator(\"LibUse\", overlay = true)\nimport user/ChartCacheLib/1 as lib\nplot(lib.value())\n";
+
+fn chart_library(value: &str) -> crate::model::pine::script::LocalScript {
+    use crate::model::pine::script::ScriptType;
+    crate::model::pine::script::LocalScript {
+        id: "chart-cache-lib".into(),
+        name: "ChartCacheLib".into(),
+        script_type: ScriptType::Library,
+        source: format!(
+            "//@version=6\nlibrary(\"ChartCacheLib\")\nexport value() =>\n    {value}\n"
+        ),
+        latest_revision_id: None,
+        created_at_ms: 0,
+        modified_at_ms: 0,
+        is_favorite: false,
+        compile_record: None,
+    }
+}
+
+#[test]
+fn a_library_change_restarts_a_running_chart_script() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
+    crate::store::scripts::registry::LibraryRegistry::publish(&[chart_library("1")]);
+    let ctx = egui::Context::default();
+    let symbol = symbol();
+    let bars = hourly(30);
+    let instances = vec![PineInstance::new(1, None, "LibUse", CHART_LIBRARY_SCRIPT)];
+    let mut runs = ChartRuns::default();
+    let chart = frame(&bars, &symbol);
+    wait_until("the library script never answered", || {
+        runs.update(&ctx, &chart, &instances);
+        range_value(&runs, 1) == Some(1.0)
+    });
+    let epoch = runs.logs(1).unwrap().epoch;
+
+    crate::store::scripts::registry::LibraryRegistry::publish(&[chart_library("2")]);
+    wait_until("the script did not rerun for the new library", || {
+        runs.update(&ctx, &chart, &instances);
+        range_value(&runs, 1) == Some(2.0)
+    });
+    assert!(runs.logs(1).unwrap().epoch > epoch, "a new run epoch");
 }

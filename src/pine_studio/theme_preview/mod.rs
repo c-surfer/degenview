@@ -10,7 +10,7 @@
 
 use super::editor::{EditorState, show};
 use crate::model::pine::script::CompileStatus;
-use degenview_pine::compiler::{NoLibraries, compile};
+use degenview_pine::compiler::{NoLibraries, compile_cached};
 use degenview_pine::syntax::token::Limits;
 use eframe::egui::{self, Ui, Vec2};
 use std::collections::hash_map::DefaultHasher;
@@ -84,9 +84,9 @@ impl ThemePreview {
             return;
         }
         self.compiled = Some(key);
-        let program = compile(&self.state.source, Limits::default(), &NoLibraries);
+        let program = compile_cached(&self.state.source, Limits::default(), &NoLibraries);
         self.state.status = CompileStatus::of(&program.diagnostics);
-        self.state.diagnostics = program.diagnostics;
+        self.state.diagnostics = program.diagnostics.clone();
     }
 
     /// Draws the editor in `size`. The caret starts in a name that is used twice, so the current

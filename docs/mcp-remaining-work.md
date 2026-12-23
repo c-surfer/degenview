@@ -127,7 +127,7 @@ Reading candles and drawing are done (phase 7, widened by the drawing-tools PR).
   angles, content). The retracement uses the app's default levels, which cannot be set. A picture's
   bytes and a card's preview are not exposed; a table's cells and a pinned table's place are not in
   `anchors` (it has none).
-- `degenview_get_candles` returns what the chart holds (about 500 bars, 1500 after one older page).
+- `degenview_get_candles` returns what the chart holds (2,000 bars on a native timeframe of a fast unpaced source such as Binance, Bybit, Gate.io or Hyperliquid; 500 on short-page, paced or folded sources such as OKX, Coinbase, Alpaca, BCS; 1,500 after one older page from a 500-bar start).
   DegenView fetches older history only as the chart is scrolled back, so an agent cannot ask for
   more; `has_older_loaded` and `older_history_available` say what is possible.
 - Indicator values come from `degenview_get_indicator_values` (phase 9); there is no swing/pivot

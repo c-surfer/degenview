@@ -30,9 +30,12 @@ pub enum PineCounter {
     ExecCompileCalls,
     ExecCompileNs,
     ExecUpdateNs,
+    CompileCacheHits,
+    CompileCacheMisses,
+    CompileCacheEvictions,
 }
 
-const COUNTER_COUNT: usize = 19;
+const COUNTER_COUNT: usize = 22;
 
 const NAMES: [&str; COUNTER_COUNT] = [
     "exec_update_calls",
@@ -54,6 +57,9 @@ const NAMES: [&str; COUNTER_COUNT] = [
     "exec_compile_calls",
     "exec_compile_ns",
     "exec_update_ns",
+    "compile_cache_hits",
+    "compile_cache_misses",
+    "compile_cache_evictions",
 ];
 
 const UNKNOWN: u8 = 0;

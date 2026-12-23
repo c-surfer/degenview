@@ -277,3 +277,101 @@ fn own_data_that_only_grew_keeps_its_oldest_candle() {
     let rewritten = refreshed(DataSource::Custom, &held, bars(1..11), true);
     assert_eq!(rewritten.candles, bars(1..11));
 }
+
+#[test]
+fn a_first_load_is_larger_only_for_a_fast_native_unpaced_timeframe() {
+    let hour = Timeframe::HOUR_1;
+    let folded = Timeframe::parse("22m").unwrap();
+    for fast in [
+        DataSource::Binance,
+        DataSource::Bybit,
+        DataSource::Gate,
+        DataSource::KuCoin,
+        DataSource::Bitstamp,
+        DataSource::Bitvavo,
+        DataSource::Bitpanda,
+        DataSource::Hyperliquid,
+        DataSource::Vci,
+        DataSource::Biquote,
+    ] {
+        assert_eq!(
+            initial_count(fast, hour, false),
+            INITIAL_CANDLES,
+            "{fast:?}"
+        );
+    }
+    assert!(INITIAL_CANDLES > REFRESH_CANDLES);
+    // Small pages, sparse windows and unknown sources stay at the old 500; a single request for
+    // 2,000 bars would cost many provider requests for them.
+    for small_page in [
+        DataSource::Okx,
+        DataSource::Coinbase,
+        DataSource::Bitget,
+        DataSource::Mexc,
+        DataSource::Robinhood,
+        DataSource::Moex,
+        DataSource::Alpaca,
+        DataSource::Bcs,
+        DataSource::Oanda,
+        DataSource::Yahoo,
+        DataSource::Custom,
+        DataSource::Formula,
+    ] {
+        assert_eq!(
+            initial_count(small_page, hour, false),
+            REFRESH_CANDLES,
+            "{small_page:?}"
+        );
+    }
+    // A fold asks for per_target base bars for each target bar, so it keeps the old limit.
+    assert_eq!(
+        initial_count(DataSource::Binance, folded, false),
+        REFRESH_CANDLES
+    );
+    assert_eq!(
+        initial_count(DataSource::Okx, folded, false),
+        REFRESH_CANDLES
+    );
+    // A paced source spends scarce requests on its initial load too, even when normally fast.
+    assert_eq!(
+        initial_count(DataSource::Kraken, hour, true),
+        REFRESH_CANDLES
+    );
+    assert_eq!(
+        initial_count(DataSource::CoinGecko, Timeframe::DAY_1, true),
+        REFRESH_CANDLES
+    );
+    assert_eq!(
+        initial_count_for(DataSource::Binance, true, false),
+        INITIAL_CANDLES
+    );
+    assert_eq!(
+        initial_count_for(DataSource::Binance, true, true),
+        REFRESH_CANDLES
+    );
+    assert_eq!(
+        initial_count_for(DataSource::Okx, true, false),
+        REFRESH_CANDLES
+    );
+    // A refresh never grows with the initial load, even after 2,000 or 99,000 held bars.
+    for held in [0, 500, 2_000, 99_000] {
+        assert_eq!(
+            refresh_count(DataSource::Binance, "BTCUSDT", held, REFRESH_CANDLES),
+            REFRESH_CANDLES
+        );
+    }
+}
+
+#[test]
+fn a_batch_that_applies_pages_and_meets_the_end_of_history_does_both() {
+    let mut history = OlderHistory::default();
+    history.started();
+    history.arrived_batch(3_000, false);
+    assert!(!history.is_loading());
+    assert!(!history.untouched());
+    assert!(history.should_request(true, true, 5_000, Instant::now()));
+    history.started();
+    history.arrived_batch(120, true);
+    assert!(!history.should_request(true, true, 5_300, Instant::now()));
+    assert!(history.is_exhausted());
+}

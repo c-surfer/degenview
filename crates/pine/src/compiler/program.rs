@@ -493,6 +493,70 @@ pub struct Overload {
     pub or_builtin: bool,
 }
 
+/// The runtime form of one compiled program, made the first time a session runs it: the same
+/// program after its locals are renamed, history-of-call lookups hoisted and calls bound. Shared
+/// by every session of the compiled program, so sessions never mutate the compiled tree.
+#[doc(hidden)]
+#[derive(Default)]
+pub(crate) struct RuntimeForm(std::sync::OnceLock<PreparedForm>);
+
+enum PreparedForm {
+    /// A shared compiled program keeps its original tree untouched and stores the prepared clone.
+    Shared(std::sync::Arc<CompiledProgram>),
+    /// A unique compiled program was transformed in place; its own tree is the runtime form.
+    InPlace,
+}
+
+impl RuntimeForm {
+    pub(crate) fn shared(&self) -> Option<&std::sync::Arc<CompiledProgram>> {
+        match self.0.get() {
+            Some(PreparedForm::Shared(prepared)) => Some(prepared),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_prepared_in_place(&self) -> bool {
+        matches!(self.0.get(), Some(PreparedForm::InPlace))
+    }
+
+    pub(crate) fn mark_prepared_in_place(&self) {
+        let _ = self.0.set(PreparedForm::InPlace);
+    }
+
+    pub(crate) fn get_or_init_shared(
+        &self,
+        init: impl FnOnce() -> std::sync::Arc<CompiledProgram>,
+    ) -> std::sync::Arc<CompiledProgram> {
+        match self.0.get_or_init(|| PreparedForm::Shared(init())) {
+            PreparedForm::Shared(prepared) => std::sync::Arc::clone(prepared),
+            // A shared program is only initialized this way before anyone could prepare it in
+            // place (which requires owning the only `Arc`).
+            PreparedForm::InPlace => unreachable!("a shared program cannot be prepared in place"),
+        }
+    }
+}
+
+impl Clone for RuntimeForm {
+    fn clone(&self) -> Self {
+        let next = Self::default();
+        match self.0.get() {
+            // A prepared shared clone belongs to the original program, not to this copy: a cloned
+            // compiled program prepares its own runtime form.
+            Some(PreparedForm::Shared(_)) | None => {}
+            // This tree is already transformed in place; marking it unprepared would rename its
+            // locals twice.
+            Some(PreparedForm::InPlace) => next.mark_prepared_in_place(),
+        }
+        next
+    }
+}
+
+impl std::fmt::Debug for RuntimeForm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RuntimeForm")
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct CompiledProgram {
     pub source: String,
@@ -521,6 +585,9 @@ pub struct CompiledProgram {
     pub imports: Vec<Import>,
     /// Where each statement ends, sorted by start offset.
     pub statement_ends: Vec<StatementEnd>,
+    /// The transformed runtime form sessions run, once prepared. Not part of the compiled
+    /// program's meaning; empty in a fresh compile.
+    pub(crate) runtime: RuntimeForm,
 }
 
 impl CompiledProgram {

@@ -25,7 +25,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub const COMPILER_VERSION: &str = "pine-local-13";
+pub const COMPILER_VERSION: &str = compiler::COMPILER_VERSION;
 #[cfg(target_os = "macos")]
 pub const ID_ATTRIBUTE: &str = "es.nico.degenview.script-id";
 const MAX_REVISIONS: usize = 100;
@@ -369,10 +369,29 @@ impl ScriptStore {
             .cloned()
             .ok_or(ScriptStoreError::MissingScript)?;
         // Invalid source saves too; its errors are recorded in the compile record.
-        let compiled = compiler::compile(source, Limits::default(), &LibraryRegistry);
-        let status = CompileStatus::of(&compiled.diagnostics);
+        let source_changed = source != script.source || script.latest_revision_id.is_none();
+        let compiled_revision = LibraryRegistry::fingerprint();
+        let first = compiler::compile_cached(source, Limits::default(), &LibraryRegistry);
         let now = now_ms();
-        if source != script.source || script.latest_revision_id.is_none() {
+        // PINE3001: a missing or duplicated declaration, so `script_type` is only a default.
+        if !first.diagnostics.iter().any(|d| d.code == "PINE3001") {
+            script.script_type = first.declaration.script_type.into();
+        }
+        script.source = source.to_owned();
+        script.modified_at_ms = now;
+        self.keep_stored_favorite(&mut script);
+        // Publish the catalog with this save first: a saved library is part of the catalog that
+        // the record's fingerprint describes, so recording before publishing would make the new
+        // record look stale at once.
+        self.publish_libraries_with(Some(&script));
+        let libraries_revision = LibraryRegistry::fingerprint();
+        let compiled = if libraries_revision == compiled_revision {
+            first
+        } else {
+            compiler::compile_cached(source, Limits::default(), &LibraryRegistry)
+        };
+        let status = CompileStatus::of(&compiled.diagnostics);
+        if source_changed {
             let revision = ScriptVersion {
                 id: new_id(),
                 script_id: id.to_owned(),
@@ -383,19 +402,13 @@ impl ScriptStore {
             self.write_revision(&revision)?;
             script.latest_revision_id = Some(revision.id);
         }
-        // PINE3001: a missing or duplicated declaration, so `script_type` is only a default.
-        if !compiled.diagnostics.iter().any(|d| d.code == "PINE3001") {
-            script.script_type = compiled.declaration.script_type.into();
-        }
-        script.source = source.to_owned();
-        script.modified_at_ms = now;
-        self.keep_stored_favorite(&mut script);
         script.compile_record = Some(ScriptCompileRecord {
             source_hash: hash_source(source),
             compiler_version: COMPILER_VERSION.to_owned(),
+            libraries_revision: Some(libraries_revision),
             pine_version: compiled.declaration.pine_version,
             status,
-            diagnostics: compiled.diagnostics,
+            diagnostics: compiled.diagnostics.clone(),
             compiled_at_ms: now,
         });
         self.write_file(id, &script.name, source)?;
@@ -646,7 +659,20 @@ impl ScriptStore {
     }
 
     fn publish_libraries(&self) {
-        let scripts: Vec<LocalScript> = self.metadata.values().cloned().collect();
+        self.publish_libraries_with(None);
+    }
+
+    /// Publishes the current metadata, with `replacement` standing in for its same-id script (or
+    /// added when it is new), so a save can publish its new source before compiling and recording.
+    fn publish_libraries_with(&self, replacement: Option<&LocalScript>) {
+        let mut scripts: Vec<LocalScript> = self.metadata.values().cloned().collect();
+        if let Some(script) = replacement {
+            if let Some(slot) = scripts.iter_mut().find(|known| known.id == script.id) {
+                *slot = script.clone();
+            } else {
+                scripts.push(script.clone());
+            }
+        }
         LibraryRegistry::publish(&scripts);
     }
 
@@ -840,7 +866,7 @@ pub fn template(script_type: ScriptType, title: &str) -> String {
 
 /// The type a script's own declaration gives (indicator when it has none).
 pub fn declared_type(source: &str) -> ScriptType {
-    compiler::compile(source, Limits::default(), &LibraryRegistry)
+    compiler::compile_cached(source, Limits::default(), &LibraryRegistry)
         .declaration
         .script_type
         .into()
@@ -851,6 +877,14 @@ pub fn hash_source(source: &str) -> String {
     use sha2::{Digest, Sha256};
 
     format!("{:x}", Sha256::digest(source.as_bytes()))
+}
+
+/// Whether a saved compile record still describes `source_hash` under this compiler version and
+/// library catalog. A record from before library fingerprints (or from another catalog) is stale.
+pub fn compile_record_is_current(record: &ScriptCompileRecord, source_hash: &str) -> bool {
+    record.source_hash == source_hash
+        && record.compiler_version == COMPILER_VERSION
+        && record.libraries_revision == Some(LibraryRegistry::fingerprint())
 }
 
 fn stem(file_name: &str) -> String {

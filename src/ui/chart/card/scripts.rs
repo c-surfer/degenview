@@ -7,6 +7,8 @@ use crate::model::SmallPrices;
 use crate::model::chart::price_format::MAX_DECIMALS;
 use crate::model::chart::value_format::ValueFormat;
 use crate::model::pine::command::ScriptCommand;
+use degenview_market_core::market::history::{PAGE, SCRIPT_DEPTH};
+use degenview_pine::outputs::rebase::BarMap;
 use degenview_pine::outputs::{MarkerLocation, YLocation};
 use std::cell::RefCell;
 
@@ -71,7 +73,148 @@ fn with_pane_memo<R>(f: impl FnOnce(&mut PaneMemo) -> R) -> Option<R> {
     })
 }
 
+/// The newest bars a card's scripts run over: `SCRIPT_DEPTH` (5,000, the bound alerts keep
+/// their history to) plus one `PAGE` (1,000) of slack, never more than 6,000. Alerts use
+/// `SCRIPT_DEPTH` alone, not `SCRIPT_DEPTH + PAGE`.
+const SCRIPT_WINDOW: usize = SCRIPT_DEPTH + PAGE;
+
+/// Chooses the slice of the chart's `bars` its scripts run over. The window is always at most
+/// [`SCRIPT_WINDOW`] bars:
+/// - no visible range (or a hidden view) uses the newest `SCRIPT_WINDOW` bars;
+/// - a view wholly inside that newest tail keeps the tail, so panning there does not rerun the
+///   script;
+/// - a view older than the tail gets a page-aligned window ending at the visible region, and
+///   when the visible region is wider than `SCRIPT_WINDOW` the newer end of the visible region
+///   (the tail when it reaches the newest bars) wins, so the script still draws over what is on
+///   screen;
+/// - a view that crosses the tail boundary gets a window covering the visible region when the
+///   region fits in `SCRIPT_WINDOW` (falling back to the visible end/tail when it does not),
+///   instead of dropping the visible part older than the tail.
+///
+/// `bars` is the chart's full series and `visible_range` the open times of its visible first
+/// and last bars.
+fn script_window(bars: &[Kline], visible_range: Option<(i64, i64)>) -> std::ops::Range<usize> {
+    let len = bars.len();
+    if len <= SCRIPT_WINDOW {
+        return 0..len;
+    }
+    let tail_start = len - SCRIPT_WINDOW;
+    let Some((first_visible, last_visible)) = visible_range else {
+        return tail_start..len;
+    };
+    let first = bars
+        .partition_point(|bar| bar.open_time < first_visible)
+        .min(len);
+    let last = bars
+        .partition_point(|bar| bar.open_time <= last_visible)
+        .min(len);
+    if first >= tail_start {
+        return tail_start..len;
+    }
+    let end_page =
+        |index: usize| ((index.saturating_add(PAGE - 1)) / PAGE * PAGE).clamp(SCRIPT_WINDOW, len);
+    let width = last.saturating_sub(first);
+    let range = if width <= SCRIPT_WINDOW {
+        let aligned_end = end_page(last);
+        let start = aligned_end - SCRIPT_WINDOW;
+        if start <= first {
+            start..aligned_end
+        } else {
+            // Page-aligning the end would push the start past the visible first bar: align the
+            // start instead if that still covers the visible region, else cover it exactly.
+            let aligned_start = first / PAGE * PAGE;
+            let start = if aligned_start + SCRIPT_WINDOW >= last {
+                aligned_start
+            } else {
+                first
+            };
+            let end = (start + SCRIPT_WINDOW).min(len);
+            start..end
+        }
+    } else {
+        // The visible region is wider than the window: keep its newer end (the newest tail when
+        // the view reaches the newest bars).
+        let end = end_page(last);
+        end - SCRIPT_WINDOW..end
+    };
+    debug_assert!(range.len() <= SCRIPT_WINDOW);
+    range
+}
+
+/// Identifies a remapped script output: its instance/output identity, the bars' revision, and
+/// both the bounded window and the full chart bars it was mapped onto.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RemapKey {
+    id: u64,
+    output: usize,
+    output_bars: usize,
+    bars_revision: BarsRevision,
+    window_start: usize,
+    window_end: usize,
+    window_bars: usize,
+    window_len: usize,
+    full_bars: usize,
+    full_len: usize,
+}
+
+/// One visible script's output laid on the full chart bars. Kept on the card (never in a global
+/// cache) so replacing a market/timeframe/revision or closing the card drops it, and bounded by
+/// the number of visible scripts rather than a fixed 16 entries.
+pub(super) struct ScriptRemap {
+    key: RemapKey,
+    /// Pins the source output so its address cannot be reused while this entry is cached.
+    _source: Arc<VisualOutput>,
+    mapped: Arc<VisualOutput>,
+}
+
 impl ChartCard {
+    /// Drops the remapped outputs cached for this card (market/timeframe change, close/hide).
+    pub(crate) fn forget_script_outputs_cache(&mut self) {
+        self.script_remaps.clear();
+    }
+
+    /// A run output laid on the full chart's bars through the bounded script window. Sized and
+    /// mapped as the host would have done directly on full bars, without the worker having run
+    /// over them. The cache is per card and keyed by the output identity, bars revision, window
+    /// range and both bar slices.
+    fn remap_script_output(
+        &mut self,
+        id: u64,
+        output: Arc<VisualOutput>,
+        window: &[Kline],
+        bars: &[Kline],
+        range: &std::ops::Range<usize>,
+    ) -> Arc<VisualOutput> {
+        let key = RemapKey {
+            id,
+            output: Arc::as_ptr(&output) as usize,
+            output_bars: output.bar_count,
+            bars_revision: self.bars_revision,
+            window_start: range.start,
+            window_end: range.end,
+            window_bars: window.as_ptr() as usize,
+            window_len: window.len(),
+            full_bars: bars.as_ptr() as usize,
+            full_len: bars.len(),
+        };
+        if let Some(entry) = self.script_remaps.iter().find(|entry| entry.key == key) {
+            crate::perf::count("script_remap_hits", 1);
+            return Arc::clone(&entry.mapped);
+        }
+        crate::perf::count("script_remap_calls", 1);
+        self.script_remaps.retain(|entry| entry.key.id != id);
+        let Some(map) = BarMap::new(window, bars) else {
+            return output;
+        };
+        let mapped = Arc::new((*output).clone().on_bars(&map).index_fill_gaps());
+        self.script_remaps.push(ScriptRemap {
+            key,
+            _source: Arc::clone(&output),
+            mapped: Arc::clone(&mapped),
+        });
+        mapped
+    }
+
     pub fn pine_instances(&self) -> &[PineInstance] {
         &self.instances
     }
@@ -114,6 +257,7 @@ impl ChartCard {
             self.pine.remove(old.id);
         }
         self.instances = instances;
+        self.script_remaps.clear();
         let present: std::collections::BTreeSet<u64> =
             self.instances.iter().map(|instance| instance.id).collect();
         self.pane_vertical.retain(|id, _| present.contains(id));
@@ -146,6 +290,7 @@ impl ChartCard {
         self.pane_vertical.remove(&id);
         self.pin_panes_on_draw.remove(&id);
         self.pane_auto_ranges.remove(&id);
+        self.script_remaps.clear();
         self.forget_absent_declarations();
     }
 
@@ -445,6 +590,7 @@ impl ChartCard {
                         PineInstance::new(PREVIEW_INSTANCE, None, "Preview", &source);
                     instance.set_input_values(&self.preview_inputs);
                     self.instances = vec![instance];
+                    self.script_remaps.clear();
                     self.forget_absent_declarations();
                     self.pine.stop_all();
                 }
@@ -454,6 +600,7 @@ impl ChartCard {
                 self.pane_vertical.clear();
                 self.pin_panes_on_draw.clear();
                 self.pane_auto_ranges.clear();
+                self.script_remaps.clear();
                 self.forget_absent_declarations();
                 self.pine.stop_all();
             }
@@ -511,14 +658,31 @@ impl ChartCard {
 
     /// The visible instances' outputs in order, from the runs the host keeps for them: this frame
     /// hands them the bars it draws, so a run starts again when what the script reads changed.
+    ///
+    /// The runs are handed a bounded window of the chart's bars (the newest [`SCRIPT_WINDOW`], or
+    /// the visible region when panned further back), not the whole held history. Their outputs are
+    /// laid back on the chart's full bars so drawing and panning see the same bar numbers as before.
     pub(super) fn pine_outputs(
         &mut self,
         ctx: &egui::Context,
         series: Series,
         bars: &[Kline],
     ) -> Vec<frame::Placed> {
+        let visible_range = self.visible_open_range(bars);
+        // Pine Studio's preview chooses its own history range (up to 99,000 bars), so only a
+        // workspace chart's scripts are bounded to the recent tail.
+        let range = if self.preview {
+            0..bars.len()
+        } else {
+            script_window(bars, visible_range)
+        };
+        let window = &bars[range.clone()];
+        crate::perf::count("script_window_bars", window.len() as u64);
+        if range.start > 0 || range.end < bars.len() {
+            crate::perf::count("script_window_truncated", 1);
+        }
         let chart = ChartFrame {
-            bars,
+            bars: window,
             bars_revision: self.bars_revision,
             series,
             // What `chart.bg_color` and `chart.fg_color` read: the colours the chart is drawn on.
@@ -527,9 +691,29 @@ impl ChartCard {
             } else {
                 ChartTheme::DARK
             },
-            visible_range: self.visible_open_range(bars),
+            visible_range,
         };
         let outputs = self.pine.update(ctx, &chart, &self.instances);
+        let truncated = range.start > 0 || range.end < bars.len();
+        let mut remapped = Vec::with_capacity(outputs.len());
+        let mut kept_ids = Vec::new();
+        for (output, order, id) in outputs {
+            let output = if truncated {
+                kept_ids.push(id);
+                self.remap_script_output(id, output, window, bars, &range)
+            } else {
+                output
+            };
+            remapped.push((output, order, id));
+        }
+        if truncated {
+            // One cache entry per visible script output; entries of removed scripts go.
+            self.script_remaps
+                .retain(|entry| kept_ids.contains(&entry.key.id));
+        } else {
+            self.script_remaps.clear();
+        }
+        let outputs = remapped;
         let mut outputs = self.with_empty_panes(outputs);
         // A script waiting for its inputs that draws under the chart has its pane already, empty.
         outputs.extend(
@@ -998,4 +1182,290 @@ pub(super) struct DrawnPane {
     pub tables: Vec<Rect>,
     /// Whether the click given was on what the script drew.
     pub clicked: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::pine::chart::BarsRevision;
+    use crate::service::work_queue::wait_until;
+    use degenview_market_core::{DataSource, Timeframe};
+    use degenview_pine::outputs::{
+        BoxOutput, DISPLAY_PANE, FontFamily, LineExtend, LineOutput, LineStyle, PlotOutput,
+        PlotStyle, PolylineOutput, PolylinePoint, Size, TextAlign,
+    };
+
+    fn bars(count: usize) -> Vec<Kline> {
+        (0..count)
+            .map(|index| Kline {
+                open_time: index as i64 * 3_600_000,
+                close_time: (index as i64 + 1) * 3_600_000 - 1,
+                open: 100.0,
+                high: 101.0,
+                low: 99.0,
+                close: 100.0 + index as f64 * 0.01,
+                volume: 1.0,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn script_window_is_strictly_bounded_and_covers_the_visible_region_when_it_fits() {
+        let all = bars(99_000);
+        assert_eq!(script_window(&all, None), 93_000..99_000);
+        let visible = Some((all[98_950].open_time, all[98_999].open_time));
+        assert_eq!(script_window(&all, visible), 93_000..99_000);
+        // A view wholly older than the tail gets a bounded window containing it.
+        let deep_visible = Some((all[20_000].open_time, all[20_200].open_time));
+        let deep = script_window(&all, deep_visible);
+        assert_eq!(deep.len(), SCRIPT_WINDOW);
+        assert!(deep.start <= 20_000 && deep.end > 20_200, "{deep:?}");
+        assert!(deep.end <= 20_200 + PAGE);
+        // A visible region crossing the tail boundary is covered on both sides of it.
+        let crossing = Some((all[91_900].open_time, all[92_500].open_time));
+        let range = script_window(&all, crossing);
+        assert_eq!(range.len(), SCRIPT_WINDOW);
+        assert!(range.start <= 91_900 && range.end > 92_500, "{range:?}");
+        // A narrow region whose page-aligned end would push the start past it still fits.
+        let shifted = Some((all[19_600].open_time, all[25_000].open_time));
+        let range = script_window(&all, shifted);
+        assert_eq!(range.len(), SCRIPT_WINDOW);
+        assert!(range.start <= 19_600 && range.end > 25_000, "{range:?}");
+        // A visible region wider than the window keeps the newer (visible/tail) end.
+        let wide = Some((all[88_000].open_time, all[98_999].open_time));
+        let range = script_window(&all, wide);
+        assert_eq!(range.len(), SCRIPT_WINDOW);
+        assert_eq!(range.end, all.len());
+        assert!(range.start <= 98_999, "{range:?}");
+        let wide_older = Some((all[10_000].open_time, all[20_000].open_time));
+        let range = script_window(&all, wide_older);
+        assert_eq!(range.len(), SCRIPT_WINDOW);
+        assert!(range.end > 20_000 && range.start <= 20_000, "{range:?}");
+        // Short histories are handed whole.
+        let short = bars(1_000);
+        assert_eq!(script_window(&short, None), 0..1_000);
+    }
+
+    fn line_output(x1: i64, x2: i64) -> LineOutput {
+        LineOutput {
+            id: 0,
+            x1,
+            y1: 10.0,
+            x2,
+            y2: 20.0,
+            color: 0,
+            width: 1,
+            style: LineStyle::Solid,
+            extend: LineExtend::None,
+            time_anchored: false,
+            force_overlay: false,
+        }
+    }
+
+    fn polyline(index: i64) -> PolylineOutput {
+        PolylineOutput {
+            id: 0,
+            points: vec![PolylinePoint { index, price: 10.0 }],
+            closed: false,
+            line_color: None,
+            fill_color: None,
+            style: LineStyle::Solid,
+            width: 1,
+            curved: false,
+            time_anchored: false,
+            force_overlay: false,
+        }
+    }
+
+    fn output_over_window(window_len: usize, offset: f64) -> VisualOutput {
+        VisualOutput {
+            bar_count: window_len,
+            plots: vec![PlotOutput {
+                id: 0,
+                title: None,
+                values: (0..window_len)
+                    .map(|index| Some(index as f64 + offset))
+                    .collect(),
+                color: 0,
+                line_width: 1,
+                style: PlotStyle::Line,
+                colors: Vec::new(),
+                display: DISPLAY_PANE,
+                hist_base: 0.0,
+                offset: 0,
+                force_overlay: false,
+            }],
+            lines: vec![line_output(2, 10)],
+            polylines: vec![polyline(5)],
+            boxes: vec![BoxOutput {
+                id: 0,
+                left: 4,
+                top: 12.0,
+                right: 8,
+                bottom: 8.0,
+                border_color: None,
+                border_width: 1,
+                background_color: None,
+                border_style: LineStyle::Solid,
+                extend: LineExtend::None,
+                text: String::new(),
+                text_color: 0,
+                text_size: Size::Normal,
+                text_horizontal_align: TextAlign::default(),
+                text_vertical_align: TextAlign::default(),
+                text_font_family: FontFamily::Default,
+                time_anchored: false,
+                force_overlay: false,
+            }],
+            ..VisualOutput::default()
+        }
+    }
+
+    #[test]
+    fn remap_moves_plots_lines_and_drawings_onto_the_full_chart_bars() {
+        let full = bars(80);
+        let range = 30..50;
+        let window = &full[range.clone()];
+        let output = Arc::new(output_over_window(window.len(), 1.0));
+        let mut card = ChartCard::default();
+        let mapped = card.remap_script_output(0, Arc::clone(&output), window, &full, &range);
+        assert_eq!(mapped.bar_count, full.len());
+        let values = &mapped.plots[0].values;
+        assert_eq!(values.len(), full.len());
+        assert!(values[..30].iter().all(Option::is_none));
+        for (bar, value) in values[30..50].iter().enumerate() {
+            assert_eq!(*value, Some(1.0 + bar as f64), "bar {bar}");
+        }
+        assert!(values[50..].iter().all(Option::is_none));
+        assert_eq!((mapped.lines[0].x1, mapped.lines[0].x2), (32, 40));
+        assert_eq!(mapped.polylines[0].points[0].index, 35);
+        assert_eq!((mapped.boxes[0].left, mapped.boxes[0].right), (34, 38));
+        assert!(Arc::ptr_eq(&mapped, &card.script_remaps[0].mapped));
+    }
+
+    #[test]
+    fn remap_cache_is_per_card_has_no_sixteen_entry_cap_and_tracks_revision_and_identity() {
+        let full = bars(80);
+        let range = 30..50;
+        let window = &full[range.clone()];
+        let mut card = ChartCard::default();
+        let sources: Vec<_> = (0..20u64)
+            .map(|id| Arc::new(output_over_window(window.len(), id as f64)))
+            .collect();
+        let first: Vec<_> = (0..20u64)
+            .map(|id| {
+                card.remap_script_output(
+                    id,
+                    Arc::clone(&sources[id as usize]),
+                    window,
+                    &full,
+                    &range,
+                )
+            })
+            .collect();
+        assert_eq!(
+            card.script_remaps.len(),
+            20,
+            "one entry per visible script, not 16"
+        );
+        let second: Vec<_> = (0..20u64)
+            .map(|id| {
+                card.remap_script_output(
+                    id,
+                    Arc::clone(&sources[id as usize]),
+                    window,
+                    &full,
+                    &range,
+                )
+            })
+            .collect();
+        for id in 0..20usize {
+            assert!(
+                Arc::ptr_eq(&first[id], &second[id]),
+                "script {id} reuses its mapped output"
+            );
+        }
+
+        // A new bars revision must not reuse the old mapping.
+        card.bars_revision = BarsRevision {
+            revision: card.bars_revision.revision + 1,
+            full: card.bars_revision.full + 1,
+        };
+        let after_revision =
+            card.remap_script_output(0, Arc::clone(&sources[0]), window, &full, &range);
+        assert!(
+            !Arc::ptr_eq(&first[0], &after_revision),
+            "a revision change invalidates the cached remap"
+        );
+
+        // A different output identity for the same script id replaces its entry, no stale hit.
+        let replacement = Arc::new(output_over_window(window.len(), 99.0));
+        let remapped = card.remap_script_output(0, Arc::clone(&replacement), window, &full, &range);
+        assert!(!Arc::ptr_eq(&after_revision, &remapped));
+        assert_eq!(remapped.plots[0].values[30], Some(99.0));
+        assert_eq!(card.script_remaps.len(), 20);
+
+        // Shrinking/changing the window range (window slice) misses as well.
+        let other_range = 20..40;
+        let other_window = &full[other_range.clone()];
+        let moved = card.remap_script_output(
+            0,
+            Arc::clone(&replacement),
+            other_window,
+            &full,
+            &other_range,
+        );
+        assert!(!Arc::ptr_eq(&remapped, &moved));
+        assert_eq!(moved.plots[0].values[20], Some(99.0));
+    }
+
+    #[test]
+    #[ignore]
+    fn perf_script_window_99k() {
+        crate::perf::enable_for_tests();
+        let bars = bars(99_000);
+        let mut card = ChartCard::default();
+        let id = card.add_pine_instance(None, "S", "//@version=6\nindicator(\"S\")\nplot(close)");
+        card.set_market(DataSource::Binance, "BTCUSDT", Timeframe::HOUR_1);
+        crate::perf::reset();
+        let ctx = egui::Context::default();
+        let mut outputs = Vec::new();
+        wait_until("the script ran over the bounded window", || {
+            let series = card.pine_series(
+                "BTCUSDT",
+                DataSource::Binance,
+                Some(Timeframe::HOUR_1),
+                &bars,
+            );
+            outputs = card.pine_outputs(&ctx, series, &bars);
+            card.pine.computed(id).is_some()
+        });
+        let snapshot = crate::perf::snapshot();
+        let value = |name: &str| {
+            snapshot
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map_or(0, |(_, value)| *value)
+        };
+        let handed = value("handed_copy_bars");
+        assert_eq!(handed, SCRIPT_WINDOW as u64, "the worker only got the tail");
+        let (_, computed_bars) = card.pine.computed(id).expect("computed");
+        assert_eq!(computed_bars.len(), SCRIPT_WINDOW);
+        assert!(
+            outputs
+                .iter()
+                .any(|(output, ..)| output.bar_count == bars.len()),
+            "outputs are laid back on the full chart bars"
+        );
+        println!(
+            "PERF script_window bars={} script_window_bars={} script_window_truncated={} handed_copy_bars={handed} worker_rebuilds={} bar_maps={} remap_calls={} remap_hits={}",
+            bars.len(),
+            value("script_window_bars"),
+            value("script_window_truncated"),
+            value("worker_rebuilds"),
+            value("run_bar_maps"),
+            value("script_remap_calls"),
+            value("script_remap_hits"),
+        );
+    }
 }

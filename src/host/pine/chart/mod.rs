@@ -11,6 +11,7 @@ mod worker;
 use super::SeriesHold;
 use crate::model::chart::synthetic::Construction;
 use crate::model::pine::instance::{PineInstance, StoredInput, VisualOrder};
+use crate::store::scripts::registry::LibraryRegistry;
 use crate::ui::kit::loading::SHOWN_AFTER;
 use degenview_market_core::{Kline, Timeframe};
 use degenview_pine::compiler::program::{ChartTheme, SymbolInfo, VisualOutput};
@@ -22,7 +23,7 @@ use eframe::egui;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use worker::{PineWorker, WorkerBars, WorkerConfig, WorkerRequest, WorkerResult};
 
 /// Whether a script asks where the chart is scrolled (`chart.left_visible_bar_time` and its
@@ -30,6 +31,11 @@ use worker::{PineWorker, WorkerBars, WorkerConfig, WorkerRequest, WorkerResult};
 pub(crate) fn reads_visible_range(source: &str) -> bool {
     source.contains("visible_bar_time")
 }
+
+/// How long panning must pause before a run that reads the visible range follows the new
+/// viewport. Continuous panning resets the wait, so a drag ends with one rebuild instead of one
+/// per frame; short enough (about ten 60 fps frames) to catch up as the hand stops.
+pub(crate) const VISIBLE_RANGE_DEBOUNCE: Duration = Duration::from_millis(160);
 
 /// A hash of every field of every candle: two series with equal fingerprints run a script the same
 /// way. The chart's run revision and the Pine Studio's profiler both identify their data by it.
@@ -218,6 +224,12 @@ struct Run {
     requested: Option<RunRevision>,
     /// The bars of that request: what the next result is computed over.
     requested_bars: Arc<Vec<Kline>>,
+    /// The visible range a pan is waiting to send, and when it last changed. Only a range-reading
+    /// script has one; a pan alone is debounced until the range holds still.
+    pending_visible_range: Option<(i64, i64)>,
+    visible_range_changed_at: Option<Instant>,
+    /// The library catalog revision this run was started for; a change starts a new run.
+    libraries: u64,
     /// The full-bar epoch the worker's controller has been sent (`None` before its first request).
     sent_full: Option<u64>,
     /// Where the last output's bars lie among the chart's, kept for as long as neither the
@@ -253,7 +265,10 @@ impl Run {
     /// Whether this run is of `instance` as it is applied now, over the bars of `series`: what it
     /// computed describes them.
     fn is_of(&self, instance: &PineInstance, series: &Series) -> bool {
-        self.source == instance.source && self.inputs == instance.inputs && self.series == *series
+        self.source == instance.source
+            && self.inputs == instance.inputs
+            && self.series == *series
+            && self.libraries == LibraryRegistry::revision()
     }
 
     fn status(&self) -> Option<InstanceStatus<'_>> {
@@ -408,7 +423,6 @@ struct HandedBars {
 }
 
 /// The runs of the scripts on one chart, by instance id.
-#[derive(Default)]
 pub struct ChartRuns {
     runs: HashMap<u64, Run>,
     /// Counts the runs this chart started, so each gets an epoch of its own: an instance id is
@@ -420,6 +434,24 @@ pub struct ChartRuns {
     handed: Option<HandedBars>,
     /// The next effective bars token, handed to runs as their data revision.
     handed_tokens: u64,
+    /// Tests only: a fixed clock for the visible-range debounce, so a pan and its wait are
+    /// deterministic without sleeping.
+    #[cfg(test)]
+    test_now: Option<Instant>,
+}
+
+impl Default for ChartRuns {
+    fn default() -> Self {
+        Self {
+            runs: HashMap::new(),
+            epochs: 0,
+            logging_paused: HashSet::new(),
+            handed: None,
+            handed_tokens: 0,
+            #[cfg(test)]
+            test_now: None,
+        }
+    }
 }
 
 impl ChartRuns {
@@ -576,6 +608,7 @@ impl ChartRuns {
                 return Vec::new();
             }
             let now_ms = crate::clock::now_ms();
+            let debounce_now = self.current_instant();
             let (full, tail, token, full_epoch) = {
                 let handed = self.handed_bars(chart.bars, chart.bars_revision);
                 (
@@ -588,10 +621,7 @@ impl ChartRuns {
             let revision = RunRevision::from_token(
                 token,
                 chart.visible_range,
-                last_candle_is_closed(
-                    chart.bars,
-                    chart.series.symbol.market_time_ms(now_ms),
-                ),
+                last_candle_is_closed(chart.bars, chart.series.symbol.market_time_ms(now_ms)),
             );
             let visible_ids: HashSet<u64> = instances
                 .iter()
@@ -622,6 +652,7 @@ impl ChartRuns {
                         mut logs,
                         placement_known,
                         reload,
+                        libraries,
                     } = result;
                     if self.logging_paused.contains(&instance.id) {
                         logs.events.retain(|event| !event.realtime);
@@ -632,6 +663,7 @@ impl ChartRuns {
                         continue;
                     }
                     run.busy_since = None;
+                    run.libraries = libraries;
                     if reload {
                         // The tail lacked its full snapshot: ask for a full request again.
                         run.sent_full = None;
@@ -677,7 +709,42 @@ impl ChartRuns {
                         None,
                     )
                 };
-                if run.requested != Some(revision) {
+                let mut send_request = run.requested != Some(revision);
+                if send_request {
+                    // A pan alone (same data revision, same bar-close state, only the visible
+                    // range moved) waits for the hand to stop; any other change runs at once.
+                    let only_visible_range = run.requested.is_some_and(|requested| {
+                        requested.candles == revision.candles
+                            && requested.last_is_closed == revision.last_is_closed
+                            && requested.visible_range != revision.visible_range
+                    });
+                    if only_visible_range {
+                        let same_pending = run.visible_range_changed_at.is_some()
+                            && run.pending_visible_range == visible_range;
+                        if !same_pending {
+                            run.pending_visible_range = visible_range;
+                            run.visible_range_changed_at = Some(debounce_now);
+                        }
+                        let changed_at = run.visible_range_changed_at.unwrap_or(debounce_now);
+                        let elapsed = debounce_now.saturating_duration_since(changed_at);
+                        if elapsed < VISIBLE_RANGE_DEBOUNCE {
+                            send_request = false;
+                            crate::perf::count("run_visible_range_deferred", 1);
+                            if let Some(left) = VISIBLE_RANGE_DEBOUNCE.checked_sub(elapsed) {
+                                repaint.request_repaint_after(left);
+                            }
+                        }
+                    } else {
+                        run.pending_visible_range = None;
+                        run.visible_range_changed_at = None;
+                    }
+                } else {
+                    run.pending_visible_range = None;
+                    run.visible_range_changed_at = None;
+                }
+                if send_request {
+                    run.pending_visible_range = None;
+                    run.visible_range_changed_at = None;
                     run.generation = run.generation.wrapping_add(1);
                     run.requested = Some(revision);
                     crate::perf::count("run_worker_requests", 1);
@@ -753,6 +820,7 @@ impl ChartRuns {
             .map(|run| run.held_series.succeeding())
             .unwrap_or_default();
         let declared = previous.and_then(|run| run.declared);
+        let libraries = LibraryRegistry::revision();
         let worker = PineWorker::new(
             WorkerConfig {
                 theme: chart.theme,
@@ -762,6 +830,7 @@ impl ChartRuns {
                 bar_seconds: chart.series.bar_seconds,
                 timeframe: chart.series.timeframe,
                 series: held_series.clone(),
+                libraries,
             },
             repaint.clone(),
         );
@@ -776,6 +845,9 @@ impl ChartRuns {
                 held_series,
                 requested: None,
                 requested_bars: Arc::default(),
+                pending_visible_range: None,
+                visible_range_changed_at: None,
+                libraries,
                 sent_full: None,
                 map_cache: None,
                 generation: 0,
@@ -865,6 +937,21 @@ impl ChartRuns {
             }
         });
         self.handed.as_ref().expect("bars were just handed")
+    }
+
+    /// The clock the visible-range debounce reads: real time, or a test's fixed instant.
+    fn current_instant(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(now) = self.test_now {
+            return now;
+        }
+        Instant::now()
+    }
+
+    /// Tests only: fixes the debounce clock, or returns it to real time.
+    #[cfg(test)]
+    pub(crate) fn set_test_now(&mut self, now: Option<Instant>) {
+        self.test_now = now;
     }
 
     /// What keeps the series instance `id`'s run reads.

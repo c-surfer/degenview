@@ -661,7 +661,7 @@ fn run_holding(
     visible_range: Option<(i64, i64)>,
     hold: SeriesHold,
 ) -> (VisualOutput, Option<Diagnostic>) {
-    let program = compiler::compile(source, Limits::default(), &LibraryRegistry);
+    let program = compiler::compile_cached(source, Limits::default(), &LibraryRegistry);
     if !program.is_valid() || program.statements.is_empty() {
         let failure = program
             .diagnostics

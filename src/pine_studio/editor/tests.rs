@@ -515,7 +515,7 @@ fn a_save_that_did_not_happen_keeps_every_marker() {
 fn markers_are_against_the_saved_text_even_for_invalid_pine() {
     // A reopened draft: `source` is the draft, the baseline is the saved script.
     let mut state = EditorState::new("s", "plot(close\nplot(open)\n", "plot(close)\nplot(open)\n");
-    crate::pine_studio::compile_into(&mut state);
+    let _ = crate::pine_studio::compile_into(&mut state);
     assert_eq!(state.status, CompileStatus::Error);
     let changes = state.changes();
     assert_eq!(changes.hunks().len(), 1);

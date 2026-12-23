@@ -202,6 +202,33 @@ impl LibraryResolver for PineAlertSnapshot {
     fn source_for_library(&self, path: &str) -> Option<String> {
         self.libraries.get(path).cloned()
     }
+
+    /// The frozen libraries this alert runs against: equal for snapshots carrying the same
+    /// library sources, so compiling one alert's program can serve another's.
+    fn cache_revision(&self) -> u64 {
+        fn hash_bytes(hash: &mut u64, bytes: &[u8]) {
+            for byte in bytes {
+                *hash ^= u64::from(*byte);
+                *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            *hash ^= 0xff;
+            *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        // `BTreeMap` iterates in sorted path order, so equal contents hash equally.
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        hash_bytes(&mut hash, b"ALERTLIBS");
+        hash_bytes(&mut hash, &(self.libraries.len() as u64).to_le_bytes());
+        for (path, source) in &self.libraries {
+            hash_bytes(&mut hash, path.as_bytes());
+            hash_bytes(&mut hash, source.as_bytes());
+        }
+        hash
+    }
+
+    fn cache_namespace(&self) -> u64 {
+        // "SNAPSHOT", distinct from LibraryRegistry and NoLibraries.
+        0x534e_4150_5348_0001
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

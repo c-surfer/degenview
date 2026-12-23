@@ -63,7 +63,9 @@ enum Hooks {
 }
 
 pub struct Session {
-    pub program: CompiledProgram,
+    /// The compiled program this session runs, in its shared prepared runtime form. Every session
+    /// built from the same compiled program shares this `Arc`.
+    pub program: Arc<CompiledProgram>,
     pub inputs: HashMap<String, InputValue>,
     pub limits: Limits,
     pub symbol: SymbolInfo,

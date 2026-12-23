@@ -159,6 +159,9 @@ pub struct PineStudio {
     pub(crate) debug: debug::DebugPanel,
     /// Whether the profiler is on, the run in flight and the profile it made.
     pub(crate) profiler: profiler::Profiler,
+    /// The library catalog fingerprint the open editor's diagnostics were compiled against; a
+    /// change recompiles them.
+    libraries: u64,
     /// The AI assistant's conversation about the open script.
     pub(crate) ai: ai::Assistant,
     /// What the profile on screen would have to be of to be current; kept up to date while the
@@ -194,6 +197,7 @@ impl PineStudio {
             logs: drawer::logs::LogsPane::load(&shared),
             debug: debug::DebugPanel::load(&shared),
             profiler: profiler::Profiler::default(),
+            libraries: LibraryRegistry::fingerprint(),
             ai: ai::Assistant::default(),
             profiler_now: None,
             shared,
@@ -462,6 +466,13 @@ impl PineStudio {
 
     fn begin_frame(&mut self, ctx: &egui::Context) {
         let now = Instant::now();
+        let libraries = LibraryRegistry::fingerprint();
+        if libraries != self.libraries {
+            self.libraries = libraries;
+            if self.open.is_some() {
+                self.editor_changed();
+            }
+        }
         let mut scanned = false;
         if !self.loaded {
             self.first_load();
@@ -663,11 +674,15 @@ impl PineStudio {
 }
 
 /// Compiles the editor's text and stores the diagnostics and status the chip and Problems read.
-fn compile_into(editor: &mut EditorState) {
-    let program = compiler::compile(&editor.source, Limits::default(), &LibraryRegistry);
+/// Returns the shared compiled program so callers that also need it (alerts, debug map) reuse it.
+fn compile_into(
+    editor: &mut EditorState,
+) -> std::sync::Arc<degenview_pine::compiler::program::CompiledProgram> {
+    let program = compiler::compile_cached(&editor.source, Limits::default(), &LibraryRegistry);
     editor.status = CompileStatus::of(&program.diagnostics);
-    editor.diagnostics = program.diagnostics;
+    editor.diagnostics = program.diagnostics.clone();
     editor.compiled();
+    program
 }
 
 #[cfg(test)]

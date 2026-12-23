@@ -1697,16 +1697,29 @@ fn panning_runs_a_script_again_only_if_it_reads_the_visible_range() {
     wait_for_script(&mut rig, plain);
     wait_for_script(&mut rig, ranged);
     let (plain_before, ranged_before) = (generation(&rig, plain), generation(&rig, ranged));
+    let paused_at = std::time::Instant::now();
+    rig.card.pine.set_test_now(Some(paused_at));
 
     let from = rig.in_plot();
     rig.drag(from, Vec2::new(200.0, 40.0));
     rig.frames(&[]);
 
     assert_eq!(generation(&rig, plain), plain_before, "no rerun for a pan");
+    assert_eq!(
+        generation(&rig, ranged),
+        ranged_before,
+        "a pan alone waits for the debounce before the range script runs"
+    );
+    // Once the pan pauses, the range script follows the view once.
+    rig.card.pine.set_test_now(Some(
+        paused_at + crate::host::pine::chart::VISIBLE_RANGE_DEBOUNCE,
+    ));
+    rig.frames(&[]);
     assert!(
         generation(&rig, ranged) > ranged_before,
-        "a script that reads chart.left_visible_bar_time follows the view"
+        "a script that reads chart.left_visible_bar_time follows the view after the pause"
     );
+    rig.card.pine.set_test_now(None);
 }
 
 #[test]

@@ -21,6 +21,7 @@ use super::chart::{CANDLE_LIMIT, is_rationed, rationed_poll};
 use crate::i18n::tr;
 use crate::model::overlay::feed::{OverlayFeed, OverlayStatus};
 use crate::model::overlay::{OverlayId, OverlayList};
+use crate::service::chart_series::initial_count_of;
 use crate::service::provider_message;
 use crate::service::{self, LiveCandles};
 use degenview_market::error::{ErrorKind, ProviderError};
@@ -185,6 +186,10 @@ struct Series {
     retry_at: Option<Instant>,
     older: OlderHistory,
     older_inbox: Option<Receiver<Result<Vec<Kline>, ProviderError>>>,
+    /// Bumped when the history behind the candles is forgotten, cancelling a queued older page.
+    older_generation: Arc<AtomicU64>,
+    /// The number of newest candles the request in flight asked for.
+    requested_count: u32,
     /// The newest bar the live feed delivered: a refresh begun before it keeps it.
     live: Option<LiveMark>,
     /// The version of the user's series the last request read (`service::custom::changes`).
@@ -223,6 +228,8 @@ impl Series {
             retry_at: None,
             older: OlderHistory::default(),
             older_inbox: None,
+            older_generation: Arc::new(AtomicU64::new(0)),
+            requested_count: 0,
             live: None,
             live_fold: LiveFold::default(),
             unlisted: false,
@@ -290,6 +297,7 @@ impl Series {
 
     /// Forgets what was learnt of the history behind the candles, and any page on its way.
     fn forget_history(&mut self) {
+        self.older_generation.fetch_add(1, Ordering::AcqRel);
         self.older_inbox = None;
         self.older = OlderHistory::default();
     }
@@ -706,12 +714,19 @@ fn request_newest(
     let (sender, receiver) = mpsc::channel();
     let instrument = series.instrument.clone();
     let market = series.venue_symbol();
+    let initial = series.last_fetch.is_none();
+    let newest = if initial {
+        initial_count_of(&market, timeframe)
+    } else {
+        CANDLE_LIMIT
+    };
     let count = market::history::refresh_count(
         instrument.source,
         &instrument.symbol,
         series.candles.len(),
-        CANDLE_LIMIT,
+        newest,
     );
+    series.requested_count = count;
     series.data_version =
         crate::service::custom::changes::version_of(instrument.source, &instrument.symbol).any;
     let generation = series.generation.fetch_add(1, Ordering::AcqRel) + 1;
@@ -725,9 +740,26 @@ fn request_newest(
                 .upgrade()
                 .is_some_and(|state| state.load(Ordering::Acquire) == generation)
             {
+                crate::perf::count("fetch_stale_start", 1);
                 return;
             }
+            crate::perf::count(
+                if initial {
+                    "overlay_fetch_initial"
+                } else {
+                    "overlay_fetch_refresh"
+                },
+                1,
+            );
+            crate::perf::count("overlay_fetch_requested_bars", count as u64);
             let result = worker.klines(&market, timeframe, count);
+            if !current
+                .upgrade()
+                .is_some_and(|state| state.load(Ordering::Acquire) == generation)
+            {
+                crate::perf::count("fetch_stale_result", 1);
+                return;
+            }
             let _ = sender.send(result);
             repaint.request_repaint();
         }),
@@ -748,11 +780,27 @@ fn request_older(
     let (sender, receiver) = mpsc::channel();
     let market = series.venue_symbol();
     let (worker, repaint) = (backend.clone(), ctx.clone());
+    let generation = series.older_generation.fetch_add(1, Ordering::AcqRel) + 1;
+    let current: Weak<AtomicU64> = Arc::downgrade(&series.older_generation);
     backend.submit_older(
         series.instrument.source,
         &series.instrument.symbol,
         Box::new(move || {
+            if !current
+                .upgrade()
+                .is_some_and(|state| state.load(Ordering::Acquire) == generation)
+            {
+                crate::perf::count("older_stale_start", 1);
+                return;
+            }
             let page = worker.page(&market, timeframe, end);
+            if !current
+                .upgrade()
+                .is_some_and(|state| state.load(Ordering::Acquire) == generation)
+            {
+                crate::perf::count("older_stale_result", 1);
+                return;
+            }
             let _ = sender.send(page);
             repaint.request_repaint();
         }),
@@ -775,12 +823,17 @@ fn receive_fetch(series: &mut Series, timeframe: Timeframe, now: Instant) -> boo
     series.inbox = None;
     match result {
         Ok(fresh) => {
-            let limit = market::history::refresh_count(
-                series.instrument.source,
-                &series.instrument.symbol,
-                fresh.candles.len(),
-                CANDLE_LIMIT,
-            );
+            let fresh_nonempty = !fresh.candles.is_empty();
+            let limit = if series.requested_count > 0 {
+                series.requested_count
+            } else {
+                market::history::refresh_count(
+                    series.instrument.source,
+                    &series.instrument.symbol,
+                    fresh.candles.len(),
+                    CANDLE_LIMIT,
+                )
+            };
             let live_open = series
                 .live
                 .zip(series.last_fetch)
@@ -812,12 +865,21 @@ fn receive_fetch(series: &mut Series, timeframe: Timeframe, now: Instant) -> boo
             series.status = OverlayStatus::Ready;
             series.retry_at = None;
             series.unlisted = false;
+            // An empty answer does not complete an initial load: its retry asks for the initial
+            // count again instead of a refresh's 500, after the retry backoff so an empty market
+            // is not asked every frame.
+            if !fresh_nonempty {
+                series.last_fetch = None;
+                series.retry_at =
+                    Some(now + retry_after(series.instrument.source, &series.instrument.symbol));
+            }
         }
         // No candle of the source reaches this timeframe: asking again would change nothing, so
         // the overlay waits for another timeframe (`reset`) instead of being retried.
         Err(error) if error.is_unsupported_interval() => {
             series.status = OverlayStatus::Blocked(provider_message::message(&error).into());
             series.retry_at = None;
+            series.last_fetch = None;
         }
         Err(error) => {
             // The user's data was cleared or replaced by nothing: what was drawn is gone.
@@ -834,6 +896,8 @@ fn receive_fetch(series: &mut Series, timeframe: Timeframe, now: Instant) -> boo
             series.status = OverlayStatus::Error(provider_message::message(&error).into());
             series.retry_at =
                 Some(now + retry_after(series.instrument.source, &series.instrument.symbol));
+            // A failed or empty first load is retried with the initial count.
+            series.last_fetch = None;
         }
     }
     true

@@ -16,6 +16,7 @@ fn temp_store(tag: &str) -> (ScriptStore, PathBuf) {
 
 #[test]
 fn create_uses_template_and_disambiguates() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, root) = temp_store("create");
     let first = store
         .create("Alpha", ScriptType::Indicator, None, true)
@@ -38,6 +39,7 @@ fn create_uses_template_and_disambiguates() {
 
 #[test]
 fn save_updates_type_from_declaration_and_records_revisions() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, root) = temp_store("save");
     let script = store
         .create("S", ScriptType::Indicator, None, true)
@@ -59,6 +61,7 @@ fn save_updates_type_from_declaration_and_records_revisions() {
 
 #[test]
 fn save_ends_the_file_in_a_newline() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, root) = temp_store("newline");
     let script = store
         .create("N", ScriptType::Indicator, None, true)
@@ -78,6 +81,7 @@ fn save_ends_the_file_in_a_newline() {
 
 #[test]
 fn rename_duplicate_favorite_and_draft_round_trip() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, root) = temp_store("crud");
     let script = store
         .create("One", ScriptType::Indicator, None, true)
@@ -116,6 +120,7 @@ fn rename_duplicate_favorite_and_draft_round_trip() {
 
 #[test]
 fn external_files_appear_and_stale_compile_records_drop() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, root) = temp_store("external");
     let script = store
         .create("Ext", ScriptType::Indicator, None, true)
@@ -152,6 +157,7 @@ fn external_files_appear_and_stale_compile_records_drop() {
 
 #[test]
 fn a_folder_imports_whole_and_leaves_the_originals() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, root) = temp_store("folder");
     let source = root.join("swift");
     fs::create_dir_all(&source).unwrap();
@@ -171,6 +177,7 @@ fn a_folder_imports_whole_and_leaves_the_originals() {
 
 #[test]
 fn import_and_delete() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, root) = temp_store("import");
     let outside = root.join("incoming.pine");
     fs::create_dir_all(&root).unwrap();
@@ -187,6 +194,7 @@ fn import_and_delete() {
 
 #[test]
 fn a_save_is_refused_when_the_file_changed_outside_since_it_was_read() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, dir) = temp_store("checked-save");
     let script = store
         .create("Checked", ScriptType::Indicator, None, false)
@@ -214,6 +222,7 @@ fn a_save_is_refused_when_the_file_changed_outside_since_it_was_read() {
 
 #[test]
 fn a_rewrite_changes_the_files_stamp_and_a_missing_file_has_none() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, dir) = temp_store("stamp");
     let script = store
         .create("Stamped", ScriptType::Indicator, None, false)
@@ -233,6 +242,7 @@ fn a_rewrite_changes_the_files_stamp_and_a_missing_file_has_none() {
 
 #[test]
 fn every_way_a_name_comes_in_makes_a_file_every_system_accepts() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, root) = temp_store("portable-names");
     let created = store
         .create("RSI | MACD?", ScriptType::Indicator, None, false)
@@ -271,6 +281,7 @@ fn every_way_a_name_comes_in_makes_a_file_every_system_accepts() {
 #[cfg(not(windows))]
 #[test]
 fn a_file_already_named_otherwise_keeps_its_name() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, root) = temp_store("old-names");
     std::fs::create_dir_all(root.join("Scripts")).unwrap();
     std::fs::write(root.join("Scripts/A | B.pine"), "plot(close)\n").unwrap();
@@ -291,6 +302,7 @@ fn a_file_already_named_otherwise_keeps_its_name() {
 /// Numbering a name that is as long as names get has to make room for the number.
 #[test]
 fn two_long_names_are_told_apart_by_their_numbers() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, root) = temp_store("long-names");
     let long = "x".repeat(200);
     let first = store
@@ -311,6 +323,7 @@ fn two_long_names_are_told_apart_by_their_numbers() {
 /// accent for the same, whatever their letters compare as. A new script must not replace either.
 #[test]
 fn a_new_script_never_replaces_a_file_spelt_another_way() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, root) = temp_store("spellings");
     let folder = root.join("Scripts");
     std::fs::create_dir_all(&folder).unwrap();
@@ -331,6 +344,7 @@ fn a_new_script_never_replaces_a_file_spelt_another_way() {
 
 #[test]
 fn claiming_a_name_never_takes_a_file_that_is_there() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (store, root) = temp_store("claim");
     let folder = root.join("Scripts");
     std::fs::create_dir_all(&folder).unwrap();
@@ -355,6 +369,7 @@ fn claiming_a_name_never_takes_a_file_that_is_there() {
 /// saving or renaming from the older one must not take the star back.
 #[test]
 fn a_store_that_has_not_rescanned_keeps_a_star_set_elsewhere() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut studio, root) = temp_store("stale-star");
     let script = studio
         .create("Starred", ScriptType::Indicator, None, true)
@@ -371,4 +386,89 @@ fn a_store_that_has_not_rescanned_keeps_a_star_set_elsewhere() {
     studio.rename(&script.id, "Renamed").unwrap();
     assert!(!studio.script(&script.id).unwrap().unwrap().is_favorite);
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn saving_a_library_records_the_catalog_it_was_published_into() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
+    let (mut store, root) = temp_store("library-record-order");
+    let source = "//@version=6\nlibrary(\"FreshLib\")\nexport value() => 1\n";
+    let script = store
+        .create("FreshLib", ScriptType::Library, None, false)
+        .unwrap();
+    let saved = store.save(&script.id, source).unwrap();
+    assert_eq!(saved.script_type, ScriptType::Library);
+    let record = saved.compile_record.as_ref().unwrap();
+    assert_eq!(
+        record.libraries_revision,
+        Some(LibraryRegistry::fingerprint()),
+        "the record uses the catalog after the library was published"
+    );
+    assert!(compile_record_is_current(
+        record,
+        &hash_source(&saved.source)
+    ));
+    use degenview_pine::compiler::LibraryResolver;
+    assert_eq!(
+        LibraryRegistry
+            .source_for_library("user/FreshLib/1")
+            .as_deref(),
+        Some(source)
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn compile_records_from_an_older_catalog_or_without_fingerprint_are_stale() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
+    let (mut store, root) = temp_store("stale-catalog-record");
+    let script = store
+        .create("StaleRecord", ScriptType::Indicator, None, true)
+        .unwrap();
+    let saved = store
+        .save(
+            &script.id,
+            "//@version=6\nindicator(\"StaleRecord\")\nplot(close)\n",
+        )
+        .unwrap();
+    let hash = hash_source(&saved.source);
+    let record = saved.compile_record.clone().unwrap();
+    assert!(compile_record_is_current(&record, &hash));
+
+    // A record written by an older build has no `librariesRevision`: it decodes as `None`, which
+    // never matches a real fingerprint.
+    let mut legacy = serde_json::to_value(&record).unwrap();
+    legacy.as_object_mut().unwrap().remove("librariesRevision");
+    let legacy: ScriptCompileRecord = serde_json::from_value(legacy).unwrap();
+    assert_eq!(legacy.libraries_revision, None);
+    assert!(!compile_record_is_current(&legacy, &hash));
+
+    // A record from another process/catalog with the same source is stale even if its catalog
+    // revision number happened to be the same.
+    let mut old_catalog = record.clone();
+    old_catalog.libraries_revision = Some(record.libraries_revision.unwrap().wrapping_add(1));
+    assert!(!compile_record_is_current(&old_catalog, &hash));
+
+    // Reloading from disk simulates a restart under the unchanged catalog: the record is current...
+    let mut again = ScriptStore::new(root.join("Scripts"), root.join("ScriptMetadata"));
+    let loaded = again.script(&script.id).unwrap().unwrap();
+    let loaded_record = loaded.compile_record.as_ref().unwrap();
+    assert!(compile_record_is_current(loaded_record, &hash));
+    // ...until the catalog changes, without the stored record itself changing.
+    let library = again
+        .create(
+            "StaleRecordLib",
+            ScriptType::Library,
+            Some("//@version=6\nlibrary(\"StaleRecordLib\")\nexport x() => 1\n"),
+            false,
+        )
+        .unwrap();
+    again
+        .save(
+            &library.id,
+            "//@version=6\nlibrary(\"StaleRecordLib\")\nexport x() => 2\n",
+        )
+        .unwrap();
+    assert!(!compile_record_is_current(loaded_record, &hash));
+    let _ = fs::remove_dir_all(root);
 }

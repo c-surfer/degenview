@@ -242,7 +242,8 @@ impl DebugSession {
         if config.bars.is_empty() {
             return Err(StartError::NoBars);
         }
-        let program = compiler::compile(&config.source, config.limits, config.libraries.as_ref());
+        let program =
+            compiler::compile_cached(&config.source, config.limits, config.libraries.as_ref());
         if let Some(error) = program
             .diagnostics
             .iter()

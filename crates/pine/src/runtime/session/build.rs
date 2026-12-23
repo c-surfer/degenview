@@ -2,6 +2,7 @@
 //! builtin names the script declares itself, and the state before the first bar.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::Instant;
 
 use super::{DEFAULT_MINTICK, STRATEGY_SERIES, Session};
@@ -18,13 +19,12 @@ use crate::runtime::types::RuntimeFunction;
 use crate::strategy::broker::Broker;
 use crate::syntax::ast::{DeclarationMode, Expression, Statement};
 use crate::syntax::rename;
-use crate::syntax::traversal::for_each_statement_mut;
 use degenview_market_core::market::bucket::Grid;
 
 impl Session {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        program: CompiledProgram,
+        program: impl Into<Arc<CompiledProgram>>,
         inputs: HashMap<String, InputValue>,
         limits: Limits,
         mintick: Option<f64>,
@@ -32,11 +32,7 @@ impl Session {
         security_data: Option<Box<dyn SecurityDataProvider>>,
         visible_range: Option<(i64, i64)>,
     ) -> Self {
-        let mut program = program;
-        // First, so every pass after it judges variables, not the names the script wrote.
-        rename_locals(&mut program, rename::Program::Script, &mut 0);
-        crate::runtime::call_binding::hoist::lazy_history(&mut program);
-        crate::runtime::call_binding::bind(&mut program);
+        let program = prepare_program(program.into());
         let supplied_mintick = mintick
             .or(symbol.min_tick)
             .filter(|m| *m > 0.0 && m.is_finite());
@@ -47,7 +43,7 @@ impl Session {
             max_polylines: program.declaration.max_polylines_count,
         };
         let mut loop_initialized = FastMap::default();
-        loop_initializers(&mut program, &mut loop_initialized);
+        loop_initializers(&program, &mut loop_initialized);
         let mut functions = FastMap::default();
         let mut callables = Vec::new();
         let mut methods: FastMap<String, Vec<RuntimeFunction>> = FastMap::default();
@@ -280,6 +276,40 @@ impl Session {
     }
 }
 
+/// The runtime form of `program`: its locals renamed, history-of-call lookups hoisted and calls
+/// bound, made once and shared by every session of that compiled program. A unique program can
+/// be transformed in place; a shared one is cloned once and cached on the compiled program.
+fn prepare_program(program: Arc<CompiledProgram>) -> Arc<CompiledProgram> {
+    if let Some(prepared) = program.runtime.shared() {
+        return Arc::clone(prepared);
+    }
+    if program.runtime.is_prepared_in_place() {
+        return program;
+    }
+    match Arc::try_unwrap(program) {
+        Ok(mut owned) => {
+            prepare_in_place(&mut owned);
+            owned.runtime.mark_prepared_in_place();
+            Arc::new(owned)
+        }
+        Err(shared) => {
+            // The clone's runtime starts unprepared; it becomes the shared prepared form below.
+            let mut prepared = (*shared).clone();
+            prepare_in_place(&mut prepared);
+            prepared.runtime.mark_prepared_in_place();
+            let prepared = Arc::new(prepared);
+            shared.runtime.get_or_init_shared(|| Arc::clone(&prepared))
+        }
+    }
+}
+
+fn prepare_in_place(program: &mut CompiledProgram) {
+    // First, so every pass after it judges variables, not the names the script wrote.
+    rename_locals(program, rename::Program::Script, &mut 0);
+    crate::runtime::call_binding::hoist::lazy_history(program);
+    crate::runtime::call_binding::bind(program);
+}
+
 /// Gives the locals and parameters of the program and of each library it imports that share a name
 /// with anything else a name of their own (`syntax::rename`), so the variable table, keyed by name,
 /// never holds two variables of one name at once. `libraries` numbers the libraries depth first.
@@ -322,25 +352,31 @@ fn input_variables(statements: &[Statement], sites: &HashSet<usize>) -> HashSet<
 
 /// Collects the names of `program` and its libraries that `var x = for …` (or `while`, `for … in`)
 /// declares, with where each such loop starts.
-fn loop_initializers(program: &mut CompiledProgram, found: &mut FastMap<String, Vec<usize>>) {
-    for_each_statement_mut(&mut program.statements, &mut |statement| {
-        if let Statement::Declaration {
-            name,
-            mode,
-            value: Expression::Statement(held, _),
-            ..
-        } = statement
-            && *mode != DeclarationMode::Ordinary
-            && held.is_loop()
-        {
-            found
-                .entry(name.clone())
-                .or_default()
-                .push(held.range().start.offset);
+fn loop_initializers(program: &CompiledProgram, found: &mut FastMap<String, Vec<usize>>) {
+    fn visit(statements: &[Statement], found: &mut FastMap<String, Vec<usize>>) {
+        for statement in statements {
+            if let Statement::Declaration {
+                name,
+                mode,
+                value: Expression::Statement(held, _),
+                ..
+            } = statement
+                && *mode != DeclarationMode::Ordinary
+                && held.is_loop()
+            {
+                found
+                    .entry(name.clone())
+                    .or_default()
+                    .push(held.range().start.offset);
+            }
+            for block in crate::syntax::traversal::blocks_within(statement) {
+                visit(block, found);
+            }
         }
-    });
-    for import in &mut program.imports {
-        if let Some(library) = &mut import.library {
+    }
+    visit(&program.statements, found);
+    for import in &program.imports {
+        if let Some(library) = &import.library {
             loop_initializers(library, found);
         }
     }
@@ -517,6 +553,78 @@ mod request_detection_tests {
         assert!(looks(
             ", lookahead = true ? barmerge.lookahead_off : barmerge.lookahead_on"
         ));
+    }
+
+    #[cfg(test)]
+    mod preparation_tests {
+        use super::*;
+        use crate::compiler::{self, NoLibraries};
+        use crate::fixtures::{bars, limits, symbol};
+        use std::collections::HashMap;
+        use std::sync::Arc;
+
+        const SOURCE: &str = "//@version=6\nindicator(\"Prepared\")\nvar int counter = 0\ncounter += 1\nplot(counter)\n";
+
+        fn session(program: impl Into<Arc<CompiledProgram>>) -> Session {
+            Session::new(
+                program,
+                HashMap::new(),
+                limits(),
+                Some(0.01),
+                symbol(),
+                None,
+                None,
+            )
+        }
+
+        fn last_plot(session: &Session, _data: &[degenview_market_core::Kline]) -> Option<f64> {
+            session.output().plots[0].values.last().copied().flatten()
+        }
+
+        #[test]
+        fn two_sessions_of_a_unique_program_share_its_in_place_runtime_form() {
+            let program = compiler::compile(SOURCE, limits(), &NoLibraries);
+            let mut one = session(program);
+            let mut two = session(Arc::clone(&one.program));
+            assert!(Arc::ptr_eq(&one.program, &two.program));
+            assert!(one.program.runtime.is_prepared_in_place());
+            let data = bars(4, 60_000);
+            one.evaluate(&data).expect("first session runs");
+            two.evaluate(&data).expect("second session runs");
+            assert_eq!(last_plot(&one, &data), Some(4.0));
+            assert_eq!(last_plot(&two, &data), Some(4.0));
+        }
+
+        #[test]
+        fn a_program_cloned_after_preparation_prepares_its_own_runtime_form() {
+            let base = Arc::new(compiler::compile(SOURCE, limits(), &NoLibraries));
+            let mut one = session(Arc::clone(&base));
+            assert!(base.runtime.shared().is_some(), "a shared program memoizes");
+            let cloned = (*base).clone();
+            let mut two = session(cloned);
+            assert!(
+                !Arc::ptr_eq(&one.program, &two.program),
+                "the clone prepares a runtime form of its own"
+            );
+            let data = bars(4, 60_000);
+            one.evaluate(&data).expect("original session runs");
+            two.evaluate(&data).expect("cloned session runs");
+            assert_eq!(last_plot(&one, &data), Some(4.0));
+            assert_eq!(last_plot(&two, &data), Some(4.0));
+        }
+
+        #[test]
+        fn a_clone_of_an_in_place_prepared_program_keeps_its_prepared_tree() {
+            let program = compiler::compile(SOURCE, limits(), &NoLibraries);
+            let mut one = session(program);
+            let cloned = (*one.program).clone();
+            let mut two = session(cloned);
+            let data = bars(4, 60_000);
+            one.evaluate(&data).expect("original session runs");
+            two.evaluate(&data).expect("cloned session runs");
+            assert_eq!(last_plot(&one, &data), Some(4.0));
+            assert_eq!(last_plot(&two, &data), Some(4.0));
+        }
     }
 
     #[test]

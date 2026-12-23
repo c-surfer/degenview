@@ -111,7 +111,8 @@ impl PineSettingsPopover {
     /// `rows` are the styleable outputs of the script's last run; with none (it has not run, or
     /// draws nothing) there is no Style page.
     pub fn open(chart_id: u64, instance: &PineInstance, rows: Vec<StyleRow>, anchor: Rect) -> Self {
-        let program = compiler::compile(&instance.source, Limits::default(), &LibraryRegistry);
+        let program =
+            compiler::compile_cached(&instance.source, Limits::default(), &LibraryRegistry);
         let declared = program.declaration.title.trim();
         let title = if declared.is_empty() {
             tr!("Script").to_owned()
@@ -125,7 +126,7 @@ impl PineSettingsPopover {
             instance_id: instance.id,
             anchor,
             title,
-            schema: program.input_schema,
+            schema: program.input_schema.clone(),
             rows,
             opened: values.clone(),
             inputs: values,

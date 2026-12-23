@@ -7,6 +7,10 @@ pub mod registry;
 pub mod signatures;
 pub mod symbol_catalog;
 
+mod cache;
+
+pub use cache::compile_cached;
+
 use std::collections::{HashMap, HashSet};
 
 use super::builtins;
@@ -22,7 +26,7 @@ use super::strategy::StrategySettings;
 use super::syntax::ast::{Argument, BinaryOperator, EnumMember, Expression, Statement};
 use program::{
     CompiledProgram, DeclarationMetadata, Import, InputDefinition, InputSchema, InputValue,
-    ScriptType,
+    RuntimeForm, ScriptType,
 };
 
 use super::syntax::traversal::assigned_names;
@@ -33,6 +37,26 @@ use crate::{Diagnostic, DiagnosticCategory, Lexer, Limits, Parser, SourceRange, 
 /// app supplies the libraries it has, and tests supply their own.
 pub trait LibraryResolver {
     fn source_for_library(&self, path: &str) -> Option<String>;
+
+    /// Identifies the catalog this resolver answers from: it must change whenever
+    /// `source_for_library` would answer differently for any path. [`compile_cached`] keys its
+    /// entries by it; a resolver whose sources never change can leave the default `0`.
+    fn cache_revision(&self) -> u64 {
+        0
+    }
+
+    /// Identifies the resolver's kind, so two different resolvers that leave
+    /// [`cache_revision`](Self::cache_revision) at `0` never share a cached program. The default
+    /// is the concrete type's name; a type whose instances answer from different catalogs must
+    /// also override `cache_revision`.
+    fn cache_namespace(&self) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for byte in std::any::type_name::<Self>().as_bytes() {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        hash
+    }
 }
 
 /// The default: no library can be found.
@@ -42,12 +66,22 @@ impl LibraryResolver for NoLibraries {
     fn source_for_library(&self, _path: &str) -> Option<String> {
         None
     }
+
+    fn cache_namespace(&self) -> u64 {
+        // "NOLIB", distinct from named resolvers and test-local resolver types.
+        0x4e4f_4c49_4200_0001
+    }
 }
 
 const SUPPORTED_VERSION: &str = "6";
 
+/// Identifies the compiler's diagnostics and compiled output for stored compile records and the
+/// compile cache. Bump it when a compiler change can change what a script produces.
+pub const COMPILER_VERSION: &str = "pine-local-13";
+
 pub fn compile(source: &str, limits: Limits, libraries: &dyn LibraryResolver) -> CompiledProgram {
-    compile_internal(source, limits, libraries, &[])
+    let normalized = normalize_source(source);
+    compile_normalized(normalized, limits, libraries, &[])
 }
 
 fn compile_internal(
@@ -56,7 +90,17 @@ fn compile_internal(
     libraries: &dyn LibraryResolver,
     import_stack: &[String],
 ) -> CompiledProgram {
-    let normalized = normalize_source(source);
+    compile_normalized(normalize_source(source), limits, libraries, import_stack)
+}
+
+/// Compiles `normalized` (already [`normalize_source`]d) and the imports it reaches. The cache
+/// calls this directly so a miss does not normalize the source a second time.
+pub(super) fn compile_normalized(
+    normalized: String,
+    limits: Limits,
+    libraries: &dyn LibraryResolver,
+    import_stack: &[String],
+) -> CompiledProgram {
     let mut diagnostics = Vec::new();
     let version = declared_version(&normalized, &mut diagnostics);
 
@@ -192,6 +236,7 @@ fn compile_internal(
         exported_names: parser.exported_names().clone(),
         imports: linked.imports,
         statement_ends: parser.statement_ends(),
+        runtime: RuntimeForm::default(),
     }
 }
 

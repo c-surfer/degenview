@@ -106,7 +106,7 @@ impl DegenViewApp {
                 {
                     continue;
                 }
-                let program = degenview_pine::compiler::compile(
+                let program = degenview_pine::compiler::compile_cached(
                     &row.source,
                     Default::default(),
                     &crate::store::scripts::registry::LibraryRegistry,

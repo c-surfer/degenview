@@ -2,6 +2,7 @@ use super::*;
 use crate::model::overlay::OverlayList;
 use crate::workspace::test_support::candle;
 use degenview_market_core::market::feed::SETTLED_POLL;
+use degenview_market_core::market::history;
 use std::sync::Mutex;
 
 const HOUR: i64 = 3_600_000;
@@ -14,6 +15,7 @@ struct Fake {
     calls: Mutex<Vec<String>>,
     answers: Mutex<HashMap<String, Result<Vec<Kline>, ProviderError>>>,
     pages: Mutex<HashMap<String, Vec<Kline>>>,
+    counts: Mutex<Vec<u32>>,
 }
 
 impl Fake {
@@ -49,10 +51,11 @@ impl OverlayBackend for Fake {
         &self,
         market: &degenview_market_core::VenueSymbol,
         _: Timeframe,
-        _: u32,
+        count: u32,
     ) -> Result<LiveCandles, ProviderError> {
         let symbol = market.as_str();
         self.calls.lock().unwrap().push(format!("klines {symbol}"));
+        self.counts.lock().unwrap().push(count);
         self.answers
             .lock()
             .unwrap()
@@ -814,4 +817,57 @@ fn a_formula_is_asked_as_often_as_its_markets_can_be() {
         SLOW_MIN_REFRESH * 2
     );
     assert_eq!(retry_after(formula, two_paced), SLOW_RETRY_AFTER);
+}
+
+#[test]
+fn a_failed_first_overlay_load_retries_with_the_initial_count() {
+    let (mut hub, fake) = hub();
+    let now = Instant::now();
+    fake.answer(
+        "ETHUSDT",
+        Err(ProviderError::refused(
+            degenview_market_core::DataSource::Binance,
+            "offline",
+        )),
+    );
+    let list = overlays(&["ETHUSDT"]);
+    frame(&mut hub, 1, &list, now);
+    fake.run_jobs();
+    hub.poll(&egui::Context::default(), now);
+    assert_eq!(
+        hub.feed(&market("ETHUSDT"), Timeframe::HOUR_1)
+            .unwrap()
+            .status,
+        OverlayStatus::Error("Binance error: offline".into())
+    );
+    assert_eq!(*fake.counts.lock().unwrap(), [history::INITIAL_CANDLES]);
+
+    fake.answer(
+        "ETHUSDT",
+        Ok(vec![candle(10 * HOUR, 1.0), candle(11 * HOUR, 2.0)]),
+    );
+    let retry = now + RETRY_AFTER + Duration::from_secs(1);
+    hub.poll(&egui::Context::default(), retry);
+    fake.run_jobs();
+    hub.poll(&egui::Context::default(), retry);
+    assert_eq!(
+        hub.feed(&market("ETHUSDT"), Timeframe::HOUR_1)
+            .unwrap()
+            .status,
+        OverlayStatus::Ready
+    );
+    assert_eq!(
+        *fake.counts.lock().unwrap(),
+        [history::INITIAL_CANDLES, history::INITIAL_CANDLES],
+        "the retry asks for the initial count, not a 500-bar refresh"
+    );
+
+    // Once a non-empty answer was accepted, the next refresh is the regular 500 bars.
+    hub.poll(&egui::Context::default(), retry + Duration::from_secs(6));
+    fake.run_jobs();
+    hub.poll(&egui::Context::default(), retry + Duration::from_secs(6));
+    assert_eq!(
+        fake.counts.lock().unwrap().last().copied(),
+        Some(history::REFRESH_CANDLES)
+    );
 }

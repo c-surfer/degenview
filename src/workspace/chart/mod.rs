@@ -40,8 +40,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-pub(super) use crate::service::chart_series::INITIAL_CANDLES as CANDLE_LIMIT;
+pub(super) use degenview_market_core::market::history::REFRESH_CANDLES as CANDLE_LIMIT;
 pub(super) const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
+/// How long after one market or timeframe switch another one waits before its fetch is put on a
+/// worker: the first switch goes at once, fast repeats replace the pending one, so the first and
+/// last reach the provider and the intermediate switches are coalesced.
+const SWITCH_DEBOUNCE: Duration = Duration::from_millis(200);
+/// The most older pages an automatic script backfill collects before applying them in one
+/// prepend, so a folded or slow source that returns few bars per page cannot stall it for minutes.
+const OLDER_BATCH_PAGES: usize = 10;
 /// How often a rate-limited provider (one request every few seconds) is asked again, and how long
 /// a chart is left alone after an error rather than spending the limiter on retries: the rationed
 /// sources on any failure, and every source when it answered a rate limit.
@@ -96,7 +103,31 @@ pub(super) struct Chart {
     /// What is known of the history behind the oldest candle, and the request for it, if any.
     pub(super) older: OlderHistory,
     pub(super) older_inbox: Option<OlderRequest>,
+    /// Cancels an older page job that is queued or in flight (market or timeframe changed).
+    older_generation: Arc<AtomicU64>,
+    /// Older pages collected for an automatic script backfill, applied in one prepend.
+    pub(super) older_batch: Option<OlderBatch>,
     pub(super) fetch_generation: Arc<AtomicU64>,
+    /// A market or timeframe switch whose fetch waits out the switch debounce.
+    pub(super) pending_fetch: Option<PendingFetch>,
+    /// Whether a non-empty answer has been accepted for the market/timeframe now shown. A
+    /// failed, empty, cancelled or hidden initial load stays false so its retry asks for the
+    /// initial count again.
+    first_load_done: bool,
+    /// When the last switch was asked for, to coalesce rapid switches.
+    last_switch: Option<Instant>,
+    /// Tests only: a fixed clock for switch debounce and fetch timestamps.
+    #[cfg(test)]
+    test_now: Option<Instant>,
+    /// Tests only: submitting a fetch records its plan instead of reaching the network.
+    #[cfg(test)]
+    offline_fetch: bool,
+    /// Tests only: `(symbol, count, initial)` of each fetch actually submitted.
+    #[cfg(test)]
+    test_submits: Vec<(String, u32, bool)>,
+    /// Tests only: `end` cursor of each older-page request actually submitted.
+    #[cfg(test)]
+    test_older_ends: Vec<i64>,
     pub(super) chart: ChartCard,
     pub(super) scale_mode: PriceScaleMode,
     /// Whether the price scale grows downward ("Invert scale"), set apart from the mode: the
@@ -190,6 +221,9 @@ pub(super) struct Fetched {
     /// The base candles of the newest candle's bucket (see [`service::LiveCandles`]).
     bars: Vec<Kline>,
     series: Vec<(String, Vec<Kline>)>,
+    /// The number of newest candles the request asked for: an initial load and a refresh keep
+    /// their own limits through the merge.
+    limit: u32,
 }
 
 impl Fetched {
@@ -197,6 +231,7 @@ impl Fetched {
     fn from_choices(
         source: DataSource,
         histories: Vec<(String, Vec<Kline>)>,
+        limit: u32,
     ) -> Result<Self, ProviderError> {
         let candles = histories
             .iter()
@@ -207,8 +242,27 @@ impl Fetched {
             candles,
             bars: Vec::new(),
             series: histories,
+            limit,
         })
     }
+}
+
+/// A pending fetch of a fast market/timeframe switch, waiting out [`SWITCH_DEBOUNCE`].
+pub(super) struct PendingFetch {
+    deadline: Instant,
+    source: DataSource,
+    symbol: String,
+    job: Box<dyn FnOnce() + Send>,
+    /// Whether this was the first load when planned, and the number of bars it asks for.
+    initial: bool,
+    count: u32,
+}
+
+/// Older pages collected for an automatic script backfill, oldest first.
+#[derive(Default)]
+pub(super) struct OlderBatch {
+    pub(super) bars: Vec<Kline>,
+    pub(super) pages: usize,
 }
 
 impl Chart {
@@ -240,7 +294,20 @@ impl Chart {
             inbox: None,
             older: OlderHistory::default(),
             older_inbox: None,
+            older_generation: Arc::new(AtomicU64::new(0)),
+            older_batch: None,
             fetch_generation: Arc::new(AtomicU64::new(0)),
+            pending_fetch: None,
+            first_load_done: false,
+            last_switch: None,
+            #[cfg(test)]
+            test_now: None,
+            #[cfg(test)]
+            offline_fetch: false,
+            #[cfg(test)]
+            test_submits: Vec::new(),
+            #[cfg(test)]
+            test_older_ends: Vec::new(),
             chart: ChartCard::default(),
             scale_mode: PriceScaleMode::default(),
             scale_inverted: false,
@@ -428,6 +495,11 @@ impl Chart {
         if had_candles {
             self.chart.note_candles_changed();
         }
+        // The old market's or timeframe's answer must not reach this one.
+        self.fetch_generation.fetch_add(1, Ordering::AcqRel);
+        self.pending_fetch = None;
+        self.first_load_done = false;
+        self.chart.forget_script_outputs_cache();
         self.series_publisher = None;
         self.series_gap_since_ms = None;
         self.data_as_of_ms = None;
@@ -438,6 +510,42 @@ impl Chart {
         self.data_timeframe = None;
         self.forget_live();
         self.reset_history();
+    }
+
+    /// Drops every request in flight or about to be started (a hidden chart is not watched).
+    pub(super) fn cancel_requests(&mut self) {
+        self.fetch_generation.fetch_add(1, Ordering::AcqRel);
+        self.pending_fetch = None;
+        self.inbox = None;
+        self.loading = false;
+        // A chart hidden before its first answer retries as an initial load when shown again;
+        // one that already has bars keeps its loaded state.
+        if self.candles.is_empty() {
+            self.first_load_done = false;
+        }
+        self.older_generation.fetch_add(1, Ordering::AcqRel);
+        self.older_inbox = None;
+        self.older_batch = None;
+        self.older.abandoned();
+        self.chart.forget_script_outputs_cache();
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_test_now(&mut self, now: Option<Instant>) {
+        self.test_now = now;
+    }
+
+    #[cfg(test)]
+    pub(super) fn go_offline(&mut self) {
+        self.offline_fetch = true;
+    }
+
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(now) = self.test_now {
+            return now;
+        }
+        Instant::now()
     }
 
     /// How long the chart has waited for the first answer to what it shows now, `None` when it is
@@ -521,12 +629,31 @@ impl Chart {
     }
 
     pub(super) fn fetch(&mut self, timeframe: Timeframe, ctx: &egui::Context) {
+        self.fetch_with(timeframe, ctx, false);
+    }
+
+    /// A market or timeframe switch: the first one is fetched at once, and repeats within
+    /// [`SWITCH_DEBOUNCE`] replace a pending request, so intermediate switches never reach the
+    /// provider and the first and last do.
+    pub(super) fn fetch_switch(&mut self, timeframe: Timeframe, ctx: &egui::Context) {
+        self.fetch_with(timeframe, ctx, true);
+    }
+
+    fn fetch_with(&mut self, timeframe: Timeframe, ctx: &egui::Context, switch: bool) {
         // A hidden chart is kept in the tab, not watched: nothing is asked of the provider for
         // it, whatever asked (a restore, a timeframe change, a market change).
         if !self.is_market() || self.hidden {
             return;
         }
-        crate::perf::count("fetch_submit", 1);
+        let now = self.now();
+        let debounce = switch
+            && self
+                .last_switch
+                .is_some_and(|at| now.saturating_duration_since(at) < SWITCH_DEBOUNCE);
+        if switch {
+            self.last_switch = Some(now);
+        }
+        crate::perf::count("fetch_requested", 1);
         // A bar the socket closed since the last fetch is confirmed by this one: the venue is
         // asked with a tail that reads past every cache, and the flag goes here so that no later
         // fetch reads it again.
@@ -540,9 +667,15 @@ impl Chart {
         let source = self.source;
         self.show_session_of(timeframe);
         let market = self.venue_symbol();
-        self.publish_series(timeframe, Instant::now());
-        let count =
-            market::history::refresh_count(source, &symbol, self.candles.len(), CANDLE_LIMIT);
+        self.publish_series(timeframe, now);
+        let initial = !self.first_load_done;
+        let newest = if initial {
+            service::chart_series::initial_count_of(&market, timeframe)
+        } else {
+            CANDLE_LIMIT
+        };
+        let count = market::history::refresh_count(source, &symbol, self.candles.len(), newest);
+        crate::perf::count("fetch_requested_bars", count as u64);
         // Noted before the read, so that what arrives during it is read again.
         self.data_version = crate::service::custom::changes::version_of(source, &symbol);
         self.chart.set_market(source, &symbol, timeframe);
@@ -551,7 +684,8 @@ impl Chart {
 
         let generation = self.fetch_generation.fetch_add(1, Ordering::AcqRel) + 1;
         let current = Arc::downgrade(&self.fetch_generation);
-        service::work_queue::submit_for_market(source, &self.symbol, move || {
+        let limit = count;
+        let job = move || {
             if !current
                 .upgrade()
                 .is_some_and(|state| state.load(Ordering::Acquire) == generation)
@@ -559,26 +693,112 @@ impl Chart {
                 crate::perf::count("fetch_stale_start", 1);
                 return;
             }
+            // Counted here, after the generation check: a replaced debounce or a cancelled job
+            // never reaches the provider and is not an initial/refresh request.
+            if initial {
+                crate::perf::count("fetch_initial_requests", 1);
+                crate::perf::count("fetch_initial_bars", count as u64);
+            } else {
+                crate::perf::count("fetch_refresh_requests", 1);
+                crate::perf::count("fetch_refresh_bars", count as u64);
+            }
             let result = if choices.is_empty() {
                 service::fetch_klines_live(&market, timeframe, count, refresh).map(|live| Fetched {
                     candles: live.candles,
                     bars: live.bars,
                     series: Vec::new(),
+                    limit,
                 })
             } else {
                 Fetched::from_choices(
                     source,
-                    service::fetch_choices(source, &choices, timeframe, CANDLE_LIMIT),
+                    service::fetch_choices(source, &choices, timeframe, count),
+                    limit,
                 )
             };
+            if !current
+                .upgrade()
+                .is_some_and(|state| state.load(Ordering::Acquire) == generation)
+            {
+                crate::perf::count("fetch_stale_result", 1);
+                return;
+            }
             let _ = sender.send(result);
             repaint.request_repaint();
-        });
+        };
+
+        // Refreshed again by `flush_pending_fetch` when a debounced job is actually sent.
+        self.last_fetch = now;
+        self.fetch_began_ms = crate::clock::now_ms();
+        if debounce {
+            crate::perf::count("fetch_debounced", 1);
+            if self
+                .pending_fetch
+                .replace(PendingFetch {
+                    deadline: now + SWITCH_DEBOUNCE,
+                    source,
+                    symbol: self.symbol.clone(),
+                    job: Box::new(job),
+                    initial,
+                    count,
+                })
+                .is_some()
+            {
+                crate::perf::count("fetch_debounce_replaced", 1);
+            }
+        } else {
+            self.pending_fetch = None;
+            self.submit_fetch_job(source, &symbol, Box::new(job), initial, count);
+        }
 
         self.inbox = Some(receiver);
         self.loading = true;
-        self.last_fetch = Instant::now();
+    }
+
+    /// Sends a planned fetch job now, or records it in tests instead of reaching the network.
+    fn submit_fetch_job(
+        &mut self,
+        source: DataSource,
+        symbol: &str,
+        job: Box<dyn FnOnce() + Send>,
+        initial: bool,
+        count: u32,
+    ) {
+        crate::perf::count("fetch_submit", 1);
+        let _ = (initial, count);
+        #[cfg(test)]
+        if self.offline_fetch {
+            self.test_submits.push((symbol.to_owned(), count, initial));
+            return;
+        }
+        service::work_queue::submit_for_market(source, symbol, job);
+    }
+
+    /// Starts a debounced fetch whose wait is over, updating the request's timestamps to the
+    /// actual launch, and keeps the frame loop awake for one still waiting.
+    pub(super) fn flush_pending_fetch(&mut self, ctx: &egui::Context, now: Instant) {
+        let Some(pending) = &self.pending_fetch else {
+            return;
+        };
+        if now < pending.deadline {
+            ctx.request_repaint_after(pending.deadline.saturating_duration_since(now));
+            return;
+        }
+        let PendingFetch {
+            source,
+            symbol,
+            job,
+            initial,
+            count,
+            ..
+        } = self.pending_fetch.take().expect("checked above");
+        crate::perf::count("fetch_debounce_flush", 1);
+        // The job reaches the provider now, not when it was planned: freshness, live-bar guards
+        // and the next refresh count from this launch.
+        self.last_fetch = now;
         self.fetch_began_ms = crate::clock::now_ms();
+        self.data_version = crate::service::custom::changes::version_of(source, &symbol);
+        self.submit_fetch_job(source, &symbol, job, initial, count);
     }
 
     /// Makes the chart's unconstructed bars available to alerts of the same live dataset.
@@ -768,10 +988,13 @@ impl Chart {
     }
 
     /// Forgets what was learnt of the history behind the candles: they are another market's or
-    /// timeframe's now.
+    /// timeframe's now, and any older page still on its way is cancelled.
     pub(super) fn reset_history(&mut self) {
+        self.older_generation.fetch_add(1, Ordering::AcqRel);
         self.older = OlderHistory::default();
         self.older_inbox = None;
+        self.older_batch = None;
+        self.chart.forget_script_outputs_cache();
     }
 
     /// Whether paging back could give a replay cut at `cut` its bars before the chart is full.
@@ -830,62 +1053,215 @@ impl Chart {
         if !self.is_market() || self.hidden || !self.pm_series.is_empty() {
             return;
         }
-        let Some(end) = market::history::page_end(&self.candles) else {
+        if self.older_inbox.is_some() {
+            return;
+        }
+        let now = self.now();
+        let continuing = self.older_batch.is_some();
+        let near_oldest = self.chart.near_oldest_bar();
+        let short_for_replay = self.replay_wants_older(timeframe, replay_cut);
+        if continuing && (near_oldest || short_for_replay) {
+            // The user scrolled to the oldest bar, or a replay step needs older bars: apply what
+            // the automatic batch has already collected at once and stop batching, so the next
+            // update asks for a single page at manual edge speed.
+            self.finish_older_batch(false, None);
+            return;
+        }
+        let batching = if continuing {
+            // Continue collecting a script's backfill page by page; once it is long enough (or the
+            // history ended) the whole stretch goes in front in one prepend.
+            let buffered = self
+                .older_batch
+                .as_ref()
+                .map_or(0, |batch| batch.bars.len());
+            let still_short = market::history::short_for_scripts(
+                self.chart.runs_scripts()
+                    || self
+                        .series_publisher
+                        .as_ref()
+                        .is_some_and(service::chart_series::ChartPublisher::has_readers),
+                self.candles.len() + buffered,
+            );
+            let exhausted = self.older.is_exhausted();
+            if !still_short || exhausted {
+                self.finish_older_batch(exhausted, None);
+                return;
+            }
+            true
+        } else {
+            if market::history::page_end(&self.candles).is_none() {
+                return;
+            }
+            // Near the oldest candle, ahead of the user once, while the scripts on the chart have
+            // fewer candles than they are meant to run over, or for a replay that starts further back.
+            let untouched = self.older.untouched();
+            let short_scripts = market::history::short_for_scripts(
+                self.chart.runs_scripts()
+                    || self
+                        .series_publisher
+                        .as_ref()
+                        .is_some_and(service::chart_series::ChartPublisher::has_readers),
+                self.candles.len(),
+            );
+            let wanted = self.older.should_request(
+                crate::service::pages_back(self.source, timeframe),
+                near_oldest || untouched || short_scripts || short_for_replay,
+                self.candles.len(),
+                now,
+            );
+            if !wanted {
+                return;
+            }
+            crate::perf::count("older_submit", 1);
+            if untouched {
+                crate::perf::count("older_untouched", 1);
+            }
+            if near_oldest {
+                crate::perf::count("older_near_oldest", 1);
+            }
+            if short_scripts {
+                crate::perf::count("older_short_scripts", 1);
+            }
+            if short_for_replay {
+                crate::perf::count("older_replay", 1);
+            }
+            let batch = batches_older_for_scripts(near_oldest, short_scripts, short_for_replay);
+            if batch {
+                crate::perf::count("older_batch_begin", 1);
+                self.older_batch = Some(OlderBatch::default());
+            }
+            self.older.started();
+            batch
+        };
+        let end = if batching {
+            self.older_batch
+                .as_ref()
+                .and_then(|batch| market::history::page_end(&batch.bars))
+                .or_else(|| market::history::page_end(&self.candles))
+        } else {
+            market::history::page_end(&self.candles)
+        };
+        let Some(end) = end else {
             return;
         };
-        // Near the oldest candle, ahead of the user once, while the scripts on the chart have
-        // fewer candles than they are meant to run over, or for a replay that starts further back.
-        let near_oldest = self.chart.near_oldest_bar();
-        let untouched = self.older.untouched();
-        let short_scripts = market::history::short_for_scripts(
-            self.chart.runs_scripts()
-                || self
-                    .series_publisher
-                    .as_ref()
-                    .is_some_and(service::chart_series::ChartPublisher::has_readers),
-            self.candles.len(),
-        );
-        let short_for_replay = self.replay_wants_older(timeframe, replay_cut);
-        let wanted = self.older.should_request(
-            crate::service::pages_back(self.source, timeframe),
-            near_oldest || untouched || short_scripts || short_for_replay,
-            self.candles.len(),
-            Instant::now(),
-        );
-        if !wanted {
-            return;
-        }
-        crate::perf::count("older_submit", 1);
-        if untouched {
-            crate::perf::count("older_untouched", 1);
-        }
-        if near_oldest {
-            crate::perf::count("older_near_oldest", 1);
-        }
-        if short_scripts {
+        if batching && continuing {
+            crate::perf::count("older_submit", 1);
             crate::perf::count("older_short_scripts", 1);
-        }
-        if short_for_replay {
-            crate::perf::count("older_replay", 1);
         }
         let (sender, receiver) = mpsc::channel();
         let (source, symbol) = (self.source, self.symbol.clone());
         let session = self.shown_session;
         let repaint = ctx.clone();
         let asked = self.venue_symbol();
-        service::work_queue::submit_for_older(source, &self.symbol, move || {
+        let generation = self.older_generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let current = Arc::downgrade(&self.older_generation);
+        let job = move || {
+            if !current
+                .upgrade()
+                .is_some_and(|state| state.load(Ordering::Acquire) == generation)
+            {
+                crate::perf::count("older_stale_start", 1);
+                return;
+            }
             let page = service::chart_series::page(&asked, timeframe, end);
+            if !current
+                .upgrade()
+                .is_some_and(|state| state.load(Ordering::Acquire) == generation)
+            {
+                crate::perf::count("older_stale_result", 1);
+                return;
+            }
             let _ = sender.send(page);
             repaint.request_repaint();
-        });
-        self.older.started();
+        };
+        #[cfg(test)]
+        if self.offline_fetch {
+            self.test_older_ends.push(end);
+            let _ = job;
+            return;
+        }
+        service::work_queue::submit_for_older(source, &self.symbol, job);
         self.older_inbox = Some(OlderRequest {
             receiver,
             source,
             symbol,
             session,
             timeframe,
+            generation,
+            batching,
         });
+    }
+
+    /// Applies the collected script-backfill pages in one prepend, and records whether the
+    /// provider's history ended (`exhausted`) or the last page failed (`failed`).
+    fn finish_older_batch(&mut self, exhausted: bool, failed: Option<Instant>) {
+        let Some(batch) = self.older_batch.take() else {
+            return;
+        };
+        if batch.bars.is_empty() {
+            if let Some(now) = failed {
+                self.older.failed(now);
+            } else if exhausted {
+                self.older.arrived_batch(0, true);
+            } else {
+                // Applying an empty buffer at a manual edge or replay step says nothing about
+                // the end of history; just release the batch's in-flight marker.
+                self.older.abandoned();
+            }
+            return;
+        }
+        let added = crate::perf::timing("older_prepend.ns", || {
+            market::history::prepend(&mut self.candles, batch.bars)
+        });
+        crate::perf::count("older_added", added as u64);
+        crate::perf::count("older_prepend_ops", 1);
+        crate::perf::count("older_batch_applies", 1);
+        crate::perf::count("older_batch_pages_applied", batch.pages as u64);
+        if added > 0 {
+            // One older stretch in front is one new series: scripts replay from it once.
+            self.chart.note_candles_changed();
+        }
+        if let Some(now) = failed {
+            if added > 0 {
+                self.older.arrived_batch(added, false);
+            }
+            self.older.failed(now);
+        } else {
+            self.older.arrived_batch(added, exhausted);
+        }
+    }
+
+    /// Takes one page of the automatic script backfill: buffered until the stretch is long enough
+    /// (or ends), then applied once.
+    fn receive_older_batch_page(&mut self, result: Result<Vec<Kline>, ProviderError>) {
+        if self.older_batch.is_none() {
+            debug_assert!(false, "a batching older page arrived without a batch");
+            self.older.abandoned();
+            return;
+        }
+        match result {
+            Ok(page) => {
+                let base = self.candles.len();
+                let (added, pages, held) = {
+                    let batch = self.older_batch.as_mut().expect("checked above");
+                    let added = crate::perf::timing("older_buffer_prepend.ns", || {
+                        market::history::prepend(&mut batch.bars, page)
+                    });
+                    batch.pages += 1;
+                    (added, batch.pages, base + batch.bars.len())
+                };
+                if added > 0 && held < market::history::SCRIPT_DEPTH && pages < OLDER_BATCH_PAGES {
+                    crate::perf::count("older_buffered_pages", 1);
+                    return;
+                }
+                let exhausted = added == 0;
+                self.finish_older_batch(exhausted, None);
+            }
+            Err(error) if matches!(error.kind, ErrorKind::NoData | ErrorKind::NoOlderData) => {
+                self.finish_older_batch(true, None);
+            }
+            Err(_) => self.finish_older_batch(false, Some(Instant::now())),
+        }
     }
 
     pub(super) fn receive_older(&mut self, timeframe: Timeframe) {
@@ -901,14 +1277,21 @@ impl Chart {
                 }
             };
             crate::perf::count("older_received", 1);
-            let current = request.source == self.source
+            let current = request.generation == self.older_generation.load(Ordering::Acquire)
+                && request.source == self.source
                 && request.symbol == self.symbol
                 && request.session == self.shown_session
                 && request.timeframe == timeframe;
+            let batching = request.batching;
             self.older_inbox = None;
             if !current {
                 crate::perf::count("older_stale", 1);
+                self.older_batch = None;
                 self.older.abandoned();
+                return;
+            }
+            if batching {
+                self.receive_older_batch_page(result);
                 return;
             }
             match result {
@@ -917,6 +1300,7 @@ impl Chart {
                         market::history::prepend(&mut self.candles, page)
                     });
                     crate::perf::count("older_added", added as u64);
+                    crate::perf::count("older_prepend_ops", 1);
                     if added > 0 {
                         // Older history in front is another series: scripts replay from it.
                         self.chart.note_candles_changed();
@@ -947,9 +1331,21 @@ impl Chart {
 
             self.loading = false;
             self.inbox = None;
+            self.pending_fetch = None;
             match result {
                 Ok(fetched) => {
                     let fetched_len = fetched.candles.len();
+                    let fetched_nonempty = !fetched.candles.is_empty();
+                    let limit = if fetched.limit > 0 {
+                        fetched.limit as usize
+                    } else {
+                        market::history::refresh_count(
+                            self.source,
+                            &self.symbol,
+                            fetched_len,
+                            CANDLE_LIMIT,
+                        ) as usize
+                    };
                     let live_open = self.live.and_then(|mark| mark.guard_for(self.last_fetch));
                     let grid = self.grid();
                     let fresh = self.live_fold.merge_fetched(
@@ -959,12 +1355,7 @@ impl Chart {
                         fetched.bars,
                         &self.candles,
                         live_open,
-                        market::history::refresh_count(
-                            self.source,
-                            &self.symbol,
-                            fetched_len,
-                            CANDLE_LIMIT,
-                        ) as usize,
+                        limit,
                     );
                     let rewritten = self.data_version.restated != self.candles_restated;
                     let refreshed = crate::perf::timing("history_refreshed.ns", || {
@@ -1001,8 +1392,13 @@ impl Chart {
                     }
                     self.data_as_of_ms = self.data_as_of_ms.max(Some(self.fetch_began_ms));
                     self.note_arrival(timeframe, crate::clock::now_ms());
+                    // Only an accepted non-empty answer completes the initial load; a refresh
+                    // that came back empty is retried as an initial load.
+                    self.first_load_done = fetched_nonempty && !self.candles.is_empty();
                 }
                 Err(error) => {
+                    // The first load did not succeed: its retry asks for the initial count again.
+                    self.first_load_done = false;
                     // The user's data was cleared or replaced by nothing: what was drawn is gone.
                     if self.source.restates_history(&self.symbol) && error.kind == ErrorKind::NoData
                     {
@@ -1028,6 +1424,10 @@ pub(super) struct OlderRequest {
     symbol: String,
     session: SessionMode,
     timeframe: Timeframe,
+    /// The chart's older generation when the request was made; a later one drops the answer.
+    generation: u64,
+    /// Whether the page belongs to an automatic script backfill (`older_batch`).
+    batching: bool,
 }
 
 /// What a refresh did to the chart's candles, as far as scripts and readers care.
@@ -1074,6 +1474,16 @@ fn refreshed_change(old: &[Kline], new: &[Kline], restarted: bool) -> CandlesCha
     CandlesChange::Full
 }
 
+/// Whether an older page asked for away from the oldest edge is part of the automatic script
+/// backfill: pages are collected and applied together instead of one script replay each.
+fn batches_older_for_scripts(
+    near_oldest: bool,
+    short_scripts: bool,
+    short_for_replay: bool,
+) -> bool {
+    short_scripts && !near_oldest && !short_for_replay
+}
+
 pub(super) fn displayed_candles(candles: &[Kline], replay_ms: Option<i64>) -> &[Kline] {
     let Some(replay_ms) = replay_ms else {
         return candles;
@@ -1102,6 +1512,8 @@ mod tests {
             source: DataSource::Binance,
             symbol: "BTCUSDT".into(),
             timeframe: Timeframe::HOUR_1,
+            generation: 0,
+            batching: false,
         });
         chart
     }
@@ -1324,6 +1736,7 @@ mod tests {
                 candles,
                 bars: Vec::new(),
                 series: Vec::new(),
+                limit: CANDLE_LIMIT,
             }))
             .unwrap();
         chart.inbox = Some(receiver);
@@ -1496,6 +1909,7 @@ mod tests {
                 candles: vec![candle(1, 1.0), candle(2, 2.0)],
                 bars: Vec::new(),
                 series: Vec::new(),
+                limit: CANDLE_LIMIT,
             }))
             .unwrap();
         chart.inbox = Some(receiver);
@@ -1584,6 +1998,7 @@ mod tests {
             candles,
             bars: Default::default(),
             series: Vec::new(),
+            limit: CANDLE_LIMIT,
         });
         sender.send(fetched).expect("the chart holds the receiver");
         chart.inbox = Some(receiver);
@@ -1663,11 +2078,16 @@ mod tests {
                 ("b".into(), vec![bar(1), bar(2)]),
                 ("c".into(), vec![bar(3)]),
             ],
+            CANDLE_LIMIT,
         )
         .expect("some history");
         assert_eq!(fetched.candles.len(), 2);
         assert_eq!(fetched.series.len(), 3);
-        let none = Fetched::from_choices(DataSource::Polymarket, vec![("a".into(), Vec::new())]);
+        let none = Fetched::from_choices(
+            DataSource::Polymarket,
+            vec![("a".into(), Vec::new())],
+            CANDLE_LIMIT,
+        );
         assert_eq!(
             none.err(),
             Some(ProviderError::new(
@@ -1853,6 +2273,419 @@ mod tests {
         );
     }
 
+    #[test]
+    fn batches_older_for_scripts_only_away_from_a_manual_edge_or_replay() {
+        assert!(batches_older_for_scripts(false, true, false));
+        assert!(!batches_older_for_scripts(true, true, false));
+        assert!(!batches_older_for_scripts(false, true, true));
+        assert!(!batches_older_for_scripts(false, false, false));
+    }
+
+    #[test]
+    fn a_script_backfill_buffers_pages_and_prepends_them_once() {
+        let step = Timeframe::HOUR_1.nominal_ms();
+        let start = 10_000 * step;
+        let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+        chart.candles = (0..500)
+            .map(|index| candle(start + index as i64 * step, 1.0))
+            .collect();
+        let revision = chart.chart.candles_revision();
+        chart.older.started();
+        chart.older_batch = Some(OlderBatch::default());
+        let mut oldest = chart.candles[0].open_time;
+        for page in 0..5usize {
+            let bars: Vec<Kline> = (0..1_000)
+                .map(|index| candle(oldest - (1_000 - index as i64) * step, 1.0))
+                .collect();
+            oldest -= 1_000 * step;
+            let (sender, receiver) = mpsc::channel();
+            sender.send(Ok(bars)).expect("page");
+            chart.older_inbox = Some(OlderRequest {
+                receiver,
+                source: DataSource::Binance,
+                symbol: "BTCUSDT".into(),
+                session: Default::default(),
+                timeframe: Timeframe::HOUR_1,
+                generation: chart.older_generation.load(Ordering::Acquire),
+                batching: true,
+            });
+            chart.receive_older(Timeframe::HOUR_1);
+            if page < 4 {
+                assert_eq!(chart.candles.len(), 500, "page {page} stays buffered");
+                assert_eq!(
+                    chart.chart.candles_revision(),
+                    revision,
+                    "no script replay per page"
+                );
+                assert_eq!(
+                    chart.older_batch.as_ref().map(|batch| batch.pages),
+                    Some(page + 1)
+                );
+            }
+        }
+        assert_eq!(chart.candles.len(), 5_500, "one prepend of all five pages");
+        assert_eq!(chart.chart.candles_revision(), revision.wrapping_add(1));
+        assert!(chart.older_batch.is_none());
+        assert!(!chart.older.is_loading());
+        assert!(
+            chart
+                .candles
+                .windows(2)
+                .all(|pair| pair[0].open_time < pair[1].open_time)
+        );
+        assert_eq!(
+            chart.candles.first().map(|bar| bar.open_time),
+            Some(5_000 * step)
+        );
+    }
+
+    #[test]
+    fn a_script_backfill_applies_what_it_collected_when_history_ends() {
+        let step = Timeframe::HOUR_1.nominal_ms();
+        let start = 10_000 * step;
+        let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+        chart.candles = (0..500)
+            .map(|index| candle(start + index as i64 * step, 1.0))
+            .collect();
+        chart.older.started();
+        chart.older_batch = Some(OlderBatch::default());
+        let oldest = chart.candles[0].open_time;
+        let feed = |chart: &mut Chart, page: Vec<Kline>| {
+            let (sender, receiver) = mpsc::channel();
+            sender.send(Ok(page)).expect("page");
+            chart.older_inbox = Some(OlderRequest {
+                receiver,
+                source: DataSource::Binance,
+                symbol: "BTCUSDT".into(),
+                session: Default::default(),
+                timeframe: Timeframe::HOUR_1,
+                generation: chart.older_generation.load(Ordering::Acquire),
+                batching: true,
+            });
+            chart.receive_older(Timeframe::HOUR_1);
+        };
+        feed(
+            &mut chart,
+            (0..1_000)
+                .map(|index| candle(oldest - (1_000 - index as i64) * step, 1.0))
+                .collect(),
+        );
+        assert_eq!(chart.candles.len(), 500);
+        feed(&mut chart, Vec::new());
+        assert_eq!(chart.candles.len(), 1_500);
+        assert!(chart.older_batch.is_none());
+        assert!(chart.older.is_exhausted());
+    }
+
+    #[test]
+    fn an_older_page_from_a_superseded_generation_is_dropped() {
+        let mut chart = chart_awaiting_older(&[10, 11], Ok(vec![candle(7, 1.0)]));
+        chart.older_generation.fetch_add(1, Ordering::AcqRel);
+        chart.receive_older(Timeframe::HOUR_1);
+        assert_eq!(open_times(&chart), vec![10, 11]);
+        assert!(chart.older_inbox.is_none());
+        assert!(chart.older_batch.is_none());
+    }
+
+    #[test]
+    fn rapid_switches_fetch_the_first_and_coalesce_the_repeats_without_network() {
+        let ctx = egui::Context::default();
+        let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+        let start = Instant::now();
+        chart.set_test_now(Some(start));
+        chart.go_offline();
+        chart.fetch_switch(Timeframe::HOUR_1, &ctx);
+        assert!(
+            chart.pending_fetch.is_none(),
+            "the first choice goes at once"
+        );
+        assert_eq!(
+            chart.test_submits,
+            [("BTCUSDT".to_owned(), market::history::INITIAL_CANDLES, true)]
+        );
+
+        let first_repeat = start + Duration::from_millis(50);
+        chart.set_test_now(Some(first_repeat));
+        chart.symbol = "ETHUSDT".into();
+        chart.fetch_switch(Timeframe::HOUR_1, &ctx);
+        assert!(
+            chart.pending_fetch.is_some(),
+            "a repeat waits out the window"
+        );
+        assert!(chart.inbox.is_some() && chart.loading);
+        let first_deadline = chart.pending_fetch.as_ref().expect("pending").deadline;
+        assert_eq!(first_deadline, first_repeat + SWITCH_DEBOUNCE);
+        assert_eq!(
+            chart.test_submits.len(),
+            1,
+            "the repeat did not reach a worker"
+        );
+
+        let second_repeat = start + Duration::from_millis(100);
+        chart.set_test_now(Some(second_repeat));
+        chart.symbol = "SOLUSDT".into();
+        chart.fetch_switch(Timeframe::HOUR_1, &ctx);
+        let second_deadline = chart.pending_fetch.as_ref().expect("pending").deadline;
+        assert_eq!(second_deadline, second_repeat + SWITCH_DEBOUNCE);
+        assert_eq!(
+            chart.test_submits.len(),
+            1,
+            "the replaced pending job never runs"
+        );
+
+        chart.flush_pending_fetch(&ctx, second_deadline - Duration::from_millis(1));
+        assert!(chart.pending_fetch.is_some(), "not quiet yet");
+        assert_eq!(chart.test_submits.len(), 1);
+        chart.flush_pending_fetch(&ctx, second_deadline);
+        assert!(chart.pending_fetch.is_none(), "once quiet it is submitted");
+        assert_eq!(
+            chart.test_submits,
+            [
+                ("BTCUSDT".to_owned(), market::history::INITIAL_CANDLES, true),
+                ("SOLUSDT".to_owned(), market::history::INITIAL_CANDLES, true),
+            ],
+            "only the first and the last switch reach the worker"
+        );
+        assert_eq!(
+            chart.last_fetch, second_deadline,
+            "flush stamps the launch time"
+        );
+    }
+
+    #[test]
+    fn a_failed_or_empty_first_fetch_retries_with_the_initial_count() {
+        let ctx = egui::Context::default();
+        let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+        let start = Instant::now();
+        chart.set_test_now(Some(start));
+        chart.go_offline();
+        chart.fetch(Timeframe::HOUR_1, &ctx);
+        assert_eq!(
+            chart.test_submits.last(),
+            Some(&("BTCUSDT".to_owned(), market::history::INITIAL_CANDLES, true))
+        );
+        // The offline job was dropped: its receiver sees an interrupted first load.
+        chart.receive_fetch(Timeframe::HOUR_1);
+        assert!(chart.error.is_some());
+        assert!(chart.candles.is_empty());
+
+        chart.set_test_now(Some(start + Duration::from_secs(10)));
+        chart.fetch(Timeframe::HOUR_1, &ctx);
+        assert_eq!(
+            chart.test_submits.last(),
+            Some(&("BTCUSDT".to_owned(), market::history::INITIAL_CANDLES, true)),
+            "a failed first load retries as an initial load, not a 500-bar refresh"
+        );
+
+        answer_fetch(&mut chart, Ok(vec![candle(1, 1.0)]));
+        assert_eq!(chart.candles.len(), 1, "the initial load succeeded");
+        chart.set_test_now(Some(start + Duration::from_secs(16)));
+        chart.fetch(Timeframe::HOUR_1, &ctx);
+        assert_eq!(
+            chart.test_submits.last(),
+            Some(&("BTCUSDT".to_owned(), CANDLE_LIMIT, false)),
+            "once loaded, a refresh asks for 500"
+        );
+
+        // An empty answer does not complete a first load either.
+        chart.candles.clear();
+        chart.chart.note_candles_changed();
+        answer_fetch(&mut chart, Ok(Vec::new()));
+        chart.fetch(Timeframe::HOUR_1, &ctx);
+        assert_eq!(
+            chart.test_submits.last(),
+            Some(&("BTCUSDT".to_owned(), market::history::INITIAL_CANDLES, true))
+        );
+    }
+
+    /// Delivers one page or error to a chart that is collecting an automatic script backfill.
+    fn feed_batch_page(chart: &mut Chart, page: Result<Vec<Kline>, ProviderError>) {
+        let (sender, receiver) = mpsc::channel();
+        sender.send(page).expect("page");
+        chart.older_inbox = Some(OlderRequest {
+            receiver,
+            source: DataSource::Binance,
+            symbol: "BTCUSDT".into(),
+            session: Default::default(),
+            timeframe: Timeframe::HOUR_1,
+            generation: chart.older_generation.load(Ordering::Acquire),
+            batching: true,
+        });
+        chart.receive_older(Timeframe::HOUR_1);
+    }
+
+    #[test]
+    fn an_older_batch_continues_from_the_buffered_cursor() {
+        let step = Timeframe::HOUR_1.nominal_ms();
+        let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+        chart.candles = (0..500)
+            .map(|index| candle((10_000 + index) * step, 1.0))
+            .collect();
+        chart.chart.add_pine_instance(None, "S", "indicator(\"S\")");
+        chart.go_offline();
+        chart.older.started();
+        chart.older_batch = Some(OlderBatch {
+            bars: (0..100)
+                .map(|index| candle((9_000 + index) * step, 1.0))
+                .collect(),
+            pages: 1,
+        });
+        let ctx = egui::Context::default();
+        chart.request_older(Timeframe::HOUR_1, None, &ctx);
+        assert_eq!(
+            chart.test_older_ends,
+            [9_000 * step],
+            "the next page ends at the oldest buffered bar, not the oldest held one"
+        );
+        assert!(chart.older_batch.is_some(), "the batch is still collecting");
+    }
+
+    #[test]
+    fn a_script_backfill_stops_batching_at_the_page_cap() {
+        let step = Timeframe::HOUR_1.nominal_ms();
+        let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+        chart.candles = (0..500)
+            .map(|index| candle((10_000 + index) * step, 1.0))
+            .collect();
+        let mut oldest = chart.candles[0].open_time;
+        chart.older.started();
+        chart.older_batch = Some(OlderBatch::default());
+        for page in 1..=OLDER_BATCH_PAGES {
+            let bars: Vec<Kline> = (0..100)
+                .map(|index| candle(oldest - (100 - index as i64) * step, 1.0))
+                .collect();
+            oldest -= 100 * step;
+            feed_batch_page(&mut chart, Ok(bars));
+            if page < OLDER_BATCH_PAGES {
+                assert_eq!(chart.candles.len(), 500, "page {page} stays buffered");
+                assert_eq!(
+                    chart.older_batch.as_ref().map(|batch| batch.pages),
+                    Some(page)
+                );
+            }
+        }
+        assert_eq!(chart.candles.len(), 500 + OLDER_BATCH_PAGES * 100);
+        assert!(chart.older_batch.is_none());
+        assert!(!chart.older.is_loading());
+        assert!(!chart.older.is_exhausted());
+    }
+
+    #[test]
+    fn a_partial_batch_applies_its_buffer_and_backs_off_after_an_error() {
+        let step = Timeframe::HOUR_1.nominal_ms();
+        let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+        chart.candles = (0..500)
+            .map(|index| candle((10_000 + index) * step, 1.0))
+            .collect();
+        let oldest = chart.candles[0].open_time;
+        chart.older.started();
+        chart.older_batch = Some(OlderBatch::default());
+        let bars: Vec<Kline> = (0..100)
+            .map(|index| candle(oldest - (100 - index as i64) * step, 1.0))
+            .collect();
+        feed_batch_page(&mut chart, Ok(bars));
+        assert_eq!(chart.candles.len(), 500, "the page is buffered");
+        feed_batch_page(
+            &mut chart,
+            Err(ProviderError::refused(DataSource::Binance, "offline")),
+        );
+        assert_eq!(chart.candles.len(), 600, "the buffered stretch is applied");
+        assert_eq!(chart.candles[0].open_time, oldest - 100 * step);
+        assert!(chart.older_batch.is_none());
+        assert!(!chart.older.is_loading());
+        let now = Instant::now();
+        assert!(
+            !chart.older.should_request(true, true, 600, now),
+            "a failed batch backs off"
+        );
+        assert!(chart.older.should_request(
+            true,
+            true,
+            600,
+            now + market::history::RETRY_AFTER + Duration::from_millis(1)
+        ));
+    }
+
+    #[test]
+    fn forgetting_or_cancelling_drops_a_buffered_older_batch() {
+        let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+        chart.candles = vec![candle(10_000, 1.0)];
+        chart.older.started();
+        chart.older_batch = Some(OlderBatch {
+            bars: vec![candle(9_000, 1.0)],
+            pages: 1,
+        });
+        chart.reset_history();
+        assert!(chart.older_batch.is_none());
+        assert!(!chart.older.is_loading());
+        assert!(chart.older.untouched());
+        assert_eq!(
+            chart.candles.len(),
+            1,
+            "reset_history only forgets the batch"
+        );
+
+        chart.older.started();
+        chart.older_batch = Some(OlderBatch {
+            bars: vec![candle(9_000, 1.0)],
+            pages: 1,
+        });
+        chart.first_load_done = true;
+        chart.candles.clear();
+        chart.cancel_requests();
+        assert!(chart.older_batch.is_none());
+        assert!(!chart.older.is_loading());
+        assert!(
+            !chart.first_load_done,
+            "a chart hidden before its data arrives retries as a first load"
+        );
+    }
+
+    #[test]
+    fn reaching_the_manual_edge_or_entering_replay_applies_an_active_batch_at_once() {
+        let step = Timeframe::HOUR_1.nominal_ms();
+        let build = |start: i64| {
+            let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            chart.candles = (0..500)
+                .map(|index| candle((start + index) * step, 1.0))
+                .collect();
+            chart.chart.add_pine_instance(None, "S", "indicator(\"S\")");
+            chart.older.started();
+            chart.older_batch = Some(OlderBatch {
+                bars: (0..300)
+                    .map(|index| candle((start - 300 + index) * step, 1.0))
+                    .collect(),
+                pages: 3,
+            });
+            chart
+        };
+        let ctx = egui::Context::default();
+
+        // Manual scroll to the oldest bar.
+        let mut manual = build(10_000);
+        manual.chart.set_near_oldest_for_test(true);
+        manual.go_offline();
+        manual.request_older(Timeframe::HOUR_1, None, &ctx);
+        assert_eq!(manual.candles.len(), 800);
+        assert_eq!(manual.candles[0].open_time, 9_700 * step);
+        assert!(manual.older_batch.is_none());
+        assert!(manual.test_older_ends.is_empty(), "no new page yet");
+        // The next update is a plain single page from the new oldest candle.
+        manual.request_older(Timeframe::HOUR_1, None, &ctx);
+        assert_eq!(manual.test_older_ends, [9_700 * step]);
+        assert!(manual.older_batch.is_none());
+
+        // Replay cut before the held candles.
+        let mut replay = build(10_000);
+        replay.go_offline();
+        let cut = Some((10_000 - 100) * step);
+        replay.request_older(Timeframe::HOUR_1, cut, &ctx);
+        assert_eq!(replay.candles.len(), 800);
+        assert_eq!(replay.candles[0].open_time, 9_700 * step);
+        assert!(replay.older_batch.is_none());
+        assert!(replay.test_older_ends.is_empty());
+    }
+
     fn perf_value(snapshot: &[(&'static str, u64)], name: &str) -> u64 {
         snapshot
             .iter()
@@ -1861,7 +2694,7 @@ mod tests {
     }
 
     /// Baseline of the workspace chart's backfill merge path, without a network request or a
-    /// script: an initial 500-bar series with 5 older pages of 1000 bars delivered to
+    /// script: a held 500-bar series with 5 older pages of 1000 bars delivered to
     /// `receive_older` (no `ChartRuns` on this level, so reruns is always 0; script reruns are
     /// measured by the Pine pan/tick tests). Prints `PERF backfill ...` and a `history::refreshed`
     /// copy over 5500 bars. Counters are process-global, so run it with
@@ -1900,6 +2733,8 @@ mod tests {
                 source: DataSource::Binance,
                 symbol,
                 timeframe: Timeframe::HOUR_1,
+                generation: 0,
+                batching: false,
             });
             chart.receive_older(Timeframe::HOUR_1);
         }
@@ -1907,12 +2742,8 @@ mod tests {
         let refreshed_started = Instant::now();
         // An empty fetch of a plain source copies `held` back unchanged: the merge cost over 5500
         // bars, what `receive_fetch` pays when no newer candle arrived.
-        let refreshed = market::history::refreshed(
-            DataSource::Binance,
-            &chart.candles,
-            Vec::new(),
-            false,
-        );
+        let refreshed =
+            market::history::refreshed(DataSource::Binance, &chart.candles, Vec::new(), false);
         let refreshed_ns = refreshed_started.elapsed().as_nanos() as u64;
         let refresh_count = market::history::refresh_count(
             DataSource::Binance,
@@ -1923,19 +2754,162 @@ mod tests {
         let snapshot = crate::perf::snapshot();
         // `older_submit` stays 0 on purpose: the test feeds pages straight to `receive_older`
         // without a `request_older`/network pass (the submit path needs a windowed chart).
+        let initial_count = crate::service::chart_series::initial_count(
+            DataSource::Binance,
+            &chart.symbol,
+            Timeframe::HOUR_1,
+        );
         println!(
-            "PERF backfill pages={pages} bars={} reruns=0 ms={ms:.3} received={} added={} prepend_ns={} refreshed_ns={refreshed_ns} refreshed_bars={} refreshed_restarted={} prepend_ops={pages} refreshed_ops=1 short_scripts_before={} short_scripts_now={} short_scripts_no_scripts={} untouched={} refresh_count={refresh_count} older_submit={} older_submit_note=not_triggered_without_request_older",
+            "PERF backfill pages={pages} bars={} reruns=0 ms={ms:.3} received={} added={} prepend_ns={} refreshed_ns={refreshed_ns} refreshed_bars={} refreshed_restarted={} prepend_ops={} refreshed_ops=1 short_scripts_before={} short_scripts_now={} short_scripts_no_scripts={} untouched={} initial_count={initial_count} refresh_count={refresh_count} older_submit={} older_submit_note=not_triggered_without_request_older",
             chart.candles.len(),
             perf_value(&snapshot, "older_received"),
             perf_value(&snapshot, "older_added"),
             perf_value(&snapshot, "older_prepend.ns"),
             refreshed.candles.len(),
             refreshed.restarted,
+            perf_value(&snapshot, "older_prepend_ops"),
             market::history::short_for_scripts(true, initial_bars),
             market::history::short_for_scripts(true, chart.candles.len()),
             market::history::short_for_scripts(false, chart.candles.len()),
             chart.older.untouched(),
             perf_value(&snapshot, "older_submit"),
+        );
+    }
+
+    /// A script's auto-backfill: five older pages delivered to a batching chart (500 held
+    /// bars), collected and put in front in one prepend. Prints pages against `older_prepend_ops`
+    /// and the card's revision before/after; the scripts replay once, not per page. Run with
+    /// `cargo test --release --lib perf_script_backfill_batch -- --ignored --nocapture --test-threads=1`.
+    #[test]
+    #[ignore]
+    fn perf_script_backfill_batch() {
+        crate::perf::enable_for_tests();
+        let step = Timeframe::HOUR_1.nominal_ms();
+        let start = 10_000 * step;
+        let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+        chart.candles = (0..500)
+            .map(|index| candle(start + index as i64 * step, 1.0))
+            .collect();
+        let initial_bars = chart.candles.len();
+        let revision_before = chart.chart.candles_revision();
+        crate::perf::reset();
+        chart.older.started();
+        chart.older_batch = Some(OlderBatch::default());
+        let mut oldest = chart.candles[0].open_time;
+        let pages = 5usize;
+        let page_size = 1_000usize;
+        let started = Instant::now();
+        for page in 0..pages {
+            let bars: Vec<Kline> = (0..page_size)
+                .map(|index| candle(oldest - (page_size as i64 - index as i64) * step, 1.0))
+                .collect();
+            oldest -= page_size as i64 * step;
+            let (sender, receiver) = mpsc::channel();
+            sender.send(Ok(bars)).expect("page");
+            chart.older_inbox = Some(OlderRequest {
+                receiver,
+                source: DataSource::Binance,
+                symbol: "BTCUSDT".into(),
+                session: Default::default(),
+                timeframe: Timeframe::HOUR_1,
+                generation: chart.older_generation.load(Ordering::Acquire),
+                batching: true,
+            });
+            chart.receive_older(Timeframe::HOUR_1);
+            if page + 1 < pages {
+                debug_assert_eq!(chart.candles.len(), initial_bars);
+            }
+        }
+        let ms = started.elapsed().as_secs_f64() * 1_000.0;
+        let snapshot = crate::perf::snapshot();
+        let revision_after = chart.chart.candles_revision();
+        let initial_count = crate::service::chart_series::initial_count(
+            DataSource::Binance,
+            &chart.symbol,
+            Timeframe::HOUR_1,
+        );
+        let refresh_count = market::history::refresh_count(
+            DataSource::Binance,
+            &chart.symbol,
+            chart.candles.len(),
+            CANDLE_LIMIT,
+        );
+        println!(
+            "PERF backfill_batch pages={pages} bars={} received={} added={} prepend_ops={} batch_applies={} batch_pages_applied={} buffered_pages={} prepend_ns={} ms={ms:.3} revision_before={revision_before} revision_after={revision_after} revision_steps={} reruns=1 initial_count={initial_count} refresh_count={refresh_count}",
+            chart.candles.len(),
+            perf_value(&snapshot, "older_received"),
+            perf_value(&snapshot, "older_added"),
+            perf_value(&snapshot, "older_prepend_ops"),
+            perf_value(&snapshot, "older_batch_applies"),
+            perf_value(&snapshot, "older_batch_pages_applied"),
+            perf_value(&snapshot, "older_buffered_pages"),
+            perf_value(&snapshot, "older_prepend.ns"),
+            revision_after.wrapping_sub(revision_before),
+        );
+    }
+
+    /// Prints the initial and refresh request sizes for representative markets: a native
+    /// timeframe of a fast unpaced source asks for 2,000 bars, short-page/paced sources and
+    /// folded timeframes keep 500, and every refresh asks for 500 (or all held for a source that
+    /// restates history). The `initial_count` column is what a chart would request; OKX (300 a
+    /// page), Coinbase (290) and Alpaca (sparse windows) keep 500.
+    #[test]
+    #[ignore]
+    fn perf_initial_refresh_limits() {
+        crate::perf::enable_for_tests();
+        let folded = Timeframe::parse("22m").unwrap();
+        for (source, symbol, timeframe) in [
+            (DataSource::Binance, "BTCUSDT", Timeframe::HOUR_1),
+            (DataSource::Bybit, "BTCUSDT", Timeframe::HOUR_1),
+            (DataSource::Gate, "BTC_USDT", Timeframe::HOUR_1),
+            (DataSource::Hyperliquid, "BTC", Timeframe::HOUR_1),
+            (DataSource::Bitvavo, "BTC-EUR", Timeframe::HOUR_1),
+            (DataSource::Okx, "BTC-USDT", Timeframe::HOUR_1),
+            (DataSource::Coinbase, "BTC-USD", Timeframe::HOUR_1),
+            (DataSource::Bitget, "BTCUSDT", Timeframe::HOUR_1),
+            (DataSource::Mexc, "BTCUSDT", Timeframe::HOUR_1),
+            (DataSource::Alpaca, "AAPL", Timeframe::HOUR_1),
+            (DataSource::Bcs, "SBER", Timeframe::HOUR_1),
+            (DataSource::Binance, "BTCUSDT", folded),
+            (DataSource::Okx, "BTC-USDT", folded),
+            (DataSource::Kraken, "BTC/USD", Timeframe::HOUR_1),
+            (DataSource::CoinGecko, "bitcoin", Timeframe::DAY_1),
+        ] {
+            let initial = crate::service::chart_series::initial_count(source, symbol, timeframe);
+            let refresh = market::history::refresh_count(source, symbol, 0, CANDLE_LIMIT);
+            let refresh_held = market::history::refresh_count(source, symbol, 5_000, CANDLE_LIMIT);
+            println!(
+                "PERF limits source={source:?} symbol={symbol} timeframe={} initial_count={initial} refresh_count={refresh} refresh_count_held5000={refresh_held}",
+                timeframe.label()
+            );
+        }
+        assert_eq!(
+            crate::service::chart_series::initial_count(
+                DataSource::Binance,
+                "BTCUSDT",
+                Timeframe::HOUR_1
+            ),
+            market::history::INITIAL_CANDLES
+        );
+        for (source, symbol) in [
+            (DataSource::Okx, "BTC-USDT"),
+            (DataSource::Coinbase, "BTC-USD"),
+            (DataSource::Alpaca, "AAPL"),
+            (DataSource::Bcs, "SBER"),
+        ] {
+            assert_eq!(
+                crate::service::chart_series::initial_count(source, symbol, Timeframe::HOUR_1),
+                CANDLE_LIMIT,
+                "{source:?}"
+            );
+        }
+        assert_eq!(
+            crate::service::chart_series::initial_count(DataSource::Okx, "BTC-USDT", folded),
+            CANDLE_LIMIT
+        );
+        assert_eq!(
+            crate::service::chart_series::initial_count(DataSource::Binance, "BTCUSDT", folded),
+            CANDLE_LIMIT
         );
     }
 }

@@ -5,7 +5,7 @@
 //! to wait after a failure, and how pages and refreshes merge without a candle twice or out of
 //! order. The workspace owns the request.
 
-use crate::{DataSource, Kline};
+use crate::{DataSource, Kline, Timeframe};
 use std::time::{Duration, Instant};
 
 /// Candles asked for at once.
@@ -15,11 +15,23 @@ pub const MAX_CANDLES: usize = 100_000;
 /// What a full series is cut back to, and where paging stops: a page asked for past it would be cut
 /// again by the next refresh.
 pub const FULL_CANDLES: usize = MAX_CANDLES - PAGE;
+/// The newest candles a chart asks for when it first loads a native timeframe on a source whose
+/// requests are fast and not spaced apart. Enough for a script's ordinary lookback without
+/// paging: four times the old 500, and one or two provider requests for most native candles.
+/// Only sources whose own page holds at least 1,000 bars (or a whole requested window) get it;
+/// folded timeframes and paced or short-page sources keep [`REFRESH_CANDLES`]: a fold multiplies
+/// the base candles by its `per_target` (22 one-minute bars for each 22-minute bar), and a short
+/// page or paced source would spend many requests on a larger first load.
+pub const INITIAL_CANDLES: u32 = 2_000;
+/// The newest candles a refresh asks for. Kept apart from [`INITIAL_CANDLES`] so that a larger
+/// first load never makes every poll ask for more: a cache patches the latest bars from the held
+/// series with a short tail either way, and an older chart keeps what it already holds.
+pub const REFRESH_CANDLES: u32 = 500;
 /// How many candles a chart with a script on it pages back to by itself, without the user scrolling
 /// there: the 5,000 bars TradingView's Basic plan runs a script over (a Basic account's 5m chart
 /// of OKX BTC-USDC held 6,063, 21 days). A script keeps state across
-/// days (sessions, last week's high, the crossovers of the last five days), and over the 500 candles
-/// a chart first loads it draws less than it does there.
+/// days (sessions, last week's high, the crossovers of the last five days), and over the initial
+/// 500-2,000 candles a chart first loads it draws less than it does there.
 pub const SCRIPT_DEPTH: usize = 5_000;
 /// How long a failed request waits before the next one: scrolling must not hammer a provider.
 pub const RETRY_AFTER: Duration = Duration::from_secs(15);
@@ -64,19 +76,26 @@ impl OlderHistory {
     }
 
     /// Whether a request is out.
-    #[cfg(test)]
     pub fn is_loading(&self) -> bool {
         self.in_flight
     }
 
     /// A page arrived. An empty one is the start of the provider's history.
     pub fn arrived(&mut self, added: usize) {
+        self.arrived_batch(added, added == 0);
+    }
+
+    /// A batch of pages arrived: `added` candles were put in front, and `exhausted` says whether
+    /// the provider has nothing older (an empty page ended the batch). A batch that applied some
+    /// candles and then met the end of history both loads them and ends the history.
+    pub fn arrived_batch(&mut self, added: usize, exhausted: bool) {
         self.in_flight = false;
         self.retry_at = None;
-        if added == 0 {
-            self.exhausted = true;
-        } else {
+        if added > 0 {
             self.loaded = true;
+        }
+        if exhausted || added == 0 {
+            self.exhausted = true;
         }
     }
 
@@ -99,6 +118,48 @@ impl OlderHistory {
 /// Whether a chart that runs scripts holds fewer candles than they are meant to run over.
 pub fn short_for_scripts(runs_scripts: bool, held: usize) -> bool {
     runs_scripts && held < SCRIPT_DEPTH
+}
+
+/// Sources whose single newest request is cheap enough for [`INITIAL_CANDLES`]: an unpaced host
+/// whose page holds at least 1,000 bars or a whole window. Providers with smaller pages (OKX
+/// 300, Coinbase 290, Bitget 200, MEXC/Robinhood/MOEX 500), short Alpaca/MOEX/BCS windows and
+/// unknown/custom sources keep [`REFRESH_CANDLES`] conservatively.
+fn fast_initial_load(source: DataSource) -> bool {
+    matches!(
+        source,
+        DataSource::Binance
+            | DataSource::Bybit
+            | DataSource::Gate
+            | DataSource::KuCoin
+            | DataSource::Bitstamp
+            | DataSource::Bitvavo
+            | DataSource::Bitpanda
+            | DataSource::Hyperliquid
+            | DataSource::Vci
+            | DataSource::Biquote
+    )
+}
+
+/// How many of the newest candles a chart asks for when it first loads `timeframe` of `source`.
+/// A native timeframe of a fast source that does not space its requests apart gets
+/// [`INITIAL_CANDLES`]; a folded timeframe (whose base candles are `per_target` times as many),
+/// a paced source (whose requests wait for a scarce allowance, `paced`) and any other source keep
+/// [`REFRESH_CANDLES`]. A source with no folding plan (a sampled line, a formula) keeps the
+/// smaller count too, so nothing here can expand a multi-market request. `refresh_count` is the
+/// separate limit every refresh uses.
+pub fn initial_count(source: DataSource, timeframe: Timeframe, paced: bool) -> u32 {
+    let native = source.plan(timeframe).is_some_and(|plan| plan.is_native());
+    initial_count_for(source, native, paced)
+}
+
+/// [`initial_count`] when the caller already knows whether the market's plan is native (for
+/// example a [`crate::VenueSymbol`] plan, which carries the market's own hours and natives).
+pub fn initial_count_for(source: DataSource, native: bool, paced: bool) -> u32 {
+    if native && !paced && fast_initial_load(source) {
+        INITIAL_CANDLES
+    } else {
+        REFRESH_CANDLES
+    }
 }
 
 /// How many of the newest candles a refresh asks for when `held` are on hand and `newest` is the

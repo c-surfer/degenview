@@ -25,7 +25,7 @@ impl Chart {
         self.chart.reset_view_for_timeframe();
         self.chart.set_visible_candles(visible);
         self.forget_candles();
-        self.fetch(timeframe, ctx);
+        self.fetch_switch(timeframe, ctx);
     }
 }
 

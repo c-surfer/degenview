@@ -10,6 +10,7 @@ struct Fake {
     calls: Mutex<Vec<MarketKey>>,
     jobs: Mutex<VecDeque<Box<dyn FnOnce() + Send>>>,
     subscriptions: Mutex<Vec<(Listing, Timeframe, Vec<VenueSymbol>)>>,
+    counts: Mutex<Vec<u32>>,
     failure: Mutex<Option<ErrorKind>>,
     can_page: bool,
     pages: Mutex<Vec<i64>>,
@@ -31,8 +32,9 @@ impl Backend for Fake {
         lock(&self.jobs).push_back(job);
     }
 
-    fn fetch(&self, key: &MarketKey, _: u32) -> Result<LiveCandles, ProviderError> {
+    fn fetch(&self, key: &MarketKey, count: u32) -> Result<LiveCandles, ProviderError> {
         lock(&self.calls).push(key.clone());
+        lock(&self.counts).push(count);
         if let Some(error) = lock(&self.failure).clone() {
             return Err(ProviderError::new(key.market.listing(), error));
         }
@@ -382,4 +384,37 @@ fn a_failed_refresh_keeps_the_bars_and_their_age() {
     assert!(Arc::ptr_eq(&before.bars, &after.bars));
     assert_eq!(after.freshness, before.freshness);
     assert!(!after.freshness.gap);
+}
+
+#[test]
+fn a_failed_first_alert_load_retries_with_the_initial_count() {
+    let key = bitcoin();
+    let backend = Arc::new(Fake::default());
+    *lock(&backend.failure) = Some(ErrorKind::RateLimited);
+    let mut market = AlertMarket::with_backend(backend.clone());
+    let now = Instant::now();
+    market.sync([key.clone()], now, None);
+    backend.complete();
+    market.sync([key.clone()], now, None);
+    assert!(market.snapshot(&key).unwrap().error.is_some());
+    assert_eq!(*lock(&backend.counts), [history::INITIAL_CANDLES]);
+
+    *lock(&backend.failure) = None;
+    market.sync([key.clone()], now + RETRY, None);
+    backend.complete();
+    market.sync([key.clone()], now + RETRY, None);
+    assert_eq!(
+        *lock(&backend.counts),
+        [history::INITIAL_CANDLES, history::INITIAL_CANDLES],
+        "a failed first load retries with 2,000, not a 500-bar refresh"
+    );
+
+    market.sync([key.clone()], now + RETRY + POLL, None);
+    backend.complete();
+    market.sync([key.clone()], now + RETRY + POLL, None);
+    assert_eq!(
+        lock(&backend.counts).last().copied(),
+        Some(history::REFRESH_CANDLES),
+        "after a non-empty answer a refresh asks for 500"
+    );
 }

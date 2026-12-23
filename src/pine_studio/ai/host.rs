@@ -36,7 +36,9 @@ const MAX_REPLY_TOKENS: u32 = 16_000;
 const PREFS_REFRESH: Duration = Duration::from_millis(1500);
 
 pub(in crate::pine_studio) fn diagnostics_of(script: &str) -> Vec<Diagnostic> {
-    compiler::compile(script, Limits::default(), &LibraryRegistry).diagnostics
+    compiler::compile_cached(script, Limits::default(), &LibraryRegistry)
+        .diagnostics
+        .clone()
 }
 
 fn key_available(kind: ProviderKind) -> bool {

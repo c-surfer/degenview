@@ -362,9 +362,10 @@ impl Session {
                 self.mintick,
             );
         }
-        let statements = std::mem::take(&mut self.program.statements);
-        let outcome = self.run(&statements, &mut context);
-        self.program.statements = statements;
+        // The program is immutable and shared with every session of the same compile; holding the
+        // local `Arc` lets `self` be borrowed mutably while the statements are borrowed from it.
+        let program = std::sync::Arc::clone(&self.program);
+        let outcome = self.run(&program.statements, &mut context);
         if let Err(error) = outcome {
             if error.category == DiagnosticCategory::Cancellation {
                 // A run somebody stopped is not a failure of the script. Its state is a partial bar,
