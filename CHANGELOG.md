@@ -17,6 +17,7 @@ sections between your version and the one on offer before it updates.
 - Twelve Data is a market: add its API key in Settings and search, chart and watch US stocks and ETFs, forex pairs, metals and coins from one free key.
 - The last price's label on the price axis and its dotted line across the chart can each be hidden: right-click the price axis, or open the chart's canvas settings.
 - Vietnam's VN30 and VN100 index futures (such as VN30F1M) can be searched, charted and watched from Vietcap (VCI).
+- Price alerts can watch a drawn trend line, ray or extended line on the main chart and fire when the price crosses it, with the same repeat, note, sound and webhook settings as other alerts.
 - A chart that cannot load now explains what went wrong and offers Open Settings (for a missing or refused key) or Try again, right on the chart.
 - The DegenView menu in the Mac menu bar now has Check for Updates….
 - With the pointer on a chart, Alt+H draws a horizontal line at its price right away, and Alt+A, Alt+Shift+B, Alt+Shift+S and Shift+T act there too (Option on a Mac).
