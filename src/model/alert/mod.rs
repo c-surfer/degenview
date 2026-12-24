@@ -325,20 +325,50 @@ fn moved(reference: f64, percent: f64) -> f64 {
     reference * (1.0 + signed / 100.0)
 }
 
+/// A known field that can be absent, present with a value, or present as JSON `null`:
+/// `None` for absent, `Some(None)` for an explicit null, `Some(Some(value))` otherwise.
+fn deserialize_optional_field<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 /// The on-disk shape: `{"tag":"crossesAbove","target":1.0}`, unknown tags tolerated.
 #[derive(Deserialize, Serialize)]
 struct RawCondition {
     tag: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    target: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    percent: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    reference: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    line: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    way: Option<serde_json::Value>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    target: Option<Option<f64>>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    percent: Option<Option<f64>>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    reference: Option<Option<f64>>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    line: Option<Option<serde_json::Value>>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    way: Option<Option<serde_json::Value>>,
     /// What a newer version wrote beside the fields above.
     #[serde(flatten)]
     rest: serde_json::Map<String, serde_json::Value>,
@@ -362,14 +392,16 @@ impl Serialize for AlertCondition {
             }
             .serialize(serializer);
         }
-        let raw = |tag: &str, target, percent, reference| RawCondition {
-            tag: tag.to_owned(),
-            target,
-            percent,
-            reference,
-            line: None,
-            way: None,
-            rest: serde_json::Map::new(),
+        let raw = |tag: &str, target: Option<f64>, percent: Option<f64>, reference: Option<f64>| {
+            RawCondition {
+                tag: tag.to_owned(),
+                target: target.map(Some),
+                percent: percent.map(Some),
+                reference: reference.map(Some),
+                line: None,
+                way: None,
+                rest: serde_json::Map::new(),
+            }
         };
         match self {
             Self::CrossesAbove { target } => raw("crossesAbove", Some(*target), None, None),
@@ -401,17 +433,31 @@ impl<'de> Deserialize<'de> for AlertCondition {
         let raw = RawCondition::deserialize(deserializer)?;
         // A known tag missing a required field is as unusable as an unknown tag.
         let known = match raw.tag.as_str() {
-            "crossesAbove" => raw.target.map(|target| Self::CrossesAbove { target }),
-            "crossesBelow" => raw.target.map(|target| Self::CrossesBelow { target }),
-            "crosses" => raw.target.map(|target| Self::Crosses { target }),
-            "crossesLine" if raw.rest.is_empty() => match (raw.line.as_ref(), raw.way.as_ref()) {
-                (Some(line), Some(way)) => serde_json::from_value::<PriceLine>(line.clone())
-                    .ok()
-                    .zip(serde_json::from_value::<Way>(way.clone()).ok())
-                    .map(|(line, way)| Self::CrossesLine { line, way }),
-                _ => None,
-            },
-            "risesBy" => match (raw.percent, raw.reference, raw.target) {
+            "crossesAbove" => raw
+                .target
+                .flatten()
+                .map(|target| Self::CrossesAbove { target }),
+            "crossesBelow" => raw
+                .target
+                .flatten()
+                .map(|target| Self::CrossesBelow { target }),
+            "crosses" => raw.target.flatten().map(|target| Self::Crosses { target }),
+            "crossesLine" if raw.rest.is_empty() => {
+                let line = raw.line.as_ref().and_then(Option::as_ref);
+                let way = raw.way.as_ref().and_then(Option::as_ref);
+                match (line, way) {
+                    (Some(line), Some(way)) => serde_json::from_value::<PriceLine>(line.clone())
+                        .ok()
+                        .zip(serde_json::from_value::<Way>(way.clone()).ok())
+                        .map(|(line, way)| Self::CrossesLine { line, way }),
+                    _ => None,
+                }
+            }
+            "risesBy" => match (
+                raw.percent.flatten(),
+                raw.reference.flatten(),
+                raw.target.flatten(),
+            ) {
                 (Some(percent), Some(reference), Some(target)) => Some(Self::RisesBy {
                     percent,
                     reference,
@@ -419,7 +465,11 @@ impl<'de> Deserialize<'de> for AlertCondition {
                 }),
                 _ => None,
             },
-            "fallsBy" => match (raw.percent, raw.reference, raw.target) {
+            "fallsBy" => match (
+                raw.percent.flatten(),
+                raw.reference.flatten(),
+                raw.target.flatten(),
+            ) {
                 (Some(percent), Some(reference), Some(target)) => Some(Self::FallsBy {
                     percent,
                     reference,
@@ -430,16 +480,23 @@ impl<'de> Deserialize<'de> for AlertCondition {
             _ => None,
         };
         Ok(known.unwrap_or_else(|| {
-            // Keep everything the row said, the named fields included, for the way back out.
+            // Keep everything the row said, the named fields included (explicit nulls too), for
+            // the way back out.
             let mut rest = raw.rest;
-            for (name, value) in [
-                ("target", raw.target.map(serde_json::Value::from)),
-                ("percent", raw.percent.map(serde_json::Value::from)),
-                ("reference", raw.reference.map(serde_json::Value::from)),
-                ("line", raw.line),
-                ("way", raw.way),
+            let number = |field: Option<Option<f64>>| {
+                field.map(|value| value.map_or(serde_json::Value::Null, serde_json::Value::from))
+            };
+            let value = |field: Option<Option<serde_json::Value>>| {
+                field.map(|value| value.unwrap_or(serde_json::Value::Null))
+            };
+            for (name, field) in [
+                ("target", number(raw.target)),
+                ("percent", number(raw.percent)),
+                ("reference", number(raw.reference)),
+                ("line", value(raw.line)),
+                ("way", value(raw.way)),
             ] {
-                if let Some(value) = value {
+                if let Some(value) = field {
                     rest.insert(name.into(), value);
                 }
             }
@@ -1255,6 +1312,29 @@ mod tests {
         let future_field: AlertCondition = serde_json::from_value(raw.clone()).unwrap();
         assert!(matches!(future_field, AlertCondition::Unsupported { .. }));
         assert_eq!(serde_json::to_value(&future_field).unwrap(), raw);
+    }
+
+    #[test]
+    fn an_unsupported_condition_keeps_explicit_nulls_and_absent_fields_apart() {
+        for raw in [
+            serde_json::json!({"tag":"touchesLine","line":null,"way":null,"target":null}),
+            serde_json::json!({
+                "tag":"touchesLine",
+                "target":null,
+                "percent":null,
+                "reference":null,
+                "line":null,
+                "way":null,
+                "band":0.25
+            }),
+            serde_json::json!({"tag":"touchesLine","way":"up"}),
+        ] {
+            let condition: AlertCondition = serde_json::from_value(raw.clone()).unwrap();
+            assert!(
+                matches!(&condition, AlertCondition::Unsupported { tag, .. } if tag == "touchesLine")
+            );
+            assert_eq!(serde_json::to_value(&condition).unwrap(), raw);
+        }
     }
 
     fn sample_line_json() -> serde_json::Value {

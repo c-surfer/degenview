@@ -137,6 +137,9 @@ pub struct PriceAlertDraft {
     /// typed fixed price, and changing its unit, frequency, note, sound or webhooks never
     /// drops the geometry.
     line: Option<PriceLine>,
+    /// How much of the draft's chosen unit one unit of the market's quote is, from the same FX
+    /// rates the host feeds the current price with. `None` while a conversion has no rate yet.
+    unit_rate: Option<f64>,
 }
 
 impl PriceAlertDraft {
@@ -160,10 +163,12 @@ impl PriceAlertDraft {
             reference: None,
             current_price: None,
             line: None,
+            unit_rate: Some(1.0),
             existing: None,
         };
         if let Some(alert) = existing {
             state.unit = alert.unit;
+            state.unit_rate = (!alert.unit.needs_rates()).then_some(1.0);
             state.frequency = alert.frequency;
             state.note = alert.note.clone();
             state.sends_to_webhooks = !alert.webhook_endpoint_ids.is_empty();
@@ -247,6 +252,32 @@ impl PriceAlertDraft {
         self.unit.format_price(&self.asset, value)
     }
 
+    /// A market quote price in the draft's unit, or `None` while the rate is unknown.
+    fn unit_line_value(&self, value: f64) -> Option<f64> {
+        let rate = self
+            .unit_rate
+            .filter(|rate| rate.is_finite() && *rate > 0.0)?;
+        let value = value * rate;
+        value.is_finite().then_some(value)
+    }
+
+    /// The watched line's value at `now_ms` in the draft's unit. `None` when there is no
+    /// line, it has no price at that time, or its unit's FX rate has not arrived.
+    pub fn line_value(&self, now_ms: i64) -> Option<f64> {
+        let line = self.line?;
+        self.unit_line_value(line.value_at(now_ms)?)
+    }
+
+    /// The watched line's two anchor prices in the draft's unit, or `None` when there is no
+    /// line or its unit's FX rate has not arrived.
+    pub fn line_ends(&self) -> Option<(f64, f64)> {
+        let line = self.line?;
+        Some((
+            self.unit_line_value(line.a.price)?,
+            self.unit_line_value(line.b.price)?,
+        ))
+    }
+
     pub fn current_price(&self) -> Option<f64> {
         self.current_price
     }
@@ -259,6 +290,7 @@ impl PriceAlertDraft {
             self.unit = unit;
             self.current_price = None;
             self.reference = None;
+            self.unit_rate = (!unit.needs_rates()).then_some(1.0);
         }
     }
 
@@ -281,6 +313,10 @@ impl PriceAlertDraft {
     /// Feeds the market's quote. A price that is not live, or a conversion with no FX rate yet,
     /// leaves the draft without one rather than a wrong number.
     pub fn feed_quote(&mut self, quote: Option<&WatchlistQuote>, rates: &FxRates) {
+        self.unit_rate = self
+            .unit
+            .rate(&self.asset, rates)
+            .filter(|rate| rate.is_finite() && *rate > 0.0);
         self.set_current_price(converted_price(quote, &self.asset, self.unit, rates));
     }
 
@@ -445,7 +481,13 @@ impl PriceAlertDraft {
                     "A line alert crosses the line; percentage directions are not available."
                 );
             }
-            return tr!("Set a level to create the alert.");
+            // A usable line with a line direction always builds its condition, so there is no
+            // fixed level to ask for; keep a line-appropriate, localized message.
+            debug_assert!(
+                self.condition().is_some(),
+                "a usable line alert with a line direction has a condition"
+            );
+            return tr!("The alert follows this line, not a fixed price.");
         }
         let level_typed = matches!(
             self.direction,

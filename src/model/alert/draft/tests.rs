@@ -702,6 +702,33 @@ fn a_line_alert_never_accepts_a_percentage_direction_or_turns_into_a_fixed_price
 }
 
 #[test]
+fn a_line_alerts_value_follows_its_unit_and_needs_a_rate_for_a_conversion() {
+    let line = sample_line();
+    let mut state = PriceAlertDraft::new_for_line(asset(), line);
+    assert_eq!(state.line_value(6_000), Some(150.0));
+    assert_eq!(state.line_ends(), Some((100.0, 200.0)));
+    assert_eq!(state.format_price(150.0), "$150.00");
+
+    state.set_unit(PriceUnit::Converted(AlertCurrency::Eur));
+    assert_eq!(state.line_value(6_000), None, "no rate yet, no number");
+    assert_eq!(state.line_ends(), None);
+
+    let rates = HashMap::from([(AlertCurrency::Eur, 0.9)]);
+    state.feed_quote(None, &rates);
+    assert_eq!(state.line_value(6_000), Some(135.0));
+    assert_eq!(state.line_ends(), Some((90.0, 180.0)));
+    assert_eq!(
+        state.format_price(state.line_value(6_000).unwrap()),
+        "€135.00"
+    );
+
+    state.set_unit(PriceUnit::Converted(AlertCurrency::Gbp));
+    state.feed_quote(None, &rates);
+    assert_eq!(state.line_value(6_000), None, "no GBP rate, no number");
+    assert_eq!(state.line_ends(), None);
+}
+
+#[test]
 fn a_line_alert_offers_only_the_three_line_directions() {
     assert_eq!(
         Direction::LINE,
@@ -717,6 +744,15 @@ fn a_line_alert_offers_only_the_three_line_directions() {
     }
     let line = sample_line();
     let mut state = PriceAlertDraft::new_for_line(asset(), line);
+    for direction in Direction::LINE {
+        state.direction = direction;
+        assert!(state.can_save());
+        assert_ne!(state.missing(), "Set a level to create the alert.");
+        assert_eq!(
+            state.missing(),
+            "The alert follows this line, not a fixed price."
+        );
+    }
     state.direction = Direction::Rises;
     assert_eq!(
         state.missing(),

@@ -300,9 +300,6 @@ impl AlertEngine {
     /// Judges one quote against every active alert on its asset. `converted_price` and
     /// `unit` carry a quote already converted into an alert's unit; alerts in a different unit
     /// are skipped.
-    /// Judges one quote against every active alert on its asset. `converted_price` and
-    /// `unit` carry a quote already converted into an alert's unit; alerts in a different unit
-    /// are skipped.
     pub fn process(
         &mut self,
         quote: &MarketQuote,

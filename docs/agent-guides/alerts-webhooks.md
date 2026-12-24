@@ -70,9 +70,11 @@
   `PriceLine` (two anchors in market time and quote price, plus the drawing's `extend_left` /
   `extend_right` flags) and a `Way`; it has no fixed `target`. A new alert from a main-chart trend
   line, ray or extended line opens the sheet with `PriceAlertDraft::new_for_line`; the editor offers
-  only Crossing / Above / Below and a read-only line value, and changing unit, frequency, note,
-  sound or webhooks keeps the geometry. Chart alert lines and drag-resize editing still cover fixed
-  levels only (a line condition has no static level to draw or drag).
+  only Crossing / Above / Below and a read-only line value with the currency menu (shown in the
+  alert's unit through `PriceUnit::rate`, never as a quote number in the wrong currency), and
+  changing unit, frequency, note, sound or webhooks keeps the geometry. Chart alert lines and
+  drag-resize editing still cover fixed levels only (a line condition has no static level to draw
+  or drag).
 - **An alert's prices are in a `model::alert::PriceUnit`.** `Quote` (the default) is the market's
   own price: euros on `BTC-EUR`, never labelled USD unless the quote is a dollar or dollar coin.
   `Converted` is a fiat currency converted from that quote, offered only where the quote is a

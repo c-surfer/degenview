@@ -224,6 +224,7 @@ fn show(ui: &mut egui::Ui, env: &AlertsWindowEnv) {
     let script_history = store.pine_alert_history_cached();
     let muted = store.muted_alerts_cached();
     let sync_enabled = store.sync_enabled();
+    let fx_rates = env.fx.with(Clone::clone).unwrap_or_default();
     let actions = if let Ok(host) = env.alert_host.lock() {
         let snapshot = host.snapshot();
         let input = AlertCenterInput {
@@ -242,6 +243,7 @@ fn show(ui: &mut egui::Ui, env: &AlertsWindowEnv) {
                     fresh: quote.freshness == Freshness::Live,
                 })
             },
+            fx_rates: &fx_rates,
             webhook_summary: &|event_id| store.webhook_delivery_summary(event_id),
             script_alerts: &script_alerts,
             muted: &muted,

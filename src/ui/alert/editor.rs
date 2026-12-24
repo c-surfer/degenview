@@ -470,21 +470,28 @@ fn value_field(ui: &mut egui::Ui, id: Id, label: &str, content: impl FnOnce(&mut
     }
 }
 
-fn line_value_section(ui: &mut egui::Ui, state: &PriceAlertEditorState, now_ms: i64) {
-    let Some(line) = state.draft.line() else {
+fn line_value_section(ui: &mut egui::Ui, state: &mut PriceAlertEditorState, now_ms: i64) {
+    if state.draft.line().is_none() {
         return;
-    };
-    let asset = state.draft.asset();
-    let value = line
-        .value_at(now_ms)
-        .map(|value| PriceUnit::Quote.format_price(asset, value));
-    let detail = value.unwrap_or_else(|| {
-        tr!(
-            "From {from} to {to}",
-            from = PriceUnit::Quote.format_price(asset, line.a.price),
-            to = PriceUnit::Quote.format_price(asset, line.b.price)
-        )
-    });
+    }
+    let mut unit = state.draft.unit();
+    let asset = state.draft.asset().clone();
+    // The line is stored in the market's quote; show it in the alert's chosen unit. Without
+    // an FX rate for a conversion, show no number rather than a quote value in the wrong unit.
+    let detail = state
+        .draft
+        .line_value(now_ms)
+        .map(|value| state.draft.format_price(value))
+        .or_else(|| {
+            state.draft.line_ends().map(|(from, to)| {
+                tr!(
+                    "From {from} to {to}",
+                    from = state.draft.format_price(from),
+                    to = state.draft.format_price(to)
+                )
+            })
+        })
+        .unwrap_or_else(|| tr!("Price line").to_owned());
     kit::field_frame(false).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
@@ -501,9 +508,24 @@ fn line_value_section(ui: &mut egui::Ui, state: &PriceAlertEditorState, now_ms: 
                 divider.y_range(),
                 Stroke::new(1.0, theme::separator()),
             );
-            ui.label(kit::text(&detail, 15.0, SEMIBOLD, theme::text_primary()));
+            let width = (ui.available_width() - 88.0).max(0.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(width, 22.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_width(width);
+                    ui.add(
+                        egui::Label::new(kit::text(&detail, 15.0, SEMIBOLD, theme::text_primary()))
+                            .wrap(),
+                    );
+                },
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                currency_menu(ui, &asset, &mut unit);
+            });
         });
     });
+    state.draft.set_unit(unit);
     ui.add_space(8.0);
     hint(
         ui,
@@ -947,6 +969,71 @@ mod tests {
         assert_eq!(alert.note, "breakout");
         assert_eq!(alert.unit, PriceUnit::Quote);
         assert_eq!(alert.sound_choice, saved.sound_choice);
+    }
+
+    #[test]
+    fn a_line_alert_sheet_shows_and_changes_its_currency_and_converts_the_line() {
+        use crate::model::alert::{AlertCondition, AlertCurrency, Way};
+        use crate::ui::render_tests::Clicker;
+
+        let line = sample_line();
+        let rates = std::collections::HashMap::from([(AlertCurrency::Eur, 0.9)]);
+        let mut state = PriceAlertEditorState::new_for_line(asset(), line);
+        state.draft.feed_quote(None, &rates);
+
+        // The line row itself carries the currency menu.
+        let mut screen = Clicker::new(egui::vec2(480.0, 200.0));
+        let mut draw = |ui: &mut egui::Ui| line_value_section(ui, &mut state, 6_000);
+        for _ in 0..3 {
+            screen.frame(Vec::new(), &mut draw);
+        }
+        let words = screen.words();
+        assert!(words.iter().any(|word| word == "USD"), "{words:?}");
+        assert!(words.iter().any(|word| word == "$150.00"), "{words:?}");
+
+        screen.click_text("USD", &mut draw);
+        let words = screen.words();
+        assert!(screen.popup_open(), "the currency menu opened: {words:?}");
+        assert!(words.iter().any(|word| word == "EUR — Euro"), "{words:?}");
+        screen.click_text("EUR — Euro", &mut draw);
+        drop(draw);
+        assert_eq!(state.draft.unit(), PriceUnit::Converted(AlertCurrency::Eur));
+
+        // Without a rate the row shows no quote-currency number in a EUR alert.
+        let mut screen = Screen::new(egui::vec2(480.0, 200.0));
+        let mut output = None;
+        for _ in 0..3 {
+            output = Some(screen.run(Vec::new(), |ui| {
+                line_value_section(ui, &mut state, 6_000);
+            }));
+        }
+        let words = Screen::words(&output.expect("drew")).join(" ");
+        assert!(words.contains("EUR"), "{words}");
+        assert!(!words.contains("$150.00"), "{words}");
+        assert!(!words.contains("€135.00"), "{words}");
+
+        // With the rate the line value is shown in the alert's unit.
+        state.draft.feed_quote(None, &rates);
+        let mut screen = Screen::new(egui::vec2(560.0, 1000.0));
+        let mut output = None;
+        for _ in 0..3 {
+            output = Some(screen.run(Vec::new(), |ui| {
+                let _ = show(ui.ctx(), &mut state, &[], 6_000);
+            }));
+        }
+        let words = Screen::words(&output.expect("drew")).join(" ");
+        assert!(words.contains("€135.00"), "{words}");
+        assert!(words.contains("EUR"), "{words}");
+        assert!(!words.contains("$150.00"), "{words}");
+        let alert = state.draft.result(50).unwrap();
+        assert_eq!(
+            alert.condition,
+            AlertCondition::CrossesLine {
+                line,
+                way: Way::Both
+            }
+        );
+        assert_eq!(alert.unit, PriceUnit::Converted(AlertCurrency::Eur));
     }
 
     /// How much of the sheet must come out unbounded in a locale. The pseudo-locale is longer
