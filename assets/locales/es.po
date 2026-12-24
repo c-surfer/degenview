@@ -30183,6 +30183,66 @@ msgctxt "window button"
 msgid "Minimize"
 msgstr "Minimizar"
 
+#: src/ui/drawing/layer/menu.rs
+msgid "Add alert on this line"
+msgstr "Añadir alerta en esta línea"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses the line in either direction."
+msgstr "Avisarme cuando el precio cruce la línea en cualquier dirección."
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses above the line."
+msgstr "Avisarme cuando el precio cruce la línea hacia arriba."
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses below the line."
+msgstr "Avisarme cuando el precio cruce la línea hacia abajo."
+
+#: src/model/alert/draft/mod.rs
+msgid "This line has no price over time."
+msgstr "Esta línea no tiene un precio a lo largo del tiempo."
+
+#: src/model/alert/draft/mod.rs
+msgid "A line alert crosses the line; percentage directions are not available."
+msgstr "Una alerta de línea cruza la línea; las direcciones porcentuales no están disponibles."
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses above the line"
+msgstr "{ticker} cruza la línea hacia arriba"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses below the line"
+msgstr "{ticker} cruza la línea hacia abajo"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses the line"
+msgstr "{ticker} cruza la línea"
+
+#: src/ui/alert/center.rs
+msgid "Price line"
+msgstr "Línea de precio"
+
+#: src/ui/alert/editor.rs
+msgid "From {from} to {to}"
+msgstr "De {from} a {to}"
+
+#: src/ui/alert/editor.rs
+msgid "The alert follows this line, not a fixed price."
+msgstr "La alerta sigue esta línea, no un precio fijo."
+
+#: src/ui/alert/center.rs
+msgid "Crosses above line"
+msgstr "Cruza por encima de la línea"
+
+#: src/ui/alert/center.rs
+msgid "Crosses below line"
+msgstr "Cruza por debajo de la línea"
+
+#: src/ui/alert/center.rs
+msgid "Crosses line"
+msgstr "Cruza la línea"
+
 #~ #: src/model/watchlist/text.rs
 #~ msgid "MOEX markets are written like SBER or GAZP"
 #~ msgstr "Los mercados de MOEX se escriben como SBER o GAZP"

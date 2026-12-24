@@ -12,7 +12,7 @@
 use crate::i18n::{tr, tr_n};
 use crate::model::Anchor;
 use crate::model::Tool;
-use crate::model::alert::{AlertCondition, Way};
+use crate::model::alert::{AlertCondition, PriceLine, Way};
 use crate::model::chart;
 use crate::model::chart::clipboard::{DrawingClip, Origin};
 use crate::model::chart::context::IndicatorFacts;
@@ -893,28 +893,51 @@ impl ChartWorkspace {
     /// Starts a price alert on `chart_id` at `price`: the click's price, or a horizontal line's.
     /// The editor opens for the user to review; it saves nothing by itself.
     pub(crate) fn start_alert_at(&mut self, chart_id: u64, price: Option<f64>) {
-        let Some(index) = self.chart_index(chart_id) else {
+        let Some(index) = self.alert_chart(chart_id) else {
             return;
         };
-        let chart = &self.charts[index];
-        if !chart.is_market() || !ui::supports_alerts(chart.source) {
-            self.say(tr!("Alerts are not available for this chart."), true);
-            return;
-        }
-        if self.replay.is_active() {
-            self.say(tr!("Alerts are not available during replay."), true);
-            return;
-        }
         let Some(price) = price.filter(|price| price.is_finite()) else {
             self.say(tr!("There is no price at that point."), true);
             return;
         };
+        let chart = &self.charts[index];
         let last = chart.market_close();
-        self.alerts.request(AlertRequest {
-            asset: Self::alert_asset(chart),
-            price: Some(price),
-            last,
-        });
+        let asset = Self::alert_asset(chart);
+        self.alerts
+            .request(AlertRequest::at_price(asset, price, last));
+    }
+
+    /// Starts a price alert on `chart_id` watching a drawing's price line. The same checks as a
+    /// clicked price apply; the editor opens for review and saves nothing by itself.
+    pub(crate) fn start_line_alert(&mut self, chart_id: u64, line: PriceLine) {
+        let Some(index) = self.alert_chart(chart_id) else {
+            return;
+        };
+        if !line.is_usable() {
+            self.say(tr!("This line has no price over time."), true);
+            return;
+        }
+        let chart = &self.charts[index];
+        let last = chart.market_close();
+        let asset = Self::alert_asset(chart);
+        self.alerts
+            .request(AlertRequest::for_line(asset, line, last));
+    }
+
+    /// The chart's index when a new alert may start there: its market supports alerts and no
+    /// replay is running.
+    fn alert_chart(&mut self, chart_id: u64) -> Option<usize> {
+        let index = self.chart_index(chart_id)?;
+        let chart = &self.charts[index];
+        if !chart.is_market() || !ui::supports_alerts(chart.source) {
+            self.say(tr!("Alerts are not available for this chart."), true);
+            return None;
+        }
+        if self.replay.is_active() {
+            self.say(tr!("Alerts are not available during replay."), true);
+            return None;
+        }
+        Some(index)
     }
 
     /// Starts an order in the sheet at a price on the chart, for the user to review. `pending` is the

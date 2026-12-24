@@ -33,6 +33,10 @@ impl Direction {
         Self::Falls,
     ];
 
+    /// The directions a line alert offers: a price line is crossed, not a percentage counted
+    /// from a fixed price.
+    pub const LINE: [Self; 3] = [Self::Crossing, Self::Above, Self::Below];
+
     /// The choice of the sheet that fires the way a condition does.
     pub fn watching(way: Way) -> Self {
         match way {
@@ -63,6 +67,19 @@ impl Direction {
             Self::Below => tr!("Notify me when the price crosses below a level."),
             Self::Rises => tr!("Notify me when the price climbs by a percentage from now."),
             Self::Falls => tr!("Notify me when the price drops by a percentage from now."),
+        }
+    }
+
+    /// [`Self::blurb`] when the target is a drawing's price line rather than a fixed level.
+    pub fn line_blurb(self) -> &'static str {
+        match self {
+            Self::Crossing => {
+                tr!("Notify me when the price crosses the line in either direction.")
+            }
+            Self::Above => tr!("Notify me when the price crosses above the line."),
+            Self::Below => tr!("Notify me when the price crosses below the line."),
+            Self::Rises => self.blurb(),
+            Self::Falls => self.blurb(),
         }
     }
 }
@@ -419,12 +436,15 @@ impl PriceAlertDraft {
 
     /// Why the sheet cannot be saved yet.
     pub fn missing(&self) -> &'static str {
-        // A line alert's own explanation (an unusable line, or a percentage direction that a
-        // line does not support) is added with the sheet's line wording in stage 2; until
-        // then it shows the sheet's generic incomplete message.
-        if self.line().is_some()
-            && (self.direction.is_percent() || !self.line().is_some_and(|line| line.is_usable()))
-        {
+        if let Some(line) = self.line() {
+            if !line.is_usable() {
+                return tr!("This line has no price over time.");
+            }
+            if self.direction.is_percent() {
+                return tr!(
+                    "A line alert crosses the line; percentage directions are not available."
+                );
+            }
             return tr!("Set a level to create the alert.");
         }
         let level_typed = matches!(
@@ -496,16 +516,11 @@ impl PriceAlertDraft {
                 percent = plain(*percent),
                 price = price(*target)
             ),
-            // The sheet's proper line wording and translations arrive with stage 2; until
-            // then the summary states the direction with the existing crosses phrases.
-            AlertCondition::CrossesLine { way, .. } => format!(
-                "{ticker} {}",
-                match way {
-                    Way::Up => tr!("Crosses above"),
-                    Way::Down => tr!("Crosses below"),
-                    Way::Both => tr!("Crosses a level"),
-                }
-            ),
+            AlertCondition::CrossesLine { way, .. } => match way {
+                Way::Up => tr!("{ticker} crosses above the line", ticker = ticker),
+                Way::Down => tr!("{ticker} crosses below the line", ticker = ticker),
+                Way::Both => tr!("{ticker} crosses the line", ticker = ticker),
+            },
             AlertCondition::Unsupported { .. } => return None,
         };
         // A separator between two short phrases, not a sentence built from pieces.

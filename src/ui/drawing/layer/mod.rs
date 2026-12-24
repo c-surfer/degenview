@@ -46,6 +46,7 @@ use super::geometry as geo;
 use super::render::{
     self, HANDLE_REACH, HIT_TOLERANCE, RulerCorner, RulerPart, RulerReadout, TimeIndex,
 };
+use crate::model::alert::PriceLine;
 use crate::model::chart::price_format::{MAX_DECIMALS, SmallPrices};
 use crate::model::chart::value_format::ValueFormat;
 use crate::model::chart::viewport::BarWidths;
@@ -186,6 +187,9 @@ pub struct DrawingFrame<'a> {
     /// The user asked for a price alert at this price (a horizontal line's); the workspace opens
     /// the alert editor for them to review.
     pub alert_price: Option<f64>,
+    /// The user asked for a price alert watching this drawing's sloped price line (a trend line,
+    /// ray or extended line); the workspace opens the alert editor for them to review.
+    pub alert_line: Option<PriceLine>,
     /// The quick toolbar's "Save as template…": the workspace saves the drawing's style and text
     /// under this name.
     pub template_save: Option<TemplateSaveRequest>,
@@ -275,6 +279,7 @@ impl<'a> DrawingFrame<'a> {
             copy_image: None,
             link_request: None,
             alert_price: None,
+            alert_line: None,
             template_save: None,
             selection_bar_moved: None,
         }

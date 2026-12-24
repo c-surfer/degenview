@@ -270,8 +270,8 @@ move a position's stop and draw another ghost run (each uploads one record), and
 - **Volume is an approximation of the chart's own bars** (above), with no lower-timeframe data; a profile or a VWAP of a market
   with no volume says so.
 - **No account integration**: the account size is typed, never the paper account's; no "trade this" action, since
-  no order-from-drawing flow exists to reuse (the only drawing-to-action path is an alert at a horizontal line's price, which
-  opens the alert editor without saving).
+  no order-from-drawing flow exists to reuse (the only drawing-to-action paths are price alerts on a horizontal line's
+  price or on a trend line, ray or extended line, which open the alert editor without saving).
 - **Few contract specifications**: a position takes the market's point value, but no lot size, and its amounts carry
   no currency.
 - **Not offered**: a position's reverse action, its alerts, "Open P&L" for a position whose entry no bar

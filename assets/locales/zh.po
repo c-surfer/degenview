@@ -29952,6 +29952,66 @@ msgctxt "window button"
 msgid "Minimize"
 msgstr "最小化"
 
+#: src/ui/drawing/layer/menu.rs
+msgid "Add alert on this line"
+msgstr "在此线上添加提醒"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses the line in either direction."
+msgstr "价格向上或向下穿越该线时通知我。"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses above the line."
+msgstr "价格上穿该线时通知我。"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses below the line."
+msgstr "价格下穿该线时通知我。"
+
+#: src/model/alert/draft/mod.rs
+msgid "This line has no price over time."
+msgstr "该线没有随时间变化的价格。"
+
+#: src/model/alert/draft/mod.rs
+msgid "A line alert crosses the line; percentage directions are not available."
+msgstr "线提醒会穿越该线；不支持按百分比的方向。"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses above the line"
+msgstr "{ticker} 上穿该线"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses below the line"
+msgstr "{ticker} 下穿该线"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses the line"
+msgstr "{ticker} 穿越该线"
+
+#: src/ui/alert/center.rs
+msgid "Price line"
+msgstr "价格线"
+
+#: src/ui/alert/editor.rs
+msgid "From {from} to {to}"
+msgstr "从 {from} 到 {to}"
+
+#: src/ui/alert/editor.rs
+msgid "The alert follows this line, not a fixed price."
+msgstr "提醒跟随这条线，而不是固定价格。"
+
+#: src/ui/alert/center.rs
+msgid "Crosses above line"
+msgstr "上穿该线"
+
+#: src/ui/alert/center.rs
+msgid "Crosses below line"
+msgstr "下穿该线"
+
+#: src/ui/alert/center.rs
+msgid "Crosses line"
+msgstr "穿越该线"
+
 #~ #: src/model/watchlist/text.rs
 #~ msgid "MOEX markets are written like SBER or GAZP"
 #~ msgstr "MOEX 市场的写法如 SBER 或 GAZP"

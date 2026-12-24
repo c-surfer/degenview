@@ -258,8 +258,9 @@ pub fn alert_info(alert: &PriceAlert, last_triggered_ms: Option<i64>) -> AlertIn
             Some(decimal(*percent)),
             Some(price(*reference)),
         ),
-        // Stage 2 maps a price-line condition to its own MCP kind; until then the listing
-        // reports it as a condition this build has no MCP wording for.
+        // A price line carries geometry rather than a fixed target, which the MCP alert
+        // condition shape does not describe yet; report it as a kind this version cannot edit
+        // over MCP rather than inventing a fixed target.
         AlertCondition::CrossesLine { .. } => (AlertConditionKind::Unsupported, None, None),
         AlertCondition::Unsupported { .. } => (AlertConditionKind::Unsupported, None, None),
     };

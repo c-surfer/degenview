@@ -768,7 +768,8 @@ Bars pattern, Ghost feed, Sector, Anchored VWAP, Fixed-range/Anchored volume pro
 Image/Post content; the transient Ruler is main-only too. With one of those armed a click or drag in
 a pane is ignored (the pane still pans when navigation claims the drag), with no panic and no
 drawing. Shift-measure stays on the main chart. Alerts are main-only: a pane horizontal
-line/ray/crossline (`pane.is_some()`) offers no "Add alert at this price" row and creates none.
+line/ray/crossline or trend line/ray/extended line (`pane.is_some()`) offers no alert row and
+creates none.
 
 **Persistence and missing panes.** The pane binding is written as an optional `pane` field (omitted
 for main) and raises the drawing format to `PANE_FORMAT = 6` (`DRAWING_FORMAT`): older builds keep
@@ -796,10 +797,15 @@ Edit/Settings work on pane drawings.
 
 - **Drawing alerts.** A main-chart horizontal line, horizontal ray or crossline offers "Add alert
   at this price" (toolbar and menu), which opens the alert editor on that price for the user to
-  review; it saves nothing itself. Pane drawings never offer or create alerts (their value belongs
-  to the pane scale, not the market price). A sloped line needs a time-dependent condition in the
-  alert engine (which also runs in a separate agent process) and was left out rather than offering
-  a button that does nothing.
+  review; it saves nothing itself. A main-chart trend line, ray or extended line offers "Add alert
+  on this line": the alert stores the line's two anchors and its extension flags (`PriceLine`) and
+  fires when the price crosses the line at the quote's time. Its editor keeps the same frequency
+  (Once / Every time), note, sound, webhooks and currency settings, offers only Crossing / Above /
+  Below directions, and shows a read-only line value instead of an editable target so a typed
+  price can never replace the line condition. Saves keep the line geometry across setting changes.
+  Pane drawings never offer or create alerts (their value belongs to the pane scale, not the market
+  price). Vertical lines, channels, pitchforks and other drawings offer none because they do not
+  define one price over time.
 - **The new tools against TradingView.** The geometry follows the documentation and the
   Charting Library defaults listed above; nothing was compared pixel for pixel. Alt+J, the
   unextended fork length, the Inside fork's levels, the disjoint channel's parallelism, the flat

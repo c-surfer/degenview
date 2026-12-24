@@ -559,9 +559,9 @@ fn a_saved_line_alert_reopens_with_its_geometry_and_direction() {
                 format!(
                     "BTC {} · every time",
                     match way {
-                        Way::Both => "Crosses a level",
-                        Way::Up => "Crosses above",
-                        Way::Down => "Crosses below",
+                        Way::Both => "crosses the line",
+                        Way::Up => "crosses above the line",
+                        Way::Down => "crosses below the line",
                     }
                 )
                 .as_str()
@@ -591,7 +591,7 @@ fn a_new_line_alert_keeps_its_line_through_settings_and_units() {
     );
     assert_eq!(
         state.summary().as_deref(),
-        Some("BTC Crosses a level · once")
+        Some("BTC crosses the line · once")
     );
 
     state.direction = Direction::Above;
@@ -652,7 +652,7 @@ fn a_new_line_alert_keeps_its_line_through_settings_and_units() {
     assert_eq!(state.reference, None);
     assert_eq!(
         state.summary().as_deref(),
-        Some("BTC Crosses below · every time")
+        Some("BTC crosses below the line · every time")
     );
 }
 
@@ -698,5 +698,28 @@ fn a_line_alert_never_accepts_a_percentage_direction_or_turns_into_a_fixed_price
     assert_eq!(state.condition(), None);
     assert!(!state.can_save());
     assert_eq!(state.summary(), None);
-    assert!(!state.missing().is_empty());
+    assert_eq!(state.missing(), "This line has no price over time.");
+}
+
+#[test]
+fn a_line_alert_offers_only_the_three_line_directions() {
+    assert_eq!(
+        Direction::LINE,
+        [Direction::Crossing, Direction::Above, Direction::Below]
+    );
+    for direction in Direction::LINE {
+        assert!(!direction.is_percent());
+        assert!(!direction.line_blurb().is_empty());
+    }
+    for direction in [Direction::Rises, Direction::Falls] {
+        assert!(direction.is_percent());
+        assert_eq!(direction.line_blurb(), direction.blurb());
+    }
+    let line = sample_line();
+    let mut state = PriceAlertDraft::new_for_line(asset(), line);
+    state.direction = Direction::Rises;
+    assert_eq!(
+        state.missing(),
+        "A line alert crosses the line; percentage directions are not available."
+    );
 }

@@ -6,7 +6,7 @@
 
 use crate::i18n::tr;
 use crate::model::alert::draft::{Direction, HintTone, PriceAlertDraft};
-use crate::model::alert::{AlertAsset, AlertFrequency, FxRates, PriceAlert, PriceUnit};
+use crate::model::alert::{AlertAsset, AlertFrequency, FxRates, PriceAlert, PriceLine, PriceUnit};
 use crate::model::webhook::WebhookEndpoint;
 use crate::service::watchlist_quotes::WatchlistQuoteBook;
 use crate::ui::icons::{self, Icon};
@@ -29,8 +29,17 @@ pub struct PriceAlertEditorState {
 
 impl PriceAlertEditorState {
     pub fn new(asset: AlertAsset, existing: Option<PriceAlert>) -> Self {
+        Self::from_draft(PriceAlertDraft::new(asset, existing))
+    }
+
+    /// A new sheet for an alert that watches a drawing's price line instead of a typed level.
+    pub fn new_for_line(asset: AlertAsset, line: PriceLine) -> Self {
+        Self::from_draft(PriceAlertDraft::new_for_line(asset, line))
+    }
+
+    fn from_draft(draft: PriceAlertDraft) -> Self {
         Self {
-            draft: PriceAlertDraft::new(asset, existing),
+            draft,
             identical: false,
             focus_value: true,
             sound_open: false,
@@ -191,8 +200,14 @@ fn form(
 
     section_title(ui, tr!("Alert me when the price"));
     ui.add_space(8.0);
-    let items: Vec<kit::TabItem<Direction>> = Direction::ALL
-        .into_iter()
+    let directions: &[Direction] = if state.draft.line().is_some() {
+        &Direction::LINE
+    } else {
+        &Direction::ALL
+    };
+    let items: Vec<kit::TabItem<Direction>> = directions
+        .iter()
+        .copied()
         .map(|direction| kit::TabItem {
             value: direction,
             title: direction.title(),
@@ -211,10 +226,15 @@ fn form(
         state.focus_value = true;
     }
     ui.add_space(8.0);
-    hint(ui, state.draft.direction.blurb(), theme::text_secondary());
+    let blurb = if state.draft.line().is_some() {
+        state.draft.direction.line_blurb()
+    } else {
+        state.draft.direction.blurb()
+    };
+    hint(ui, blurb, theme::text_secondary());
     ui.add_space(18.0);
 
-    value_section(ui, state);
+    value_section(ui, state, now_ms);
     ui.add_space(18.0);
 
     // How often: a slim row, since most alerts keep the default.
@@ -450,7 +470,53 @@ fn value_field(ui: &mut egui::Ui, id: Id, label: &str, content: impl FnOnce(&mut
     }
 }
 
-fn value_section(ui: &mut egui::Ui, state: &mut PriceAlertEditorState) {
+fn line_value_section(ui: &mut egui::Ui, state: &PriceAlertEditorState, now_ms: i64) {
+    let Some(line) = state.draft.line() else {
+        return;
+    };
+    let asset = state.draft.asset();
+    let value = line
+        .value_at(now_ms)
+        .map(|value| PriceUnit::Quote.format_price(asset, value));
+    let detail = value.unwrap_or_else(|| {
+        tr!(
+            "From {from} to {to}",
+            from = PriceUnit::Quote.format_price(asset, line.a.price),
+            to = PriceUnit::Quote.format_price(asset, line.b.price)
+        )
+    });
+    kit::field_frame(false).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.label(kit::text(
+                tr!("Price line"),
+                size::SUBHEADLINE + 1.0,
+                kit::MEDIUM,
+                theme::text_secondary(),
+            ));
+            let (divider, _) = ui.allocate_exact_size(Vec2::new(1.0, 18.0), Sense::hover());
+            ui.painter().vline(
+                divider.center().x,
+                divider.y_range(),
+                Stroke::new(1.0, theme::separator()),
+            );
+            ui.label(kit::text(&detail, 15.0, SEMIBOLD, theme::text_primary()));
+        });
+    });
+    ui.add_space(8.0);
+    hint(
+        ui,
+        tr!("The alert follows this line, not a fixed price."),
+        theme::text_secondary(),
+    );
+}
+
+fn value_section(ui: &mut egui::Ui, state: &mut PriceAlertEditorState, now_ms: i64) {
+    if state.draft.line().is_some() {
+        line_value_section(ui, state, now_ms);
+        return;
+    }
     let focus = std::mem::take(&mut state.focus_value);
     if state.draft.direction.is_percent() {
         let id = Id::unique("price-alert-percent");
@@ -753,6 +819,136 @@ mod tests {
         )
     }
 
+    fn sample_line() -> PriceLine {
+        use crate::model::drawings::Anchor;
+        PriceLine::new(
+            Anchor {
+                time_ms: 1_000,
+                price: 100.0,
+            },
+            Anchor {
+                time_ms: 11_000,
+                price: 200.0,
+            },
+            false,
+            false,
+        )
+    }
+
+    #[test]
+    fn a_line_alert_sheet_shows_line_directions_and_read_only_line_info() {
+        let mut state = PriceAlertEditorState::new_for_line(asset(), sample_line());
+        let mut screen = Screen::new(egui::vec2(560.0, 1000.0));
+        let mut output = None;
+        for _ in 0..4 {
+            output = Some(screen.run(Vec::new(), |ui| {
+                show(ui.ctx(), &mut state, &[], 6_000);
+            }));
+        }
+        let output = output.expect("the sheet drew");
+        let words = Screen::words(&output);
+        for title in ["Crossing", "Above", "Below"] {
+            assert!(
+                words.iter().any(|word| word == title),
+                "{title:?} is not on screen: {words:?}"
+            );
+        }
+        for hidden in ["Rises", "Falls", "Target price", "By"] {
+            assert!(
+                !words.iter().any(|word| word == hidden),
+                "{hidden:?} should not be shown for a line alert: {words:?}"
+            );
+        }
+        for shown in [
+            "Price line",
+            "$150.00",
+            "The alert follows this line, not a fixed price.",
+            "Notify me when the price crosses the line in either direction.",
+            "BTC crosses the line · once",
+        ] {
+            assert!(
+                words.iter().any(|word| word == shown),
+                "{shown:?} is not on screen: {words:?}"
+            );
+        }
+        assert!(state.draft.frequency == AlertFrequency::Once);
+        assert!(state.draft.can_save());
+        assert!(Screen::truncated_text(&output).is_empty());
+
+        // Outside the drawn segment the sheet shows the line's endpoints, not a fixed target.
+        let mut output = None;
+        for _ in 0..4 {
+            output = Some(screen.run(Vec::new(), |ui| {
+                show(ui.ctx(), &mut state, &[], 20_000);
+            }));
+        }
+        let words = Screen::words(&output.expect("the sheet drew"));
+        assert!(
+            words.iter().any(|word| word == "From $100.00 to $200.00"),
+            "{words:?}"
+        );
+    }
+
+    #[test]
+    fn saving_a_line_alert_from_the_sheet_keeps_its_line_and_settings() {
+        use crate::model::alert::{AlertCondition, AlertFrequency, AlertSound, AlertSoundChoice};
+        let line = sample_line();
+        let mut saved = PriceAlert::new(
+            asset(),
+            AlertCondition::CrossesLine {
+                line,
+                way: crate::model::alert::Way::Down,
+            },
+            7,
+        );
+        saved.frequency = AlertFrequency::EveryTime;
+        saved.note = "trend".into();
+        saved.unit = PriceUnit::Converted(crate::model::alert::AlertCurrency::Eur);
+        saved.sound_choice = Some(AlertSoundChoice {
+            sound: AlertSound::Bell,
+            repeat: crate::model::alert::AlertSoundRepeat::Twice,
+        });
+        let mut state = PriceAlertEditorState::new(asset(), Some(saved.clone()));
+        assert_eq!(state.draft.line(), Some(line));
+        assert_eq!(state.draft.direction, Direction::Below);
+        assert_eq!(state.draft.note, "trend");
+        state.draft.frequency = AlertFrequency::Once;
+        state.draft.note = "breakout".into();
+        state.draft.set_unit(PriceUnit::Quote);
+        state.draft.sound_enabled = true;
+        let mut screen = Screen::new(egui::vec2(560.0, 1000.0));
+        let mut outcome = None;
+        let mut run = |events: Vec<egui::Event>, state: &mut PriceAlertEditorState| {
+            screen.run(events, |ui| {
+                outcome = show(ui.ctx(), state, &[], 50);
+            });
+        };
+        run(Vec::new(), &mut state);
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(vec![enter], &mut state);
+        let Some(PriceAlertEditorOutcome::Save(alert)) = outcome else {
+            panic!("the sheet did not save: {outcome:?}");
+        };
+        assert_eq!(alert.id, saved.id);
+        assert_eq!(
+            alert.condition,
+            AlertCondition::CrossesLine {
+                line,
+                way: crate::model::alert::Way::Down,
+            }
+        );
+        assert_eq!(alert.frequency, AlertFrequency::Once);
+        assert_eq!(alert.note, "breakout");
+        assert_eq!(alert.unit, PriceUnit::Quote);
+        assert_eq!(alert.sound_choice, saved.sound_choice);
+    }
+
     /// How much of the sheet must come out unbounded in a locale. The pseudo-locale is longer
     /// than any real language; a row of five titles may then ellipsize, but the segments must
     /// still stay in the sheet.
@@ -766,18 +962,36 @@ mod tests {
     /// Draws the sheet in `locale` and checks its condition row: every type on screen, the last
     /// segment inside the sheet, and the titles whole where the language has a real length.
     fn the_row_fits(locale: Locale, cuts: Cuts) {
+        the_row_fits_with(locale, cuts, None);
+    }
+
+    /// [`the_row_fits`] for a line alert's shorter direction row and read-only line value.
+    fn the_row_fits_with(locale: Locale, cuts: Cuts, line: Option<PriceLine>) {
         crate::i18n::with_locale(locale, || {
             let mut screen = Screen::new(egui::vec2(560.0, 1000.0));
-            let mut state = PriceAlertEditorState::new(asset(), None);
+            let mut state = match line {
+                Some(line) => PriceAlertEditorState::new_for_line(asset(), line),
+                None => PriceAlertEditorState::new(asset(), None),
+            };
             let mut output = None;
             for _ in 0..4 {
                 output = Some(screen.run(Vec::new(), |ui| {
-                    show(ui.ctx(), &mut state, &[], 0);
+                    show(
+                        ui.ctx(),
+                        &mut state,
+                        &[],
+                        if line.is_some() { 6_000 } else { 0 },
+                    );
                 }));
             }
             let output = output.expect("the sheet drew");
             let words = Screen::words(&output);
-            let titles: Vec<&str> = Direction::ALL
+            let directions: &[Direction] = if line.is_some() {
+                &Direction::LINE
+            } else {
+                &Direction::ALL
+            };
+            let titles: Vec<&str> = directions
                 .iter()
                 .map(|direction| direction.title())
                 .collect();
@@ -792,10 +1006,11 @@ mod tests {
             // with the title painted 24 pt out into the backdrop.
             let sheet_right = (560.0 - WIDTH) / 2.0 + WIDTH;
             let form_right = sheet_right - INSET;
-            let last = Screen::rect_of(&output, titles[4]).expect("the fifth title drew");
+            let last = Screen::rect_of(&output, titles[titles.len() - 1])
+                .expect("the last direction title drew");
             assert!(
                 last.right() <= form_right + 0.5,
-                "{locale:?}: the fifth title ends at {}, past the sheet's {form_right}",
+                "{locale:?}: the last title ends at {}, past the sheet's {form_right}",
                 last.right()
             );
             let truncated = Screen::truncated_text(&output);
@@ -827,6 +1042,15 @@ mod tests {
     #[test]
     fn the_condition_row_stays_inside_the_sheet_in_the_pseudo_locale() {
         the_row_fits(Locale::PSEUDO, Cuts::RowMayCut);
+    }
+
+    #[test]
+    fn the_line_condition_row_fits_in_every_language_and_the_pseudo_locale() {
+        the_row_fits_with(Locale::ENGLISH, Cuts::Nothing, Some(sample_line()));
+        for locale in Locale::all().filter(|locale| locale.is_natural()) {
+            the_row_fits_with(locale, Cuts::NotInTheRow, Some(sample_line()));
+        }
+        the_row_fits_with(Locale::PSEUDO, Cuts::NotInTheRow, Some(sample_line()));
     }
 
     #[test]

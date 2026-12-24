@@ -3476,12 +3476,13 @@ fn text_that_scrolled_out_of_the_plot_is_not_clickable_where_it_was() {
 }
 
 #[test]
-fn a_line_at_one_price_offers_an_alert_there_and_a_sloped_line_none() {
+fn a_line_at_one_price_offers_an_alert_there_and_a_sloped_line_its_own() {
     for tool in [Tool::HorizontalLine, Tool::HorizontalRay, Tool::Crossline] {
         let mut rig = Rig::with_tool(tool);
         rig.click(POINTS[0]);
         let drawing = rig.last().clone();
         assert!(menu::is_price_line(&drawing), "{tool:?}");
+        assert_eq!(menu::alert_label(&drawing), "Add alert at this price");
         let mut frame = DrawingFrame::new(&rig.drawings, Tool::Cursor, None, 10);
         let proj = projection(&rig.data, &rig.scale);
         rig.layer
@@ -3491,20 +3492,73 @@ fn a_line_at_one_price_offers_an_alert_there_and_a_sloped_line_none() {
             Some(drawing.anchors()[0].price),
             "{tool:?}"
         );
+        assert!(frame.alert_line.is_none(), "{tool:?}");
         assert!(
             frame.commands.is_empty(),
             "asking for an alert edits nothing"
         );
     }
-    for tool in [
-        Tool::TrendLine,
-        Tool::Ray,
-        Tool::VerticalLine,
-        Tool::Pitchfork,
-    ] {
+    for tool in [Tool::TrendLine, Tool::Ray, Tool::ExtendedLine] {
+        let mut rig = Rig::with_tool(tool);
+        rig.click(POINTS[0]);
+        rig.click(POINTS[1]);
+        let drawing = rig.last().clone();
+        assert!(menu::is_price_line(&drawing), "{tool:?}");
+        assert_eq!(menu::alert_label(&drawing), "Add alert on this line");
+        let expected = PriceLine::from_drawing(&drawing).expect("line geometry");
+        let mut frame = DrawingFrame::new(&rig.drawings, Tool::Cursor, None, 10);
+        let proj = projection(&rig.data, &rig.scale);
+        rig.layer
+            .run(Action::Alert, &[drawing.id()], None, &mut frame, &proj);
+        assert_eq!(frame.alert_line, Some(expected), "{tool:?}");
+        assert!(frame.alert_price.is_none(), "{tool:?}");
+        assert!(frame.commands.is_empty(), "{tool:?} edits nothing");
+    }
+    for tool in [Tool::VerticalLine, Tool::Pitchfork] {
         let mut rig = Rig::new();
         rig.place(tool);
         assert!(!menu::is_price_line(rig.last()), "{tool:?}");
+    }
+    // A sloped drawing in a pane is never a market price line, even on the main projection.
+    let mut pane_trend = Drawing::build(
+        Tool::TrendLine,
+        9,
+        &[anchor(0, 100.0), anchor(60_000, 110.0)],
+        Tool::TrendLine.default_style(),
+    )
+    .unwrap();
+    pane_trend.set_pane(Some(3));
+    assert!(!menu::is_price_line(&pane_trend));
+}
+
+#[test]
+fn a_sloped_line_alert_carries_the_drawings_extension_flags() {
+    for (extend_left, extend_right) in [(false, true), (true, false), (true, true)] {
+        let mut style = Tool::TrendLine.default_style();
+        style.extend_left = extend_left;
+        style.extend_right = extend_right;
+        let drawing = Drawing::build(
+            Tool::TrendLine,
+            11,
+            &[anchor(0, 100.0), anchor(60_000, 110.0)],
+            style,
+        )
+        .unwrap();
+        let drawings = [drawing];
+        let mut frame = DrawingFrame::new(&drawings, Tool::Cursor, None, 12);
+        let data = candles();
+        let scale = scale(false);
+        let proj = projection(&data, &scale);
+        let mut layer = DrawingLayer::default();
+        layer.run(Action::Alert, &[11], None, &mut frame, &proj);
+        let line = frame.alert_line.expect("the line alert");
+        assert_eq!(
+            (line.extend_left, line.extend_right),
+            (extend_left, extend_right)
+        );
+        assert_eq!(line.a, anchor(0, 100.0));
+        assert_eq!(line.b, anchor(60_000, 110.0));
+        assert!(frame.alert_price.is_none());
     }
 }
 
@@ -4059,6 +4113,10 @@ fn a_pane_price_line_offers_no_alert_while_a_main_one_does() {
     let pane_proj = pane_projection(&data, &pane_scale, 3);
     layer.run(menu::Action::Alert, &[7], None, &mut frame, &pane_proj);
     assert!(frame.alert_price.is_none(), "no alert from a pane drawing");
+    assert!(
+        frame.alert_line.is_none(),
+        "no line alert from a pane drawing"
+    );
 
     // A main horizontal line still asks for the alert editor.
     let main_line = make(None);
@@ -4066,4 +4124,5 @@ fn a_pane_price_line_offers_no_alert_while_a_main_one_does() {
     let mut frame = DrawingFrame::new(&stored, Tool::Cursor, None, 8);
     layer.run(menu::Action::Alert, &[7], None, &mut frame, &proj);
     assert_eq!(frame.alert_price, Some(100.0));
+    assert!(frame.alert_line.is_none());
 }

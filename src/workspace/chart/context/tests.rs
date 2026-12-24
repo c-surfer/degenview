@@ -255,6 +255,7 @@ fn add_alert_prefills_the_editor_and_creates_nothing() {
         crate::model::alert::draft::Direction::Above
     );
     assert_eq!(editor.draft.asset().symbol, "BTC");
+    assert_eq!(editor.draft.line(), None);
 }
 
 #[test]
@@ -273,6 +274,193 @@ fn an_alert_below_the_market_crosses_downward() {
         crate::model::alert::draft::Direction::Below
     );
     assert_eq!(editor.draft.target, "80.00");
+}
+
+/// A trend line crossing `last` at `now_ms` from `from` to `to`.
+fn line_through_now(from: Anchor, to: Anchor) -> crate::model::alert::PriceLine {
+    crate::model::alert::PriceLine::new(from, to, false, false)
+}
+
+#[test]
+fn a_line_alert_opens_the_editor_prefilled_and_saving_keeps_crosses_line() {
+    use crate::model::alert::draft::Direction;
+    use crate::model::alert::{AlertCondition, Way};
+    let now = crate::clock::now_ms();
+    let line = line_through_now(
+        Anchor {
+            time_ms: now - 60_000,
+            price: 110.0,
+        },
+        Anchor {
+            time_ms: now + 60_000,
+            price: 130.0,
+        },
+    );
+    let mut rig = Rig::new();
+    let chart = rig.chart("BTCUSDT", 100.0);
+    rig.workspace.start_line_alert(chart, line);
+    let mut saved = Vec::new();
+    let mut output = rig.ctx.run_ui(egui::RawInput::default(), |ui| {
+        saved = rig.workspace.show_alert_editor(ui.ctx());
+    });
+    output.textures_delta.clear();
+    assert!(saved.is_empty(), "opening the editor saves nothing");
+    let editor = rig.workspace.alerts.editor().expect("editor open");
+    assert_eq!(editor.draft.line(), Some(line));
+    assert_eq!(editor.draft.target, "", "a line alert has no typed target");
+    assert_eq!(
+        editor.draft.direction,
+        Direction::Above,
+        "the line sits above the last price, so it starts watching above"
+    );
+    assert_eq!(
+        editor.draft.condition(),
+        Some(AlertCondition::CrossesLine { line, way: Way::Up })
+    );
+
+    let enter = egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let input = egui::RawInput {
+        events: vec![enter],
+        ..Default::default()
+    };
+    let mut actions = Vec::new();
+    let mut output = rig.ctx.run_ui(input, |ui| {
+        actions = rig.workspace.show_alert_editor(ui.ctx());
+    });
+    output.textures_delta.clear();
+    let alert = actions
+        .into_iter()
+        .find_map(|action| match action {
+            WorkspaceAction::SavePriceAlert { alert, .. } => Some(alert),
+            _ => None,
+        })
+        .expect("the sheet saves the line alert");
+    assert_eq!(
+        alert.condition,
+        AlertCondition::CrossesLine { line, way: Way::Up }
+    );
+}
+
+#[test]
+fn a_line_alert_with_no_value_now_starts_crossing_both_ways() {
+    use crate::model::alert::draft::Direction;
+    use crate::model::alert::{AlertCondition, PriceLine, Way};
+    let line = PriceLine::new(
+        Anchor {
+            time_ms: 0,
+            price: 100.0,
+        },
+        Anchor {
+            time_ms: 1_000,
+            price: 110.0,
+        },
+        false,
+        false,
+    );
+    let mut rig = Rig::new();
+    let chart = rig.chart("BTCUSDT", 100.0);
+    rig.workspace.start_line_alert(chart, line);
+    let mut output = rig.ctx.run_ui(egui::RawInput::default(), |ui| {
+        let _ = rig.workspace.show_alert_editor(ui.ctx());
+    });
+    output.textures_delta.clear();
+    let editor = rig.workspace.alerts.editor().expect("editor open");
+    assert_eq!(editor.draft.direction, Direction::Crossing);
+    assert_eq!(
+        editor.draft.condition(),
+        Some(AlertCondition::CrossesLine {
+            line,
+            way: Way::Both,
+        })
+    );
+}
+
+#[test]
+fn replay_refuses_a_line_alert() {
+    use crate::model::alert::PriceLine;
+    let line = PriceLine::new(
+        Anchor {
+            time_ms: 0,
+            price: 100.0,
+        },
+        Anchor {
+            time_ms: 60_000,
+            price: 110.0,
+        },
+        false,
+        true,
+    );
+    let mut rig = Rig::new();
+    let chart = rig.chart("BTCUSDT", 100.0);
+    rig.workspace.replay.start(
+        3 * 86_400_000,
+        "BTCUSDT",
+        (0..10).map(|i| i * 86_400_000).collect(),
+        None,
+    );
+    rig.workspace.start_line_alert(chart, line);
+    assert!(rig.workspace.alerts.take_request().is_none());
+    assert!(rig.message().is_some_and(|(_, error)| error));
+}
+
+#[test]
+fn a_market_without_alerts_refuses_a_line_alert() {
+    use crate::model::alert::PriceLine;
+    let line = PriceLine::new(
+        Anchor {
+            time_ms: 0,
+            price: 50.0,
+        },
+        Anchor {
+            time_ms: 60_000,
+            price: 60.0,
+        },
+        false,
+        true,
+    );
+    let mut rig = Rig::new();
+    let id = rig
+        .workspace
+        .add_chart_for(
+            &InstrumentId::new(DataSource::CoinMarketCap, "fear-greed"),
+            &rig.ctx,
+        )
+        .chart_id;
+    rig.chart_mut(id).candles = vec![kline(0, 50.0)];
+    rig.workspace.start_line_alert(id, line);
+    assert!(rig.workspace.alerts.take_request().is_none());
+    assert!(rig.message().is_some_and(|(_, error)| error));
+}
+
+#[test]
+fn a_vertical_line_is_refused_before_the_editor_opens() {
+    use crate::model::alert::PriceLine;
+    let line = PriceLine::new(
+        Anchor {
+            time_ms: 1_000,
+            price: 100.0,
+        },
+        Anchor {
+            time_ms: 1_000,
+            price: 200.0,
+        },
+        true,
+        true,
+    );
+    let mut rig = Rig::new();
+    let chart = rig.chart("BTCUSDT", 100.0);
+    rig.workspace.start_line_alert(chart, line);
+    assert!(rig.workspace.alerts.take_request().is_none());
+    assert_eq!(
+        rig.message(),
+        Some(("This line has no price over time.".to_owned(), true))
+    );
 }
 
 #[test]

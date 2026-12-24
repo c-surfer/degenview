@@ -605,6 +605,10 @@ msgstr ""
 msgid "A library function: it is stepped over, not into."
 msgstr ""
 
+#: src/model/alert/draft/mod.rs
+msgid "A line alert crosses the line; percentage directions are not available."
+msgstr ""
+
 #: src/model/editor_theme/roles.rs
 msgid "A line between the gutter and the code. Fully transparent draws none."
 msgstr ""
@@ -1163,6 +1167,10 @@ msgstr ""
 
 #: src/ui/drawing/layer/menu.rs
 msgid "Add alert at this price"
+msgstr ""
+
+#: src/ui/drawing/layer/menu.rs
+msgid "Add alert on this line"
 msgstr ""
 
 #: src/model/chart/context/mod.rs
@@ -6364,7 +6372,19 @@ msgid "Crosses above"
 msgstr ""
 
 #: src/ui/alert/center.rs
+msgid "Crosses above line"
+msgstr ""
+
+#: src/ui/alert/center.rs
 msgid "Crosses below"
+msgstr ""
+
+#: src/ui/alert/center.rs
+msgid "Crosses below line"
+msgstr ""
+
+#: src/ui/alert/center.rs
+msgid "Crosses line"
 msgstr ""
 
 #: src/model/app_theme/color.rs
@@ -9613,6 +9633,10 @@ msgstr ""
 
 #: src/ui/settings/data_sources/dxfeed.rs
 msgid "From your dxFeed welcome letter."
+msgstr ""
+
+#: src/ui/alert/editor.rs
+msgid "From {from} to {to}"
 msgstr ""
 
 #: src/ui/mcp/activity.rs
@@ -14603,7 +14627,19 @@ msgid "Notify me when the price crosses above a level."
 msgstr ""
 
 #: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses above the line."
+msgstr ""
+
+#: src/model/alert/draft/mod.rs
 msgid "Notify me when the price crosses below a level."
+msgstr ""
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses below the line."
+msgstr ""
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses the line in either direction."
 msgstr ""
 
 #: src/model/alert/draft/mod.rs
@@ -16496,6 +16532,11 @@ msgstr ""
 #: src/model/fib/gann.rs
 #: src/model/fib/mod.rs
 msgid "Price levels"
+msgstr ""
+
+#: src/ui/alert/center.rs
+#: src/ui/alert/editor.rs
+msgid "Price line"
 msgstr ""
 
 #: src/model/drawings/tool.rs
@@ -21608,6 +21649,10 @@ msgstr ""
 msgid "The account orders go to"
 msgstr ""
 
+#: src/ui/alert/editor.rs
+msgid "The alert follows this line, not a fixed price."
+msgstr ""
+
 #: src/host/custom/mod.rs
 msgid "The answer holds no CSV, JSON or JSON Lines rows: {error}"
 msgstr ""
@@ -23195,6 +23240,11 @@ msgstr ""
 msgid ""
 "This key can view but not trade. You can watch balances and orders; to place "
 "orders, create a key with the Trade permission."
+msgstr ""
+
+#: src/model/alert/draft/mod.rs
+#: src/workspace/chart/context/mod.rs
+msgid "This line has no price over time."
 msgstr ""
 
 #: src/model/portfolio/mod.rs
@@ -28641,11 +28691,23 @@ msgid "{ticker} Transactions"
 msgstr ""
 
 #: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses above the line"
+msgstr ""
+
+#: src/model/alert/draft/mod.rs
 msgid "{ticker} crosses above {price}"
 msgstr ""
 
 #: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses below the line"
+msgstr ""
+
+#: src/model/alert/draft/mod.rs
 msgid "{ticker} crosses below {price}"
+msgstr ""
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses the line"
 msgstr ""
 
 #: src/model/alert/draft/mod.rs

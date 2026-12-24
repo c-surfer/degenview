@@ -29952,6 +29952,66 @@ msgctxt "window button"
 msgid "Minimize"
 msgstr "最小化"
 
+#: src/ui/drawing/layer/menu.rs
+msgid "Add alert on this line"
+msgstr "在此線上新增提醒"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses the line in either direction."
+msgstr "價格向上或向下穿越該線時通知我。"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses above the line."
+msgstr "價格向上穿越該線時通知我。"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses below the line."
+msgstr "價格向下穿越該線時通知我。"
+
+#: src/model/alert/draft/mod.rs
+msgid "This line has no price over time."
+msgstr "該線沒有隨時間變化的價格。"
+
+#: src/model/alert/draft/mod.rs
+msgid "A line alert crosses the line; percentage directions are not available."
+msgstr "線提醒會穿越該線；不支援按百分比的方向。"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses above the line"
+msgstr "{ticker} 向上穿越該線"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses below the line"
+msgstr "{ticker} 向下穿越該線"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses the line"
+msgstr "{ticker} 穿越該線"
+
+#: src/ui/alert/center.rs
+msgid "Price line"
+msgstr "價格線"
+
+#: src/ui/alert/editor.rs
+msgid "From {from} to {to}"
+msgstr "從 {from} 到 {to}"
+
+#: src/ui/alert/editor.rs
+msgid "The alert follows this line, not a fixed price."
+msgstr "提醒跟隨這條線，而不是固定價格。"
+
+#: src/ui/alert/center.rs
+msgid "Crosses above line"
+msgstr "向上穿越該線"
+
+#: src/ui/alert/center.rs
+msgid "Crosses below line"
+msgstr "向下穿越該線"
+
+#: src/ui/alert/center.rs
+msgid "Crosses line"
+msgstr "穿越該線"
+
 #~ #: src/ui/workspace/toolbar.rs
 #~ msgid "Chart grid"
 #~ msgstr "圖表網格"

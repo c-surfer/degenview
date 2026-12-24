@@ -4,7 +4,7 @@ use super::chart::Chart;
 use super::{ChartWorkspace, WorkspaceAction};
 use crate::clock::now_ms;
 use crate::model::alert::draft::Direction;
-use crate::model::alert::{AlertAsset, AlertCurrency, PriceAlert, PriceUnit};
+use crate::model::alert::{AlertAsset, AlertCurrency, PriceAlert, PriceLine, PriceUnit};
 use crate::ui::alert::editor::{self, PriceAlertEditorOutcome, PriceAlertEditorState};
 use crate::ui::alert::pine_editor::{
     self, PineAlertEditorOutcome, PineAlertEditorState, PineAlertMarket,
@@ -13,11 +13,14 @@ use degenview_market_core::DataSource;
 use eframe::egui;
 use std::collections::HashMap;
 
-/// A new price alert to start: the market, and the price a chart click suggests for it.
+/// A new price alert to start: the market, and the price a chart click or the line a drawing
+/// suggests for it.
 pub(super) struct AlertRequest {
     pub(super) asset: AlertAsset,
     /// The clicked price to prefill, when the request came from a chart point.
     pub(super) price: Option<f64>,
+    /// The drawing's price line to watch, when the request came from a sloped line drawing.
+    pub(super) line: Option<PriceLine>,
     /// The chart's last price, to choose the way the alert crosses.
     pub(super) last: Option<f64>,
 }
@@ -27,7 +30,26 @@ impl AlertRequest {
         Self {
             asset,
             price: None,
+            line: None,
             last: None,
+        }
+    }
+
+    pub(super) fn at_price(asset: AlertAsset, price: f64, last: Option<f64>) -> Self {
+        Self {
+            asset,
+            price: Some(price),
+            line: None,
+            last,
+        }
+    }
+
+    pub(super) fn for_line(asset: AlertAsset, line: PriceLine, last: Option<f64>) -> Self {
+        Self {
+            asset,
+            price: None,
+            line: Some(line),
+            last,
         }
     }
 }
@@ -108,18 +130,36 @@ impl ChartWorkspace {
     pub(super) fn show_alert_editor(&mut self, ctx: &egui::Context) -> Vec<WorkspaceAction> {
         let owner = editor::quote_owner(self.id);
         if let Some(request) = self.alerts.request.take() {
-            let mut editor = PriceAlertEditorState::new(request.asset, None);
-            // A chart point prefills the level and the way to cross it; the user still reviews
-            // and saves, so nothing is created here.
-            if let Some(price) = request.price {
-                let target = PriceUnit::Quote.plain_price_text(editor.draft.asset(), price);
-                editor.draft.target = target;
-                editor.draft.direction =
-                    match crate::model::chart::context::alert_side(price, request.last) {
-                        Some(crate::model::chart::context::AlertSide::Below) => Direction::Below,
-                        _ => Direction::Above,
-                    };
-            }
+            let editor = if let Some(line) = request.line {
+                let mut editor = PriceAlertEditorState::new_for_line(request.asset, line);
+                // A line whose value is known now picks the side the market would have to
+                // travel from, like a horizontal line's price; otherwise it watches both ways.
+                editor.draft.direction = match line
+                    .value_at(now_ms())
+                    .and_then(|value| crate::model::chart::context::alert_side(value, request.last))
+                {
+                    Some(crate::model::chart::context::AlertSide::Above) => Direction::Above,
+                    Some(crate::model::chart::context::AlertSide::Below) => Direction::Below,
+                    None => Direction::Crossing,
+                };
+                editor
+            } else {
+                let mut editor = PriceAlertEditorState::new(request.asset, None);
+                // A chart point prefills the level and the way to cross it; the user still
+                // reviews and saves, so nothing is created here.
+                if let Some(price) = request.price {
+                    let target = PriceUnit::Quote.plain_price_text(editor.draft.asset(), price);
+                    editor.draft.target = target;
+                    editor.draft.direction =
+                        match crate::model::chart::context::alert_side(price, request.last) {
+                            Some(crate::model::chart::context::AlertSide::Below) => {
+                                Direction::Below
+                            }
+                            _ => Direction::Above,
+                        };
+                }
+                editor
+            };
             self.alerts.editor = Some(editor);
         }
         let Some(state) = self.alerts.editor.as_mut() else {

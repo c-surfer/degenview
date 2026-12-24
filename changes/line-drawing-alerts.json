@@ -1,0 +1,16 @@
+[
+  {
+    "kind": "new",
+    "rank": 5,
+    "text": {
+      "en": "Price alerts can watch a drawn trend line, ray or extended line on the main chart and fire when the price crosses it, with the same repeat, note, sound and webhook settings as other alerts.",
+      "de": "Preisalarme können nun eine gezeichnete Trendlinie, einen Strahl oder eine verlängerte Linie im Hauptchart beobachten und auslösen, wenn der Preis sie kreuzt – mit denselben Einstellungen für Wiederholung, Notiz, Ton und Webhooks wie bei anderen Alarmen.",
+      "es": "Las alertas de precio ahora pueden vigilar una línea de tendencia, un rayo o una línea extendida dibujada en el gráfico principal y activarse cuando el precio la cruza, con los mismos ajustes de repetición, nota, sonido y webhooks que el resto de alertas.",
+      "hi": "मूल्य अलर्ट अब मुख्य चार्ट पर बनी ट्रेंड लाइन, रे या विस्तारित लाइन पर नज़र रख सकते हैं और कीमत के उसे पार करने पर सक्रिय हो सकते हैं, अन्य अलर्ट जैसी ही दोहराव, नोट, ध्वनि और Webhook सेटिंग्स के साथ।",
+      "pl": "Powiadomienia cenowe mogą teraz obserwować narysowaną linię trendu, półprostą lub linię przedłużoną na głównym wykresie i uruchamiać się, gdy cena ją przetnie — z tymi samymi ustawieniami powtarzania, notatki, dźwięku i webhooków co inne powiadomienia.",
+      "ru": "Ценовые оповещения теперь могут следить за нарисованной линией тренда, лучом или продлённой линией на основном графике и срабатывать при пересечении её ценой — с теми же настройками повтора, заметки, звука и вебхуков, что и у остальных оповещений.",
+      "zh": "价格提醒现在可以跟踪主图上绘制的趋势线、射线或延长线，并在价格穿越时触发，支持与其他提醒相同的重复、备注、声音和 Webhook 设置。",
+      "zh-Hant": "價格提醒現在可以追蹤主圖上繪製的趨勢線、射線或延長線，並在價格穿越時觸發，支援與其他提醒相同的重複、備註、聲音和 Webhook 設定。"
+    }
+  }
+]

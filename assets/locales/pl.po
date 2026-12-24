@@ -31737,6 +31737,66 @@ msgctxt "window button"
 msgid "Minimize"
 msgstr "Zminimalizuj"
 
+#: src/ui/drawing/layer/menu.rs
+msgid "Add alert on this line"
+msgstr "Dodaj powiadomienie na tej linii"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses the line in either direction."
+msgstr "Powiadom mnie, gdy cena przetnie linię w dowolnym kierunku."
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses above the line."
+msgstr "Powiadom mnie, gdy cena przekroczy linię od dołu."
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses below the line."
+msgstr "Powiadom mnie, gdy cena przekroczy linię od góry."
+
+#: src/model/alert/draft/mod.rs
+msgid "This line has no price over time."
+msgstr "Ta linia nie ma ceny w czasie."
+
+#: src/model/alert/draft/mod.rs
+msgid "A line alert crosses the line; percentage directions are not available."
+msgstr "Powiadomienie na linię przecina linię; kierunki procentowe nie są dostępne."
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses above the line"
+msgstr "{ticker} przekracza linię od dołu"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses below the line"
+msgstr "{ticker} przekracza linię od góry"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses the line"
+msgstr "{ticker} przecina linię"
+
+#: src/ui/alert/center.rs
+msgid "Price line"
+msgstr "Linia ceny"
+
+#: src/ui/alert/editor.rs
+msgid "From {from} to {to}"
+msgstr "Od {from} do {to}"
+
+#: src/ui/alert/editor.rs
+msgid "The alert follows this line, not a fixed price."
+msgstr "Powiadomienie śledzi tę linię, a nie stałą cenę."
+
+#: src/ui/alert/center.rs
+msgid "Crosses above line"
+msgstr "Przekracza linię od dołu"
+
+#: src/ui/alert/center.rs
+msgid "Crosses below line"
+msgstr "Przekracza linię od góry"
+
+#: src/ui/alert/center.rs
+msgid "Crosses line"
+msgstr "Przecina linię"
+
 #~ #: src/ui/workspace/toolbar.rs
 #~ msgid "Chart grid"
 #~ msgstr "Siatka wykresu"

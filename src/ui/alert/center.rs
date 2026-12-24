@@ -331,6 +331,20 @@ pub fn secondary_text(
     })
 }
 
+/// The target column's text: a fixed level in the alert's unit, or a price line's value at
+/// `now_ms` (falling back to its localized type when the line does not cover that time).
+fn target_text(alert: &PriceAlert, now_ms: i64) -> String {
+    if let Some(target) = alert.condition.target() {
+        return alert.format_price(target);
+    }
+    let Some((line, _)) = alert.condition.line() else {
+        return "—".to_owned();
+    };
+    line.value_at(now_ms)
+        .map(|value| PriceUnit::Quote.format_price(&alert.asset, value))
+        .unwrap_or_else(|| tr!("Price line").to_owned())
+}
+
 /// What an alert waits for as `(glyph, label, bullish)`: "Crosses above", "Falls 5%".
 pub fn condition_chip(condition: &AlertCondition) -> (&'static str, String, Option<bool>) {
     let percent = |value: f64| {
@@ -351,12 +365,10 @@ pub fn condition_chip(condition: &AlertCondition) -> (&'static str, String, Opti
             tr!("Falls {percent}", percent = percent(*p)),
             Some(false),
         ),
-        // Stage 2 gives a price line its own chip wording and icon; the same one-way/both-way
-        // meaning already reads clearly through the existing labels.
         AlertCondition::CrossesLine { way, .. } => match way {
-            Way::Up => ("↗", tr!("Crosses above").to_owned(), Some(true)),
-            Way::Down => ("↘", tr!("Crosses below").to_owned(), Some(false)),
-            Way::Both => ("↕", tr!("Crosses a level").to_owned(), None),
+            Way::Up => ("↗", tr!("Crosses above line").to_owned(), Some(true)),
+            Way::Down => ("↘", tr!("Crosses below line").to_owned(), Some(false)),
+            Way::Both => ("↕", tr!("Crosses line").to_owned(), None),
         },
         AlertCondition::Unsupported { .. } => ("?", tr!("Unsupported").to_owned(), None),
     }
@@ -1105,10 +1117,7 @@ fn rule_row(
         .on_hover_text(status_help);
     right -= 136.0 + 12.0;
 
-    let target = alert
-        .condition
-        .target()
-        .map_or_else(|| "—".to_owned(), |target| alert.format_price(target));
+    let target = target_text(alert, input.now_ms);
     let secondary = secondary_text(alert, last_fired, live, input.now_ms);
     value_column(
         ui,
@@ -1968,6 +1977,79 @@ mod tests {
         assert_eq!(crossed_chip(101.0, 100.0).1, "Crossed above");
         assert_eq!(crossed_chip(100.0, 100.0).1, "Crossed above");
         assert_eq!(crossed_chip(99.0, 100.0).1, "Crossed below");
+
+        use crate::model::alert::PriceLine;
+        use crate::model::drawings::Anchor;
+        let line = PriceLine::new(
+            Anchor {
+                time_ms: 0,
+                price: 100.0,
+            },
+            Anchor {
+                time_ms: 10_000,
+                price: 200.0,
+            },
+            false,
+            false,
+        );
+        for (way, expected) in [
+            (Way::Up, ("↗", "Crosses above line".to_owned(), Some(true))),
+            (
+                Way::Down,
+                ("↘", "Crosses below line".to_owned(), Some(false)),
+            ),
+            (Way::Both, ("↕", "Crosses line".to_owned(), None)),
+        ] {
+            assert_eq!(
+                condition_chip(&AlertCondition::CrossesLine { line, way }),
+                expected,
+                "{way:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_alert_shows_its_line_value_or_type_instead_of_a_dash() {
+        use crate::model::alert::PriceLine;
+        use crate::model::drawings::Anchor;
+        let line = PriceLine::new(
+            Anchor {
+                time_ms: 0,
+                price: 100.0,
+            },
+            Anchor {
+                time_ms: 10_000,
+                price: 200.0,
+            },
+            false,
+            false,
+        );
+        let mut line_alert = alert("BTC", "Bitcoin", AlertState::Active, 0);
+        line_alert.condition = AlertCondition::CrossesLine { line, way: Way::Up };
+        assert_eq!(target_text(&line_alert, 0), "$100.00");
+        assert_eq!(target_text(&line_alert, 5_000), "$150.00");
+        assert_eq!(target_text(&line_alert, 20_000), "Price line");
+
+        let mut unknown = alert("BTC", "Bitcoin", AlertState::Active, 0);
+        unknown.condition = AlertCondition::unsupported("x");
+        assert_eq!(target_text(&unknown, 0), "—");
+
+        use crate::ui::render_tests::Screen;
+        let alerts = [line_alert];
+        let health = AlertRuntimeHealth::default();
+        let input = input(&alerts, &[], &health);
+        let mut state = AlertCenterState::default();
+        let mut screen = Screen::new(egui::vec2(880.0, 600.0));
+        let mut output = None;
+        for _ in 0..3 {
+            output = Some(screen.run(Vec::new(), |ui| {
+                assert!(show(ui, &mut state, &input).is_empty());
+            }));
+        }
+        let words = Screen::words(&output.expect("drew")).join(" ");
+        assert!(words.contains("Crosses above line"), "{words}");
+        assert!(words.contains("Price line"), "{words}");
+        assert!(!words.contains('—'), "{words}");
     }
 
     #[test]

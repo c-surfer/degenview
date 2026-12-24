@@ -10,6 +10,7 @@ mod tests;
 use super::chart::displayed_candles;
 use super::{ChartWorkspace, events};
 use crate::host::paper::PaperHost;
+use crate::model::alert::PriceLine;
 use crate::model::cursor::CursorMode;
 use crate::model::drawings::selection_bar::SelectionBarPrefs;
 use crate::model::watchlist::WatchlistError;
@@ -165,6 +166,7 @@ impl ChartWorkspace {
         let mut drawing_removal = None;
         let mut drawing_share = None;
         let mut drawing_alert: Option<(u64, f64)> = None;
+        let mut drawing_alert_line: Option<(u64, PriceLine)> = None;
         let mut drawing_template_saves: Vec<ui::TemplateSaveRequest> = Vec::new();
         let mut drawing_selection_bar: Option<SelectionBarPrefs> = None;
         self.reconcile_setups();
@@ -554,6 +556,9 @@ impl ChartWorkspace {
                         if let Some(price) = frame.alert_price {
                             drawing_alert = Some((chart_id, price));
                         }
+                        if let Some(line) = frame.alert_line {
+                            drawing_alert_line = Some((chart_id, line));
+                        }
                         if let Some(request) = frame.template_save.take() {
                             drawing_template_saves.push(request);
                         }
@@ -867,7 +872,9 @@ impl ChartWorkspace {
         if let Some((chart_id, ids)) = drawing_removal {
             self.remove_drawings(chart_id, ids);
         }
-        if let Some((chart_id, price)) = drawing_alert {
+        if let Some((chart_id, line)) = drawing_alert_line {
+            self.start_line_alert(chart_id, line);
+        } else if let Some((chart_id, price)) = drawing_alert {
             self.start_alert_at(chart_id, Some(price));
         }
         if let Some((tool, style)) = drawing_style_copied {

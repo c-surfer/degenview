@@ -63,9 +63,7 @@ impl<'de> Deserialize<'de> for PriceLine {
 }
 
 impl PriceLine {
-    /// Stage 2: the alert sheet enters through [`Self::from_drawing`]; kept public as the
-    /// stage-1 geometry contract so it can also be built directly from two anchors.
-    #[allow(dead_code)]
+    /// A line through two anchors with the drawing's extension switches.
     pub fn new(a: Anchor, b: Anchor, extend_left: bool, extend_right: bool) -> Self {
         Self {
             a,
@@ -79,8 +77,7 @@ impl PriceLine {
     /// line, with the extension switches its own style carries. Drawings in an indicator pane
     /// are not price lines of the market's chart and offer none.
     ///
-    /// Stage 2: the drawing menu and alert request call this.
-    #[allow(dead_code)]
+    /// The drawing menu and alert request call this.
     pub fn from_drawing(drawing: &Drawing) -> Option<Self> {
         if drawing.pane().is_some() {
             return None;

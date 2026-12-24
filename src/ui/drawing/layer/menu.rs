@@ -5,6 +5,7 @@
 use super::edit::{self, Part};
 use super::{DrawingFrame, DrawingLayer, Gesture, Projection, drawing_pane, projection_of};
 use crate::i18n::{tr, tr_c};
+use crate::model::alert::PriceLine;
 use crate::model::chart::kind::LineDash;
 use crate::model::chart::template::{TemplateError, TemplateId, clean_name};
 use crate::model::drawings::favorites::Region;
@@ -224,7 +225,7 @@ fn draw_toolbar_contents(
                             Icon::Bell,
                             26.0,
                             theme::text_primary(),
-                            tr!("Add alert at this price"),
+                            alert_label(drawing),
                         )
                         .clicked()
                     {
@@ -444,7 +445,7 @@ pub(super) enum Action {
     Link(super::LinkRequest),
     Settings,
     EditText,
-    /// A price alert at a horizontal line's price.
+    /// A price alert at a horizontal line's price or on a sloped line's geometry.
     Alert,
     Copy,
     Duplicate,
@@ -1146,7 +1147,7 @@ impl DrawingLayer {
                 item(
                     ui,
                     Icon::Bell,
-                    tr!("Add alert at this price"),
+                    alert_label(drawing),
                     None,
                     !drawing.locked(),
                     false,
@@ -1528,7 +1529,13 @@ impl DrawingLayer {
                 if let [drawing] = &targets[..]
                     && drawing.pane().is_none()
                 {
-                    frame.alert_price = drawing.anchors().first().map(|anchor| anchor.price);
+                    if let Some(line) =
+                        PriceLine::from_drawing(drawing).filter(|line| line.is_usable())
+                    {
+                        frame.alert_line = Some(line);
+                    } else if is_level_line(drawing) {
+                        frame.alert_price = drawing.anchors().first().map(|anchor| anchor.price);
+                    }
                 }
             }
             Action::Copy => {
@@ -1836,14 +1843,29 @@ fn prompt_row(
     }
 }
 
-/// Whether the drawing marks one price: a horizontal line or ray, or a crossline. An alert needs
-/// a price that does not change with time, so a sloped line offers none.
-pub(super) fn is_price_line(drawing: &Drawing) -> bool {
+/// Whether the drawing marks one price: a horizontal line or ray, or a crossline.
+fn is_level_line(drawing: &Drawing) -> bool {
     drawing.pane().is_none()
         && matches!(
             drawing.tool(),
             Some(Tool::HorizontalLine | Tool::HorizontalRay | Tool::Crossline)
         )
+}
+
+/// Whether the drawing can be watched by a price alert: a horizontal level on the main chart, or
+/// a sloped main-chart trend line, ray or extended line whose price is a function of time.
+pub(super) fn is_price_line(drawing: &Drawing) -> bool {
+    is_level_line(drawing) || PriceLine::from_drawing(drawing).is_some_and(|line| line.is_usable())
+}
+
+/// What the alert button and menu row promise: a fixed price for a level, the line for a sloped
+/// drawing.
+pub(super) fn alert_label(drawing: &Drawing) -> &'static str {
+    if is_level_line(drawing) {
+        tr!("Add alert at this price")
+    } else {
+        tr!("Add alert on this line")
+    }
 }
 
 /// The vertex limits of a path or polyline: its minimum and its current count.

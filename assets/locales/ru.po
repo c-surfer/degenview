@@ -31227,6 +31227,66 @@ msgctxt "window button"
 msgid "Minimize"
 msgstr "Свернуть"
 
+#: src/ui/drawing/layer/menu.rs
+msgid "Add alert on this line"
+msgstr "Добавить оповещение по этой линии"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses the line in either direction."
+msgstr "Оповестить при пересечении линии в любом направлении."
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses above the line."
+msgstr "Оповестить при пересечении линии снизу вверх."
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses below the line."
+msgstr "Оповестить при пересечении линии сверху вниз."
+
+#: src/model/alert/draft/mod.rs
+msgid "This line has no price over time."
+msgstr "У этой линии нет цены во времени."
+
+#: src/model/alert/draft/mod.rs
+msgid "A line alert crosses the line; percentage directions are not available."
+msgstr "Оповещение по линии следит за её пересечением; процентные направления недоступны."
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses above the line"
+msgstr "{ticker} пересекает линию снизу вверх"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses below the line"
+msgstr "{ticker} пересекает линию сверху вниз"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses the line"
+msgstr "{ticker} пересекает линию"
+
+#: src/ui/alert/center.rs
+msgid "Price line"
+msgstr "Ценовая линия"
+
+#: src/ui/alert/editor.rs
+msgid "From {from} to {to}"
+msgstr "От {from} до {to}"
+
+#: src/ui/alert/editor.rs
+msgid "The alert follows this line, not a fixed price."
+msgstr "Оповещение следит за этой линией, а не за фиксированной ценой."
+
+#: src/ui/alert/center.rs
+msgid "Crosses above line"
+msgstr "Пересекает линию снизу вверх"
+
+#: src/ui/alert/center.rs
+msgid "Crosses below line"
+msgstr "Пересекает линию сверху вниз"
+
+#: src/ui/alert/center.rs
+msgid "Crosses line"
+msgstr "Пересекает линию"
+
 #~ #: src/model/watchlist/text.rs
 #~ msgid "MOEX markets are written like SBER or GAZP"
 #~ msgstr "Рынки MOEX пишутся как SBER или GAZP"

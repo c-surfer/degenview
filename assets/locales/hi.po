@@ -30224,6 +30224,66 @@ msgctxt "window button"
 msgid "Minimize"
 msgstr "मिनिमाइज़ करें"
 
+#: src/ui/drawing/layer/menu.rs
+msgid "Add alert on this line"
+msgstr "इस रेखा पर अलर्ट जोड़ें"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses the line in either direction."
+msgstr "जब कीमत रेखा को किसी भी दिशा में पार करे तो मुझे सूचित करें।"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses above the line."
+msgstr "जब कीमत रेखा को ऊपर की ओर पार करे, तो मुझे सूचित करें।"
+
+#: src/model/alert/draft/mod.rs
+msgid "Notify me when the price crosses below the line."
+msgstr "जब कीमत रेखा को नीचे की ओर पार करे, तो मुझे सूचित करें।"
+
+#: src/model/alert/draft/mod.rs
+msgid "This line has no price over time."
+msgstr "समय के साथ इस रेखा की कोई कीमत नहीं है।"
+
+#: src/model/alert/draft/mod.rs
+msgid "A line alert crosses the line; percentage directions are not available."
+msgstr "रेखा अलर्ट रेखा को पार करता है; प्रतिशत दिशाएँ उपलब्ध नहीं हैं।"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses above the line"
+msgstr "{ticker} रेखा को ऊपर की ओर पार करता है"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses below the line"
+msgstr "{ticker} रेखा को नीचे की ओर पार करता है"
+
+#: src/model/alert/draft/mod.rs
+msgid "{ticker} crosses the line"
+msgstr "{ticker} रेखा को पार करता है"
+
+#: src/ui/alert/center.rs
+msgid "Price line"
+msgstr "मूल्य रेखा"
+
+#: src/ui/alert/editor.rs
+msgid "From {from} to {to}"
+msgstr "{from} से {to} तक"
+
+#: src/ui/alert/editor.rs
+msgid "The alert follows this line, not a fixed price."
+msgstr "अलर्ट इस रेखा का अनुसरण करता है, किसी निश्चित कीमत का नहीं।"
+
+#: src/ui/alert/center.rs
+msgid "Crosses above line"
+msgstr "रेखा को ऊपर पार करे"
+
+#: src/ui/alert/center.rs
+msgid "Crosses below line"
+msgstr "रेखा को नीचे पार करे"
+
+#: src/ui/alert/center.rs
+msgid "Crosses line"
+msgstr "रेखा पार करता है"
+
 #~ #: src/ui/workspace/toolbar.rs
 #~ msgid "Chart grid"
 #~ msgstr "चार्ट ग्रिड"
