@@ -406,19 +406,33 @@ fn a_forming_candle_that_closes_makes_the_profile_stale() {
         .last()
         .unwrap()
         .close_time;
-    let forming = preview.run_identity("", last_close - 1, false);
-    let closed = preview.run_identity("", last_close, false);
+    let forming = preview.run_identity("", last_close - 1);
+    let closed = preview.run_identity("", last_close);
     assert_ne!(forming, closed);
-    assert_eq!(forming, preview.run_identity("", last_close - 2, false));
+    assert_eq!(forming, preview.run_identity("", last_close - 2));
 }
 
 #[test]
 fn the_theme_the_chart_is_drawn_on_is_part_of_what_a_profile_is_of() {
-    let rig = Rig::new("profiler-theme");
-    let preview = &rig.manager.preview;
-    assert_ne!(
-        preview.run_identity("", 0, true),
-        preview.run_identity("", 0, false)
+    let mut rig = Rig::new("profiler-theme");
+    let _restore = crate::ui::theme::RestoreDefaultTheme;
+    // The fork's charts default to the Default Dark template, whose explicit background does
+    // not follow the app theme; choose the app's own look so the preview does.
+    rig.shared
+        .lock()
+        .unwrap()
+        .set_default_chart_template(None)
+        .expect("the app's own look");
+    rig.frame();
+    let reads = "plot(color.r(chart.bg_color))";
+    let dark = rig.manager.preview.run_identity(reads, 0);
+    let plain = rig.manager.preview.run_identity("", 0);
+    crate::ui::theme::apply(&rig.ctx, crate::ui::theme::AppTheme::Light);
+    assert_ne!(rig.manager.preview.run_identity(reads, 0), dark);
+    assert_eq!(
+        rig.manager.preview.run_identity("", 0),
+        plain,
+        "a script that never asks"
     );
 }
 
@@ -510,7 +524,7 @@ fn a_script_that_reads_the_visible_range_is_profiled_over_the_range_on_screen() 
     let feed = rig
         .manager
         .preview
-        .debug_feed(crate::clock::now_ms(), false)
+        .debug_feed(crate::clock::now_ms())
         .expect("a feed");
     let (left, right) = feed.visible_range.expect("a range");
     let inside = feed
@@ -532,22 +546,16 @@ fn panning_makes_only_a_script_that_reads_the_range_stale() {
         .manager
         .preview
         .set_candles_for_test(crate::pine_studio::debug::studio_tests::bars(40));
-    let before_reader = preview_rig
-        .manager
-        .preview
-        .run_identity(READS_RANGE, 0, false);
-    let before_plain = preview_rig.manager.preview.run_identity(SOURCE, 0, false);
+    let before_reader = preview_rig.manager.preview.run_identity(READS_RANGE, 0);
+    let before_plain = preview_rig.manager.preview.run_identity(SOURCE, 0);
     preview_rig.manager.preview.set_visible_candles_for_test(8);
     assert_ne!(
         before_reader,
-        preview_rig
-            .manager
-            .preview
-            .run_identity(READS_RANGE, 0, false)
+        preview_rig.manager.preview.run_identity(READS_RANGE, 0)
     );
     assert_eq!(
         before_plain,
-        preview_rig.manager.preview.run_identity(SOURCE, 0, false)
+        preview_rig.manager.preview.run_identity(SOURCE, 0)
     );
 }
 

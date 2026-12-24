@@ -205,8 +205,8 @@ mod tests {
             .collect();
         for scripts in [1usize, 4] {
             let declarations = Declarations::default();
-            for id in 0..scripts {
-                let _ = declarations.of_instance(id as u64, &sources[id]);
+            for (id, source) in sources.iter().enumerate().take(scripts) {
+                let _ = declarations.of_instance(id as u64, source);
             }
             let changed = format!("{}// changed\n", sources[0]);
 

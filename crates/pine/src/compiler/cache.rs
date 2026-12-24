@@ -205,14 +205,13 @@ fn program_own_bytes(program: &CompiledProgram) -> usize {
 /// Approximate bytes of a compiled program and every library it imports.
 fn tree_bytes(program: &CompiledProgram) -> usize {
     let own = program_own_bytes(program);
-    let imports = program
+    program
         .imports
         .iter()
         .filter_map(|import| import.library.as_deref())
         .fold(own, |total, library| {
             total.saturating_add(tree_bytes(library))
-        });
-    imports
+        })
 }
 
 /// Bytes charged to a cache entry: the compiled tree plus either its already shared prepared

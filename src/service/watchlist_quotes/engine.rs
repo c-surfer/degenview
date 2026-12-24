@@ -1546,6 +1546,7 @@ mod tests {
                 rig: Rig {
                     http: Arc::clone(&rig.http),
                     socket: Arc::clone(&rig.socket),
+                    gateway: Arc::clone(&rig.gateway),
                     clock: Arc::clone(&rig.clock),
                     credentials: Arc::clone(&rig.credentials),
                     cache: Arc::clone(&rig.cache),
@@ -1555,6 +1556,7 @@ mod tests {
                     catalogs: Arc::clone(&rig.catalogs),
                     legs: Arc::clone(&rig.legs),
                     series: Arc::clone(&rig.series),
+                    terminal: Arc::clone(&rig.terminal),
                 },
                 venues: Venues::new(&rig.context()),
                 prices: Mutex::default(),

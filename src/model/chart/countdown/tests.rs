@@ -318,6 +318,7 @@ fn only_sources_with_utc_candles_count_down() {
             DataSource::Bybit,
             DataSource::Bitget,
             DataSource::KuCoin,
+            DataSource::BingX,
             DataSource::Gate,
             DataSource::Mexc,
             DataSource::Bitvavo,
@@ -328,7 +329,9 @@ fn only_sources_with_utc_candles_count_down() {
             DataSource::DexScreener,
             DataSource::Bcs,
             DataSource::Oanda,
+            DataSource::TwelveData,
             DataSource::Biquote,
+            DataSource::MetaTrader,
             DataSource::Deriv,
         ]
     );

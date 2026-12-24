@@ -495,6 +495,23 @@ pub fn tool(tool: crate::model::Tool) -> Option<Shortcut> {
     }
 }
 
+/// A price alert at the crosshair's price. TradingView's Alt+A.
+pub const ADD_ALERT: Shortcut =
+    Shortcut::new(&[Chord::new(Key::A).alt()], &[Chord::new(Key::A).alt()]);
+/// A buy limit order at the crosshair's price, when that is below the market.
+pub const BUY_LIMIT: Shortcut = Shortcut::new(
+    &[Chord::new(Key::B).alt().shift()],
+    &[Chord::new(Key::B).alt().shift()],
+);
+/// A sell limit order at the crosshair's price, when that is above the market.
+pub const SELL_LIMIT: Shortcut = Shortcut::new(
+    &[Chord::new(Key::S).alt().shift()],
+    &[Chord::new(Key::S).alt().shift()],
+);
+/// The order ticket at the crosshair's price. TradingView's Shift+T.
+pub const ADD_ORDER: Shortcut =
+    Shortcut::new(&[Chord::new(Key::T).shift()], &[Chord::new(Key::T).shift()]);
+
 /// Opens the symbol picker to change the focused chart's market.
 pub const SYMBOL_SEARCH: Shortcut = Shortcut::new(
     &[Chord::new(Key::K).primary()],
@@ -595,7 +612,11 @@ pub const REDO: Shortcut = Shortcut::new(
 mod tests {
     use super::*;
 
-    const ALL: [(&str, Shortcut); 61] = [
+    const ALL: [(&str, Shortcut); 65] = [
+        ("add alert", ADD_ALERT),
+        ("buy limit", BUY_LIMIT),
+        ("sell limit", SELL_LIMIT),
+        ("add order", ADD_ORDER),
         ("object tree", OBJECT_TREE),
         ("toggle fullscreen", TOGGLE_FULLSCREEN),
         ("reset view", RESET_VIEW),

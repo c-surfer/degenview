@@ -7,7 +7,7 @@ use degenview_market::error::ProviderError;
 use degenview_market::venue::candles::CandleRequest;
 use degenview_market_core::lock::lock;
 use degenview_market_core::market::history;
-use degenview_market_core::{DataSource, Kline, Timeframe, VenueSymbol};
+use degenview_market_core::{Kline, Timeframe, VenueSymbol};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
@@ -44,7 +44,12 @@ pub(crate) fn initial_count_of(market: &VenueSymbol, timeframe: Timeframe) -> u3
 }
 
 /// [`initial_count_of`] for a market known only by its source and symbol text.
-pub(crate) fn initial_count(source: DataSource, symbol: &str, timeframe: Timeframe) -> u32 {
+#[cfg(test)]
+pub(crate) fn initial_count(
+    source: degenview_market_core::DataSource,
+    symbol: &str,
+    timeframe: Timeframe,
+) -> u32 {
     initial_count_of(&VenueSymbol::new(source, symbol), timeframe)
 }
 
@@ -162,6 +167,7 @@ impl ChartPublisher {
 
     /// [`Self::publish`] for a chart that numbers its candles: the snapshot is copied only when
     /// the revision differs from the one it holds, never compared bar by bar every frame.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn publish_revision(
         &self,
         now: Instant,
@@ -316,7 +322,7 @@ pub(crate) fn page(
         timeframe,
         0,
         end,
-        history::PAGE,
+        history::page(market.source()),
     ));
     *fetched = Some(FetchedPage {
         end,

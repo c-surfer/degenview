@@ -30,6 +30,7 @@ use degenview_market_core::market::deriv;
 use degenview_market_core::market::grammar;
 use degenview_market_core::market::grammar::biquote::Class;
 use degenview_market_core::market::index;
+use degenview_market_core::market::metatrader::Kind;
 use degenview_market_core::market::well_known;
 use eframe::egui;
 use std::collections::HashMap;
@@ -43,7 +44,7 @@ const RELATED_LIMIT: usize = 6;
 
 /// The markets the picker lists, in the order the providers are asked (and so the order exchanges
 /// that list the same market appear in).
-pub const PROVIDERS: [DataSource; 26] = [
+pub const PROVIDERS: [DataSource; 30] = [
     DataSource::Binance,
     DataSource::Coinbase,
     DataSource::Okx,
@@ -51,6 +52,7 @@ pub const PROVIDERS: [DataSource; 26] = [
     DataSource::Bybit,
     DataSource::Bitget,
     DataSource::KuCoin,
+    DataSource::BingX,
     DataSource::Gate,
     DataSource::Mexc,
     DataSource::Bitvavo,
@@ -66,6 +68,8 @@ pub const PROVIDERS: [DataSource; 26] = [
     DataSource::CoinGecko,
     DataSource::Alpaca,
     DataSource::Yahoo,
+    // Shares the person's own Trader Workstation or IB Gateway lists; nothing when none runs.
+    DataSource::Ibkr,
     DataSource::Vci,
     // Tiingo's free plan serves every country; Oanda only the ones it opens accounts in.
     DataSource::Tiingo,
@@ -74,11 +78,21 @@ pub const PROVIDERS: [DataSource; 26] = [
     // feed is in use, so the fifteen-minute rows and the real-time ones never answer together.
     DataSource::Moex,
     DataSource::Bcs,
+    // One key for the US markets, pairs and coins, which only exists once it is saved.
+    DataSource::TwelveData,
     // Indicative prices from third parties: listed after the venues markets trade on.
     DataSource::Biquote,
     // Indices Deriv generates itself, a market nowhere else.
     DataSource::Deriv,
+    // The user's own broker, listed only while the app reads its terminal.
+    DataSource::MetaTrader,
 ];
+
+/// Whether the picker asks `source` on this computer: every provider, but a MetaTrader 5 terminal
+/// only while it is turned on. Naming it (`MT5:`) still asks, so that the answer can say so.
+fn offered(source: DataSource) -> bool {
+    source != DataSource::MetaTrader || crate::service::metatrader::bridge().settings().enabled
+}
 
 /// The prediction markets the Predictions tab asks, in the order their answers are listed.
 pub const PREDICTION_PROVIDERS: [DataSource; 2] = [DataSource::Polymarket, DataSource::Kalshi];
@@ -165,6 +179,22 @@ impl Scope {
         }
         // The Russian exchange is MOEX ISS or BCS, never both: the saved BCS token is what turns
         // real time on, and there is no separate switch (see `api_keys::ru_source`).
+        // A terminal lists every kind of market too.
+        if source == DataSource::MetaTrader {
+            return !matches!(self, Self::Options | Self::Predictions | Self::Dashboards);
+        }
+        // Twelve Data lists shares and funds, pairs and coins: everything but indices, futures and
+        // options, which [`Self::shows`] sorts.
+        if source == DataSource::TwelveData {
+            return !matches!(
+                self,
+                Self::Indices
+                    | Self::Futures
+                    | Self::Options
+                    | Self::Predictions
+                    | Self::Dashboards
+            );
+        }
         match self {
             // BCS is listed under All only while its token is saved; MOEX's rows are hidden there
             // by [`Self::shows`] once it is.
@@ -196,6 +226,7 @@ impl Scope {
             // only listed here while the feed is the one in use.
             Self::Futures => {
                 source == DataSource::Yahoo
+                    || source == DataSource::Vci
                     || (source == DataSource::Bcs && russian == DataSource::Bcs)
             }
             Self::Options => source.lists_options(),
@@ -223,18 +254,27 @@ impl Scope {
 
     /// [`Self::shows`] for a caller that already knows which Russian feed is in use.
     pub fn shows_with(self, result: &SearchResult, russian: DataSource) -> bool {
-        if let Some(class) = result.source.biquote_class(&result.full_symbol) {
+        if let Some(class) = result.source.market_class(&result.full_symbol) {
             return match self {
                 Self::All | Self::Watchlists => true,
-                Self::Stocks => class == Class::Stock,
+                Self::Stocks => class == Class::Stock && !result.etf,
+                Self::Etfs => class == Class::Stock && result.etf,
                 Self::Indices => class == Class::Index,
                 Self::Crypto => class == Class::Crypto,
                 Self::Forex => class == Class::Forex,
-                Self::Etfs
-                | Self::Futures
-                | Self::Options
-                | Self::Predictions
-                | Self::Dashboards => false,
+                Self::Futures | Self::Options | Self::Predictions | Self::Dashboards => false,
+            };
+        }
+        if let Some(kind) = result.source.terminal_kind(&result.full_symbol) {
+            return match self {
+                Self::All | Self::Watchlists => true,
+                Self::Stocks => kind == Kind::Stock,
+                Self::Etfs => kind == Kind::Fund,
+                Self::Indices => kind == Kind::Index,
+                Self::Crypto => kind == Kind::Crypto,
+                Self::Forex => matches!(kind, Kind::Forex | Kind::Commodity),
+                Self::Futures => kind == Kind::Future,
+                Self::Options | Self::Predictions | Self::Dashboards => false,
             };
         }
         self.includes_with(result.source, russian) && self.classifies(result)
@@ -330,7 +370,7 @@ impl Scope {
         PROVIDERS
             .into_iter()
             .chain(PREDICTION_PROVIDERS)
-            .filter(|source| self.includes_with(*source, russian))
+            .filter(|source| self.includes_with(*source, russian) && offered(*source))
             .collect()
     }
 
@@ -416,14 +456,14 @@ pub fn synthetic_indices() -> Vec<SearchResult> {
         .collect()
 }
 
-/// Every future and currency pair Yahoo charts here: what the Forex and Futures tabs list before
+/// Every future and currency pair charted here: what the Forex and Futures tabs list before
 /// anything is typed and nothing has been picked yet.
-pub fn yahoo_contracts() -> Vec<SearchResult> {
+pub fn contracts() -> Vec<SearchResult> {
     contract::CONTRACTS
         .iter()
         .map(|contract| {
             SearchResult::new(
-                DataSource::Yahoo,
+                contract.source,
                 format!("{}{NAME_SEPARATOR}{}", contract.symbol, contract.name),
                 contract.symbol,
             )
@@ -464,10 +504,12 @@ pub fn market_kind(source: DataSource) -> &'static str {
     match source {
         DataSource::Alpaca
         | DataSource::Yahoo
+        | DataSource::Ibkr
         | DataSource::Vci
         | DataSource::Moex
         | DataSource::Bcs => tr!("Stock"),
         DataSource::Oanda | DataSource::Tiingo | DataSource::Biquote => tr!("Forex"),
+        DataSource::MetaTrader => tr!("Broker"),
         DataSource::Polymarket | DataSource::Kalshi => tr!("Prediction"),
         DataSource::CoinMarketCap | DataSource::CryptoCap => tr!("Index"),
         DataSource::Formula => tr!("Spread"),
@@ -482,7 +524,7 @@ fn is_index(result: &SearchResult) -> bool {
     result.source.is_index(&result.full_symbol)
 }
 
-/// Whether `result` is a future (or a currency pair) of Yahoo's list.
+/// Whether `result` is a future (or a currency pair) of the fixed list.
 fn is_contract_of(result: &SearchResult, kind: ContractKind) -> bool {
     result
         .source
@@ -519,12 +561,29 @@ pub fn hit_kind(result: &SearchResult) -> &'static str {
         Market::Spot if is_index(result) => tr!("Index"),
         Market::Spot if result.etf => tr!("ETF"),
         Market::Spot => contract_kind(result).unwrap_or_else(|| {
-            match result.source.biquote_class(&result.full_symbol) {
+            if let Some(kind) = result.source.terminal_kind(&result.full_symbol) {
+                return terminal_hit_kind(kind);
+            }
+            match result.source.market_class(&result.full_symbol) {
                 Some(Class::Stock) => tr!("Stock"),
                 Some(Class::Crypto) => tr!("Crypto"),
+                Some(Class::Forex) => tr!("Forex"),
                 _ => market_kind(result.source),
             }
         }),
+    }
+}
+
+/// What one of a terminal's markets is; a broker's others are contracts on a price.
+fn terminal_hit_kind(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Forex => tr!("Forex"),
+        Kind::Crypto => tr!("Crypto"),
+        Kind::Index => tr!("Index"),
+        Kind::Stock => tr!("Stock"),
+        Kind::Fund => tr!("ETF"),
+        Kind::Future => tr!("Futures"),
+        Kind::Commodity | Kind::Bond | Kind::Other => tr!("CFD"),
     }
 }
 
@@ -538,6 +597,7 @@ pub fn venue_group(source: DataSource) -> &'static str {
         | DataSource::Bybit
         | DataSource::Bitget
         | DataSource::KuCoin
+        | DataSource::BingX
         | DataSource::Gate
         | DataSource::Mexc
         | DataSource::Bitvavo
@@ -551,12 +611,15 @@ pub fn venue_group(source: DataSource) -> &'static str {
         }
         DataSource::Alpaca
         | DataSource::Yahoo
+        | DataSource::Ibkr
         | DataSource::Moex
         | DataSource::Bcs
         | DataSource::Vci
         | DataSource::Oanda
         | DataSource::Tiingo
-        | DataSource::Biquote => tr!("Stocks & forex"),
+        | DataSource::TwelveData
+        | DataSource::Biquote
+        | DataSource::MetaTrader => tr!("Stocks & forex"),
         DataSource::Deriv => tr!("Synthetic indices"),
         DataSource::Polymarket | DataSource::Kalshi => tr!("Predictions"),
         DataSource::CoinMarketCap => tr!("Index"),
@@ -587,6 +650,7 @@ pub fn trading_kind(result: &SearchResult) -> &'static str {
         | DataSource::Bybit
         | DataSource::Bitget
         | DataSource::KuCoin
+        | DataSource::BingX
         | DataSource::Gate
         | DataSource::Mexc
         | DataSource::Bitvavo
@@ -598,11 +662,17 @@ pub fn trading_kind(result: &SearchResult) -> &'static str {
         DataSource::CoinGecko => tr!("Aggregate"),
         DataSource::Alpaca
         | DataSource::Yahoo
+        | DataSource::Ibkr
         | DataSource::Vci
         | DataSource::Moex
         | DataSource::Bcs => tr!("Stock"),
-        DataSource::Biquote
-            if result.source.biquote_class(&result.full_symbol) == Some(Class::Stock) =>
+        DataSource::Biquote | DataSource::TwelveData
+            if result.source.market_class(&result.full_symbol) == Some(Class::Stock) =>
+        {
+            tr!("Stock")
+        }
+        DataSource::MetaTrader
+            if result.source.terminal_kind(&result.full_symbol) == Some(Kind::Stock) =>
         {
             tr!("Stock")
         }
@@ -667,7 +737,11 @@ pub(super) fn sources_for(
         .chain(PREDICTION_PROVIDERS)
         .chain(own)
         .filter(|source| {
-            scope.includes_with(*source, russian) && venue.is_none_or(|only| only == *source)
+            scope.includes_with(*source, russian)
+                && match venue {
+                    Some(only) => only == *source,
+                    None => offered(*source),
+                }
         })
         .filter(|source| {
             if scope != Scope::All || russian != DataSource::Bcs {
@@ -869,9 +943,12 @@ impl Related {
             false
         });
         // A share's ticker is often also a coin's (`C`, `F`, `T`), whose markets are not its own.
-        let share = of.source.lists_stocks()
-            || matches!(of.source, DataSource::Moex | DataSource::Bcs)
-            || of.source.biquote_class(&of.full_symbol) == Some(Class::Stock);
+        let share = match of.source.market_class(&of.full_symbol) {
+            Some(class) => class == Class::Stock,
+            None => {
+                of.source.lists_stocks() || matches!(of.source, DataSource::Moex | DataSource::Bcs)
+            }
+        };
         if !PROVIDERS.contains(&of.source) || share || has_free_ticker(of) {
             return Some(Vec::new());
         }
@@ -919,6 +996,7 @@ fn related_markets(asset: &str) -> Vec<SearchResult> {
         DataSource::Bybit,
         DataSource::Bitget,
         DataSource::KuCoin,
+        DataSource::BingX,
         DataSource::Gate,
         DataSource::Mexc,
         DataSource::Bitvavo,
@@ -1024,6 +1102,45 @@ mod tests {
             assert_eq!(hit_kind(cap), tr!("Index"));
         }
         assert_eq!(caps[0].symbol, "TOTAL — Crypto Total Market Cap");
+    }
+
+    #[test]
+    fn a_twelve_data_market_is_listed_under_the_tab_of_its_class() {
+        let hit = |symbol: &str, etf: bool| {
+            let mut result = SearchResult::new(DataSource::TwelveData, symbol, symbol);
+            result.etf = etf;
+            result
+        };
+        for (result, tabs, kind) in [
+            (hit("AAPL", false), [Scope::Stocks], tr!("Stock")),
+            (hit("SPY", true), [Scope::Etfs], tr!("ETF")),
+            (hit("EUR/USD", false), [Scope::Forex], tr!("Forex")),
+            (hit("XAU/USD", false), [Scope::Forex], tr!("Forex")),
+            (hit("BTC/USD", false), [Scope::Crypto], tr!("Crypto")),
+        ] {
+            assert_eq!(hit_kind(&result), kind, "{}", result.full_symbol);
+            for scope in Scope::TABS {
+                let listed =
+                    matches!(scope, Scope::All | Scope::Watchlists) || tabs.contains(&scope);
+                assert_eq!(
+                    scope.shows(&result) && scope.includes(DataSource::TwelveData),
+                    listed,
+                    "{} {scope:?}",
+                    result.full_symbol
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_interactive_brokers_share_is_a_stock_and_its_fund_an_etf() {
+        let hit =
+            |symbol: &str, etf: bool| SearchResult::new(DataSource::Ibkr, symbol, symbol).fund(etf);
+        let (share, fund) = (hit("AAPL", false), hit("SPY", true));
+        assert_eq!(hit_kind(&share), tr!("Stock"));
+        assert_eq!(hit_kind(&fund), tr!("ETF"));
+        assert!(Scope::Stocks.shows(&share) && !Scope::Etfs.shows(&share));
+        assert!(Scope::Etfs.shows(&fund));
     }
 
     #[test]
@@ -1185,19 +1302,30 @@ mod tests {
             [
                 DataSource::Alpaca,
                 DataSource::Yahoo,
+                DataSource::Ibkr,
                 DataSource::Vci,
                 DataSource::Moex,
+                DataSource::TwelveData,
                 DataSource::Biquote
             ]
         );
         // Only the US funds' venues: MOEX's rows carry no `etf` flag.
-        assert_eq!(venues(Scope::Etfs), [DataSource::Alpaca, DataSource::Yahoo]);
+        assert_eq!(
+            venues(Scope::Etfs),
+            [
+                DataSource::Alpaca,
+                DataSource::Yahoo,
+                DataSource::Ibkr,
+                DataSource::TwelveData,
+            ]
+        );
         assert_eq!(
             venues(Scope::Forex),
             [
                 DataSource::Yahoo,
                 DataSource::Tiingo,
                 DataSource::Oanda,
+                DataSource::TwelveData,
                 DataSource::Biquote,
             ]
         );
@@ -1222,12 +1350,40 @@ mod tests {
         // The market caps are listed with the crypto market, in All and in Indices.
         assert!(venues(Scope::Crypto).contains(&DataSource::CryptoCap));
         assert!(venues(Scope::All).contains(&DataSource::CryptoCap));
-        // All offers every provider but BCS, whose token would list it in MOEX's place.
-        assert_eq!(venues(Scope::All).len(), PROVIDERS.len() - 1);
+        // All offers every provider but BCS (its token would list it in MOEX's place) and a
+        // MetaTrader terminal that is not turned on.
+        assert_eq!(venues(Scope::All).len(), PROVIDERS.len() - 2);
         assert!(!venues(Scope::All).contains(&DataSource::Bcs));
+        assert!(!venues(Scope::All).contains(&DataSource::MetaTrader));
         // A watchlist's filter offers both Russian feeds, since a row may hold either.
-        assert_eq!(venues(Scope::Watchlists).len(), PROVIDERS.len());
+        assert_eq!(venues(Scope::Watchlists).len(), PROVIDERS.len() - 1);
         assert_eq!(venues(Scope::Predictions), PREDICTION_PROVIDERS);
+    }
+
+    #[test]
+    fn a_terminals_market_is_listed_under_the_tab_of_its_kind() {
+        use degenview_market_core::market::metatrader::{TerminalMarket, publish_markets};
+        publish_markets(
+            [
+                ("TABSHARE".to_owned(), Kind::Stock),
+                ("TABPAIR".to_owned(), Kind::Forex),
+            ]
+            .map(|(name, kind)| {
+                (
+                    name,
+                    TerminalMarket {
+                        kind,
+                        ..TerminalMarket::default()
+                    },
+                )
+            }),
+        );
+        let hit = |name: &str| SearchResult::new(DataSource::MetaTrader, name, name);
+        assert!(Scope::Stocks.shows(&hit("TABSHARE")));
+        assert!(!Scope::Forex.shows(&hit("TABSHARE")));
+        assert!(Scope::Forex.shows(&hit("TABPAIR")));
+        assert!(!Scope::Stocks.shows(&hit("TABPAIR")));
+        assert!(Scope::All.shows(&hit("TABPAIR")));
     }
 
     #[test]
@@ -1281,6 +1437,7 @@ mod tests {
             DataSource::Bybit,
             DataSource::Bitget,
             DataSource::KuCoin,
+            DataSource::BingX,
             DataSource::Gate,
             DataSource::Mexc,
             DataSource::Bitvavo,
@@ -1291,11 +1448,13 @@ mod tests {
             DataSource::DexScreener,
             DataSource::CoinGecko,
             DataSource::Yahoo,
+            DataSource::Ibkr,
             DataSource::Vci,
             DataSource::Tiingo,
             DataSource::Oanda,
             DataSource::Moex,
             DataSource::Bcs,
+            DataSource::TwelveData,
             DataSource::Biquote,
             DataSource::Deriv,
             DataSource::CryptoCap,

@@ -423,9 +423,13 @@ impl Series {
         let count = match request {
             Request::Latest => {
                 let newest = if first_load {
-                    initial_count_of(&key.market, key.timeframe)
+                    key.market
+                        .source()
+                        .opening_candles(initial_count_of(&key.market, key.timeframe))
                 } else {
-                    history::REFRESH_CANDLES
+                    key.market
+                        .source()
+                        .opening_candles(history::REFRESH_CANDLES)
                 };
                 history::refresh_count(
                     key.market.source(),

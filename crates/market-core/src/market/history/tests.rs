@@ -86,6 +86,27 @@ fn a_failure_waits_before_the_next_try() {
 }
 
 #[test]
+fn a_series_rewritten_has_a_start_that_is_not_known() {
+    let now = Instant::now();
+    let mut history = OlderHistory::default();
+    history.started();
+    history.arrived(0);
+    assert!(history.is_exhausted());
+    history.rewritten();
+    assert!(history.should_request(true, true, 500, now));
+
+    // A page asked before the rewrite says nothing about what is there since.
+    history.started();
+    history.rewritten();
+    history.arrived(0);
+    assert!(!history.is_exhausted());
+    // One asked after it does.
+    history.started();
+    history.arrived(0);
+    assert!(history.is_exhausted());
+}
+
+#[test]
 fn a_dropped_request_can_be_made_again_at_once() {
     let mut history = OlderHistory::default();
     history.started();
@@ -259,6 +280,10 @@ fn a_rewritten_history_replaces_what_is_held_and_is_asked_for_whole() {
         refresh_count(DataSource::Binance, "BTCUSDT", 1_500, 500),
         500
     );
+    // What a chart opens with is its own question: a refresh asks for what it is told to.
+    assert_eq!(refresh_count(DataSource::MetaTrader, "EURUSD", 0, 500), 500);
+    assert_eq!(DataSource::MetaTrader.opening_candles(500), 5_000);
+    assert_eq!(DataSource::Binance.opening_candles(500), 500);
     // A formula made with the user's data is rewritten with it; another is not.
     let formula = DataSource::Formula;
     let own = "CUSTOM:GOLD/BINANCE:BTCUSDT";
@@ -300,7 +325,7 @@ fn a_first_load_is_larger_only_for_a_fast_native_unpaced_timeframe() {
             "{fast:?}"
         );
     }
-    assert!(INITIAL_CANDLES > REFRESH_CANDLES);
+    const { assert!(INITIAL_CANDLES > REFRESH_CANDLES) };
     // Small pages, sparse windows and unknown sources stay at the old 500; a single request for
     // 2,000 bars would cost many provider requests for them.
     for small_page in [
@@ -374,4 +399,16 @@ fn a_batch_that_applies_pages_and_meets_the_end_of_history_does_both() {
     history.arrived_batch(120, true);
     assert!(!history.should_request(true, true, 5_300, Instant::now()));
     assert!(history.is_exhausted());
+}
+
+#[test]
+fn a_terminal_on_this_computer_is_paged_in_bigger_pages_than_a_provider_on_the_web() {
+    assert_eq!(page(DataSource::MetaTrader), LARGEST_PAGE);
+    assert_eq!(page(DataSource::Binance), PAGE);
+    for source in DataSource::ALL {
+        assert!(
+            page(source) <= LARGEST_PAGE,
+            "{source:?}: a page past the largest is cut by the next refresh"
+        );
+    }
 }

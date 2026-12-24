@@ -167,6 +167,7 @@ pub(super) fn versioned(drawing: &Drawing) -> Result<Value, serde_json::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::drawings::PANE_FORMAT;
 
     #[test]
     fn drawings_a_release_filed_under_a_requoted_pair_come_back_on_the_pairs_market() {
@@ -230,6 +231,36 @@ mod tests {
             let body = value.as_object().unwrap().values().next().unwrap();
             assert_eq!(body["since"], MARKET_FORMAT);
         }
+    }
+
+    #[test]
+    fn a_pane_drawing_is_written_in_a_format_older_builds_keep_untouched() {
+        let mut on_pane = line(2);
+        on_pane.set_pane(Some(7));
+        let mut drawings = MarketDrawings::default();
+        drawings.put("BINANCE:BTCUSDT", vec![line(1), on_pane]);
+        let values = stored(&drawings);
+        let since =
+            |value: &Value| value.as_object().unwrap().values().next().unwrap()["since"].clone();
+        assert_eq!(
+            since(&values[0]),
+            MARKET_FORMAT,
+            "a price drawing is as it was"
+        );
+        assert_eq!(since(&values[1]), PANE_FORMAT);
+
+        let back: MarketDrawings =
+            serde_json::from_value(serde_json::to_value(&drawings).unwrap()).unwrap();
+        let panes: Vec<Option<u64>> = back
+            .get("BINANCE:BTCUSDT")
+            .iter()
+            .map(Drawing::pane)
+            .collect();
+        assert_eq!(
+            panes,
+            [None, Some(7)],
+            "the pane comes back with the drawing"
+        );
     }
 
     #[test]

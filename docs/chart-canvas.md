@@ -62,7 +62,8 @@ those colours writes.
   four-vertex mesh the GPU interpolates: no texture to rebuild, exact at any size or display
   scale. The solid colour and the two stops are each remembered while the other mode is on. The
   default gradient bottom is the chart surface leaning towards the accent. Pine's
-  `chart.bg_color` still reads the theme's, not the custom backdrop.
+  `chart.bg_color` reads this backdrop (the chart's own, else the theme's; the middle of a
+  gradient, as TradingView returns it) and `chart.fg_color` the text colour that reads best on it.
 - **Vertical / horizontal grid lines.** On/off, colour (with opacity) and solid/dashed/dotted.
   The horizontal lines stand on the price axis' labels and the vertical lines on the time axis'
   labels: one tick list each, from `degenview_chart_core::axis::{price, time}` (below). The
@@ -131,8 +132,14 @@ those colours writes.
   tooltip instead uses green/red by direction ([Chart cursors](chart-cursors.md#values-tooltip-on-long-press)).
   TradingView measures: 24px row, 13px text, a half-transparent
   patch of the chart's background (probed 2026-12-04).
-- **Countdown to bar close.** On/off for the time the forming bar has left, a second row inside the
-  main series' last-price tag on the price axis ([the countdown](#countdown-to-bar-close) below).
+- **Last price label / Last price line.** On/off for the last price's tag on the price axis and for
+  its dotted line across the plot (`last_price_label`, `last_price_line`), apart from each other, as
+  TradingView's *Symbol last price label* and line. A price-based chart's own last close, the dashed
+  line and outlined tag, goes with them. The countdown stays without the label, alone in the tag, and
+  the "D" of a late market stays beside whatever the tag holds. Hiding the label does not change the
+  axis's width, and an extended-hours price keeps its own tag and line. Per chart, in the Scales
+  section of this page and in the price axis' right-click menu. On by default; written only when off.- **Countdown to bar close.** On/off for the time the forming bar has left, a second row inside the
+  main series' last-price tag (the only row where the label is off) on the price axis ([the countdown](#countdown-to-bar-close) below).
   Per chart, in the Scales section of this page and in the price axis' right-click menu. On by
   default (TradingView's Supercharts default could not be established: its charting library's is
   off, the chart the page was checked on had it on). Persisted in the canvas, so templates and
@@ -341,8 +348,7 @@ Not offered: an eyedropper and a numeric RGB/HSB mode.
 ## Layering
 
 Back to front: backdrop → grid → watermark → script backgrounds → the price chart's sources →
-strategy trades → drawings → replay overlay → last-price tag → time axis → script panes and their
-separators → crosshair → paper-trading markers → navigation buttons.
+strategy trades → drawings → event markers → replay overlay → last-price tag → time axis → script panes and theirseparators → crosshair → paper-trading markers → navigation buttons.
 
 ### The price chart's sources
 
@@ -513,10 +519,7 @@ market, not the look.
   bar's prices.
 - The watermark has no separate symbol/description/interval toggles or custom text.
 - Only solid/dashed/dotted line styles (TradingView's library has more).
-- Pine `chart.bg_color`/`fg_color` follow the app theme, not a custom backdrop.
 - Charts are per-chart settings only; there is no document-wide "apply to every window".
-- No toggles for the last-price label or line (TradingView has *Symbol last price label* and a
-  line one); only the countdown can be turned off.
 - The crosshair's price pill and a drawing's price tag paint over the last-price tag, countdown
   row included, as they do over the price alone.
 - No countdown for the stocks of other exchanges (European, Saudi, Vietnamese, Russian), options,

@@ -52,6 +52,7 @@ pub(super) fn projection<'a>(data: &'a [Kline], scale: &'a PriceScale) -> Projec
         measure: super::TextMeasure::for_tests(),
         pane: None,
         pane_format: None,
+        point_value: 1.0,
     }
 }
 

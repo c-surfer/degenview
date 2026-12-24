@@ -29,11 +29,7 @@ pub enum Control {
     Close,
 }
 
-/// The window's application id (Wayland `app_id`, X11 class): what a Linux launcher or taskbar
-/// matches to the `.desktop` file, and so to its icon. Permanent; see `docs/flatpak.md`.
-pub const APP_ID: &str = "es.nico.degenview";
-
-/// Effective application id (`DEGENVIEW_APP_ID` if set and non-empty, otherwise [`APP_ID`]).
+/// Effective application id (`DEGENVIEW_APP_ID` if set and non-empty, otherwise the app's id).
 pub fn app_id() -> &'static str {
     static RESOLVED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     RESOLVED
@@ -42,7 +38,7 @@ pub fn app_id() -> &'static str {
                 .ok()
                 .map(|v| v.trim().to_owned())
                 .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| APP_ID.to_owned())
+                .unwrap_or_else(|| crate::build_info::APP_ID.to_owned())
         })
         .as_str()
 }
@@ -59,8 +55,10 @@ pub fn app_icon() -> std::sync::Arc<egui::IconData> {
         {
             return Arc::new(icon);
         }
-        let bytes = include_bytes!("../../../assets/brand/DegenView-512-rounded.png");
-        Arc::new(eframe::icon_data::from_png_bytes(bytes).expect("the bundled icon decodes"))
+        Arc::new(
+            eframe::icon_data::from_png_bytes(crate::build_info::APP_ICON_PNG)
+                .expect("the bundled icon decodes"),
+        )
     }))
 }
 

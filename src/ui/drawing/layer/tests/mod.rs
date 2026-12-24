@@ -64,6 +64,7 @@ fn projection_in<'a>(plot: Rect, data: &'a [Kline], scale: &'a PriceScale) -> Pr
         measure: super::TextMeasure::for_tests(),
         pane: None,
         pane_format: None,
+        point_value: 1.0,
     }
 }
 
@@ -3813,6 +3814,7 @@ fn pane_projection<'a>(data: &'a [Kline], scale: &'a PriceScale, pane: u64) -> P
         format: format.price_format(),
         pane: Some(pane),
         pane_format: Some(format),
+        point_value: 1.0,
         ..projection(data, scale)
     }
 }

@@ -76,12 +76,6 @@ fn main_work_area_in_points(area: Option<[f32; 4]>, zoom_factor: f32) -> Option<
     })
 }
 
-fn open_system_settings(pane: &str) {
-    let _ = std::process::Command::new("/usr/bin/open")
-        .arg(format!("x-apple.systempreferences:{pane}"))
-        .spawn();
-}
-
 #[derive(Clone, Debug, PartialEq)]
 enum AppAction {
     /// An import added Pine scripts to the library.
@@ -113,6 +107,8 @@ enum AppAction {
     OpenBcsSettings,
     /// Open Settings on the Bitpanda page.
     OpenBitpandaSettings,
+    /// Open Settings on the Twelve Data page.
+    OpenTwelveDataSettings,
     OpenBrokerSettings,
     /// Open Settings on the AI Assistant page.
     OpenAiSettings,
@@ -269,6 +265,9 @@ impl DegenViewApp {
                 .unwrap_or(false),
         );
         crate::service::archive::launch();
+        if let Ok(store) = store.lock() {
+            crate::service::ibkr::load(&store);
+        }
         background::adopt_script_favorites(&store);
         native_bridge::install(&creation.egui_ctx);
         if crate::ui::window::chrome::rounded_corners()
@@ -717,7 +716,7 @@ impl DegenViewApp {
         }
         self.perf_frames = self.perf_frames.wrapping_add(1);
         let every = perf_every();
-        if self.perf_frames % every != 0 {
+        if !self.perf_frames.is_multiple_of(every) {
             return;
         }
         let mut line = format!("PERF frames={}", self.perf_frames);

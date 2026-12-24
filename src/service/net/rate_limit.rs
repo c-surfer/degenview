@@ -1,5 +1,6 @@
 use degenview_market_core::lock::lock;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -10,7 +11,8 @@ pub struct RateLimiter {
     /// When the calls of the last `span`, and for [`LATE`] before it, were or will be made, oldest
     /// first.
     slots: Mutex<VecDeque<Instant>>,
-    most: usize,
+    /// A host whose budget depends on who asks (Twelve Data's plans) is told it, in time.
+    most: AtomicUsize,
     span: Duration,
 }
 
@@ -26,7 +28,7 @@ impl RateLimiter {
     fn budget(most: usize, span: Duration) -> Self {
         Self {
             slots: Mutex::new(VecDeque::new()),
-            most,
+            most: AtomicUsize::new(most),
             span,
         }
     }
@@ -64,10 +66,19 @@ impl RateLimiter {
         // Those still waiting for their slot are not among what the host has counted.
         let made = slots.partition_point(|slot| *slot <= now);
         // Twice the budget is past any host's own limit: more would only fill the list.
-        let unseen = used.min(self.most * 2).saturating_sub(made);
+        let unseen = used.min(self.most() * 2).saturating_sub(made);
         for _ in 0..unseen {
             insert(&mut slots, now);
         }
+    }
+
+    fn most(&self) -> usize {
+        self.most.load(Ordering::Relaxed)
+    }
+
+    /// Changes how many calls a span holds, for the calls made from now on.
+    fn set_most(&self, most: usize) {
+        self.most.store(most.max(1), Ordering::Relaxed);
     }
 
     /// The slot of a call asked for at `now`, taken.
@@ -79,12 +90,13 @@ impl RateLimiter {
     /// The slot of a call that counts `weight` times, asked for at `now`, taken: the time when all
     /// of its weight fits, every unit of which is counted from then.
     fn reserve_weight(&self, now: Instant, weight: usize) -> Instant {
-        let weight = weight.clamp(1, self.most);
+        let most = self.most();
+        let weight = weight.clamp(1, most);
         let mut slots = lock(&self.slots);
         self.forget(&mut slots, now);
         // Room for `weight` opens a span after the call `weight` places past the `most`th newest.
         let slot = (slots.len() + weight)
-            .checked_sub(self.most + 1)
+            .checked_sub(most + 1)
             .map_or(now, |index| (slots[index] + self.span).max(now));
         for _ in 0..weight {
             insert(&mut slots, slot);
@@ -114,6 +126,7 @@ static TIINGO: OnceLock<RateLimiter> = OnceLock::new();
 static CRYPTO_CAP: OnceLock<RateLimiter> = OnceLock::new();
 static ALPACA: OnceLock<RateLimiter> = OnceLock::new();
 static BCS: OnceLock<RateLimiter> = OnceLock::new();
+static TWELVE_DATA: OnceLock<RateLimiter> = OnceLock::new();
 static BINANCE_SPOT: OnceLock<RateLimiter> = OnceLock::new();
 static BINANCE_FUTURES: OnceLock<RateLimiter> = OnceLock::new();
 static BINANCE_SPOT_PAUSE: HostPause = HostPause::new();
@@ -214,6 +227,15 @@ pub fn alpaca() -> &'static RateLimiter {
 /// its slot before sleeping, so fifty panes queue in order instead of firing together.
 pub fn bcs() -> &'static RateLimiter {
     BCS.get_or_init(|| RateLimiter::new(Duration::from_millis(300)))
+}
+
+/// Twelve Data's credits a minute, which the key's plan sets (8 on the free one): the venue says how
+/// many this app may spend of them with each request, and the schedule follows it.
+pub fn twelvedata(per_minute: u16) -> &'static RateLimiter {
+    let limiter = TWELVE_DATA
+        .get_or_init(|| RateLimiter::budget(usize::from(per_minute), Duration::from_secs(60)));
+    limiter.set_most(usize::from(per_minute));
+    limiter
 }
 
 /// Binance's spot API lets an address spend 6,000 of request weight a minute (a klines request of

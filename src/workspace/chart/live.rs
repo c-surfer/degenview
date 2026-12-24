@@ -51,6 +51,7 @@ impl ChartWorkspace {
             let timeframe = chart.timeframe_in(shared);
             chart.publish_series(timeframe, now);
         }
+        self.publish_chart_prices();
     }
 
     fn update_live_feeds(&mut self, ctx: &egui::Context) {
@@ -397,6 +398,9 @@ mod tests {
                 bars: Vec::new(),
                 series: Vec::new(),
                 limit: crate::workspace::chart::CANDLE_LIMIT,
+                opening: None,
+                borrowed: false,
+                provided_ms: crate::clock::now_ms(),
             }))
             .expect("send");
         chart.inbox = Some(receiver);
@@ -835,6 +839,9 @@ mod tests {
                 bars: Vec::new(),
                 series: Vec::new(),
                 limit: crate::workspace::chart::CANDLE_LIMIT,
+                opening: None,
+                borrowed: false,
+                provided_ms: crate::clock::now_ms(),
             }))
             .unwrap();
         chart.inbox = Some(receiver);
@@ -899,6 +906,9 @@ mod tests {
                 bars,
                 series: Vec::new(),
                 limit: crate::workspace::chart::CANDLE_LIMIT,
+                opening: None,
+                borrowed: false,
+                provided_ms: crate::clock::now_ms(),
             }))
             .unwrap();
         chart.inbox = Some(receiver);

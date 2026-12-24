@@ -64,7 +64,8 @@ struct AxisTicksKey {
 const KEPT_AXIS_TICKS: usize = 32;
 
 thread_local! {
-    static AXIS_TICKS_CACHE: RefCell<Vec<(AxisTicksKey, AxisTicks)>> = RefCell::new(Vec::new());
+    static AXIS_TICKS_CACHE: RefCell<Vec<(AxisTicksKey, AxisTicks)>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 impl PriceScale {

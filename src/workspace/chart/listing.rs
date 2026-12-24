@@ -147,7 +147,7 @@ impl StockListings {
             DataSource::Alpaca,
         ));
         source
-            .lists_stocks()
+            .lists_stock(ticker)
             .then(|| self.get(source, ticker, Some(ctx.into())))
             .flatten()
     }
@@ -167,7 +167,7 @@ impl ChartWorkspace {
             if chart.hidden {
                 continue;
             }
-            let listing = (chart.is_market() && chart.source.lists_stocks())
+            let listing = (chart.is_market() && chart.source.lists_stock(&chart.symbol))
                 .then(|| {
                     self.listings
                         .get(chart.source, &chart.symbol, Some(ctx.into()))

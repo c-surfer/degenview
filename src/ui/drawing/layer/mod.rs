@@ -477,6 +477,8 @@ pub(in crate::ui) struct Projection<'a> {
     pub pane: Option<u64>,
     /// The script's declared value format in a pane; `None` on the main chart.
     pub pane_format: Option<ValueFormat>,
+    /// What one point of the market's price is worth, in its money: a position is sized by it.
+    pub point_value: f64,
 }
 
 /// Everything a projected shape depends on besides the drawing: when it changes, cached
@@ -499,6 +501,8 @@ struct ProjectionKey {
     pane: Option<u64>,
     pane_format: Option<ValueFormat>,
     format: PriceFormat,
+    /// Another market's prices can be the same numbers; a position's amounts are not.
+    point_value: u64,
 }
 
 /// A series' length, first and last times, and its newest bar's open, high, low, close and volume:
@@ -681,6 +685,7 @@ impl Projection<'_> {
             pane: self.pane,
             pane_format: self.pane_format,
             format: self.format,
+            point_value: self.point_value.to_bits(),
         }
     }
 

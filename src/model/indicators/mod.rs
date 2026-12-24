@@ -649,7 +649,7 @@ impl IndicatorCache {
         }
         let shape = BarsShape::of(candles);
         let ptr = candles.as_ptr() as usize;
-        if self.series.is_some()
+        if let Some(series) = &self.series
             && self.config == *config
             && self.input_revision == self.computed_revision
             && self.input_full_revision == self.computed_full_revision
@@ -657,7 +657,7 @@ impl IndicatorCache {
             && self.key == Some(shape)
         {
             crate::perf::count("ind_revision_hits", 1);
-            return Arc::clone(self.series.as_ref().expect("checked above"));
+            return Arc::clone(series);
         }
         let tail_only = self.series.is_some()
             && self.config == *config

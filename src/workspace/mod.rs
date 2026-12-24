@@ -123,6 +123,8 @@ pub enum WorkspaceAction {
     OpenBcsSettings,
     /// Open Settings on the Bitpanda page.
     OpenBitpandaSettings,
+    /// Open Settings on the Twelve Data page.
+    OpenTwelveDataSettings,
     /// Open Settings on the Brokers page (the live trading panel).
     OpenBrokerSettings,
     /// Open Settings on the Snapshots page (the camera menu's "Configure Snapshots…").
@@ -324,6 +326,8 @@ pub struct ChartWorkspace {
     /// The chart appearance when the settings sheet opened (or last applied to all), so `Done`
     /// only writes a global appearance when the user actually changed it.
     settings_baseline: Option<(u64, crate::model::ChartAppearance)>,
+    /// Settings pages that a chart's error card asked for, until the app is told.
+    error_outbox: Vec<WorkspaceAction>,
     /// The Inputs and Style popover of an applied script, up beside its chip or settings row.
     script_popover: Option<PineSettingsPopover>,
     /// Scripts being set up by clicking their chart.
@@ -488,6 +492,7 @@ impl ChartWorkspace {
             overlay_hub: overlay::OverlayHub::new(),
             settings_chart: None,
             settings_baseline: None,
+            error_outbox: Vec::new(),
             script_popover: None,
             script_setups: Default::default(),
             selected_indicator: None,
@@ -912,6 +917,7 @@ impl ChartWorkspace {
         self.show_studio(&ctx);
         actions.extend(self.show_context_ui(&ctx, &mut lock(paper)));
         actions.extend(self.take_logs_actions());
+        actions.append(&mut self.error_outbox);
         actions.extend(self.take_financials_requests());
         self.take_event_settings_requests();
         self.take_calendar_requests();
@@ -938,6 +944,9 @@ impl Drop for ChartWorkspace {
             .release(chart::extended::extended_quote_owner(self.id));
         self.quote_coordinator
             .release(chart::market_state::market_state_owner(self.id));
+        // The rows of other windows stop reading this workspace's charts.
+        self.quote_book
+            .observe_charts(self.id, std::collections::HashMap::new(), 0);
     }
 }
 
@@ -1214,6 +1223,7 @@ mod tests {
                 time_ms: None,
                 price: None,
                 target: crate::model::chart::context::Target::Background,
+                button: None,
             },
         );
         workspace_frame(

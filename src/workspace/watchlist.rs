@@ -5,22 +5,18 @@ use super::alerts::AlertRequest;
 use crate::i18n::tr;
 use crate::model::alert::AlertAsset;
 use crate::model::chart::events::new_york;
-use crate::model::watchlist::quote::{ChangeBasis, Freshness, WatchlistQuote, evaluate_freshness};
 use crate::model::watchlist::text::ImportReport;
 use crate::model::watchlist::{EntryId, WatchlistError, WatchlistInstrument, WatchlistNotice};
 use crate::service::system::file_dialog;
-use crate::service::watchlist_quotes::WatchlistQuoteBook;
 use crate::service::work_queue::{self, Pending};
 use crate::ui::fundamentals::financials::Place;
 use crate::ui::watchlist::sidebar::{
     self, WatchlistAction, WatchlistSidebarInput, WatchlistSidebarState,
 };
 use degenview_fundamentals::{Part, Priority};
+use degenview_market_core::InstrumentId;
 use degenview_market_core::lock::lock;
-use degenview_market_core::market::session::SessionMode;
-use degenview_market_core::{DataSource, InstrumentId};
 use eframe::egui;
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Shows why a change was refused. A failed save already shows the store's own message.
@@ -29,111 +25,6 @@ fn report_watchlist(slot: &mut Option<WatchlistNotice>, result: Result<(), Watch
         Ok(()) | Err(WatchlistError::SaveFailed) => {}
         Err(error) => *slot = Some(error.notice()),
     }
-}
-
-/// The last close of every chart the tab draws, by `InstrumentId::key()`. A chart is fed by the
-/// venue's own kline socket, while a row's quote comes from a ticker feed on another cadence (or
-/// from a poll, for a market the streams do not carry): two feeds for one market can only agree by
-/// luck. A row for a market that is on a chart reads that chart's price instead.
-pub(super) struct ChartedPrices {
-    prices: HashMap<String, ChartedPrice>,
-}
-
-#[derive(Clone, Copy)]
-struct ChartedPrice {
-    last: f64,
-    /// The hours the chart draws: the regular session alone, or the extended ones as well.
-    session: SessionMode,
-    /// Wall-clock time the chart's candles last arrived (`Chart::last_data_ms`).
-    arrived_ms: Option<i64>,
-}
-
-impl ChartedPrices {
-    /// The charts of `workspace` the grid draws. A hidden card is drawn nowhere and streams
-    /// nothing; a card that is not in a column yet (a copy, before it is placed) is not drawn
-    /// either; and a replay shows history up to its position rather than a price. None of them
-    /// takes a row.
-    fn of(workspace: &ChartWorkspace) -> Self {
-        let mut prices = HashMap::new();
-        if workspace.replay.is_engaged() {
-            return Self { prices };
-        }
-        let placed: HashSet<u64> = workspace
-            .columns
-            .iter()
-            .flat_map(|column| column.chart_ids().iter().copied())
-            .collect();
-        for chart in &workspace.charts {
-            if chart.hidden || !chart.is_market() || !placed.contains(&chart.id) {
-                continue;
-            }
-            let Some(close) = chart
-                .candles
-                .last()
-                .map(|last| last.close)
-                .filter(|close| usable_price(chart.source, *close))
-            else {
-                continue;
-            };
-            let price = ChartedPrice {
-                last: close,
-                session: chart.shown_session,
-                arrived_ms: chart.last_data_ms,
-            };
-            // Several charts of one market, each with its own timeframe, draw the same trade: the
-            // one that heard of it last says it best (a `None` arrival is the oldest of all).
-            let key = InstrumentId::new(chart.source, chart.symbol.as_str()).key();
-            let newer = prices
-                .get(&key)
-                .is_none_or(|held: &ChartedPrice| price.arrived_ms > held.arrived_ms);
-            if newer {
-                prices.insert(key, price);
-            }
-        }
-        Self { prices }
-    }
-
-    /// What a row for `instrument` shows: its chart's own price while one is drawn, else the
-    /// quote book's answer. A chart no ticker feed has reached yet still gives the row its price
-    /// and a freshness of its own, so a live chart never sits beside a dash.
-    fn quote(
-        &self,
-        book: &WatchlistQuoteBook,
-        instrument: &InstrumentId,
-    ) -> Option<WatchlistQuote> {
-        let key = instrument.key();
-        let quote = book.get_by_key(&key);
-        let Some(charted) = self.prices.get(&key) else {
-            return quote;
-        };
-        Some(match quote {
-            Some(quote) => quote.at_chart_price(charted.last, charted.session),
-            None => {
-                let now_ms = crate::clock::now_ms();
-                WatchlistQuote {
-                    last: Some(charted.last),
-                    change_basis: Some(ChangeBasis::for_source(instrument.source)),
-                    // A chart whose candles arrived at no time anyone recorded is not known to be
-                    // current: say so rather than claim the chart is live.
-                    freshness: charted.arrived_ms.map_or(Freshness::Stale, |arrived_ms| {
-                        evaluate_freshness(
-                            (&instrument.symbol, instrument.source),
-                            arrived_ms,
-                            now_ms,
-                        )
-                    }),
-                    ..WatchlistQuote::default()
-                }
-            }
-        })
-    }
-}
-
-/// Whether a bar's close may stand as a market's price. A provider's zero or `NaN` bar is a gap in
-/// its history, not a trade, and must not replace a good number the quote book holds; a market
-/// whose values may be negative or zero (a spread, the user's own series) keeps its own.
-fn usable_price(source: DataSource, close: f64) -> bool {
-    close.is_finite() && (close > 0.0 || source.takes_values_below_zero())
 }
 
 /// Asks for a file of watchlist symbols and reads it, on the workers that wait on the user. The
@@ -305,8 +196,8 @@ impl ChartWorkspace {
             let store = lock(&watchlist);
             let lists = store.lists();
             let flags = store.flags();
-            let charted = ChartedPrices::of(self);
-            let quote = |id: &InstrumentId| charted.quote(&self.quote_book, id);
+            let (book, now_ms) = (&self.quote_book, crate::clock::now_ms());
+            let quote = |id: &InstrumentId| book.get_at_chart(id, now_ms);
             let trends = crate::service::month_trends().snapshot();
             let focused_market = self
                 .resolved_focused_id()
@@ -628,7 +519,6 @@ impl ChartWorkspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{ChartedPrices, usable_price};
     use crate::host::paper::PaperHost;
     use crate::host::tradingview::{Providers, Start, Targets, TradingViewImport};
     use crate::model::watchlist::WatchlistInstrument;
@@ -636,6 +526,7 @@ mod tests {
     use crate::service::tradingview::cache::testing::Scratch;
     use crate::store::{SharedStore, Store};
     use crate::workspace::ChartWorkspace;
+    use crate::workspace::chart::price::usable_price;
     use crate::workspace::test_support::{candle, chart_with_drawings, empty_workspace};
     use degenview_market_core::{DataSource, InstrumentId};
     use eframe::egui;
@@ -829,7 +720,9 @@ mod tests {
             .iter_mut()
             .find(|chart| chart.id == chart_id)
             .expect("chart");
-        chart.candles = vec![candle(0, price)];
+        let mut newest = candle(arrived_ms, price);
+        newest.close_time = arrived_ms + 60_000;
+        chart.candles = vec![newest];
         chart.note_arrival(shared, arrived_ms);
         chart_id
     }
@@ -850,11 +743,21 @@ mod tests {
         )]));
     }
 
-    /// What the sidebar paints in the price cell of the row for `source`/`symbol`.
+    /// What the sidebar paints in the price cell of the row for `source`/`symbol`: the row reads
+    /// the chart price its workspace published to the shared quote book.
+    fn row_quote(
+        workspace: &ChartWorkspace,
+        source: DataSource,
+        symbol: &str,
+    ) -> Option<WatchlistQuote> {
+        workspace.publish_chart_prices();
+        workspace
+            .quote_book
+            .get_at_chart(&InstrumentId::new(source, symbol), crate::clock::now_ms())
+    }
+
     fn row_price(workspace: &ChartWorkspace, source: DataSource, symbol: &str) -> Option<f64> {
-        ChartedPrices::of(workspace)
-            .quote(&workspace.quote_book, &InstrumentId::new(source, symbol))
-            .and_then(|quote| quote.shown().last)
+        row_quote(workspace, source, symbol).and_then(|quote| quote.shown().last)
     }
 
     /// The bug: a perpetual's row is polled every five seconds while its chart streams, so the
@@ -876,12 +779,7 @@ mod tests {
             Some(46_911.0)
         );
         // The change, the volume and the freshness are still the quote book's own.
-        let quote = ChartedPrices::of(&workspace)
-            .quote(
-                &workspace.quote_book,
-                &InstrumentId::new(DataSource::Bybit, "BTCUSDT.P"),
-            )
-            .expect("a quote");
+        let quote = row_quote(&workspace, DataSource::Bybit, "BTCUSDT.P").expect("a quote");
         assert_eq!(
             (quote.change, quote.freshness),
             (Some(-20.0), Freshness::Live)
@@ -966,8 +864,15 @@ mod tests {
     fn the_chart_of_a_market_that_heard_of_the_trade_last_says_the_price() {
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(1);
+        let now = crate::clock::now_ms();
         // The charts of one market each with its own timeframe: a copy, not another `add`.
-        let minute = price_chart(&mut workspace, DataSource::Binance, "BTCUSDT", 101.0, 1_000);
+        let minute = price_chart(
+            &mut workspace,
+            DataSource::Binance,
+            "BTCUSDT",
+            101.0,
+            now - 3_000,
+        );
         let day = workspace.copy_chart(minute, &ctx).expect("a second chart");
         workspace.place_in_grid(day);
         let shared = workspace.shared_timeframe;
@@ -976,8 +881,10 @@ mod tests {
             .iter_mut()
             .find(|chart| chart.id == day)
             .expect("the copy");
-        copy.candles = vec![candle(0, 102.0)];
-        copy.note_arrival(shared, 2_000);
+        let mut newer = candle(now - 2_000, 102.0);
+        newer.close_time = now + 60_000;
+        copy.candles = vec![newer];
+        copy.note_arrival(shared, now - 2_000);
         book_quote(&workspace, DataSource::Binance, "BTCUSDT", 100.0);
 
         assert_eq!(
@@ -985,13 +892,15 @@ mod tests {
             Some(102.0)
         );
         // The other one is now the newer of the two.
-        for (id, price, arrived) in [(minute, 101.0, 3_000), (day, 102.0, 2_500)] {
+        for (id, price, arrived) in [(minute, 101.0, now - 1_000), (day, 102.0, now - 1_500)] {
             let chart = workspace
                 .charts
                 .iter_mut()
                 .find(|chart| chart.id == id)
                 .expect("a chart");
-            chart.candles = vec![candle(0, price)];
+            let mut bar = candle(arrived, price);
+            bar.close_time = arrived + 60_000;
+            chart.candles = vec![bar];
             chart.note_arrival(shared, arrived);
         }
         assert_eq!(
@@ -1006,12 +915,13 @@ mod tests {
     fn a_chart_the_grid_does_not_draw_does_not_take_the_rows_price() {
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(1);
+        let now = crate::clock::now_ms();
         let drawn = price_chart(
             &mut workspace,
             DataSource::Binance,
             "BTCUSDT",
             101.0,
-            crate::clock::now_ms(),
+            now - 1_000,
         );
         let aside = workspace.copy_chart(drawn, &ctx).expect("a copy");
         let shared = workspace.shared_timeframe;
@@ -1020,8 +930,11 @@ mod tests {
             .iter_mut()
             .find(|chart| chart.id == aside)
             .expect("the copy");
-        copy.candles = vec![candle(0, 120.0)];
-        copy.note_arrival(shared, crate::clock::now_ms() + 1_000);
+        let arrived = now;
+        let mut bar = candle(arrived, 120.0);
+        bar.close_time = arrived + 60_000;
+        copy.candles = vec![bar];
+        copy.note_arrival(shared, arrived);
         book_quote(&workspace, DataSource::Binance, "BTCUSDT", 100.0);
 
         // Not in a column: the drawn chart's price is the market's.
@@ -1070,12 +983,7 @@ mod tests {
             crate::clock::now_ms(),
         );
 
-        let quote = ChartedPrices::of(&workspace)
-            .quote(
-                &workspace.quote_book,
-                &InstrumentId::new(DataSource::Binance, "BTCUSDT"),
-            )
-            .expect("a quote");
+        let quote = row_quote(&workspace, DataSource::Binance, "BTCUSDT").expect("a quote");
         assert_eq!(quote.shown().last, Some(101.0));
         assert_eq!(quote.freshness, Freshness::Live);
         assert_eq!(
@@ -1170,12 +1078,7 @@ mod tests {
         );
         workspace.charts[0].last_data_ms = None;
 
-        let quote = ChartedPrices::of(&workspace)
-            .quote(
-                &workspace.quote_book,
-                &InstrumentId::new(DataSource::Binance, "BTCUSDT"),
-            )
-            .expect("a quote");
+        let quote = row_quote(&workspace, DataSource::Binance, "BTCUSDT").expect("a quote");
         assert_eq!(quote.last, Some(101.0));
         assert_eq!(quote.freshness, Freshness::Stale);
     }
@@ -1185,6 +1088,7 @@ mod tests {
         workspace: &mut ChartWorkspace,
         paper: &Arc<Mutex<PaperHost>>,
     ) -> Vec<(String, egui::Pos2)> {
+        workspace.publish_chart_prices();
         fn collect(shape: &egui::Shape, found: &mut Vec<(String, egui::Pos2)>) {
             match shape {
                 egui::Shape::Text(text) => found.push((text.galley.text().to_owned(), text.pos)),

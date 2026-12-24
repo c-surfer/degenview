@@ -11,6 +11,7 @@ pub mod filing;
 pub mod groups;
 pub mod layers;
 pub mod market;
+pub mod own;
 pub mod patch;
 pub mod regression;
 pub mod selection_bar;
@@ -2107,8 +2108,34 @@ pub mod lenient {
         read_within(value, format)
     }
 
+    /// Whether `value` is a drawing from the author's rc.59 pane format: rc.59 wrote pane
+    /// drawings as format 4 with the pane in `Filing::pane` (or, for its transient ruler, a
+    /// top-level `pane`). This build's format 4 is a resized bars pattern instead, and this
+    /// build's own pane drawings are format 6 with a top-level `pane` on a brush or shape. Such a
+    /// row must never be read as a price drawing on the main chart: its anchors are pane values.
+    fn authored_on_a_pane(value: &serde_json::Value) -> bool {
+        let Some((variant, body)) = value
+            .as_object()
+            .and_then(|variants| variants.iter().next())
+            .and_then(|(variant, body)| Some((variant.as_str(), body.as_object()?)))
+        else {
+            return false;
+        };
+        // rc.59's brush and shape carry the pane inside `filing`; this build never does.
+        if body
+            .get("filing")
+            .and_then(|filing| filing.get("pane"))
+            .is_some_and(|pane| !pane.is_null())
+        {
+            return true;
+        }
+        // rc.59's ruler (never stored by it, but a row could exist) carries a top-level `pane`;
+        // this build's ruler has none.
+        variant == "Ruler" && body.get("pane").is_some_and(|pane| !pane.is_null())
+    }
+
     fn read_within(value: serde_json::Value, format: u32) -> Drawing {
-        if super::written_for_a_newer_format_at(&value, format) {
+        if super::written_for_a_newer_format_at(&value, format) || authored_on_a_pane(&value) {
             return Drawing::Unreadable(value);
         }
         serde_json::from_value::<Drawing>(value.clone())
@@ -2810,6 +2837,80 @@ mod tests {
         let holder: Holder =
             serde_json::from_value(serde_json::json!({"drawings": [newer]})).unwrap();
         assert!(matches!(holder.drawings[0], Drawing::Unreadable(_)));
+    }
+
+    /// The author's rc.59 saved pane drawings as format 4 with the pane inside `filing` (or on
+    /// its ruler). This fork's format 4 is a scaled bars pattern instead; such rows must never
+    /// be drawn as main-chart prices, and a fork scaled bars row keeps reading.
+    #[test]
+    fn author_pane_format_four_rows_stay_unreadable_and_scaled_bars_still_read() {
+        assert_eq!(SCALED_BARS_FORMAT, 4);
+        let anchors = [anchor(0, 1.0), anchor(60_000, 2.0)];
+        let shape = Drawing::build(
+            Tool::TrendLine,
+            31,
+            &anchors,
+            Tool::TrendLine.default_style(),
+        )
+        .unwrap();
+        let mut author_shape = serde_json::to_value(&shape).unwrap();
+        let body = author_shape["Shape"].as_object_mut().unwrap();
+        body.insert("since".into(), SCALED_BARS_FORMAT.into());
+        body.insert("filing".into(), serde_json::json!({"pane": 7}));
+        let brush = Drawing::build(
+            Tool::Brush,
+            32,
+            &[anchor(0, 1.0)],
+            Tool::Brush.default_style(),
+        )
+        .unwrap();
+        let mut author_brush = serde_json::to_value(&brush).unwrap();
+        let body = author_brush["Brush"].as_object_mut().unwrap();
+        body.insert("since".into(), SCALED_BARS_FORMAT.into());
+        body.insert("filing".into(), serde_json::json!({"pane": 7}));
+        let author_ruler = serde_json::json!({"Ruler": {
+            "id": 33, "since": SCALED_BARS_FORMAT, "pane": 7,
+            "a": {"time_ms": 0, "price": 1.0},
+            "b": {"time_ms": 60_000, "price": 2.0}
+        }});
+        for (raw, expected) in [
+            (author_shape, shape.id()),
+            (author_brush, brush.id()),
+            (author_ruler, 33),
+        ] {
+            let holder: Holder = serde_json::from_value(serde_json::json!({
+                "drawings": [raw]
+            }))
+            .unwrap();
+            assert_eq!(holder.drawings[0].stored_id(), expected);
+            assert!(
+                matches!(holder.drawings[0], Drawing::Unreadable(_)),
+                "{expected} must stay unreadable"
+            );
+            assert_eq!(holder.drawings[0].pane(), None);
+        }
+
+        // Our scaled bars pattern (format 4) still reads, with a `since` of 4.
+        let bars_anchors = [anchor(0, 1.0), anchor(60_000, 1.0), anchor(60_000, 3.0)];
+        let mut bars = Drawing::sample(
+            Tool::BarsPattern,
+            34,
+            &bars_anchors,
+            DrawingStyle::default(),
+        )
+        .unwrap();
+        let Some(Geometry::Bars(pattern)) = bars.geometry_mut() else {
+            panic!("a bars pattern");
+        };
+        pattern.time_scale = 0.5;
+        pattern.price_scale = 2.0;
+        let value = market::versioned(&bars).unwrap();
+        assert_eq!(value["Shape"]["since"], SCALED_BARS_FORMAT);
+        let holder: Holder =
+            serde_json::from_value(serde_json::json!({"drawings": [value]})).unwrap();
+        assert_eq!(holder.drawings[0], bars);
+        // A later build's format-4 pane row still wins as unreadable, not as scaled bars.
+        assert_eq!(bars.required_format(), SCALED_BARS_FORMAT);
     }
 
     #[test]

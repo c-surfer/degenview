@@ -380,6 +380,7 @@ mod tests {
                 "Bybit",
                 "Bitget",
                 "KuCoin",
+                "BingX",
                 "Gate.io",
                 "MEXC",
                 "Bitvavo",
@@ -392,10 +393,12 @@ mod tests {
                 "CoinGecko",
                 "Alpaca",
                 "Yahoo Finance",
+                "Interactive Brokers",
                 "Vietcap",
                 "Tiingo",
                 "Oanda",
                 "MOEX",
+                "Twelve Data",
                 "biquote",
                 "Deriv"
             ]
@@ -406,11 +409,19 @@ mod tests {
         );
         assert_eq!(
             names(&of("btc", Scope::Stocks), Scope::Stocks),
-            ["Alpaca", "Yahoo Finance", "Vietcap", "MOEX", "biquote"]
+            [
+                "Alpaca",
+                "Yahoo Finance",
+                "Interactive Brokers",
+                "Vietcap",
+                "MOEX",
+                "Twelve Data",
+                "biquote"
+            ]
         );
         assert_eq!(
             names(&of("eur", Scope::Forex), Scope::Forex),
-            ["Yahoo Finance", "Tiingo", "Oanda", "biquote"]
+            ["Yahoo Finance", "Tiingo", "Oanda", "Twelve Data", "biquote"]
         );
     }
 }

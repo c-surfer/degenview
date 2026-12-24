@@ -405,6 +405,7 @@ fn venue_with(rig: &Rig, iss: Arc<Iss>) -> Moex {
     let context = MarketContext {
         http: iss,
         socket: rig.socket.clone(),
+        gateway: rig.gateway.clone(),
         clock: rig.clock.clone(),
         credentials: rig.credentials.clone(),
         cache: rig.cache.clone(),
@@ -414,6 +415,7 @@ fn venue_with(rig: &Rig, iss: Arc<Iss>) -> Moex {
         catalogs: rig.catalogs.clone(),
         legs: rig.legs.clone(),
         series: rig.series.clone(),
+        terminal: rig.terminal.clone(),
     };
     Moex::new(&context)
 }

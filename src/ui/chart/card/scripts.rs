@@ -45,13 +45,18 @@ struct PaneLabelsKey {
     gap: u32,
 }
 
+/// One pane value label: its price, its text and whether it is drawn bold.
+type PaneLabelEntry = (f64, String, bool);
+/// The labels of one script pane's value axis.
+type PaneLabels = (PaneLabelsKey, Vec<PaneLabelEntry>);
+
 /// What the passes of one frame reuse for the script panes.
 #[derive(Default)]
 struct PaneMemo {
     epoch: Option<u64>,
     rooms: Vec<(PaneRoomKey, crate::ui::pine::geometry::ScriptRoom)>,
     scales: Vec<(PaneScaleKey, PriceScale)>,
-    labels: Vec<(PaneLabelsKey, Vec<(f64, String, bool)>)>,
+    labels: Vec<PaneLabels>,
 }
 
 thread_local! {
@@ -656,6 +661,14 @@ impl ChartCard {
         }
     }
 
+    /// What `chart.bg_color` and `chart.fg_color` read: the background this chart is drawn with,
+    /// its own or the theme's, and a foreground readable on it.
+    pub fn script_theme(&self) -> ChartTheme {
+        CanvasStyle::resolve(&self.appearance.canvas)
+            .fill
+            .script_theme(theme::background())
+    }
+
     /// The visible instances' outputs in order, from the runs the host keeps for them: this frame
     /// hands them the bars it draws, so a run starts again when what the script reads changed.
     ///
@@ -685,12 +698,7 @@ impl ChartCard {
             bars: window,
             bars_revision: self.bars_revision,
             series,
-            // What `chart.bg_color` and `chart.fg_color` read: the colours the chart is drawn on.
-            theme: if theme::is_light() {
-                ChartTheme::LIGHT
-            } else {
-                ChartTheme::DARK
-            },
+            theme: self.script_theme(),
             visible_range,
         };
         let outputs = self.pine.update(ctx, &chart, &self.instances);

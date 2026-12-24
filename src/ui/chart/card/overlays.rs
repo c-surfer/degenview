@@ -116,12 +116,14 @@ struct OverlayFrameKey {
 const OVERLAY_FRAME_SLOTS: usize = 3;
 const OVERLAY_EXTENT_SLOTS: usize = 4;
 
+type OverlayFrameEntry = (u64, OverlayFrameKey, Vec<OverlayLineData>);
+type OverlayExtentEntry = (u64, OverlayFrameKey, bool, Option<(f64, f64)>);
+
 thread_local! {
-    static OVERLAY_FRAME_CACHE: RefCell<Vec<(u64, OverlayFrameKey, Vec<OverlayLineData>)>> =
-        RefCell::new(Vec::new());
-    static OVERLAY_EXTENT_CACHE: RefCell<
-        Vec<(u64, OverlayFrameKey, bool, Option<(f64, f64)>)>,
-    > = RefCell::new(Vec::new());
+    static OVERLAY_FRAME_CACHE: RefCell<Vec<OverlayFrameEntry>> =
+        const { RefCell::new(Vec::new()) };
+    static OVERLAY_EXTENT_CACHE: RefCell<Vec<OverlayExtentEntry>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 /// Hashes the configuration fields the overlay resolution reads: identities, visibility, the

@@ -49,6 +49,10 @@ impl SharedStores {
         ApiKeyStore::bitpanda()
     }
 
+    pub fn twelvedata(&self) -> &'static ApiKeyStore {
+        ApiKeyStore::twelvedata()
+    }
+
     pub fn tiingo(&self) -> &'static ApiKeyStore {
         ApiKeyStore::tiingo()
     }
@@ -66,6 +70,7 @@ impl SharedStores {
         let _ = self.tiingo().remove();
         let _ = self.bcs().remove();
         let _ = self.bitpanda().remove();
+        let _ = self.twelvedata().remove();
     }
 }
 

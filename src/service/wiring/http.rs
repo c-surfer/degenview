@@ -166,7 +166,7 @@ pub(super) fn is_held(pace: Pace, may_wait: bool) -> bool {
         // BCS's three-hundred-millisecond gap is waited for on its lane (charts and the catalog)
         // and counted where a thread must not be held.
         Pace::Bcs => may_wait,
-        Pace::Binance { .. } => may_wait,
+        Pace::Binance { .. } | Pace::TwelveData { .. } => may_wait,
         _ => true,
     }
 }
@@ -184,6 +184,7 @@ pub(super) fn limiter(pace: Pace) -> &'static RateLimiter {
         Pace::Alpaca { .. } => rate_limit::alpaca(),
         Pace::Bcs => rate_limit::bcs(),
         Pace::Binance { futures, .. } => rate_limit::binance(futures),
+        Pace::TwelveData { per_minute } => rate_limit::twelvedata(per_minute),
     }
 }
 

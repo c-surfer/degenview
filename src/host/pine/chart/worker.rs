@@ -75,7 +75,7 @@ pub(super) struct WorkerConfig {
 }
 
 enum WorkerEngine {
-    Uninitialized(WorkerConfig),
+    Uninitialized(Box<WorkerConfig>),
     Ready(Box<ExecutionController>),
     Failed(Diagnostic),
 }
@@ -160,7 +160,7 @@ impl PineWorker {
         let libraries = config.libraries;
         Self {
             state: Arc::new(Mutex::new(WorkerState {
-                engine: Some(WorkerEngine::Uninitialized(config)),
+                engine: Some(WorkerEngine::Uninitialized(Box::new(config))),
                 pending: None,
                 latest_full: None,
                 libraries,
@@ -234,36 +234,44 @@ impl PineWorker {
                 };
                 let (mut engine, libraries) = match engine {
                     WorkerEngine::Uninitialized(config) => {
+                        let WorkerConfig {
+                            theme,
+                            source,
+                            inputs,
+                            symbol,
+                            bar_seconds,
+                            timeframe,
+                            series,
+                            libraries: _,
+                        } = *config;
                         let libraries = LibraryRegistry::revision();
                         let compiled = crate::perf::timing("worker_compile.ns", || {
                             ExecutionController::new(
-                                &config.source,
-                                config.inputs,
-                                config.symbol,
+                                &source,
+                                inputs,
+                                symbol,
                                 request.visible_range,
                                 Limits::default(),
                                 &LibraryRegistry,
-                                Some(Box::new(KlineSecurityDataProvider::holding(
-                                    config.series.clone(),
-                                ))),
+                                Some(Box::new(KlineSecurityDataProvider::holding(series.clone()))),
                                 Some(Arc::clone(&cancellation)),
                             )
                         });
                         let compiled = match compiled {
                             Ok(controller) => {
-                                let controller = controller.with_theme(config.theme).with_logs();
-                                let controller = match config.timeframe {
+                                let controller = controller.with_theme(theme).with_logs();
+                                let controller = match timeframe {
                                     Some(timeframe) => controller.with_timeframe(timeframe),
                                     None => controller,
                                 };
-                                WorkerEngine::Ready(Box::new(match config.bar_seconds {
+                                WorkerEngine::Ready(Box::new(match bar_seconds {
                                     Some(seconds) => controller.with_bar_seconds(seconds),
                                     None => controller,
                                 }))
                             }
                             Err(error) => {
                                 // A script that does not compile reads nothing.
-                                config.series.settle();
+                                series.settle();
                                 WorkerEngine::Failed(error)
                             }
                         };

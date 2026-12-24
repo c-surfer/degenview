@@ -10,11 +10,13 @@ use std::time::{Duration, Instant};
 
 /// Candles asked for at once.
 pub const PAGE: usize = 1_000;
+/// The most candles any source is asked for at once ([`page`]).
+pub const LARGEST_PAGE: usize = 5_000;
 /// The most candles a chart keeps.
 pub const MAX_CANDLES: usize = 100_000;
 /// What a full series is cut back to, and where paging stops: a page asked for past it would be cut
 /// again by the next refresh.
-pub const FULL_CANDLES: usize = MAX_CANDLES - PAGE;
+pub const FULL_CANDLES: usize = MAX_CANDLES - LARGEST_PAGE;
 /// The newest candles a chart asks for when it first loads a native timeframe on a source whose
 /// requests are fast and not spaced apart. Enough for a script's ordinary lookback without
 /// paging: four times the old 500, and one or two provider requests for most native candles.
@@ -33,6 +35,16 @@ pub const REFRESH_CANDLES: u32 = 500;
 /// days (sessions, last week's high, the crossovers of the last five days), and over the initial
 /// 500-2,000 candles a chart first loads it draws less than it does there.
 pub const SCRIPT_DEPTH: usize = 5_000;
+/// Candles asked of `source` at once when scrolling back. A terminal on this computer answers
+/// thousands of bars in the time a web provider takes for one request, so each page is five
+/// times as long and scrolling back waits a fifth as often.
+pub fn page(source: DataSource) -> usize {
+    match source {
+        DataSource::MetaTrader => LARGEST_PAGE,
+        _ => PAGE,
+    }
+}
+
 /// How long a failed request waits before the next one: scrolling must not hammer a provider.
 pub const RETRY_AFTER: Duration = Duration::from_secs(15);
 
@@ -44,6 +56,8 @@ pub struct OlderHistory {
     /// The provider has nothing older.
     exhausted: bool,
     in_flight: bool,
+    /// The series was rewritten while the request that is out was being answered.
+    overtaken: bool,
     retry_at: Option<Instant>,
 }
 
@@ -73,6 +87,15 @@ impl OlderHistory {
 
     pub fn started(&mut self) {
         self.in_flight = true;
+        self.overtaken = false;
+    }
+
+    /// What had been read of the past no longer holds, as when a series of the user's own is
+    /// filled in backwards: what was its start may not be any more, and a page still on its way
+    /// was read from what it was.
+    pub fn rewritten(&mut self) {
+        self.exhausted = false;
+        self.overtaken = self.in_flight;
     }
 
     /// Whether a request is out.
@@ -91,11 +114,15 @@ impl OlderHistory {
     pub fn arrived_batch(&mut self, added: usize, exhausted: bool) {
         self.in_flight = false;
         self.retry_at = None;
-        if added > 0 {
+        if added == 0 {
+            if !self.overtaken {
+                self.exhausted = true;
+            }
+        } else {
             self.loaded = true;
-        }
-        if exhausted || added == 0 {
-            self.exhausted = true;
+            if exhausted && !self.overtaken {
+                self.exhausted = true;
+            }
         }
     }
 

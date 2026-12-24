@@ -7,6 +7,7 @@ use crate::model::chart::canvas::{
     BackgroundMode, ButtonVisibility, COLLAPSED_PANE_HEIGHT, ChartMargins, ScaleTextSize,
     WatermarkMode,
 };
+use crate::model::chart::context::Target;
 use crate::model::chart::kind::LineDash;
 use crate::model::chart::sync::BarPeriod;
 use crate::model::chart::viewport::MIN_VISIBLE as MIN_VISIBLE_CANDLES;
@@ -770,6 +771,31 @@ fn the_vertical_grid_stands_on_the_time_labels() {
             verticals.iter().any(|x| (x - centre).abs() < 6.0),
             "no grid line near the label at {centre}; lines {verticals:?}"
         );
+    }
+}
+
+#[test]
+fn a_script_reads_the_background_the_chart_is_drawn_with() {
+    let _theme = theme::RestoreDefaultTheme;
+    let ctx = egui::Context::default();
+    for app_theme in [theme::AppTheme::Dark, theme::AppTheme::Light] {
+        theme::apply(&ctx, app_theme);
+        let mut harness = Harness::new(ChartCanvas::default());
+        // The theme's own surface while the chart sets none of its own.
+        let [r, g, b, _] = theme::chart_surface().to_array();
+        let read = harness.card.script_theme();
+        assert_eq!(read.background, u32::from_be_bytes([r, g, b, 255]));
+        // Then the chart's, whatever the theme.
+        harness.card.appearance_mut().canvas.background.solid = Some([0xfd, 0xf6, 0xe3, 255]);
+        let read = harness.card.script_theme();
+        assert_eq!(read.background, 0xfdf6_e3ff);
+        assert_eq!(read.foreground, 0x1317_22ff);
+        // A see-through one shows what lies under the chart: the window, not the theme's
+        // chart background.
+        harness.card.appearance_mut().canvas.background.solid = Some([0, 0, 0, 0]);
+        let [r, g, b, _] = theme::background().to_array();
+        let read = harness.card.script_theme();
+        assert_eq!(read.background, u32::from_be_bytes([r, g, b, 255]));
     }
 }
 
@@ -1660,7 +1686,14 @@ fn each_cursor_keeps_only_its_own_parts_of_the_crosshair() {
             .iter()
             .filter(|(_, stroke)| stroke.color == line)
             .count();
-        let drawn_tags = drawn.rects.iter().filter(|(_, fill)| *fill == tag).count();
+        // The plus button wears the tags' colour and comes and goes with them.
+        let button = harness.card.plus.as_ref().map(|plus| plus.rect);
+        assert_eq!(button.is_some(), tags, "{mode:?} plus button");
+        let drawn_tags = drawn
+            .rects
+            .iter()
+            .filter(|(rect, fill)| *fill == tag && Some(*rect) != button)
+            .count();
         assert_eq!(drawn_lines > 0, lines, "{mode:?} lines: {drawn_lines}");
         assert_eq!(drawn_tags, if tags { 2 } else { 0 }, "{mode:?} tags");
         assert!(readout(&drawn), "{mode:?} still names the bar");
@@ -2967,7 +3000,7 @@ fn a_restored_card_heals_a_canvas_with_out_of_range_values() {
 }
 
 #[test]
-fn a_failed_load_with_no_candles_shows_only_the_message() {
+fn a_failed_load_with_no_candles_shows_only_the_error_card() {
     let mut harness = Harness::new(ChartCanvas::default());
     harness.candles.clear();
     harness.error = Some(ProviderError::refused(
@@ -2980,12 +3013,50 @@ fn a_failed_load_with_no_candles_shows_only_the_message() {
         .iter()
         .map(|(_, text, _)| text.as_str())
         .collect();
-    assert_eq!(texts, ["Binance error: down"]);
+    assert!(texts.contains(&"Binance error: down"), "{texts:?}");
     assert!(drawn.segments.is_empty(), "no grid or axis without data");
-    let rect = pointer.rect.expect("the chart still reports its rectangle");
-    let (centre, _, _) = &drawn.texts[0];
-    assert!((centre.x - rect.center().x).abs() < 1.0 && (centre.y - rect.center().y).abs() < 1.0);
+    assert!(
+        pointer.rect.is_some(),
+        "the chart still reports its rectangle"
+    );
     assert!(pointer.hover_level.is_none() && pointer.context.is_none());
+}
+
+#[test]
+fn the_try_again_of_an_error_card_asks_for_the_candles_again() {
+    let mut harness = Harness::new(ChartCanvas::default());
+    harness.candles.clear();
+    harness.error = Some(ProviderError::refused(
+        degenview_market_core::DataSource::Binance,
+        "down",
+    ));
+    let (drawn, pointer) = harness.draw();
+    assert_eq!(pointer.error_action, None, "nothing is asked until a press");
+    let (at, _, _) = drawn
+        .texts
+        .iter()
+        .find(|(_, text, _)| text == "Try again")
+        .expect("a failure that may pass offers a new attempt");
+    // Inside the button whether the text is placed by its corner or its middle.
+    harness.pointer = Some(*at + Vec2::new(8.0, 6.0));
+    harness.draw();
+    harness.tap = true;
+    let (_, pointer) = harness.frame();
+    assert_eq!(pointer.error_action, Some(ErrorAction::Retry));
+}
+
+#[test]
+fn an_error_card_waiting_on_a_new_attempt_offers_no_second_one() {
+    use std::time::Duration;
+    let mut harness = Harness::new(ChartCanvas::default());
+    harness.candles.clear();
+    harness.error = Some(ProviderError::refused(
+        degenview_market_core::DataSource::Binance,
+        "down",
+    ));
+    harness.waited = Some(Duration::from_secs(1));
+    let (drawn, _) = harness.draw();
+    assert!(drawn.texts.iter().all(|(_, text, _)| text != "Try again"));
 }
 
 #[test]
@@ -3025,7 +3096,12 @@ fn a_chart_still_waiting_for_its_first_candles_says_so_once_it_takes_long() {
         degenview_market_core::DataSource::Binance,
         "down",
     ));
-    assert_eq!(texts(&mut harness), ["Binance error: down"]);
+    let shown = texts(&mut harness);
+    assert!(
+        shown.contains(&"Binance error: down".to_owned()),
+        "{shown:?}"
+    );
+    assert!(!shown.contains(&"Loading market data…".to_owned()));
     harness.error = None;
     harness.candles = candles;
     assert!(!texts(&mut harness).contains(&"Loading market data…".to_owned()));
@@ -3394,7 +3470,7 @@ fn perf_stats_us(durations: &[f64]) -> (f64, f64, f64) {
     let mut sorted = durations.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
     let middle = sorted.len() / 2;
-    let median = if sorted.len() % 2 == 0 {
+    let median = if sorted.len().is_multiple_of(2) {
         (sorted[middle - 1] + sorted[middle]) / 2.0
     } else {
         sorted[middle]
@@ -3639,4 +3715,37 @@ fn an_overlay_frame_refits_when_a_feed_revision_changes_within_one_frame() {
             .expect("a value in view")
     };
     assert!(second > first, "{second} should follow the new feed");
+}
+
+#[test]
+fn a_click_on_the_plus_button_asks_for_its_menu_at_the_crosshairs_price() {
+    let mut harness = Harness::new(ChartCanvas::default());
+    harness.draw();
+    let plot = harness.card.probe.as_ref().expect("plot").plot;
+    let y = plot.center().y;
+    // The pointer is just left of the price axis, where the button stands.
+    let at = Pos2::new(plot.right() - 6.0, y);
+    harness.pointer = Some(at);
+    let (_, pointer) = harness.draw();
+    harness.crosshair = pointer.crosshair(1);
+    harness.draw();
+    let price = harness.card.plus_spot().expect("a button").value;
+    harness.tap = true;
+    let (_, pointer) = harness.frame();
+    let request = pointer.context.expect("the menu");
+    assert_eq!(request.target, Target::PriceAdd { pane: None });
+    assert_eq!(request.price, Some(price));
+
+    // A chart with nothing plotted keeps no level for a shortcut to act at.
+    let candles = std::mem::take(&mut harness.candles);
+    harness.draw();
+    assert!(harness.card.plus_spot().is_none());
+    harness.candles = candles;
+    harness.draw();
+    assert!(harness.card.plus_spot().is_some());
+
+    // With a tool in hand there is no button.
+    harness.tool = crate::model::Tool::TrendLine;
+    harness.draw();
+    assert!(harness.card.plus_spot().is_none());
 }

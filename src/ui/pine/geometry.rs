@@ -27,8 +27,8 @@ use std::hash::{Hash, Hasher};
 // Outside a live frame (snapshots, tests that read the geometry directly) there is no epoch and
 // everything is worked out from scratch, as before.
 thread_local! {
-    static FRAME_EPOCH: Cell<Option<u64>> = Cell::new(None);
-    static NEXT_FRAME_EPOCH: Cell<u64> = Cell::new(0);
+    static FRAME_EPOCH: Cell<Option<u64>> = const { Cell::new(None) };
+    static NEXT_FRAME_EPOCH: Cell<u64> = const { Cell::new(0) };
 }
 
 #[must_use]

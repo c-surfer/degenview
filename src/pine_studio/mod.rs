@@ -66,6 +66,7 @@ pub enum PineStudioAction {
     OpenTiingoSettings,
     OpenBcsSettings,
     OpenBitpandaSettings,
+    OpenTwelveDataSettings,
     /// Open the webhooks list in Settings.
     OpenWebhookSettings,
     /// Open Settings on the AI Assistant page.

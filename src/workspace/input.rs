@@ -62,6 +62,10 @@ impl ChartWorkspace {
         if reach && ui.input_mut(|input| shortcut::GO_TO_DATE.consume(input)) {
             self.open_go_to_date(ui.ctx());
         }
+        // With the pointer on a chart, the plus button's keys act at the level it stands on.
+        if reach {
+            self.handle_plus_keys(ui);
+        }
         // Alt (Option) and a letter arm a line tool, like the strip's tile does.
         if reach {
             for tool in Tool::GROUPED {

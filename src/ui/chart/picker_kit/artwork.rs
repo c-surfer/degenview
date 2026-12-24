@@ -33,6 +33,7 @@ fn supports_ticker_icon_lookup(source: DataSource) -> bool {
         | DataSource::Bybit
         | DataSource::Bitget
         | DataSource::KuCoin
+        | DataSource::BingX
         | DataSource::Gate
         | DataSource::Mexc
         | DataSource::Bitvavo
@@ -44,12 +45,15 @@ fn supports_ticker_icon_lookup(source: DataSource) -> bool {
         | DataSource::DexScreener
         | DataSource::Alpaca
         | DataSource::Yahoo
+        | DataSource::Ibkr
         // MOEX tickers name shares, funds and indices, not coins with artwork.
         | DataSource::Moex
         | DataSource::Vci
         // Pairs, metals and indices are drawn as emblems; their coins have artwork, and so do
-        // biquote's shares.
+        // biquote's and Twelve Data's shares.
         | DataSource::Biquote
+        | DataSource::TwelveData
+        | DataSource::MetaTrader
         | DataSource::CryptoCap
         // Emblems put together from its code.
         | DataSource::Deriv
@@ -123,6 +127,7 @@ fn shares_a_coins_artwork(source: DataSource, symbol: &str) -> bool {
         | DataSource::Bybit
         | DataSource::Bitget
         | DataSource::KuCoin
+        | DataSource::BingX
         | DataSource::Gate
         | DataSource::Mexc
         | DataSource::Bitvavo
@@ -133,7 +138,7 @@ fn shares_a_coins_artwork(source: DataSource, symbol: &str) -> bool {
         | DataSource::CoinGecko => {
             !source.is_builder_market(symbol) && !source.may_be_traditional(symbol)
         }
-        _ => source.biquote_class(symbol) == Some(Class::Crypto),
+        _ => source.market_class(symbol) == Some(Class::Crypto),
     }
 }
 

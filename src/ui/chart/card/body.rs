@@ -10,7 +10,6 @@ use crate::i18n::tr;
 use crate::model::MagnetMode;
 use crate::model::chart::session_choice;
 use crate::model::chart::sync::BarPeriod;
-use crate::service::provider_message;
 use crate::ui::chart::time_tag;
 use crate::ui::kit::{click, loading};
 use crate::ui::paper::chart_trading::{MarkerMenu, PaperOverlayAction};
@@ -107,22 +106,30 @@ impl ChartCard {
     /// frame ends there.
     pub(super) fn paint_placeholder(
         &self,
-        ui: &egui::Ui,
+        ui: &mut egui::Ui,
         response: &Response,
         painter: &egui::Painter,
         args: &BodyArgs,
+        pointer: &mut ChartPointer,
     ) -> bool {
         let rect = response.rect;
         if let Some(error) = args.error
             && args.candles.is_empty()
         {
-            painter.text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                provider_message::message(error),
-                FontId::proportional(13.0),
-                theme::down(),
-            );
+            // Waiting for the terminal is not a failure: it shows the busy indicator, not an error.
+            if matches!(error.kind, degenview_market::error::ErrorKind::Downloading) {
+                loading::message(
+                    ui,
+                    self.below_header(rect),
+                    &provider_message::message(error),
+                );
+                return true;
+            }
+            let retrying = args.waited.is_some();
+            let notice = error_state::notice(error);
+            pointer.error_action =
+                self.paint_error_state(ui, rect, &notice, retrying, args.chart_id);
+            pointer.on_control |= ui.rect_contains_pointer(rect);
             return true;
         }
         if args.candles.is_empty() {
@@ -146,7 +153,14 @@ impl ChartCard {
             } else if let Some(waited) = args.waited {
                 let left = loading::SHOWN_AFTER.saturating_sub(waited);
                 if left.is_zero() {
-                    loading::message(ui, self.below_header(rect), tr!("Loading market data…"));
+                    let words = if args.source.reads_terminal(args.symbol)
+                        && crate::service::metatrader::bridge().slow()
+                    {
+                        tr!("MetaTrader 5 is busy downloading history")
+                    } else {
+                        tr!("Loading market data…")
+                    };
+                    loading::message(ui, self.below_header(rect), words);
                 } else {
                     ui.ctx().request_repaint_after(left);
                 }
@@ -313,7 +327,9 @@ impl ChartCard {
         // under it. An armed tool comes first, as it does over everything else on the plot.
         let on_marker = self.marker_has_pointer(ui.ctx())
             && self.markers_take_pointer(drawing.tool, layout.main_visible, replay.selecting);
+        let on_plus = self.plus_has_pointer(ui.ctx());
         let held = on_marker
+            || on_plus
             || self.legend_has_pointer(ui.ctx())
             || self.pointer_is_held(layout.main_visible, replay.selecting);
         let zooming = self.zoom_is_live(layout.main_visible, replay.selecting);
@@ -411,6 +427,7 @@ impl ChartCard {
         // view over from a zoom in motion before anything reads its geometry.
         let drawing_claims = moving
             || on_marker
+            || on_plus
             || self.layer.claims_drag()
             || self.demonstration_claims_drag()
             || self.values_hold_claims_drag()
@@ -666,6 +683,7 @@ impl ChartCard {
         };
         self.quoted_decimals = source.quoted_decimals(symbol);
         self.quoted_in_units = source.quoted_in_units(symbol);
+        self.money_point_value = source.money_point_value(symbol);
         let pointer =
             crate::perf::timing("body.ns", || self.body_inner(ui, &args, drawing, replay));
         // A Duplicate asked for from outside is for this draw. One that could not make it (no
@@ -729,7 +747,9 @@ impl ChartCard {
         let full_rect = rect;
         canvas::paint_background(&painter, rect, style.fill);
 
-        if self.paint_placeholder(ui, &response, &painter, args) {
+        if self.paint_placeholder(ui, &response, &painter, args, &mut pointer) {
+            // Nothing is plotted, so no level is left for a click or a key to act at.
+            self.plus = None;
             return pointer;
         }
 
@@ -815,6 +835,7 @@ impl ChartCard {
             ui.ctx().request_repaint();
         }
         let Some(view) = view else {
+            self.plus = None;
             return pointer;
         };
         self.near_oldest = view.start <= self.viewport.horizontal.visible * NEAR_OLDEST_SCREENS;
@@ -921,6 +942,16 @@ impl ChartCard {
             ..
         } = overlays;
         self.raised = raised;
+        let offered = !self.preview
+            && self.cursor.caps().axis_tags
+            && drawing.tool == crate::model::Tool::Cursor
+            && !self.is_zoom_armed()
+            && !self.snapshot_select
+            && !replay.selecting
+            && self.setup.pick.is_none();
+        self.paint_plus_button(
+            ui, &painter, &data, &layout, &view, crosshair, chart_id, offered, &style,
+        );
         pointer.overlay_action = overlay_action.or(indicator_clicked);
         self.plot_controls = controls;
         pointer.on_control = on_overlay_card || self.control_has_pointer(ui.ctx());

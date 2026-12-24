@@ -8,8 +8,7 @@ use degenview_market_core::DataSource;
 use degenview_market_core::market::crypto_cap;
 use degenview_market_core::market::custom;
 use degenview_market_core::market::quote::{ExtendedQuote, OwnReading, SourceQuote, VolumeKind};
-use degenview_market_core::market::session::SessionMode;
-use degenview_market_core::market::session::forex;
+use degenview_market_core::market::session::{SessionMode, forex};
 
 /// Text for a value the provider did not supply.
 pub const MISSING: &str = "–";
@@ -31,6 +30,7 @@ impl ChangeBasis {
             | DataSource::Bybit
             | DataSource::Bitget
             | DataSource::KuCoin
+            | DataSource::BingX
             | DataSource::Gate
             | DataSource::Mexc
             | DataSource::Bitvavo
@@ -41,6 +41,7 @@ impl ChangeBasis {
             | DataSource::CoinGecko
             | DataSource::DexScreener
             | DataSource::Oanda
+            | DataSource::MetaTrader
             | DataSource::Tiingo
             | DataSource::Deriv
             | DataSource::CryptoCap => Self::Rolling24h,
@@ -48,6 +49,8 @@ impl ChangeBasis {
             // `PREVPRICE`, the previous session's close, and BCS's quote carries `close` too.
             DataSource::Alpaca
             | DataSource::Yahoo
+            | DataSource::Ibkr
+            | DataSource::TwelveData
             | DataSource::Moex
             | DataSource::Bcs
             | DataSource::Vci
@@ -228,26 +231,7 @@ impl WatchlistQuote {
         quote: &SourceQuote,
         received_at_ms: i64,
     ) -> Self {
-        let (mut change, mut percent) = (None, None);
-        if let Some(previous) = quote.previous_day_price
-            && previous.is_finite()
-            && quote.price.is_finite()
-        {
-            if source.is_prediction_market() {
-                let delta = quote.price - previous;
-                change = Some(delta);
-                // Percentage points of probability.
-                percent = Some(delta * 100.0);
-            } else {
-                // Elsewhere a reference at or below zero is a bad price, and gives no move.
-                if previous > 0.0 || source.takes_values_below_zero() {
-                    change = Some(quote.price - previous);
-                }
-                if source.move_has_share(previous, quote.price) {
-                    percent = Some((quote.price / previous - 1.0) * 100.0);
-                }
-            }
-        }
+        let (change, percent) = price_move(source, quote.price, quote.previous_day_price);
         // MOEX sends a security that has not traded as its `PREVPRICE` alone, and a `LAST` it
         // cannot date arrives without the time that says when it traded (`UPDATETIME` missing).
         // The arrival is when the request was made, not when the price was: dating either with it
@@ -296,6 +280,28 @@ impl WatchlistQuote {
     }
 }
 
+/// The change from `previous` to `price`, and the same in percent; neither without a usable
+/// reference.
+fn price_move(source: DataSource, price: f64, previous: Option<f64>) -> (Option<f64>, Option<f64>) {
+    let Some(previous) = previous.filter(|previous| previous.is_finite() && price.is_finite())
+    else {
+        return (None, None);
+    };
+    let delta = price - previous;
+    if source.is_prediction_market() {
+        // Percentage points of probability.
+        (Some(delta), Some(delta * 100.0))
+    } else {
+        // Elsewhere a reference at or below zero is a bad price, and gives no move.
+        (
+            (previous > 0.0 || source.takes_values_below_zero()).then_some(delta),
+            source
+                .move_has_share(previous, price)
+                .then(|| (price / previous - 1.0) * 100.0),
+        )
+    }
+}
+
 // MARK: Freshness
 
 /// Seconds between the polls of a source while a sidebar is visible: a polled source's refresh,
@@ -315,13 +321,16 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::Biquote
+        | DataSource::MetaTrader
         | DataSource::Vci
         // Read from this computer.
         | DataSource::Custom => 5,
         // Every ticker is one request, which weighs 25 of Bitvavo's 1,000 a minute.
         // Hyperliquid's quotes are one query per dex, each weighing 20 of 1,200 a minute.
-        // KuCoin's socket brings its prices; the poll beside it is every ticker, half a megabyte.
+        // KuCoin's and BingX's socket bring their prices; the poll beside it is every ticker, half a
+        // megabyte of them.
         DataSource::KuCoin
+        | DataSource::BingX
         | DataSource::Bitvavo
         | DataSource::Bitstamp
         | DataSource::Bitpanda
@@ -330,6 +339,9 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         | DataSource::Hyperliquid
         // A request for every leg.
         | DataSource::Formula => 10,
+        // Every share is a short stream of its own from the program on this computer, which
+        // holds a hundred at a time.
+        DataSource::Ibkr => 15,
         // MOEX's ISS is 15 minutes late and a round prices two whole boards: one request for the
         // shares and one for the indices.
         DataSource::Moex => 60,
@@ -339,6 +351,8 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         DataSource::CoinGecko | DataSource::Polymarket | DataSource::Kalshi => 30,
         // Every market is a request of its own, out of 220 a minute; its socket brings the price.
         DataSource::Deriv => 30,
+        // Every market is a credit, out of the plan's 8 a minute and 800 a day: a minute apart.
+        DataSource::TwelveData => 60,
         // Its readings come every five minutes and are kept for one.
         DataSource::CryptoCap => 60,
         DataSource::CoinMarketCap => 0,
@@ -377,6 +391,7 @@ pub fn maximum_age_secs(source: DataSource) -> i64 {
         | DataSource::Bybit
         | DataSource::Bitget
         | DataSource::KuCoin
+        | DataSource::BingX
         | DataSource::Gate
         | DataSource::Mexc
         | DataSource::Bitvavo
@@ -388,10 +403,16 @@ pub fn maximum_age_secs(source: DataSource) -> i64 {
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::Biquote
+        | DataSource::MetaTrader
         | DataSource::Vci => 45,
-        DataSource::DexScreener | DataSource::Hyperliquid | DataSource::Formula => 60,
+        DataSource::DexScreener
+        | DataSource::Hyperliquid
+        | DataSource::Formula
+        | DataSource::Ibkr => 60,
         // Refreshed every fifteen seconds: four rounds hold one missed round, and no more.
         DataSource::Bcs => 60,
+        // Three rounds, which a plan's budget may spread over more than one minute.
+        DataSource::TwelveData => 180,
         // Coinbase is refreshed from REST every 30 seconds when the socket has been quiet, and
         // Deriv is polled that often.
         DataSource::Coinbase | DataSource::Deriv => 90,
@@ -465,27 +486,32 @@ pub fn evaluate_freshness(
     if age_ms > window * 1_000 {
         return Freshness::Stale;
     }
-    // Whether the market was trading at the time its prices are from: a late market still shows
-    // the last close for the delay after the open, and moves for as long after the close.
+    if is_shut((symbol, source), now_ms) {
+        return Freshness::MarketClosed;
+    }
+    Freshness::Live
+}
+
+/// Whether the market's hours say it is not trading, at the time the prices arriving at `now_ms`
+/// are from: a late market still shows the last close for the delay after the open, and moves for
+/// as long after the close.
+pub fn is_shut((symbol, source): (&str, DataSource), now_ms: i64) -> bool {
     let (source, symbol) = source.hours_market(symbol);
     let symbol = &*symbol;
     let grid = source.market_grid(symbol);
     let market_ms = source.market_time_ms(symbol, SessionMode::Regular, now_ms);
     // A currency market rests over the weekend, and a future also in the hours its exchange keeps
     // between sessions.
-    let shut = match source.contract(symbol) {
+    let resting = match source.trading_day_contract(symbol) {
         Some(_) => !source.trades_at(symbol, SessionMode::Regular, market_ms),
-        None => kept && !forex::is_open(now_ms),
+        None => source.answers_from_kept_prices() && !forex::is_open(now_ms),
     };
     // An exchange with hours of its own, not New York's: a European ETF or a Saudi share, or a
     // Vietnamese one with its lunch break.
     let exchange_shut = source
         .schedule(symbol)
         .is_some_and(|schedule| !schedule.is_open(market_ms));
-    if (grid.is_us_session() && !grid.is_open(market_ms)) || shut || exchange_shut {
-        return Freshness::MarketClosed;
-    }
-    Freshness::Live
+    (grid.is_us_session() && !grid.is_open(market_ms)) || resting || exchange_shut
 }
 
 // MARK: Formatting

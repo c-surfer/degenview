@@ -199,6 +199,7 @@ impl PineStudio {
             DataSource::Tiingo => Some(PineStudioAction::OpenTiingoSettings),
             DataSource::Bcs => Some(PineStudioAction::OpenBcsSettings),
             DataSource::Bitpanda => Some(PineStudioAction::OpenBitpandaSettings),
+            DataSource::TwelveData => Some(PineStudioAction::OpenTwelveDataSettings),
             _ => None,
         };
         self.actions.extend(action);

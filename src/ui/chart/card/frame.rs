@@ -159,6 +159,7 @@ pub(super) fn drawing_pane_projections<'a>(
             widths: view.widths.clone(),
             pane: Some(surface.id),
             pane_format: Some(surface.format),
+            point_value: 1.0,
         })
         .collect()
 }

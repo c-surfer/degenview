@@ -1,5 +1,6 @@
 //! Whether the markets of the workspace's charts are trading, from the watchlist quote book, for
-//! the sources whose countdown waits for their provider to say so.
+//! the sources that publish no hours: their countdown and their price in a watchlist row wait for
+//! their provider to say so.
 
 use super::super::*;
 use crate::model::watchlist::quote::Freshness;
@@ -12,7 +13,7 @@ pub(in crate::workspace) fn market_state_owner(workspace_id: u64) -> u64 {
 }
 
 impl ChartWorkspace {
-    /// Tells every chart that counts down whether its market is trading, and asks for those
+    /// Tells every chart of such a source whether its market is trading, and asks for those
     /// markets. A quote reads `Live` only while the provider says so and keeps answering. Renewed
     /// every frame, so the demand lapses with a background tab.
     pub(in crate::workspace) fn sync_market_states(&mut self) {

@@ -37,6 +37,14 @@ pub(crate) fn reads_visible_range(source: &str) -> bool {
 /// per frame; short enough (about ten 60 fps frames) to catch up as the hand stops.
 pub(crate) const VISIBLE_RANGE_DEBOUNCE: Duration = Duration::from_millis(160);
 
+/// Whether a script may ask what colours the chart is drawn in (`chart.bg_color`,
+/// `chart.fg_color`): it names one, or imports a library, whose text is not here to look in.
+pub(crate) fn reads_chart_colors(source: &str) -> bool {
+    ["bg_color", "fg_color", "import"]
+        .iter()
+        .any(|name| source.contains(name))
+}
+
 /// A hash of every field of every candle: two series with equal fingerprints run a script the same
 /// way. The chart's run revision and the Pine Studio's profiler both identify their data by it.
 pub(crate) fn candles_fingerprint(candles: &[Kline]) -> u64 {
@@ -215,7 +223,8 @@ struct Run {
     inputs: HashMap<String, StoredInput>,
     /// The series the run was started for: its output is of these bars.
     series: Series,
-    /// The chart colours the script ran against; a change of app theme runs it again.
+    /// The chart colours the script ran against; a script that reads them runs again when they
+    /// change.
     theme: ChartTheme,
     worker: PineWorker,
     /// The `request.*` series the worker's run reads, and until it has replayed those of the run
@@ -423,6 +432,7 @@ struct HandedBars {
 }
 
 /// The runs of the scripts on one chart, by instance id.
+#[derive(Default)]
 pub struct ChartRuns {
     runs: HashMap<u64, Run>,
     /// Counts the runs this chart started, so each gets an epoch of its own: an instance id is
@@ -438,20 +448,6 @@ pub struct ChartRuns {
     /// deterministic without sleeping.
     #[cfg(test)]
     test_now: Option<Instant>,
-}
-
-impl Default for ChartRuns {
-    fn default() -> Self {
-        Self {
-            runs: HashMap::new(),
-            epochs: 0,
-            logging_paused: HashSet::new(),
-            handed: None,
-            handed_tokens: 0,
-            #[cfg(test)]
-            test_now: None,
-        }
-    }
 }
 
 impl ChartRuns {
@@ -633,7 +629,8 @@ impl ChartRuns {
             for instance in instances.iter().filter(|i| i.visible) {
                 let configured = self.runs.get(&instance.id).is_some_and(|run| {
                     run.is_of(instance, &chart.series)
-                        && run.theme == chart.theme
+                        // Another background is a reason to run again only for a script that reads it.
+                        && (run.theme == chart.theme || !reads_chart_colors(&instance.source))
                         // A series it requested was rewritten: its earlier bars are computed again.
                         && !run.held_series.restated()
                 });
@@ -688,11 +685,12 @@ impl ChartRuns {
                             run.output = Some(shown);
                             run.styled_with = None;
                             run.map_cache = None;
-                        } else if placement_known && run.declared.is_none() {
-                            if let Some(existing) = run.output.as_ref() {
-                                run.declared = Some(Declared(Arc::clone(&existing.output)));
-                                run.styled_with = None;
-                            }
+                        } else if placement_known
+                            && run.declared.is_none()
+                            && let Some(existing) = run.output.as_ref()
+                        {
+                            run.declared = Some(Declared(Arc::clone(&existing.output)));
+                            run.styled_with = None;
                         }
                     }
                 }

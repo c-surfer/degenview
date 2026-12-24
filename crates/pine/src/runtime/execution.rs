@@ -842,14 +842,17 @@ impl ExecutionController {
         #[cfg(not(any(test, feature = "test-support")))]
         let _ = (alerts, rebuilt);
         perf::add(PineCounter::ExecResultCalls, 1);
-        let (output, changed) = if dirty || self.last_output.is_none() {
-            (self.materialize_output(), true)
+        let kept = if dirty {
+            None
         } else {
-            perf::add(PineCounter::ExecOutputSkipped, 1);
-            (
-                Arc::clone(self.last_output.as_ref().expect("materialized above")),
-                false,
-            )
+            self.last_output.as_ref().map(Arc::clone)
+        };
+        let (output, changed) = match kept {
+            Some(output) => {
+                perf::add(PineCounter::ExecOutputSkipped, 1);
+                (output, false)
+            }
+            None => (self.materialize_output(), true),
         };
         ExecutionUpdate {
             output,

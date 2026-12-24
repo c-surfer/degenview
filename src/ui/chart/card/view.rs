@@ -38,6 +38,8 @@ pub(super) struct View {
     pub(super) widths: Option<Arc<BarWidths>>,
     /// The free slots kept past the newest bar.
     pub(super) reserved: usize,
+    /// The market's money for one point of its price, for what a drawing works out.
+    pub(super) point_value: f64,
     /// The script bars on screen: what every script value range is fitted to.
     pub(super) visible: VisibleBars,
 }
@@ -140,6 +142,7 @@ struct BaseFit {
     slot_span: f32,
     reserved: usize,
     bars_len: usize,
+    point_value: f64,
 }
 
 /// How many fitted views one frame may keep: the layout measures on a provisional plot, the
@@ -148,7 +151,8 @@ struct BaseFit {
 const FIT_CACHE_SLOTS: usize = 3;
 
 thread_local! {
-    static FIT_CACHE: RefCell<Vec<(u64, FitKey, Arc<BaseFit>)>> = RefCell::new(Vec::new());
+    static FIT_CACHE: RefCell<Vec<(u64, FitKey, Arc<BaseFit>)>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 fn fit_cache_get(epoch: u64, key: &FitKey) -> Option<Arc<BaseFit>> {
@@ -233,6 +237,7 @@ fn resolve_view(base: &BaseFit, plot: Rect, top_inset: f32) -> View {
         lead: window.lead,
         widths: base.widths.clone(),
         reserved: base.reserved,
+        point_value: base.point_value,
         visible: VisibleBars::from_window(window, base.bars_len),
     }
 }
@@ -383,20 +388,43 @@ impl View {
         calendar: Option<Calendar>,
         ctx: &egui::Context,
     ) -> Projection<'a> {
+        self.projection_on(None, plot, &self.scale, format, bars, market, calendar, ctx)
+    }
+
+    /// Where this view lies on one plot: the price plot (`pane` is `None`, `scale` the view's own)
+    /// or a script pane's, whose `scale` is the pane's own value scale.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn projection_on<'a>(
+        &'a self,
+        pane: Option<u64>,
+        plot: Rect,
+        scale: &'a PriceScale,
+        format: PriceFormat,
+        bars: &'a [Kline],
+        market: &'a [Kline],
+        calendar: Option<Calendar>,
+        ctx: &egui::Context,
+    ) -> Projection<'a> {
         Projection {
+            pane,
             plot,
-            header_bottom: self.scale.top,
+            header_bottom: scale.top,
             pixels_per_point: ctx.pixels_per_point(),
             measure: TextMeasure::new(ctx),
             format,
-            scale: &self.scale,
+            // A script pane's values are not the market's prices, so no contract sizes them.
+            point_value: if pane.is_none() {
+                self.point_value
+            } else {
+                1.0
+            },
+            scale,
             times: TimeIndex::new(bars, calendar),
             market,
             start: self.start,
             slot_width: self.slot_width,
             lead: self.lead,
             widths: self.widths.clone(),
-            pane: None,
             pane_format: None,
         }
     }
@@ -649,6 +677,7 @@ impl ChartCard {
             slot_span,
             reserved: framing.reserved,
             bars_len: candles.len(),
+            point_value: self.money_point_value,
         })
     }
 
