@@ -29993,10 +29993,6 @@ msgid "Price line"
 msgstr "价格线"
 
 #: src/ui/alert/editor.rs
-msgid "From {from} to {to}"
-msgstr "从 {from} 到 {to}"
-
-#: src/ui/alert/editor.rs
 msgid "The alert follows this line, not a fixed price."
 msgstr "提醒跟随这条线，而不是固定价格。"
 

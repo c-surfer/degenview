@@ -17,11 +17,12 @@ use std::collections::HashMap;
 /// suggests for it.
 pub(super) struct AlertRequest {
     pub(super) asset: AlertAsset,
-    /// The clicked price to prefill, when the request came from a chart point.
+    /// The clicked price to prefill, when the request came from a chart point or a horizontal
+    /// line.
     pub(super) price: Option<f64>,
     /// The drawing's price line to watch, when the request came from a sloped line drawing.
     pub(super) line: Option<PriceLine>,
-    /// The chart's last price, to choose the way the alert crosses.
+    /// The chart's last price, to choose the way a fixed-price alert crosses.
     pub(super) last: Option<f64>,
 }
 
@@ -44,12 +45,12 @@ impl AlertRequest {
         }
     }
 
-    pub(super) fn for_line(asset: AlertAsset, line: PriceLine, last: Option<f64>) -> Self {
+    pub(super) fn for_line(asset: AlertAsset, line: PriceLine) -> Self {
         Self {
             asset,
             price: None,
             line: Some(line),
-            last,
+            last: None,
         }
     }
 }
@@ -103,6 +104,11 @@ impl AlertUi {
     pub(super) fn editor(&self) -> Option<&PriceAlertEditorState> {
         self.editor.as_ref()
     }
+
+    #[cfg(test)]
+    pub(super) fn editor_mut(&mut self) -> Option<&mut PriceAlertEditorState> {
+        self.editor.as_mut()
+    }
 }
 
 impl ChartWorkspace {
@@ -131,18 +137,9 @@ impl ChartWorkspace {
         let owner = editor::quote_owner(self.id);
         if let Some(request) = self.alerts.request.take() {
             let editor = if let Some(line) = request.line {
-                let mut editor = PriceAlertEditorState::new_for_line(request.asset, line);
-                // A line whose value is known now picks the side the market would have to
-                // travel from, like a horizontal line's price; otherwise it watches both ways.
-                editor.draft.direction = match line
-                    .value_at(now_ms())
-                    .and_then(|value| crate::model::chart::context::alert_side(value, request.last))
-                {
-                    Some(crate::model::chart::context::AlertSide::Above) => Direction::Above,
-                    Some(crate::model::chart::context::AlertSide::Below) => Direction::Below,
-                    None => Direction::Crossing,
-                };
-                editor
+                // A line alert always starts crossing the line either way, whatever the
+                // current price is against it; the user may still pick Above or Below.
+                PriceAlertEditorState::new_for_line(request.asset, line)
             } else {
                 let mut editor = PriceAlertEditorState::new(request.asset, None);
                 // A chart point prefills the level and the way to cross it; the user still

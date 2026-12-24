@@ -30265,10 +30265,6 @@ msgid "Price line"
 msgstr "मूल्य रेखा"
 
 #: src/ui/alert/editor.rs
-msgid "From {from} to {to}"
-msgstr "{from} से {to} तक"
-
-#: src/ui/alert/editor.rs
 msgid "The alert follows this line, not a fixed price."
 msgstr "अलर्ट इस रेखा का अनुसरण करता है, किसी निश्चित कीमत का नहीं।"
 

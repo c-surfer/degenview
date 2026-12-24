@@ -626,7 +626,8 @@ pub fn suggest_orders(clicked: f64, last: f64, tick: f64) -> Option<[QuickOrder;
     })
 }
 
-/// Which way the price has to travel to reach `clicked`, for an alert's default condition.
+/// Which way the price has to travel to reach `clicked`, for a fixed-price alert's default
+/// condition and for an alert level dragged to a new place.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AlertSide {
     Above,

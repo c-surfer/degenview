@@ -918,10 +918,8 @@ impl ChartWorkspace {
             return;
         }
         let chart = &self.charts[index];
-        let last = chart.market_close();
         let asset = Self::alert_asset(chart);
-        self.alerts
-            .request(AlertRequest::for_line(asset, line, last));
+        self.alerts.request(AlertRequest::for_line(asset, line));
     }
 
     /// The chart's index when a new alert may start there: its market supports alerts and no

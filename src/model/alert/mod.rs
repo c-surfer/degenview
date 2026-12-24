@@ -13,7 +13,7 @@ pub mod pine;
 pub mod price_line;
 pub mod unit;
 
-pub use price_line::PriceLine;
+pub use price_line::{PriceLine, PriceLineKind};
 pub use unit::{FxRates, PriceUnit};
 
 use crate::model::watchlist::new_id;
@@ -1261,14 +1261,29 @@ mod tests {
                 condition
             );
         }
+        use crate::model::alert::PriceLineKind;
         let extended = AlertCondition::CrossesLine {
-            line: PriceLine::new(sample_line().a, sample_line().b, true, true),
+            line: PriceLine::new(sample_line().a, sample_line().b, true, true)
+                .with_kind(PriceLineKind::ExtendedLine),
             way: Way::Both,
         };
         let json = serde_json::to_string(&extended).unwrap();
         assert_eq!(
             serde_json::from_str::<AlertCondition>(&json).unwrap(),
             extended
+        );
+        // A row written before the line's drawing kind existed decodes as a plain price line.
+        let old = serde_json::json!({
+            "tag": "crossesLine",
+            "line": sample_line_json(),
+            "way": "both"
+        });
+        assert_eq!(
+            serde_json::from_value::<AlertCondition>(old).unwrap(),
+            AlertCondition::CrossesLine {
+                line: sample_line(),
+                way: Way::Both
+            }
         );
     }
 
@@ -1312,6 +1327,14 @@ mod tests {
         let future_field: AlertCondition = serde_json::from_value(raw.clone()).unwrap();
         assert!(matches!(future_field, AlertCondition::Unsupported { .. }));
         assert_eq!(serde_json::to_value(&future_field).unwrap(), raw);
+
+        // A drawing kind from a newer build is preserved whole too, not mistaken for a line.
+        let mut line = sample_line_json();
+        line["kind"] = serde_json::json!("channel");
+        let raw = serde_json::json!({"tag":"crossesLine","line":line,"way":"up"});
+        let future_kind: AlertCondition = serde_json::from_value(raw.clone()).unwrap();
+        assert!(matches!(future_kind, AlertCondition::Unsupported { .. }));
+        assert_eq!(serde_json::to_value(&future_kind).unwrap(), raw);
     }
 
     #[test]

@@ -252,30 +252,9 @@ impl PriceAlertDraft {
         self.unit.format_price(&self.asset, value)
     }
 
-    /// A market quote price in the draft's unit, or `None` while the rate is unknown.
-    fn unit_line_value(&self, value: f64) -> Option<f64> {
-        let rate = self
-            .unit_rate
-            .filter(|rate| rate.is_finite() && *rate > 0.0)?;
-        let value = value * rate;
-        value.is_finite().then_some(value)
-    }
-
-    /// The watched line's value at `now_ms` in the draft's unit. `None` when there is no
-    /// line, it has no price at that time, or its unit's FX rate has not arrived.
-    pub fn line_value(&self, now_ms: i64) -> Option<f64> {
-        let line = self.line?;
-        self.unit_line_value(line.value_at(now_ms)?)
-    }
-
-    /// The watched line's two anchor prices in the draft's unit, or `None` when there is no
-    /// line or its unit's FX rate has not arrived.
-    pub fn line_ends(&self) -> Option<(f64, f64)> {
-        let line = self.line?;
-        Some((
-            self.unit_line_value(line.a.price)?,
-            self.unit_line_value(line.b.price)?,
-        ))
+    /// The watched line's kind (trend line, ray, extended line), or a plain price line.
+    pub fn line_kind(&self) -> Option<crate::model::alert::PriceLineKind> {
+        self.line.map(|line| line.kind)
     }
 
     pub fn current_price(&self) -> Option<f64> {

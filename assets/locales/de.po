@@ -30227,10 +30227,6 @@ msgid "Price line"
 msgstr "Preislinie"
 
 #: src/ui/alert/editor.rs
-msgid "From {from} to {to}"
-msgstr "Von {from} bis {to}"
-
-#: src/ui/alert/editor.rs
 msgid "The alert follows this line, not a fixed price."
 msgstr "Der Alarm folgt dieser Linie, nicht einem festen Preis."
 

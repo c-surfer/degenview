@@ -67,14 +67,18 @@
 - An open sheet holds `alert_editor::quote_owner` demand and gets the current quote each frame,
   converted by app FX when the alert's unit is a conversion.
 - **Line alerts watch a drawing's price line, not a level.** `AlertCondition::CrossesLine` carries a
-  `PriceLine` (two anchors in market time and quote price, plus the drawing's `extend_left` /
-  `extend_right` flags) and a `Way`; it has no fixed `target`. A new alert from a main-chart trend
-  line, ray or extended line opens the sheet with `PriceAlertDraft::new_for_line`; the editor offers
-  only Crossing / Above / Below and a read-only line value with the currency menu (shown in the
-  alert's unit through `PriceUnit::rate`, never as a quote number in the wrong currency), and
-  changing unit, frequency, note, sound or webhooks keeps the geometry. Chart alert lines and
-  drag-resize editing still cover fixed levels only (a line condition has no static level to draw
-  or drag).
+  `PriceLine` (two anchors in market time and quote price, the drawing's `extend_left` /
+  `extend_right` flags and its `kind`: trend line, ray or extended line) and a `Way`; it has no
+  fixed `target`. A new alert from a main-chart trend line, ray or extended line opens the sheet
+  with `PriceAlertDraft::new_for_line` on **Crossing** (crossing the line either way), whatever
+  the current price is against the line, so saving without changing the direction keeps
+  `CrossesLine { way: Way::Both }`. The editor offers only Crossing / Above / Below and shows the
+  drawing kind read-only (Trend line / Ray / Extended line, or Price line for an older row without
+  one) instead of a numeric target or line value; the alert's unit, geometry, frequency, note,
+  sound and webhooks are kept when edited. Fixed-price alerts from a chart click or a horizontal
+  drawing keep their prefilled price and choose Above/Below from the last price, and an existing
+  alert keeps the direction it had when edited. Chart alert lines and drag-resize editing still
+  cover fixed levels only (a line condition has no static level to draw or drag).
 - **An alert's prices are in a `model::alert::PriceUnit`.** `Quote` (the default) is the market's
   own price: euros on `BTC-EUR`, never labelled USD unless the quote is a dollar or dollar coin.
   `Converted` is a fiat currency converted from that quote, offered only where the quote is a

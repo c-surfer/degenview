@@ -9635,10 +9635,6 @@ msgstr ""
 msgid "From your dxFeed welcome letter."
 msgstr ""
 
-#: src/ui/alert/editor.rs
-msgid "From {from} to {to}"
-msgstr ""
-
 #: src/ui/mcp/activity.rs
 msgid "From: {peer}"
 msgstr ""

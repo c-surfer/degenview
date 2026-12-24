@@ -31268,10 +31268,6 @@ msgid "Price line"
 msgstr "Ценовая линия"
 
 #: src/ui/alert/editor.rs
-msgid "From {from} to {to}"
-msgstr "От {from} до {to}"
-
-#: src/ui/alert/editor.rs
 msgid "The alert follows this line, not a fixed price."
 msgstr "Оповещение следит за этой линией, а не за фиксированной ценой."
 

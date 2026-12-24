@@ -1467,6 +1467,18 @@ mod tests {
     }
 
     #[test]
+    fn a_two_way_line_alert_fires_crossing_up_and_down_across_the_line() {
+        // Line levels at T0 + 0 s and + 1 s are 100 and 110.
+        // Below to above: 95 -> 115 crosses up at quote 1.
+        let (mut engine, _) = engine_with(line_condition(Way::Both), AlertFrequency::Once);
+        assert_eq!(line_feed(&mut engine, &[95.0, 115.0]), vec![1]);
+
+        // Above to below: 115 (above 100) -> 105 (below 110) crosses down at quote 1.
+        let (mut engine, _) = engine_with(line_condition(Way::Both), AlertFrequency::Once);
+        assert_eq!(line_feed(&mut engine, &[115.0, 105.0]), vec![1]);
+    }
+
+    #[test]
     fn an_every_time_line_alert_rearms_after_going_back_to_its_side() {
         let (mut engine, _) = engine_with(line_condition(Way::Up), AlertFrequency::EveryTime);
         // After firing at 1 it must go below the line at 2 before another cross at 3 counts.

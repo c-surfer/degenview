@@ -798,11 +798,14 @@ Edit/Settings work on pane drawings.
 - **Drawing alerts.** A main-chart horizontal line, horizontal ray or crossline offers "Add alert
   at this price" (toolbar and menu), which opens the alert editor on that price for the user to
   review; it saves nothing itself. A main-chart trend line, ray or extended line offers "Add alert
-  on this line": the alert stores the line's two anchors and its extension flags (`PriceLine`) and
-  fires when the price crosses the line at the quote's time. Its editor keeps the same frequency
-  (Once / Every time), note, sound, webhooks and currency settings, offers only Crossing / Above /
-  Below directions, and shows a read-only line value instead of an editable target so a typed
-  price can never replace the line condition. Saves keep the line geometry across setting changes.
+  on this line": the alert stores the line's two anchors, its extension flags and its kind
+  (`PriceLine`: trend line, ray or extended line) and fires when the price crosses the line at
+  the quote's time. Its editor keeps the same frequency (Once / Every time), note, sound,
+  webhooks and currency settings, opens on Crossing (the price crossing the line either way),
+  offers only Crossing / Above / Below directions, and shows the drawing kind read-only
+  (Trend line / Ray / Extended line) instead of an editable target or a line price, so a typed
+  price can never replace the line condition. Saves keep the line geometry and unit across
+  setting changes and edits.
   Pane drawings never offer or create alerts (their value belongs to the pane scale, not the market
   price). Vertical lines, channels, pitchforks and other drawings offer none because they do not
   define one price over time.

@@ -234,7 +234,7 @@ fn form(
     hint(ui, blurb, theme::text_secondary());
     ui.add_space(18.0);
 
-    value_section(ui, state, now_ms);
+    value_section(ui, state);
     ui.add_space(18.0);
 
     // How often: a slim row, since most alerts keep the default.
@@ -470,73 +470,29 @@ fn value_field(ui: &mut egui::Ui, id: Id, label: &str, content: impl FnOnce(&mut
     }
 }
 
-fn line_value_section(ui: &mut egui::Ui, state: &mut PriceAlertEditorState, now_ms: i64) {
-    if state.draft.line().is_none() {
+/// A line alert names the drawing it watches, as TradingView's "Trend line" field does, and
+/// shows no price: the condition is the crossing of the line, not a fixed level.
+fn line_section(ui: &mut egui::Ui, state: &PriceAlertEditorState) {
+    let Some(kind) = state.draft.line_kind() else {
         return;
-    }
-    let mut unit = state.draft.unit();
-    let asset = state.draft.asset().clone();
-    // The line is stored in the market's quote; show it in the alert's chosen unit. Without
-    // an FX rate for a conversion, show no number rather than a quote value in the wrong unit.
-    let detail = state
-        .draft
-        .line_value(now_ms)
-        .map(|value| state.draft.format_price(value))
-        .or_else(|| {
-            state.draft.line_ends().map(|(from, to)| {
-                tr!(
-                    "From {from} to {to}",
-                    from = state.draft.format_price(from),
-                    to = state.draft.format_price(to)
-                )
-            })
-        })
-        .unwrap_or_else(|| tr!("Price line").to_owned());
+    };
     kit::field_frame(false).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.label(kit::text(
-                tr!("Price line"),
+                kind.title(),
                 size::SUBHEADLINE + 1.0,
-                kit::MEDIUM,
-                theme::text_secondary(),
+                kit::SEMIBOLD,
+                theme::text_primary(),
             ));
-            let (divider, _) = ui.allocate_exact_size(Vec2::new(1.0, 18.0), Sense::hover());
-            ui.painter().vline(
-                divider.center().x,
-                divider.y_range(),
-                Stroke::new(1.0, theme::separator()),
-            );
-            let width = (ui.available_width() - 88.0).max(0.0);
-            ui.allocate_ui_with_layout(
-                Vec2::new(width, 22.0),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.set_width(width);
-                    ui.add(
-                        egui::Label::new(kit::text(&detail, 15.0, SEMIBOLD, theme::text_primary()))
-                            .wrap(),
-                    );
-                },
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                currency_menu(ui, &asset, &mut unit);
-            });
         });
     });
-    state.draft.set_unit(unit);
-    ui.add_space(8.0);
-    hint(
-        ui,
-        tr!("The alert follows this line, not a fixed price."),
-        theme::text_secondary(),
-    );
 }
 
-fn value_section(ui: &mut egui::Ui, state: &mut PriceAlertEditorState, now_ms: i64) {
+fn value_section(ui: &mut egui::Ui, state: &mut PriceAlertEditorState) {
     if state.draft.line().is_some() {
-        line_value_section(ui, state, now_ms);
+        line_section(ui, state);
         return;
     }
     let focus = std::mem::take(&mut state.focus_value);
@@ -842,6 +798,7 @@ mod tests {
     }
 
     fn sample_line() -> PriceLine {
+        use crate::model::alert::PriceLineKind;
         use crate::model::drawings::Anchor;
         PriceLine::new(
             Anchor {
@@ -855,11 +812,18 @@ mod tests {
             false,
             false,
         )
+        .with_kind(PriceLineKind::TrendLine)
     }
 
     #[test]
     fn a_line_alert_sheet_shows_line_directions_and_read_only_line_info() {
         let mut state = PriceAlertEditorState::new_for_line(asset(), sample_line());
+        assert_eq!(
+            state.draft.direction,
+            Direction::Crossing,
+            "a line alert opens on Crossing, either way"
+        );
+        assert_eq!(state.draft.line_kind(), Some(sample_line().kind));
         let mut screen = Screen::new(egui::vec2(560.0, 1000.0));
         let mut output = None;
         for _ in 0..4 {
@@ -875,16 +839,24 @@ mod tests {
                 "{title:?} is not on screen: {words:?}"
             );
         }
-        for hidden in ["Rises", "Falls", "Target price", "By"] {
+        for hidden in [
+            "Rises",
+            "Falls",
+            "Target price",
+            "By",
+            "Price line",
+            "$150.00",
+            "$100.00",
+            "From $100.00 to $200.00",
+            "The alert follows this line, not a fixed price.",
+        ] {
             assert!(
                 !words.iter().any(|word| word == hidden),
                 "{hidden:?} should not be shown for a line alert: {words:?}"
             );
         }
         for shown in [
-            "Price line",
-            "$150.00",
-            "The alert follows this line, not a fixed price.",
+            "Trend line",
             "Notify me when the price crosses the line in either direction.",
             "BTC crosses the line · once",
         ] {
@@ -897,7 +869,8 @@ mod tests {
         assert!(state.draft.can_save());
         assert!(Screen::truncated_text(&output).is_empty());
 
-        // Outside the drawn segment the sheet shows the line's endpoints, not a fixed target.
+        // Even when the sheet is opened at another time, it still names the drawing and shows
+        // no line value or endpoint prices.
         let mut output = None;
         for _ in 0..4 {
             output = Some(screen.run(Vec::new(), |ui| {
@@ -905,9 +878,107 @@ mod tests {
             }));
         }
         let words = Screen::words(&output.expect("the sheet drew"));
-        assert!(
-            words.iter().any(|word| word == "From $100.00 to $200.00"),
-            "{words:?}"
+        assert!(words.iter().any(|word| word == "Trend line"), "{words:?}");
+        assert!(!words.iter().any(|word| word == "$100.00"), "{words:?}");
+        assert!(!words.iter().any(|word| word == "$200.00"), "{words:?}");
+    }
+
+    #[test]
+    fn a_russian_line_alert_sheet_on_crossing_has_no_one_way_text() {
+        use crate::i18n::Locale;
+        let russian = Locale::from_tag("ru").expect("Russian catalog");
+        crate::i18n::with_locale(russian, || {
+            let mut state = PriceAlertEditorState::new_for_line(asset(), sample_line());
+            let mut screen = Screen::new(egui::vec2(560.0, 1000.0));
+            let mut output = None;
+            for _ in 0..4 {
+                output = Some(screen.run(Vec::new(), |ui| {
+                    let _ = show(ui.ctx(), &mut state, &[], 6_000);
+                }));
+            }
+            let words = Screen::words(&output.expect("the sheet drew")).join(" ");
+            assert!(words.contains("Линия тренда"), "{words}");
+            assert!(
+                words.contains("Оповестить при пересечении линии"),
+                "{words}"
+            );
+            assert!(words.contains("пересекает линию"), "{words}");
+            assert!(!words.contains("снизу вверх"), "{words}");
+            assert!(!words.contains("сверху вниз"), "{words}");
+            assert!(!words.contains("Ценовая линия"), "{words}");
+        });
+    }
+
+    #[test]
+    fn a_line_alert_without_a_drawing_kind_still_shows_no_price() {
+        use crate::model::alert::PriceLine;
+        let line = PriceLine::new(sample_line().a, sample_line().b, false, false);
+        let mut state = PriceAlertEditorState::new_for_line(asset(), line);
+        let mut screen = Screen::new(egui::vec2(560.0, 1000.0));
+        let mut output = None;
+        for _ in 0..4 {
+            output = Some(screen.run(Vec::new(), |ui| {
+                show(ui.ctx(), &mut state, &[], 6_000);
+            }));
+        }
+        let words = Screen::words(&output.expect("the sheet drew"));
+        assert!(words.iter().any(|word| word == "Price line"), "{words:?}");
+        for hidden in ["$150.00", "$100.00", "From $100.00 to $200.00", "USD"] {
+            assert!(
+                !words.iter().any(|word| word == hidden),
+                "{hidden:?} should not be shown for a line alert: {words:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_alert_sheet_starts_crossing_and_still_offers_above_and_below() {
+        use crate::model::alert::{AlertCondition, Way};
+        let line = sample_line();
+        let mut state = PriceAlertEditorState::new_for_line(asset(), line);
+        assert_eq!(state.draft.direction, Direction::Crossing);
+        assert_eq!(
+            state.draft.condition(),
+            Some(AlertCondition::CrossesLine {
+                line,
+                way: Way::Both
+            })
+        );
+        assert_eq!(
+            state.draft.summary().as_deref(),
+            Some("BTC crosses the line · once")
+        );
+
+        state.draft.direction = Direction::Above;
+        assert_eq!(
+            state.draft.condition(),
+            Some(AlertCondition::CrossesLine { line, way: Way::Up })
+        );
+        assert_eq!(
+            state.draft.summary().as_deref(),
+            Some("BTC crosses above the line · once")
+        );
+
+        state.draft.direction = Direction::Below;
+        assert_eq!(
+            state.draft.condition(),
+            Some(AlertCondition::CrossesLine {
+                line,
+                way: Way::Down
+            })
+        );
+        assert_eq!(
+            state.draft.summary().as_deref(),
+            Some("BTC crosses below the line · once")
+        );
+
+        state.draft.direction = Direction::Crossing;
+        assert_eq!(
+            state.draft.condition(),
+            Some(AlertCondition::CrossesLine {
+                line,
+                way: Way::Both
+            })
         );
     }
 
@@ -972,59 +1043,45 @@ mod tests {
     }
 
     #[test]
-    fn a_line_alert_sheet_shows_and_changes_its_currency_and_converts_the_line() {
+    fn editing_a_converted_line_alert_keeps_its_unit_and_geometry_without_a_price() {
         use crate::model::alert::{AlertCondition, AlertCurrency, Way};
-        use crate::ui::render_tests::Clicker;
-
         let line = sample_line();
-        let rates = std::collections::HashMap::from([(AlertCurrency::Eur, 0.9)]);
-        let mut state = PriceAlertEditorState::new_for_line(asset(), line);
-        state.draft.feed_quote(None, &rates);
+        let mut saved = PriceAlert::new(
+            asset(),
+            AlertCondition::CrossesLine {
+                line,
+                way: Way::Both,
+            },
+            7,
+        );
+        saved.unit = PriceUnit::Converted(AlertCurrency::Eur);
+        let mut state = PriceAlertEditorState::new(asset(), Some(saved.clone()));
+        assert_eq!(state.draft.line(), Some(line));
+        assert_eq!(state.draft.unit(), saved.unit);
 
-        // The line row itself carries the currency menu.
-        let mut screen = Clicker::new(egui::vec2(480.0, 200.0));
-        let mut draw = |ui: &mut egui::Ui| line_value_section(ui, &mut state, 6_000);
-        for _ in 0..3 {
-            screen.frame(Vec::new(), &mut draw);
-        }
-        let words = screen.words();
-        assert!(words.iter().any(|word| word == "USD"), "{words:?}");
-        assert!(words.iter().any(|word| word == "$150.00"), "{words:?}");
-
-        screen.click_text("USD", &mut draw);
-        let words = screen.words();
-        assert!(screen.popup_open(), "the currency menu opened: {words:?}");
-        assert!(words.iter().any(|word| word == "EUR — Euro"), "{words:?}");
-        screen.click_text("EUR — Euro", &mut draw);
-        drop(draw);
-        assert_eq!(state.draft.unit(), PriceUnit::Converted(AlertCurrency::Eur));
-
-        // Without a rate the row shows no quote-currency number in a EUR alert.
-        let mut screen = Screen::new(egui::vec2(480.0, 200.0));
-        let mut output = None;
-        for _ in 0..3 {
-            output = Some(screen.run(Vec::new(), |ui| {
-                line_value_section(ui, &mut state, 6_000);
-            }));
-        }
-        let words = Screen::words(&output.expect("drew")).join(" ");
-        assert!(words.contains("EUR"), "{words}");
-        assert!(!words.contains("$150.00"), "{words}");
-        assert!(!words.contains("€135.00"), "{words}");
-
-        // With the rate the line value is shown in the alert's unit.
-        state.draft.feed_quote(None, &rates);
         let mut screen = Screen::new(egui::vec2(560.0, 1000.0));
         let mut output = None;
-        for _ in 0..3 {
+        for _ in 0..4 {
             output = Some(screen.run(Vec::new(), |ui| {
                 let _ = show(ui.ctx(), &mut state, &[], 6_000);
             }));
         }
-        let words = Screen::words(&output.expect("drew")).join(" ");
-        assert!(words.contains("€135.00"), "{words}");
-        assert!(words.contains("EUR"), "{words}");
-        assert!(!words.contains("$150.00"), "{words}");
+        let output = output.expect("the sheet drew");
+        let words = Screen::words(&output);
+        assert!(words.iter().any(|word| word == "Trend line"), "{words:?}");
+        assert!(
+            words.iter().any(
+                |word| word == "Notify me when the price crosses the line in either direction."
+            ),
+            "{words:?}"
+        );
+        for hidden in ["€135.00", "$150.00", "EUR", "USD", "Price line"] {
+            assert!(
+                !words.iter().any(|word| word == hidden),
+                "{hidden:?} should not be shown for a line alert: {words:?}"
+            );
+        }
+        assert_eq!(state.draft.unit(), saved.unit);
         let alert = state.draft.result(50).unwrap();
         assert_eq!(
             alert.condition,
@@ -1033,7 +1090,7 @@ mod tests {
                 way: Way::Both
             }
         );
-        assert_eq!(alert.unit, PriceUnit::Converted(AlertCurrency::Eur));
+        assert_eq!(alert.unit, saved.unit);
     }
 
     /// How much of the sheet must come out unbounded in a locale. The pseudo-locale is longer
@@ -1052,7 +1109,7 @@ mod tests {
         the_row_fits_with(locale, cuts, None);
     }
 
-    /// [`the_row_fits`] for a line alert's shorter direction row and read-only line value.
+    /// [`the_row_fits`] for a line alert's shorter direction row and read-only line kind.
     fn the_row_fits_with(locale: Locale, cuts: Cuts, line: Option<PriceLine>) {
         crate::i18n::with_locale(locale, || {
             let mut screen = Screen::new(egui::vec2(560.0, 1000.0));

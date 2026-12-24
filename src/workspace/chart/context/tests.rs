@@ -276,13 +276,63 @@ fn an_alert_below_the_market_crosses_downward() {
     assert_eq!(editor.draft.target, "80.00");
 }
 
+#[test]
+fn a_horizontal_line_alert_prefills_its_price_and_watches_above() {
+    use crate::model::alert::AlertCondition;
+    use crate::model::alert::draft::Direction;
+    let mut rig = Rig::new();
+    let chart = rig.chart("BTCUSDT", 100.0);
+    rig.workspace.start_alert_at(chart, Some(120.0));
+    let mut output = rig.ctx.run_ui(egui::RawInput::default(), |ui| {
+        rig.workspace.show_alert_editor(ui.ctx());
+    });
+    output.textures_delta.clear();
+    let editor = rig.workspace.alerts.editor().expect("editor open");
+    assert_eq!(editor.draft.target, "120.00");
+    assert_eq!(editor.draft.direction, Direction::Above);
+    assert_eq!(
+        editor.draft.condition(),
+        Some(AlertCondition::CrossesAbove { target: 120.0 })
+    );
+}
+
 /// A trend line crossing `last` at `now_ms` from `from` to `to`.
 fn line_through_now(from: Anchor, to: Anchor) -> crate::model::alert::PriceLine {
     crate::model::alert::PriceLine::new(from, to, false, false)
 }
 
+fn saved_alert_from_actions(actions: Vec<WorkspaceAction>) -> crate::model::alert::PriceAlert {
+    *actions
+        .into_iter()
+        .find_map(|action| match action {
+            WorkspaceAction::SavePriceAlert { alert, .. } => Some(alert),
+            _ => None,
+        })
+        .expect("the sheet saves the alert")
+}
+
+fn press_enter_in_alert_editor(rig: &mut Rig) -> Vec<WorkspaceAction> {
+    let enter = egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let input = egui::RawInput {
+        events: vec![enter],
+        ..Default::default()
+    };
+    let mut actions = Vec::new();
+    let mut output = rig.ctx.run_ui(input, |ui| {
+        actions = rig.workspace.show_alert_editor(ui.ctx());
+    });
+    output.textures_delta.clear();
+    actions
+}
+
 #[test]
-fn a_line_alert_opens_the_editor_prefilled_and_saving_keeps_crosses_line() {
+fn a_line_alert_above_the_last_price_saves_crossing_both_ways() {
     use crate::model::alert::draft::Direction;
     use crate::model::alert::{AlertCondition, Way};
     let now = crate::clock::now_ms();
@@ -310,40 +360,119 @@ fn a_line_alert_opens_the_editor_prefilled_and_saving_keeps_crosses_line() {
     assert_eq!(editor.draft.target, "", "a line alert has no typed target");
     assert_eq!(
         editor.draft.direction,
-        Direction::Above,
-        "the line sits above the last price, so it starts watching above"
+        Direction::Crossing,
+        "a line above the price still starts crossing both ways"
     );
+    assert_eq!(
+        editor.draft.condition(),
+        Some(AlertCondition::CrossesLine {
+            line,
+            way: Way::Both
+        })
+    );
+
+    let alert = saved_alert_from_actions(press_enter_in_alert_editor(&mut rig));
+    assert_eq!(
+        alert.condition,
+        AlertCondition::CrossesLine {
+            line,
+            way: Way::Both
+        }
+    );
+}
+
+#[test]
+fn a_line_alert_below_the_last_price_saves_crossing_both_ways() {
+    use crate::model::alert::draft::Direction;
+    use crate::model::alert::{AlertCondition, Way};
+    let now = crate::clock::now_ms();
+    let line = line_through_now(
+        Anchor {
+            time_ms: now - 60_000,
+            price: 70.0,
+        },
+        Anchor {
+            time_ms: now + 60_000,
+            price: 90.0,
+        },
+    );
+    let mut rig = Rig::new();
+    let chart = rig.chart("BTCUSDT", 100.0);
+    rig.workspace.start_line_alert(chart, line);
+    let mut output = rig.ctx.run_ui(egui::RawInput::default(), |ui| {
+        let _ = rig.workspace.show_alert_editor(ui.ctx());
+    });
+    output.textures_delta.clear();
+    let editor = rig.workspace.alerts.editor().expect("editor open");
+    assert_eq!(editor.draft.line(), Some(line));
+    assert_eq!(editor.draft.target, "");
+    assert_eq!(
+        editor.draft.direction,
+        Direction::Crossing,
+        "a line below the price still starts crossing both ways"
+    );
+    assert_eq!(
+        editor.draft.condition(),
+        Some(AlertCondition::CrossesLine {
+            line,
+            way: Way::Both
+        })
+    );
+
+    let alert = saved_alert_from_actions(press_enter_in_alert_editor(&mut rig));
+    assert_eq!(
+        alert.condition,
+        AlertCondition::CrossesLine {
+            line,
+            way: Way::Both
+        }
+    );
+}
+
+#[test]
+fn a_line_alert_can_still_be_set_to_cross_above_or_below() {
+    use crate::model::alert::draft::Direction;
+    use crate::model::alert::{AlertCondition, Way};
+    let now = crate::clock::now_ms();
+    let line = line_through_now(
+        Anchor {
+            time_ms: now - 60_000,
+            price: 110.0,
+        },
+        Anchor {
+            time_ms: now + 60_000,
+            price: 130.0,
+        },
+    );
+    let mut rig = Rig::new();
+    let chart = rig.chart("BTCUSDT", 100.0);
+    rig.workspace.start_line_alert(chart, line);
+    let mut output = rig.ctx.run_ui(egui::RawInput::default(), |ui| {
+        rig.workspace.show_alert_editor(ui.ctx());
+    });
+    output.textures_delta.clear();
+    let editor = rig.workspace.alerts.editor_mut().expect("editor open");
+    editor.draft.direction = Direction::Above;
     assert_eq!(
         editor.draft.condition(),
         Some(AlertCondition::CrossesLine { line, way: Way::Up })
     );
-
-    let enter = egui::Event::Key {
-        key: egui::Key::Enter,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    };
-    let input = egui::RawInput {
-        events: vec![enter],
-        ..Default::default()
-    };
-    let mut actions = Vec::new();
-    let mut output = rig.ctx.run_ui(input, |ui| {
-        actions = rig.workspace.show_alert_editor(ui.ctx());
-    });
-    output.textures_delta.clear();
-    let alert = actions
-        .into_iter()
-        .find_map(|action| match action {
-            WorkspaceAction::SavePriceAlert { alert, .. } => Some(alert),
-            _ => None,
+    editor.draft.direction = Direction::Below;
+    assert_eq!(
+        editor.draft.condition(),
+        Some(AlertCondition::CrossesLine {
+            line,
+            way: Way::Down
         })
-        .expect("the sheet saves the line alert");
+    );
+
+    let alert = saved_alert_from_actions(press_enter_in_alert_editor(&mut rig));
     assert_eq!(
         alert.condition,
-        AlertCondition::CrossesLine { line, way: Way::Up }
+        AlertCondition::CrossesLine {
+            line,
+            way: Way::Down
+        }
     );
 }
 

@@ -10,8 +10,34 @@
 //! This is not a drawn alert level on a chart (that is [`super::line::AlertLine`]): it is the
 //! condition a price alert evaluates.
 
+use crate::i18n::tr;
 use crate::model::drawings::{Anchor, Drawing, Geometry};
 use serde::{Deserialize, Serialize};
+
+/// What drawing a [`PriceLine`] came from: a title for the alert sheet and the Alerts window
+/// says what the alert watches without showing a price as its target.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceLineKind {
+    /// A line saved before the kind existed or built synthetically, shown as "Price line".
+    #[default]
+    Line,
+    TrendLine,
+    Ray,
+    ExtendedLine,
+}
+
+impl PriceLineKind {
+    /// The localized name of the drawing, as the alert sheet and the Alerts window show it.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::TrendLine => tr!("Trend line"),
+            Self::Ray => tr!("Ray"),
+            Self::ExtendedLine => tr!("Extended line"),
+            Self::Line => tr!("Price line"),
+        }
+    }
+}
 
 /// A straight line through `a` and `b` in a market's own quote prices.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -22,6 +48,8 @@ pub struct PriceLine {
     pub b: Anchor,
     pub extend_left: bool,
     pub extend_right: bool,
+    /// The drawing the line was taken from; older rows lack it and stay [`PriceLineKind::Line`].
+    pub kind: PriceLineKind,
 }
 
 /// Strict decode of one anchor: an unknown field from a newer build makes the whole condition
@@ -42,6 +70,8 @@ struct RawPriceLine {
     extend_left: bool,
     #[serde(default)]
     extend_right: bool,
+    #[serde(default)]
+    kind: PriceLineKind,
 }
 
 impl<'de> Deserialize<'de> for PriceLine {
@@ -58,19 +88,28 @@ impl<'de> Deserialize<'de> for PriceLine {
             },
             extend_left: raw.extend_left,
             extend_right: raw.extend_right,
+            kind: raw.kind,
         })
     }
 }
 
 impl PriceLine {
-    /// A line through two anchors with the drawing's extension switches.
+    /// A line through two anchors with the drawing's extension switches; its kind is
+    /// [`PriceLineKind::Line`] until [`Self::with_kind`] names the drawing.
     pub fn new(a: Anchor, b: Anchor, extend_left: bool, extend_right: bool) -> Self {
         Self {
             a,
             b,
             extend_left,
             extend_right,
+            kind: PriceLineKind::Line,
         }
+    }
+
+    /// Names the drawing this line came from, for the alert sheet and Alerts window.
+    pub fn with_kind(mut self, kind: PriceLineKind) -> Self {
+        self.kind = kind;
+        self
     }
 
     /// The price line of a drawing on the main price chart: a trend line, a ray or an extended
@@ -83,13 +122,13 @@ impl PriceLine {
             return None;
         }
         let style = drawing.style()?;
-        let (a, b) = match drawing.geometry()? {
-            Geometry::TrendLine { a, b }
-            | Geometry::Ray { a, b }
-            | Geometry::ExtendedLine { a, b } => (*a, *b),
+        let (a, b, kind) = match drawing.geometry()? {
+            Geometry::TrendLine { a, b } => (*a, *b, PriceLineKind::TrendLine),
+            Geometry::Ray { a, b } => (*a, *b, PriceLineKind::Ray),
+            Geometry::ExtendedLine { a, b } => (*a, *b, PriceLineKind::ExtendedLine),
             _ => return None,
         };
-        Some(Self::new(a, b, style.extend_left, style.extend_right))
+        Some(Self::new(a, b, style.extend_left, style.extend_right).with_kind(kind))
     }
 
     /// Whether the line can be evaluated at all: two anchors at different times whose prices
@@ -256,7 +295,10 @@ mod tests {
         let trend = Drawing::build(Tool::TrendLine, 1, &anchors, style(true, false)).unwrap();
         assert_eq!(
             PriceLine::from_drawing(&trend),
-            Some(PriceLine::new(anchors[0], anchors[1], true, false))
+            Some(
+                PriceLine::new(anchors[0], anchors[1], true, false)
+                    .with_kind(PriceLineKind::TrendLine)
+            )
         );
         let ray = Drawing::build(Tool::Ray, 2, &anchors, Tool::Ray.default_style()).unwrap();
         let line = PriceLine::from_drawing(&ray).unwrap();
@@ -264,6 +306,7 @@ mod tests {
             !line.extend_left && line.extend_right,
             "a ray runs on from b"
         );
+        assert_eq!(line.kind, PriceLineKind::Ray);
         let extended = Drawing::build(
             Tool::ExtendedLine,
             3,
@@ -273,6 +316,7 @@ mod tests {
         .unwrap();
         let line = PriceLine::from_drawing(&extended).unwrap();
         assert!(line.extend_left && line.extend_right);
+        assert_eq!(line.kind, PriceLineKind::ExtendedLine);
 
         let horizontal = Drawing::build(
             Tool::HorizontalLine,
@@ -285,5 +329,41 @@ mod tests {
         let mut pane_ray = ray;
         pane_ray.set_pane(Some(7));
         assert_eq!(PriceLine::from_drawing(&pane_ray), None);
+    }
+
+    #[test]
+    fn a_line_kind_round_trips_and_an_old_line_without_one_falls_back_to_price_line() {
+        for (kind, title) in [
+            (PriceLineKind::TrendLine, "Trend line"),
+            (PriceLineKind::Ray, "Ray"),
+            (PriceLineKind::ExtendedLine, "Extended line"),
+            (PriceLineKind::Line, "Price line"),
+        ] {
+            let line = sloped(false, false).with_kind(kind);
+            let json = serde_json::to_value(line).unwrap();
+            assert_eq!(json["kind"], serde_json::to_value(kind).unwrap());
+            assert_eq!(
+                serde_json::from_value::<PriceLine>(json).unwrap(),
+                line,
+                "{kind:?}"
+            );
+            assert_eq!(kind.title(), title, "{kind:?}");
+        }
+        // Rows written before the kind field existed still decode, as a plain price line.
+        let old = serde_json::json!({
+            "a": {"time_ms": T0, "price": 100.0},
+            "b": {"time_ms": T0 + 10_000, "price": 200.0},
+            "extend_left": false,
+            "extend_right": false
+        });
+        let line: PriceLine = serde_json::from_value(old).unwrap();
+        assert_eq!(line.kind, PriceLineKind::Line);
+        // A kind from a newer build is not silently mistaken for a known drawing.
+        let future = serde_json::json!({
+            "a": {"time_ms": T0, "price": 100.0},
+            "b": {"time_ms": T0 + 10_000, "price": 200.0},
+            "kind": "channel"
+        });
+        assert!(serde_json::from_value::<PriceLine>(future).is_err());
     }
 }

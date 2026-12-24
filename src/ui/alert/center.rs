@@ -10,8 +10,8 @@ use crate::model::alert::feed::day_sections;
 use crate::model::alert::pine::PineAlertState;
 use crate::model::alert::{
     AlertAsset, AlertCondition, AlertDeliveryState, AlertEventOrigin, AlertFrequency, AlertId,
-    AlertRuntimeHealth, AlertServiceState, AlertState, AlertTriggerEvent, FxRates, PriceAlert,
-    PriceUnit, Way,
+    AlertRuntimeHealth, AlertServiceState, AlertState, AlertTriggerEvent, PriceAlert, PriceUnit,
+    Way,
 };
 use crate::model::webhook::WebhookDeliveryState;
 use crate::store::pine::PineAlertHistoryEvent;
@@ -115,8 +115,6 @@ pub struct AlertCenterInput<'a> {
     pub service_state: AlertServiceState,
     /// By asset key (`AlertAsset::key`).
     pub quote: &'a dyn Fn(&str) -> Option<QuoteSummary>,
-    /// USD rates for showing a converted alert's prices and price-line values in its unit.
-    pub fx_rates: &'a FxRates,
     /// `(delivered, total)` webhook results for a trigger, if it posted to any.
     pub webhook_summary: &'a dyn Fn(u64) -> Option<(usize, usize)>,
     pub script_alerts: &'a [ScriptAlertRow],
@@ -333,27 +331,16 @@ pub fn secondary_text(
     })
 }
 
-/// The target column's text: a fixed level in the alert's unit, or a price line's value at
-/// `now_ms` in the alert's unit (falling back to its localized type when the line does not cover
-/// that time or its unit's FX rate is not known).
-fn target_text(alert: &PriceAlert, now_ms: i64, fx_rates: &FxRates) -> String {
+/// The target column's text: a fixed level in the alert's unit, or a price line's drawing
+/// kind (trend line, ray, extended line) instead of a price.
+fn target_text(alert: &PriceAlert) -> String {
     if let Some(target) = alert.condition.target() {
         return alert.format_price(target);
     }
-    let Some((line, _)) = alert.condition.line() else {
-        return "—".to_owned();
-    };
-    let Some(value) = line.value_at(now_ms) else {
-        return tr!("Price line").to_owned();
-    };
-    let Some(rate) = alert.unit.rate(&alert.asset, fx_rates) else {
-        return tr!("Price line").to_owned();
-    };
-    let value = value * rate;
-    if !value.is_finite() {
-        return tr!("Price line").to_owned();
+    match alert.condition.line() {
+        Some((line, _)) => line.kind.title().to_owned(),
+        None => "—".to_owned(),
     }
-    alert.format_price(value)
 }
 
 /// What an alert waits for as `(glyph, label, bullish)`: "Crosses above", "Falls 5%".
@@ -1128,7 +1115,7 @@ fn rule_row(
         .on_hover_text(status_help);
     right -= 136.0 + 12.0;
 
-    let target = target_text(alert, input.now_ms, input.fx_rates);
+    let target = target_text(alert);
     let secondary = secondary_text(alert, last_fired, live, input.now_ms);
     value_column(
         ui,
@@ -1638,7 +1625,6 @@ mod tests {
 
     static NO_MUTED: std::sync::LazyLock<std::collections::HashSet<AlertId>> =
         std::sync::LazyLock::new(Default::default);
-    static NO_RATES: std::sync::LazyLock<FxRates> = std::sync::LazyLock::new(Default::default);
 
     fn input<'a>(
         alerts: &'a [PriceAlert],
@@ -1654,7 +1640,6 @@ mod tests {
             health,
             service_state: health.service_state,
             quote: &|_| None,
-            fx_rates: &NO_RATES,
             webhook_summary: &|_| None,
             script_alerts: &[],
             muted: &NO_MUTED,
@@ -1884,7 +1869,6 @@ mod tests {
                 health: &health,
                 service_state: health.service_state,
                 quote: &|_| None,
-                fx_rates: &NO_RATES,
                 webhook_summary: &|_| None,
                 script_alerts: &[],
                 muted: &muted,
@@ -2023,30 +2007,49 @@ mod tests {
     }
 
     #[test]
-    fn a_line_alert_shows_its_line_value_or_type_instead_of_a_dash() {
-        use crate::model::alert::PriceLine;
+    fn a_line_alert_shows_its_drawing_kind_instead_of_a_price() {
+        use crate::model::alert::{PriceLine, PriceLineKind};
         use crate::model::drawings::Anchor;
-        let line = PriceLine::new(
-            Anchor {
-                time_ms: 0,
-                price: 100.0,
-            },
-            Anchor {
-                time_ms: 10_000,
-                price: 200.0,
-            },
-            false,
-            false,
-        );
+        let line = |kind| {
+            PriceLine::new(
+                Anchor {
+                    time_ms: 0,
+                    price: 100.0,
+                },
+                Anchor {
+                    time_ms: 10_000,
+                    price: 200.0,
+                },
+                false,
+                false,
+            )
+            .with_kind(kind)
+        };
         let mut line_alert = alert("BTC", "Bitcoin", AlertState::Active, 0);
-        line_alert.condition = AlertCondition::CrossesLine { line, way: Way::Up };
-        assert_eq!(target_text(&line_alert, 0, &NO_RATES), "$100.00");
-        assert_eq!(target_text(&line_alert, 5_000, &NO_RATES), "$150.00");
-        assert_eq!(target_text(&line_alert, 20_000, &NO_RATES), "Price line");
+        line_alert.condition = AlertCondition::CrossesLine {
+            line: line(PriceLineKind::TrendLine),
+            way: Way::Both,
+        };
+        assert_eq!(target_text(&line_alert), "Trend line");
+        for (kind, title) in [
+            (PriceLineKind::Ray, "Ray"),
+            (PriceLineKind::ExtendedLine, "Extended line"),
+            (PriceLineKind::Line, "Price line"),
+        ] {
+            line_alert.condition = AlertCondition::CrossesLine {
+                line: line(kind),
+                way: Way::Both,
+            };
+            assert_eq!(target_text(&line_alert), title, "{kind:?}");
+        }
+        line_alert.condition = AlertCondition::CrossesLine {
+            line: line(PriceLineKind::TrendLine),
+            way: Way::Both,
+        };
 
         let mut unknown = alert("BTC", "Bitcoin", AlertState::Active, 0);
         unknown.condition = AlertCondition::unsupported("x");
-        assert_eq!(target_text(&unknown, 0, &NO_RATES), "—");
+        assert_eq!(target_text(&unknown), "—");
 
         use crate::ui::render_tests::Screen;
         let alerts = [line_alert];
@@ -2061,17 +2064,18 @@ mod tests {
             }));
         }
         let words = Screen::words(&output.expect("drew")).join(" ");
-        assert!(words.contains("Crosses above line"), "{words}");
-        assert!(words.contains("Price line"), "{words}");
+        assert!(words.contains("Crosses line"), "{words}");
+        assert!(words.contains("Trend line"), "{words}");
+        assert!(!words.contains("$100.00"), "{words}");
+        assert!(!words.contains("$150.00"), "{words}");
         assert!(!words.contains('—'), "{words}");
     }
 
     #[test]
-    fn a_converted_line_alert_shows_its_line_value_in_the_alerts_unit() {
-        use crate::model::alert::PriceLine;
+    fn a_converted_line_alert_shows_its_drawing_kind_not_a_price() {
+        use crate::model::alert::{PriceLine, PriceLineKind};
         use crate::model::drawings::Anchor;
         use crate::ui::render_tests::Screen;
-        use std::collections::HashMap;
         let line = PriceLine::new(
             Anchor {
                 time_ms: 0,
@@ -2083,52 +2087,30 @@ mod tests {
             },
             false,
             false,
-        );
+        )
+        .with_kind(PriceLineKind::Ray);
         let mut euro = alert("BTC", "Bitcoin", AlertState::Active, 0);
-        euro.condition = AlertCondition::CrossesLine { line, way: Way::Up };
+        euro.condition = AlertCondition::CrossesLine {
+            line,
+            way: Way::Both,
+        };
         euro.unit = PriceUnit::Converted(AlertCurrency::Eur);
-        let rates = HashMap::from([(AlertCurrency::Eur, 0.9)]);
-        assert_eq!(target_text(&euro, 5_000, &rates), "€135.00");
-        assert_eq!(
-            target_text(&euro, 5_000, &NO_RATES),
-            "Price line",
-            "no rate, no number in a foreign unit"
-        );
-        assert_eq!(target_text(&euro, 20_000, &rates), "Price line");
+        assert_eq!(target_text(&euro), "Ray");
 
         let alerts = [euro];
         let health = AlertRuntimeHealth::default();
-        let with_rates = AlertCenterInput {
-            fx_rates: &rates,
-            now_ms: 5_000,
-            ..input(&alerts, &[], &health)
-        };
+        let input = input(&alerts, &[], &health);
         let mut state = AlertCenterState::default();
         let mut screen = Screen::new(egui::vec2(880.0, 600.0));
         let mut output = None;
         for _ in 0..3 {
             output = Some(screen.run(Vec::new(), |ui| {
-                assert!(show(ui, &mut state, &with_rates).is_empty());
+                assert!(show(ui, &mut state, &input).is_empty());
             }));
         }
         let words = Screen::words(&output.expect("drew")).join(" ");
-        assert!(words.contains("€135.00"), "{words}");
-        assert!(!words.contains("$150.00"), "{words}");
-
-        let without_rates = AlertCenterInput {
-            now_ms: 5_000,
-            ..input(&alerts, &[], &health)
-        };
-        let mut state = AlertCenterState::default();
-        let mut screen = Screen::new(egui::vec2(880.0, 600.0));
-        let mut output = None;
-        for _ in 0..3 {
-            output = Some(screen.run(Vec::new(), |ui| {
-                assert!(show(ui, &mut state, &without_rates).is_empty());
-            }));
-        }
-        let words = Screen::words(&output.expect("drew")).join(" ");
-        assert!(words.contains("Price line"), "{words}");
+        assert!(words.contains("Ray"), "{words}");
+        assert!(!words.contains("€135.00"), "{words}");
         assert!(!words.contains("$150.00"), "{words}");
     }
 

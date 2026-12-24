@@ -85,7 +85,7 @@ fn crossing_comes_first_and_builds_an_either_way_condition() {
     assert_eq!(
         state().direction,
         Direction::Above,
-        "the default is unchanged"
+        "the fixed-price default is unchanged"
     );
     let mut state = state();
     state.direction = Direction::Crossing;
@@ -702,30 +702,47 @@ fn a_line_alert_never_accepts_a_percentage_direction_or_turns_into_a_fixed_price
 }
 
 #[test]
-fn a_line_alerts_value_follows_its_unit_and_needs_a_rate_for_a_conversion() {
+fn a_crossing_line_alert_never_says_up_or_down() {
+    use crate::i18n::{Locale, with_locale};
     let line = sample_line();
-    let mut state = PriceAlertDraft::new_for_line(asset(), line);
-    assert_eq!(state.line_value(6_000), Some(150.0));
-    assert_eq!(state.line_ends(), Some((100.0, 200.0)));
-    assert_eq!(state.format_price(150.0), "$150.00");
-
-    state.set_unit(PriceUnit::Converted(AlertCurrency::Eur));
-    assert_eq!(state.line_value(6_000), None, "no rate yet, no number");
-    assert_eq!(state.line_ends(), None);
-
-    let rates = HashMap::from([(AlertCurrency::Eur, 0.9)]);
-    state.feed_quote(None, &rates);
-    assert_eq!(state.line_value(6_000), Some(135.0));
-    assert_eq!(state.line_ends(), Some((90.0, 180.0)));
+    let state = PriceAlertDraft::new_for_line(asset(), line);
+    assert_eq!(state.direction, Direction::Crossing);
     assert_eq!(
-        state.format_price(state.line_value(6_000).unwrap()),
-        "€135.00"
+        state.summary().as_deref(),
+        Some("BTC crosses the line · once")
+    );
+    assert_eq!(
+        Direction::Crossing.line_blurb(),
+        "Notify me when the price crosses the line in either direction."
+    );
+    assert_eq!(
+        Direction::Above.line_blurb(),
+        "Notify me when the price crosses above the line."
+    );
+    assert_eq!(
+        Direction::Below.line_blurb(),
+        "Notify me when the price crosses below the line."
     );
 
-    state.set_unit(PriceUnit::Converted(AlertCurrency::Gbp));
-    state.feed_quote(None, &rates);
-    assert_eq!(state.line_value(6_000), None, "no GBP rate, no number");
-    assert_eq!(state.line_ends(), None);
+    let russian = Locale::from_tag("ru").expect("Russian catalog");
+    with_locale(russian, || {
+        let blurb = Direction::Crossing.line_blurb();
+        assert!(blurb.contains("пересечении линии"), "{blurb}");
+        assert!(!blurb.contains("снизу вверх"), "{blurb}");
+        assert!(!blurb.contains("сверху вниз"), "{blurb}");
+        let summary = state.summary().expect("a line summary");
+        assert!(summary.contains("пересекает линию"), "{summary}");
+        assert!(!summary.contains("снизу вверх"), "{summary}");
+        assert!(!summary.contains("сверху вниз"), "{summary}");
+        assert_eq!(
+            Direction::Above.line_blurb(),
+            "Оповестить при пересечении линии снизу вверх."
+        );
+        assert_eq!(
+            Direction::Below.line_blurb(),
+            "Оповестить при пересечении линии сверху вниз."
+        );
+    });
 }
 
 #[test]
