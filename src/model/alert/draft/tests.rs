@@ -501,3 +501,202 @@ fn a_sound_switched_off_saves_none_and_keeps_the_choice_in_the_sheet() {
     assert_eq!(state.result(1).unwrap().sound_choice, None);
     assert_eq!(state.picked_sound, tick);
 }
+
+fn sample_line() -> PriceLine {
+    use crate::model::drawings::Anchor;
+    PriceLine::new(
+        Anchor {
+            time_ms: 1_000,
+            price: 100.0,
+        },
+        Anchor {
+            time_ms: 11_000,
+            price: 200.0,
+        },
+        true,
+        false,
+    )
+}
+
+#[test]
+fn a_saved_line_alert_reopens_with_its_geometry_and_direction() {
+    let line = sample_line();
+    for (way, direction) in [
+        (Way::Both, Direction::Crossing),
+        (Way::Up, Direction::Above),
+        (Way::Down, Direction::Below),
+    ] {
+        let condition = AlertCondition::CrossesLine { line, way };
+        let mut saved = PriceAlert::new(asset(), condition.clone(), 7);
+        saved.unit = PriceUnit::Converted(AlertCurrency::Eur);
+        saved.frequency = AlertFrequency::EveryTime;
+        saved.note = "trend".into();
+        saved.webhook_endpoint_ids = vec![3];
+        saved.sound_choice = Some(AlertSoundChoice {
+            sound: AlertSound::Bell,
+            repeat: AlertSoundRepeat::Twice,
+        });
+        let state = PriceAlertDraft::new(asset(), Some(saved.clone()));
+        assert_eq!(state.line(), Some(line));
+        assert_eq!(state.direction, direction);
+        assert_eq!(state.target, "", "a line alert has no fixed target text");
+        assert_eq!(state.condition(), Some(condition.clone()));
+        assert!(state.can_save());
+        assert_eq!(state.unit(), saved.unit);
+        assert_eq!(state.frequency, saved.frequency);
+        assert_eq!(state.note, "trend");
+        assert_eq!(state.webhook_ids, vec![3]);
+        assert!(state.sound_enabled);
+        let result = state.result(99).unwrap();
+        assert_eq!(result.id, saved.id);
+        assert_eq!(result.condition, condition);
+        assert_eq!(result.unit, saved.unit);
+        assert_eq!(result.frequency, AlertFrequency::EveryTime);
+        assert_eq!(result.state, AlertState::Active);
+        assert_eq!(
+            state.summary().as_deref(),
+            Some(
+                format!(
+                    "BTC {} · every time",
+                    match way {
+                        Way::Both => "Crosses a level",
+                        Way::Up => "Crosses above",
+                        Way::Down => "Crosses below",
+                    }
+                )
+                .as_str()
+            )
+        );
+    }
+}
+
+#[test]
+fn a_new_line_alert_keeps_its_line_through_settings_and_units() {
+    let line = sample_line();
+    let mut state = PriceAlertDraft::new_for_line(asset(), line);
+    assert!(state.is_new());
+    assert_eq!(state.direction, Direction::Crossing);
+    assert_eq!(state.line(), Some(line));
+    assert_eq!(state.target, "");
+    assert_eq!(state.parsed_target(), None, "a line is not a typed target");
+    state.set_current_price(Some(150.0));
+    assert!(state.offset_options().is_empty());
+    assert_eq!(state.reference, None);
+    assert_eq!(
+        state.condition(),
+        Some(AlertCondition::CrossesLine {
+            line,
+            way: Way::Both,
+        })
+    );
+    assert_eq!(
+        state.summary().as_deref(),
+        Some("BTC Crosses a level · once")
+    );
+
+    state.direction = Direction::Above;
+    assert_eq!(
+        state.condition(),
+        Some(AlertCondition::CrossesLine { line, way: Way::Up })
+    );
+    state.direction = Direction::Below;
+    assert_eq!(
+        state.condition(),
+        Some(AlertCondition::CrossesLine {
+            line,
+            way: Way::Down,
+        })
+    );
+
+    state.frequency = AlertFrequency::EveryTime;
+    state.note = "support".into();
+    state.sends_to_webhooks = true;
+    state.webhook_ids = vec![8, 9];
+    state.webhook_message = "{{ticker}} broke".into();
+    state.sound_enabled = true;
+    state.picked_sound = AlertSoundChoice {
+        sound: AlertSound::Tick,
+        repeat: AlertSoundRepeat::ThreeTimes,
+    };
+    state.set_unit(PriceUnit::Converted(AlertCurrency::Eur));
+    state.set_current_price(Some(135.0));
+    assert_eq!(state.line(), Some(line), "changing settings keeps the line");
+    assert_eq!(
+        state.condition(),
+        Some(AlertCondition::CrossesLine {
+            line,
+            way: Way::Down,
+        })
+    );
+    let alert = state.result(50).unwrap();
+    assert_eq!(
+        alert.condition,
+        AlertCondition::CrossesLine {
+            line,
+            way: Way::Down,
+        },
+        "the saved target is the line, never a fixed price"
+    );
+    assert_eq!(alert.unit, PriceUnit::Converted(AlertCurrency::Eur));
+    assert_eq!(alert.frequency, AlertFrequency::EveryTime);
+    assert_eq!(alert.note, "support");
+    assert_eq!(alert.webhook_endpoint_ids, vec![8, 9]);
+    assert_eq!(alert.webhook_message.as_deref(), Some("{{ticker}} broke"));
+    assert_eq!(
+        alert.sound_choice,
+        Some(AlertSoundChoice {
+            sound: AlertSound::Tick,
+            repeat: AlertSoundRepeat::ThreeTimes,
+        })
+    );
+    assert_eq!(state.reference, None);
+    assert_eq!(
+        state.summary().as_deref(),
+        Some("BTC Crosses below · every time")
+    );
+}
+
+#[test]
+fn a_line_alert_never_accepts_a_percentage_direction_or_turns_into_a_fixed_price() {
+    let line = sample_line();
+    let mut state = PriceAlertDraft::new_for_line(asset(), line);
+    // Typed target text is never read for a line condition.
+    state.target = "12345".into();
+    state.direction = Direction::Above;
+    assert_eq!(state.parsed_target(), None);
+    assert_eq!(
+        state.condition(),
+        Some(AlertCondition::CrossesLine { line, way: Way::Up })
+    );
+
+    for direction in [Direction::Rises, Direction::Falls] {
+        state.direction = direction;
+        state.percent = "5".into();
+        state.set_current_price(Some(100.0));
+        assert_eq!(state.condition(), None, "{direction:?}");
+        assert!(!state.can_save());
+        assert_eq!(state.summary(), None);
+        assert!(state.result(1).is_none());
+        assert_eq!(state.line(), Some(line), "the geometry is not lost");
+    }
+
+    // A vertical line has no price at a time and cannot be saved as a line alert.
+    use crate::model::drawings::Anchor;
+    let vertical = PriceLine::new(
+        Anchor {
+            time_ms: 1_000,
+            price: 100.0,
+        },
+        Anchor {
+            time_ms: 1_000,
+            price: 200.0,
+        },
+        true,
+        true,
+    );
+    let state = PriceAlertDraft::new_for_line(asset(), vertical);
+    assert_eq!(state.condition(), None);
+    assert!(!state.can_save());
+    assert_eq!(state.summary(), None);
+    assert!(!state.missing().is_empty());
+}

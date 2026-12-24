@@ -11,6 +11,7 @@ use crate::model::alert::pine::PineAlertState;
 use crate::model::alert::{
     AlertAsset, AlertCondition, AlertDeliveryState, AlertEventOrigin, AlertFrequency, AlertId,
     AlertRuntimeHealth, AlertServiceState, AlertState, AlertTriggerEvent, PriceAlert, PriceUnit,
+    Way,
 };
 use crate::model::webhook::WebhookDeliveryState;
 use crate::store::pine::PineAlertHistoryEvent;
@@ -350,6 +351,13 @@ pub fn condition_chip(condition: &AlertCondition) -> (&'static str, String, Opti
             tr!("Falls {percent}", percent = percent(*p)),
             Some(false),
         ),
+        // Stage 2 gives a price line its own chip wording and icon; the same one-way/both-way
+        // meaning already reads clearly through the existing labels.
+        AlertCondition::CrossesLine { way, .. } => match way {
+            Way::Up => ("↗", tr!("Crosses above").to_owned(), Some(true)),
+            Way::Down => ("↘", tr!("Crosses below").to_owned(), Some(false)),
+            Way::Both => ("↕", tr!("Crosses a level").to_owned(), None),
+        },
         AlertCondition::Unsupported { .. } => ("?", tr!("Unsupported").to_owned(), None),
     }
 }

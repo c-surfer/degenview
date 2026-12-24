@@ -311,9 +311,13 @@ impl AlertHost {
                 .into_iter()
                 .collect();
             for unit in units {
-                let Some(price) = unit.rate(&asset, rates).map(|rate| last * rate) else {
+                let Some(rate) = unit
+                    .rate(&asset, rates)
+                    .filter(|rate| rate.is_finite() && *rate > 0.0)
+                else {
                     continue;
                 };
+                let price = last * rate;
                 let market = MarketQuote {
                     asset: asset.clone(),
                     price,
@@ -330,7 +334,7 @@ impl AlertHost {
                     },
                     own: quote.own.clone(),
                 };
-                events.extend(self.engine.process(&market, None, Some(unit)));
+                events.extend(self.engine.process_in_unit(&market, unit, rate));
             }
         }
         if !events.is_empty() {
@@ -582,6 +586,89 @@ mod tests {
         assert!(!fires_on("GC=F", 661));
         assert!(fires_on("EURUSD=X", 40));
         assert!(!fires_on("EURUSD=X", 605));
+    }
+
+    /// A line alert watches a drawing's sloped line in the market's own quote: the quote's
+    /// price and the line are both brought into the alert's currency with the same FX rate.
+    #[test]
+    fn a_converted_line_alert_uses_the_quote_rate_for_both_price_and_line() {
+        use crate::model::alert::{
+            AlertAsset, AlertCondition, AlertCurrency, AlertRuntimeCommand,
+            AlertRuntimeCommandPayload, PriceAlert, PriceLine, PriceUnit, Way,
+        };
+        use crate::model::drawings::Anchor;
+        use crate::model::watchlist::quote::WatchlistQuote;
+        use degenview_market_core::{DataSource, InstrumentId};
+        use std::collections::HashMap;
+
+        let t0 = 10_000_000;
+        let store = Store::open_in_memory().expect("open");
+        let instrument = InstrumentId::new(DataSource::Binance, "BTCUSDT");
+        let key = instrument.key();
+        let line = PriceLine::new(
+            Anchor {
+                time_ms: t0,
+                price: 100.0,
+            },
+            Anchor {
+                time_ms: t0 + 10_000,
+                price: 200.0,
+            },
+            false,
+            false,
+        );
+        let mut alert = PriceAlert::new(
+            AlertAsset::new(instrument, "BTC", "Bitcoin"),
+            AlertCondition::CrossesLine { line, way: Way::Up },
+            t0,
+        );
+        alert.unit = PriceUnit::Converted(AlertCurrency::Eur);
+        store
+            .enqueue_alert_command(&AlertRuntimeCommand::new(
+                AlertRuntimeCommandPayload::Save {
+                    alert: Box::new(alert),
+                    baseline: None,
+                },
+                t0,
+            ))
+            .expect("enqueue");
+        let mut host = AlertHost::load(&store, t0);
+        host.drain_commands(&store, t0);
+        let book = WatchlistQuoteBook::default();
+        let quote = |last: f64, at: i64| WatchlistQuote {
+            last: Some(last),
+            timestamp_ms: Some(at),
+            ..WatchlistQuote::default()
+        };
+        book.apply(HashMap::from([(key.clone(), quote(95.0, t0))]));
+        // No EUR rate yet: the converted alert is skipped, never judged in the wrong unit.
+        assert!(
+            host.evaluate_from_book_with_rates(&book, &HashMap::new(), t0)
+                .is_empty()
+        );
+        assert_eq!(
+            host.snapshot().alerts[0].previous_value,
+            None,
+            "a skipped conversion does not advance the alert"
+        );
+
+        let rates = HashMap::from([(AlertCurrency::Eur, 0.9)]);
+        // 95 USD is 85.5 EUR, below the line's 90 EUR: the first quote only arms.
+        assert!(
+            host.evaluate_from_book_with_rates(&book, &rates, t0)
+                .is_empty()
+        );
+        // One second on: 112 USD is 100.8 EUR, above the line's 99 EUR.
+        book.apply(HashMap::from([(key, quote(112.0, t0 + 1_000))]));
+        let events = host.evaluate_from_book_with_rates(&book, &rates, t0 + 1_000);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].unit, PriceUnit::Converted(AlertCurrency::Eur));
+        assert_eq!(events[0].observed_value, 100.8);
+        assert!(
+            (events[0].target - 99.0).abs() < 1e-9,
+            "the line's level is converted with the same rate: {}",
+            events[0].target
+        );
     }
 
     mod sound_and_notification {

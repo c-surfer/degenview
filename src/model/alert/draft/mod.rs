@@ -7,7 +7,7 @@ use crate::i18n::{tr, tr_n};
 use crate::model::alert::message::{AlertMessageContext, price_alert_context};
 use crate::model::alert::{
     AlertAsset, AlertCondition, AlertFrequency, AlertSoundChoice, AlertState, FxRates, PriceAlert,
-    PriceUnit, Way,
+    PriceLine, PriceUnit, Way,
 };
 use crate::model::labels;
 use crate::model::watchlist::quote::{Freshness, WatchlistQuote, maximum_age_secs};
@@ -115,10 +115,17 @@ pub struct PriceAlertDraft {
     reference: Option<f64>,
     /// The market now, in the chosen unit; the host refreshes it while the sheet is open.
     current_price: Option<f64>,
+    /// The price line an alert on a drawing's sloped line watches, in the market's own quote
+    /// currency. `None` for a fixed-price alert. Kept apart from `target`: a line alert has no
+    /// typed fixed price, and changing its unit, frequency, note, sound or webhooks never
+    /// drops the geometry.
+    line: Option<PriceLine>,
 }
 
 impl PriceAlertDraft {
-    /// A new alert is in the market's own quote; an existing one keeps its unit.
+    /// A new alert is in the market's own quote; an existing one keeps its unit. A saved
+    /// price-line condition restores its geometry and direction (`Crossing`/`Above`/`Below`)
+    /// with no fixed target.
     pub fn new(asset: AlertAsset, existing: Option<PriceAlert>) -> Self {
         let mut state = Self {
             asset,
@@ -135,6 +142,7 @@ impl PriceAlertDraft {
             picked_sound: AlertSoundChoice::default(),
             reference: None,
             current_price: None,
+            line: None,
             existing: None,
         };
         if let Some(alert) = existing {
@@ -156,6 +164,10 @@ impl PriceAlertDraft {
                     state.direction = Direction::Crossing;
                     state.target = plain(*target);
                 }
+                AlertCondition::CrossesLine { line, way } => {
+                    state.set_line(Some(*line));
+                    state.direction = Direction::watching(*way);
+                }
                 AlertCondition::RisesBy {
                     percent, reference, ..
                 } => {
@@ -175,6 +187,30 @@ impl PriceAlertDraft {
             state.existing = Some(alert);
         }
         state
+    }
+
+    /// A new alert watching a drawing's price line. It starts watching both ways
+    /// (`Direction::Crossing`); the sheet may pick Above or Below. Its target stays empty and
+    /// is never turned into a fixed price.
+    ///
+    /// Stage 2: the alert sheet opens through this when a line drawing asks for an alert.
+    #[allow(dead_code)]
+    pub fn new_for_line(asset: AlertAsset, line: PriceLine) -> Self {
+        let mut state = Self::new(asset, None);
+        state.set_line(Some(line));
+        state.direction = Direction::Crossing;
+        state
+    }
+
+    /// The price line this draft watches, if it is a line alert.
+    pub fn line(&self) -> Option<PriceLine> {
+        self.line
+    }
+
+    /// Makes this draft watch `line`, or a fixed price when `None`. The sheet uses this when
+    /// the user picks a line drawing for a new alert.
+    pub fn set_line(&mut self, line: Option<PriceLine>) {
+        self.line = line;
     }
 
     pub fn is_new(&self) -> bool {
@@ -199,7 +235,8 @@ impl PriceAlertDraft {
     }
 
     /// Picks the unit. The price and the percentage reference were in the old one, so both
-    /// are dropped until the host feeds a price in the new one.
+    /// are dropped until the host feeds a price in the new one. A price line is in the market's
+    /// own quote whichever unit the alert states its price in, so it stays.
     pub fn set_unit(&mut self, unit: PriceUnit) {
         if unit != self.unit {
             self.unit = unit;
@@ -214,7 +251,11 @@ impl PriceAlertDraft {
         if let Some(price) = price {
             self.current_price = Some(price);
             // A percentage of nothing is no distance, nor of less where that is no price.
-            if self.reference.is_none() && price != 0.0 && self.asset.accepts_level(price) {
+            if self.line().is_none()
+                && self.reference.is_none()
+                && price != 0.0
+                && self.asset.accepts_level(price)
+            {
                 self.reference = Some(price);
             }
         }
@@ -238,6 +279,10 @@ impl PriceAlertDraft {
     }
 
     pub fn parsed_target(&self) -> Option<f64> {
+        // A line alert has no fixed level: target text is never its condition.
+        if self.line().is_some() {
+            return None;
+        }
         Self::parse_number(&self.target).filter(|level| self.asset.accepts_level(*level))
     }
 
@@ -248,6 +293,10 @@ impl PriceAlertDraft {
     /// Targets a few percent away from the current price, on the side the alert watches: both
     /// sides for a crossing, which watches neither.
     pub fn offset_options(&self) -> Vec<TargetOffset> {
+        // A line alert has no fixed target to nudge by a percentage.
+        if self.line().is_some() {
+            return Vec::new();
+        }
         // A percentage of zero is nowhere.
         let Some(price) = self.current_price.filter(|price| *price != 0.0) else {
             return Vec::new();
@@ -330,6 +379,19 @@ impl PriceAlertDraft {
 
     /// The rule being built, or `None` while the sheet is not complete.
     pub fn condition(&self) -> Option<AlertCondition> {
+        if let Some(line) = self.line() {
+            if !line.is_usable() {
+                return None;
+            }
+            let way = match self.direction {
+                Direction::Crossing => Way::Both,
+                Direction::Above => Way::Up,
+                Direction::Below => Way::Down,
+                // A percentage counts from a fixed price; it never turns a line alert into one.
+                Direction::Rises | Direction::Falls => return None,
+            };
+            return Some(AlertCondition::CrossesLine { line, way });
+        }
         match self.direction {
             Direction::Crossing => self
                 .parsed_target()
@@ -357,6 +419,14 @@ impl PriceAlertDraft {
 
     /// Why the sheet cannot be saved yet.
     pub fn missing(&self) -> &'static str {
+        // A line alert's own explanation (an unusable line, or a percentage direction that a
+        // line does not support) is added with the sheet's line wording in stage 2; until
+        // then it shows the sheet's generic incomplete message.
+        if self.line().is_some()
+            && (self.direction.is_percent() || !self.line().is_some_and(|line| line.is_usable()))
+        {
+            return tr!("Set a level to create the alert.");
+        }
         let level_typed = matches!(
             self.direction,
             Direction::Crossing | Direction::Above | Direction::Below
@@ -425,6 +495,16 @@ impl PriceAlertDraft {
                 ticker = ticker,
                 percent = plain(*percent),
                 price = price(*target)
+            ),
+            // The sheet's proper line wording and translations arrive with stage 2; until
+            // then the summary states the direction with the existing crosses phrases.
+            AlertCondition::CrossesLine { way, .. } => format!(
+                "{ticker} {}",
+                match way {
+                    Way::Up => tr!("Crosses above"),
+                    Way::Down => tr!("Crosses below"),
+                    Way::Both => tr!("Crosses a level"),
+                }
             ),
             AlertCondition::Unsupported { .. } => return None,
         };

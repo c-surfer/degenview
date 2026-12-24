@@ -300,11 +300,39 @@ impl AlertEngine {
     /// Judges one quote against every active alert on its asset. `converted_price` and
     /// `unit` carry a quote already converted into an alert's unit; alerts in a different unit
     /// are skipped.
+    /// Judges one quote against every active alert on its asset. `converted_price` and
+    /// `unit` carry a quote already converted into an alert's unit; alerts in a different unit
+    /// are skipped.
     pub fn process(
         &mut self,
         quote: &MarketQuote,
         converted_price: Option<f64>,
         unit: Option<PriceUnit>,
+    ) -> Vec<AlertTriggerEvent> {
+        self.process_with_unit_rate(quote, converted_price, unit, 1.0)
+    }
+
+    /// Judges one quote whose `price` is already in `unit`, converting a price-line
+    /// condition's geometry by `unit_rate`: how many of `unit` one unit of the market's quote
+    /// is (the same rate the quote's own price was multiplied by).
+    pub fn process_in_unit(
+        &mut self,
+        quote: &MarketQuote,
+        unit: PriceUnit,
+        unit_rate: f64,
+    ) -> Vec<AlertTriggerEvent> {
+        if unit_rate == 1.0 {
+            return self.process(quote, None, Some(unit));
+        }
+        self.process_with_unit_rate(quote, None, Some(unit), unit_rate)
+    }
+
+    fn process_with_unit_rate(
+        &mut self,
+        quote: &MarketQuote,
+        converted_price: Option<f64>,
+        unit: Option<PriceUnit>,
+        unit_rate: f64,
     ) -> Vec<AlertTriggerEvent> {
         if !quote.is_fresh() {
             return Vec::new();
@@ -330,9 +358,18 @@ impl AlertEngine {
                 continue;
             }
             let current = converted_price.unwrap_or(quote.price);
-            let Some(target) = alert.condition.target() else {
+            let is_line = alert.condition.is_line();
+            if is_line && !(unit_rate.is_finite() && unit_rate > 0.0) {
+                // A line is in the market's quote: without a usable conversion its level is
+                // unknown, so neither arm nor fire from a guessed value.
                 continue;
-            };
+            }
+            let fixed_target = alert.condition.target();
+            if !is_line && fixed_target.is_none() {
+                // An unsupported condition in an old snapshot is left untouched, as before.
+                continue;
+            }
+            let now_ms = quote.source_timestamp_ms;
             // The user's own series can be corrected: a quote no newer than the one judged that
             // says something else restates it. That is a new starting point, not a move. A
             // formula's quote is as new as its markets, so it says which of the user's values
@@ -342,48 +379,89 @@ impl AlertEngine {
                     .previous_at_ms
                     .is_some_and(|at| quote.source_timestamp_ms <= at))
                 || rewritten(&alert.previous_own, quote);
-            match alert.previous_value.filter(|_| !restated) {
+            // A line is evaluated at the previous quote's own time (and the current one's), so
+            // without a previous timestamp—the first quote, or a saved baseline that carries a
+            // price but no time—there is no line segment to cross from: it only arms.
+            let previous = alert
+                .previous_value
+                .filter(|_| !restated && (!is_line || alert.previous_at_ms.is_some()));
+            match previous {
                 Some(previous) => {
                     // The condition decides what a crossing is and where it is ready again: an
                     // alert that watches one way waits for the price to be back on its own side,
-                    // one that watches both ways is ready at once.
-                    let crossed = alert.condition.crossed(previous, current);
-                    let ready = alert.condition.is_armed_at(current).unwrap_or(false);
+                    // one that watches both ways is ready at once. A line's level moves with the
+                    // quote's time.
+                    let crossed = if is_line {
+                        let previous_at = alert.previous_at_ms.unwrap_or(now_ms);
+                        alert.condition.crossed_at(
+                            previous,
+                            previous_at,
+                            current,
+                            now_ms,
+                            unit_rate,
+                        )
+                    } else {
+                        alert.condition.crossed(previous, current)
+                    };
+                    let ready = if is_line {
+                        alert
+                            .condition
+                            .is_armed_at_time(current, now_ms, unit_rate)
+                            .unwrap_or(false)
+                    } else {
+                        alert.condition.is_armed_at(current).unwrap_or(false)
+                    };
                     if !alert.armed && ready {
                         alert.armed = true;
                     }
                     if alert.armed && crossed {
-                        let event = AlertTriggerEvent {
-                            id: new_id(),
-                            alert_id: alert.id,
-                            asset: alert.asset.clone(),
-                            observed_value: current,
-                            target,
-                            unit: alert.unit,
-                            timestamp_ms: quote.received_at_ms,
-                            quote_fingerprint: quote.fingerprint.clone(),
-                            origin: AlertEventOrigin::Live,
-                            delivery: AlertDeliveryRecord::default(),
-                            sound: alert
-                                .sound_choice
-                                .filter(|_| self.snapshot.settings.sound_enabled),
+                        let target = if is_line {
+                            alert.condition.level_at(now_ms, unit_rate)
+                        } else {
+                            fixed_target
                         };
-                        self.snapshot.history.push(event.clone());
-                        events.push(event);
-                        if alert.frequency == AlertFrequency::Once {
-                            alert.state = AlertState::Triggered;
+                        if let Some(target) = target {
+                            let event = AlertTriggerEvent {
+                                id: new_id(),
+                                alert_id: alert.id,
+                                asset: alert.asset.clone(),
+                                observed_value: current,
+                                target,
+                                unit: alert.unit,
+                                timestamp_ms: quote.received_at_ms,
+                                quote_fingerprint: quote.fingerprint.clone(),
+                                origin: AlertEventOrigin::Live,
+                                delivery: AlertDeliveryRecord::default(),
+                                sound: alert
+                                    .sound_choice
+                                    .filter(|_| self.snapshot.settings.sound_enabled),
+                            };
+                            self.snapshot.history.push(event.clone());
+                            events.push(event);
+                            if alert.frequency == AlertFrequency::Once {
+                                alert.state = AlertState::Triggered;
+                            }
+                            // Armed again only where the price already stands on the alert's
+                            // own side: never for one that watches one way, always for one that
+                            // watches both.
+                            alert.armed = ready;
                         }
-                        // Armed again only where the price already stands on the alert's own
-                        // side: never for one that watches one way, always for one that
-                        // watches both.
-                        alert.armed = ready;
                     }
                 }
                 // The first quote, and a correction, only say which side the price is on.
-                None => alert.armed = alert.condition.is_armed_at(current).unwrap_or(false),
+                None => {
+                    alert.armed = if is_line {
+                        alert
+                            .condition
+                            .is_armed_at_time(current, now_ms, unit_rate)
+                            .unwrap_or(false)
+                    } else {
+                        alert.condition.is_armed_at(current).unwrap_or(false)
+                    };
+                }
             }
             alert.previous_value = Some(current);
-            alert.previous_at_ms = Some(quote.source_timestamp_ms);
+            alert.previous_at_ms = Some(now_ms);
             alert.previous_own.clone_from(&quote.own);
             alert.last_fingerprint = Some(quote.fingerprint.clone());
             self.snapshot.alerts[position] = alert;
@@ -1281,5 +1359,288 @@ mod tests {
         );
         // A value published just now is news.
         assert_eq!(formula_value(&mut engine, 70, 140.0, 69, 4.0), 1);
+    }
+
+    // MARK: Price-line conditions
+
+    use crate::model::alert::{PriceLine, Way};
+    use crate::model::drawings::Anchor;
+
+    /// A sloped line from (T0, 100) to (T0 + 10 s, 200): its level rises by 10 a second.
+    fn sample_line(extend_left: bool, extend_right: bool) -> PriceLine {
+        PriceLine::new(
+            Anchor {
+                time_ms: T0,
+                price: 100.0,
+            },
+            Anchor {
+                time_ms: T0 + 10_000,
+                price: 200.0,
+            },
+            extend_left,
+            extend_right,
+        )
+    }
+
+    fn line_condition(way: Way) -> AlertCondition {
+        AlertCondition::CrossesLine {
+            line: sample_line(false, false),
+            way,
+        }
+    }
+
+    fn line_feed(engine: &mut AlertEngine, prices: &[f64]) -> Vec<usize> {
+        prices
+            .iter()
+            .enumerate()
+            .filter_map(|(index, price)| {
+                let at = T0 + index as i64 * 1_000;
+                let events = engine.process(
+                    &quote("BTCUSDT", *price, at, &format!("l{index}")),
+                    None,
+                    None,
+                );
+                (!events.is_empty()).then_some(index)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_line_alert_fires_up_through_the_moving_line_once() {
+        let (mut engine, id) = engine_with(line_condition(Way::Up), AlertFrequency::Once);
+        // Level at the first quote is 100, at the second 110.
+        assert_eq!(
+            line_feed(&mut engine, &[90.0, 111.0, 130.0, 90.0, 125.0]),
+            vec![1]
+        );
+        let alert = &engine.snapshot().alerts[0];
+        assert_eq!(alert.id, id);
+        assert_eq!(alert.state, AlertState::Triggered);
+        assert!(!alert.armed);
+        assert!(engine.active_assets().is_empty());
+        let event = &engine.snapshot().history[0];
+        assert_eq!(event.observed_value, 111.0);
+        assert!(
+            (event.target - 110.0).abs() < 1e-9,
+            "the trigger records the line's level at the crossing quote"
+        );
+        assert_eq!(event.quote_fingerprint, "l1");
+        assert_eq!(event.origin, AlertEventOrigin::Live);
+    }
+
+    #[test]
+    fn a_line_alert_fires_down_through_the_moving_line() {
+        let (mut engine, _) = engine_with(line_condition(Way::Down), AlertFrequency::Once);
+        // 120 is above the line at 100; at the second quote the line is 110 and the price 100.
+        assert_eq!(line_feed(&mut engine, &[120.0, 100.0, 130.0]), vec![1]);
+        let event = &engine.snapshot().history[0];
+        assert_eq!(event.observed_value, 100.0);
+        assert!((event.target - 110.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_line_alert_touching_the_line_counts_either_way() {
+        let (mut engine, _) = engine_with(line_condition(Way::Up), AlertFrequency::Once);
+        assert_eq!(line_feed(&mut engine, &[90.0, 110.0]), vec![1]);
+        let (mut engine, _) = engine_with(line_condition(Way::Down), AlertFrequency::Once);
+        assert_eq!(line_feed(&mut engine, &[120.0, 110.0]), vec![1]);
+    }
+
+    #[test]
+    fn a_two_way_line_alert_fires_each_way_through_the_moving_line() {
+        let (mut engine, _) = engine_with(line_condition(Way::Both), AlertFrequency::EveryTime);
+        // Levels: 100, 110, 120, 130, 140. Crosses up at 1, down at 3 (line overtakes the
+        // price), up again at 4.
+        let fired = line_feed(&mut engine, &[95.0, 111.0, 125.0, 129.0, 141.0]);
+        assert_eq!(fired, vec![1, 3, 4]);
+        let targets: Vec<f64> = engine
+            .snapshot()
+            .history
+            .iter()
+            .map(|event| event.target)
+            .collect();
+        for (target, expected) in targets.iter().zip([110.0, 130.0, 140.0]) {
+            assert!((target - expected).abs() < 1e-9, "{target} != {expected}");
+        }
+        assert!(
+            engine.snapshot().alerts[0].armed,
+            "a two-way alert stays armed"
+        );
+        assert_eq!(engine.snapshot().alerts[0].state, AlertState::Active);
+    }
+
+    #[test]
+    fn an_every_time_line_alert_rearms_after_going_back_to_its_side() {
+        let (mut engine, _) = engine_with(line_condition(Way::Up), AlertFrequency::EveryTime);
+        // After firing at 1 it must go below the line at 2 before another cross at 3 counts.
+        let fired = line_feed(&mut engine, &[99.0, 112.0, 118.0, 131.0, 132.0]);
+        assert_eq!(fired, vec![1, 3]);
+        assert_eq!(engine.snapshot().alerts[0].state, AlertState::Active);
+        assert_eq!(engine.snapshot().history.len(), 2);
+    }
+
+    #[test]
+    fn the_first_quote_of_a_line_alert_only_arms_it() {
+        let (mut engine, _) = engine_with(line_condition(Way::Up), AlertFrequency::Once);
+        // Already far above the line on the first quote: no crossing yet.
+        assert_eq!(line_feed(&mut engine, &[150.0, 99.0, 121.0]), vec![2]);
+    }
+
+    #[test]
+    fn a_line_alert_saved_with_a_baseline_arms_on_its_first_quote() {
+        let mut alert = PriceAlert::new(asset("BTCUSDT"), line_condition(Way::Up), T0);
+        alert.frequency = AlertFrequency::Once;
+        let mut engine = AlertEngine::new(None);
+        // A baseline is a price without a quote time: it cannot say where the line was, so
+        // the first real quote only establishes the side.
+        engine.save_alert(alert, Some(90.0), T0);
+        let first = engine.process(&quote("BTCUSDT", 150.0, T0, "b0"), None, None);
+        assert!(
+            first.is_empty(),
+            "a baseline never makes a line fire on the first quote"
+        );
+        assert_eq!(engine.snapshot().alerts[0].previous_at_ms, Some(T0));
+        assert!(!engine.snapshot().alerts[0].armed);
+        let fired = line_feed_from(&mut engine, 1, &[99.0, 121.0]);
+        assert_eq!(fired, vec![1], "once below the line, the next cross fires");
+    }
+
+    /// Like [`line_feed`], with quote indexes starting at `first` so the line's level stays
+    /// anchored to [`T0`].
+    fn line_feed_from(engine: &mut AlertEngine, first: usize, prices: &[f64]) -> Vec<usize> {
+        prices
+            .iter()
+            .enumerate()
+            .filter_map(|(offset, price)| {
+                let index = first + offset;
+                let at = T0 + index as i64 * 1_000;
+                let events = engine.process(
+                    &quote("BTCUSDT", *price, at, &format!("b{index}")),
+                    None,
+                    None,
+                );
+                (!events.is_empty()).then_some(offset)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_line_alert_does_not_fire_outside_the_part_of_the_line_that_exists() {
+        // No extensions: the line exists only from T0 to T0 + 10 s.
+        let (mut engine, _) = engine_with(line_condition(Way::Up), AlertFrequency::Once);
+        assert!(
+            engine
+                .process(&quote("BTCUSDT", 50.0, T0 - 1_000, "before"), None, None)
+                .is_empty()
+        );
+        assert_eq!(
+            engine.snapshot().alerts[0].previous_at_ms,
+            Some(T0 - 1_000),
+            "the out-of-domain quote was still seen"
+        );
+        assert!(!engine.snapshot().alerts[0].armed);
+        // At T0 + 11 s the line is undefined; a huge price cannot cross it.
+        assert!(
+            engine
+                .process(&quote("BTCUSDT", 80.0, T0 + 1_000, "inside"), None, None)
+                .is_empty()
+        );
+        assert!(
+            engine
+                .process(&quote("BTCUSDT", 500.0, T0 + 11_000, "after"), None, None)
+                .is_empty()
+        );
+        assert_eq!(engine.snapshot().history.len(), 0);
+
+        // With the right extension the same quote does cross the extended line (level 210).
+        let extended = AlertCondition::CrossesLine {
+            line: sample_line(false, true),
+            way: Way::Up,
+        };
+        let (mut engine, _) = engine_with(extended, AlertFrequency::Once);
+        assert!(
+            engine
+                .process(&quote("BTCUSDT", 80.0, T0 + 1_000, "e0"), None, None)
+                .is_empty()
+        );
+        let events = engine.process(&quote("BTCUSDT", 500.0, T0 + 11_000, "e1"), None, None);
+        assert_eq!(events.len(), 1);
+        assert!((events[0].target - 210.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn pausing_and_resuming_a_line_alert_rebaselines_it() {
+        let (mut engine, id) = engine_with(line_condition(Way::Up), AlertFrequency::Once);
+        assert_eq!(line_feed(&mut engine, &[90.0]), Vec::<usize>::new());
+        engine.set_state(id, AlertState::Paused, None, T0 + 1_500);
+        assert!(engine.active_assets().is_empty());
+        assert!(
+            engine
+                .process(&quote("BTCUSDT", 500.0, T0 + 2_000, "p"), None, None)
+                .is_empty()
+        );
+        // Resumed while the price is above the line: the first quote only arms, so a later
+        // dip below and cross back up is needed.
+        engine.set_state(id, AlertState::Active, Some(500.0), T0 + 2_500);
+        assert_eq!(engine.active_assets().len(), 1);
+        let fired = line_feed_from(&mut engine, 3, &[140.0, 100.0, 151.0]);
+        assert_eq!(fired, vec![2]);
+    }
+
+    #[test]
+    fn a_line_trigger_records_the_sound_decided_when_it_fired() {
+        use crate::model::alert::{AlertSound, AlertSoundChoice, AlertSoundRepeat};
+        let bell = AlertSoundChoice {
+            sound: AlertSound::Bell,
+            repeat: AlertSoundRepeat::Twice,
+        };
+        let mut alert = PriceAlert::new(asset("BTCUSDT"), line_condition(Way::Up), T0);
+        alert.sound_choice = Some(bell);
+        let mut engine = AlertEngine::new(None);
+        engine.update_settings(AlertNotificationSettings {
+            sound_enabled: true,
+            ..Default::default()
+        });
+        engine.save_alert(alert, None, T0);
+        assert!(line_feed(&mut engine, &[90.0]).is_empty());
+        let events = engine.process(&quote("BTCUSDT", 111.0, T0 + 1_000, "s"), None, None);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].sound, Some(bell));
+    }
+
+    #[test]
+    fn a_converted_line_alert_scales_the_line_by_the_same_rate_as_the_price() {
+        let mut alert = PriceAlert::new(asset("BTCUSDT"), line_condition(Way::Up), T0);
+        alert.unit = PriceUnit::Converted(AlertCurrency::Eur);
+        alert.frequency = AlertFrequency::Once;
+        let mut engine = AlertEngine::new(None);
+        engine.save_alert(alert, None, T0);
+        let quote_in_euro = |price: f64, at: i64, fingerprint: &str| {
+            let mut quote = quote("BTCUSDT", price, at, fingerprint);
+            quote.unit = PriceUnit::Converted(AlertCurrency::Eur);
+            quote
+        };
+        // An unusable rate neither arms nor advances the alert.
+        let bad = engine.process_in_unit(
+            &quote_in_euro(85.5, T0, "x"),
+            PriceUnit::Converted(AlertCurrency::Eur),
+            f64::NAN,
+        );
+        assert!(bad.is_empty());
+        assert_eq!(engine.snapshot().alerts[0].previous_value, None);
+
+        let unit = PriceUnit::Converted(AlertCurrency::Eur);
+        // Rate 0.9: the line at T0 is 90 EUR and at T0 + 1 s is 99 EUR. The quote is 85.5
+        // then 100.8 EUR.
+        assert!(
+            engine
+                .process_in_unit(&quote_in_euro(85.5, T0, "u0"), unit, 0.9)
+                .is_empty()
+        );
+        let events = engine.process_in_unit(&quote_in_euro(100.8, T0 + 1_000, "u1"), unit, 0.9);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].unit, unit);
+        assert!((events[0].target - 99.0).abs() < 1e-9);
+        assert_eq!(events[0].observed_value, 100.8);
     }
 }

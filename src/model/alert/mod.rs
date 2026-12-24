@@ -10,8 +10,10 @@ pub mod line;
 pub mod message;
 pub mod notification;
 pub mod pine;
+pub mod price_line;
 pub mod unit;
 
+pub use price_line::PriceLine;
 pub use unit::{FxRates, PriceUnit};
 
 use crate::model::watchlist::new_id;
@@ -101,7 +103,8 @@ pub struct AlertSoundChoice {
 }
 
 /// Which way through its level an alert fires: up through it, down through it, or either.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Way {
     Up,
     Down,
@@ -121,6 +124,13 @@ pub enum AlertCondition {
     /// Crosses `target` in either direction: up through it or down through it.
     Crosses {
         target: f64,
+    },
+    /// Crosses the sloped price line `line` in the market's own quote currency (at the quote's
+    /// time), in the direction `way`. The line's geometry is stored whole so a background agent
+    /// evaluates it without the chart or the drawing.
+    CrossesLine {
+        line: PriceLine,
+        way: Way,
     },
     RisesBy {
         percent: f64,
@@ -174,8 +184,22 @@ impl AlertCondition {
             | Self::Crosses { target }
             | Self::RisesBy { target, .. }
             | Self::FallsBy { target, .. } => Some(*target),
-            Self::Unsupported { .. } => None,
+            // A line has no fixed level; its level is a function of the quote's time.
+            Self::CrossesLine { .. } | Self::Unsupported { .. } => None,
         }
+    }
+
+    /// The line and the way through it, when this condition watches a price line.
+    pub fn line(&self) -> Option<(&PriceLine, Way)> {
+        match self {
+            Self::CrossesLine { line, way } => Some((line, *way)),
+            _ => None,
+        }
+    }
+
+    /// Whether this condition watches a sloped price line rather than a fixed level.
+    pub fn is_line(&self) -> bool {
+        self.line().is_some()
     }
 
     /// The way through its level this condition fires; `None` for one this build does not know.
@@ -184,35 +208,113 @@ impl AlertCondition {
             Self::CrossesAbove { .. } | Self::RisesBy { .. } => Some(Way::Up),
             Self::CrossesBelow { .. } | Self::FallsBy { .. } => Some(Way::Down),
             Self::Crosses { .. } => Some(Way::Both),
+            Self::CrossesLine { way, .. } => Some(*way),
             Self::Unsupported { .. } => None,
         }
     }
 
     /// Whether `current` went through the target from `previous`, in the way this condition
-    /// watches. Standing exactly on the level counts as reached, so touching it fires.
+    /// watches. Standing exactly on the level counts as reached, so touching it fires. A price
+    /// line has no fixed target and cannot be judged without the quote's time; see
+    /// [`Self::crossed_at`].
     pub fn crossed(&self, previous: f64, current: f64) -> bool {
         let (Some(target), Some(way)) = (self.target(), self.way()) else {
             return false;
         };
-        let up = previous < target && current >= target;
-        let down = previous > target && current <= target;
-        match way {
-            Way::Up => up,
-            Way::Down => down,
-            Way::Both => up || down,
+        crossing(way, target, previous, target, current)
+    }
+
+    /// [`Self::crossed`] at the quotes' own times, for a condition whose level moves: a price
+    /// line is evaluated at `previous_at_ms` and `current_at_ms` and scaled by `unit_rate` (how
+    /// many of the alert's units one unit of the market's quote is). A fixed condition ignores
+    /// the times and scale, so old conditions behave exactly as before.
+    pub fn crossed_at(
+        &self,
+        previous: f64,
+        previous_at_ms: i64,
+        current: f64,
+        current_at_ms: i64,
+        unit_rate: f64,
+    ) -> bool {
+        let Self::CrossesLine { line, way } = self else {
+            return self.crossed(previous, current);
+        };
+        if !valid_rate(unit_rate) {
+            return false;
         }
+        let (Some(before), Some(after)) = (
+            scaled(line.value_at(previous_at_ms), unit_rate),
+            scaled(line.value_at(current_at_ms), unit_rate),
+        ) else {
+            return false;
+        };
+        crossing(*way, before, previous, after, current)
     }
 
     /// Whether a price standing at `price` is on the side of `target` the alert has yet
     /// to cross from, i.e. the alert is armed. An alert that watches both ways has no such side:
-    /// it is ready whatever the price.
+    /// it is ready whatever the price. A price line needs the quote's time; see
+    /// [`Self::is_armed_at_time`].
     pub fn is_armed_at(&self, price: f64) -> Option<bool> {
         let target = self.target()?;
-        Some(match self.way()? {
-            Way::Up => price < target,
-            Way::Down => price > target,
-            Way::Both => true,
-        })
+        Some(armed_way(self.way()?, price, target))
+    }
+
+    /// [`Self::is_armed_at`] for a quote at `time_ms`, with a price line evaluated there and
+    /// scaled by `unit_rate`. `None` where the line is undefined at that time or the rate is
+    /// unusable.
+    pub fn is_armed_at_time(&self, price: f64, time_ms: i64, unit_rate: f64) -> Option<bool> {
+        let Self::CrossesLine { line, way } = self else {
+            return self.is_armed_at(price);
+        };
+        if !valid_rate(unit_rate) {
+            return None;
+        }
+        let target = scaled(line.value_at(time_ms), unit_rate)?;
+        Some(armed_way(*way, price, target))
+    }
+
+    /// The condition's level at `time_ms` in the alert's unit: the fixed target, or the price
+    /// line at that time scaled by `unit_rate`.
+    pub fn level_at(&self, time_ms: i64, unit_rate: f64) -> Option<f64> {
+        let Self::CrossesLine { line, .. } = self else {
+            return self.target();
+        };
+        if !valid_rate(unit_rate) {
+            return None;
+        }
+        scaled(line.value_at(time_ms), unit_rate)
+    }
+}
+
+/// A positive, finite quote-to-alert-unit rate, or `1.0` when no conversion applies.
+fn valid_rate(unit_rate: f64) -> bool {
+    unit_rate.is_finite() && unit_rate > 0.0
+}
+
+fn scaled(level: Option<f64>, unit_rate: f64) -> Option<f64> {
+    let value = level? * unit_rate;
+    value.is_finite().then_some(value)
+}
+
+/// Whether `current` went through the level that was at `before_level` from `previous`, in the
+/// way `way` watches. Touching the level counts as reached.
+fn crossing(way: Way, before_level: f64, previous: f64, after_level: f64, current: f64) -> bool {
+    let up = previous < before_level && current >= after_level;
+    let down = previous > before_level && current <= after_level;
+    match way {
+        Way::Up => up,
+        Way::Down => down,
+        Way::Both => up || down,
+    }
+}
+
+/// Whether `price` stands on the side an alert watching `way` still has to cross from.
+fn armed_way(way: Way, price: f64, target: f64) -> bool {
+    match way {
+        Way::Up => price < target,
+        Way::Down => price > target,
+        Way::Both => true,
     }
 }
 
@@ -233,18 +335,40 @@ struct RawCondition {
     percent: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reference: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    line: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    way: Option<serde_json::Value>,
     /// What a newer version wrote beside the fields above.
     #[serde(flatten)]
     rest: serde_json::Map<String, serde_json::Value>,
 }
 
+/// The on-disk shape of a sloped-line condition: `{"tag":"crossesLine","line":{...},"way":"up"}`.
+#[derive(Serialize)]
+struct RawLineCondition<'a> {
+    tag: &'static str,
+    line: &'a PriceLine,
+    way: Way,
+}
+
 impl Serialize for AlertCondition {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if let Self::CrossesLine { line, way } = self {
+            return RawLineCondition {
+                tag: "crossesLine",
+                line,
+                way: *way,
+            }
+            .serialize(serializer);
+        }
         let raw = |tag: &str, target, percent, reference| RawCondition {
             tag: tag.to_owned(),
             target,
             percent,
             reference,
+            line: None,
+            way: None,
             rest: serde_json::Map::new(),
         };
         match self {
@@ -266,6 +390,7 @@ impl Serialize for AlertCondition {
                 fields.insert("tag".into(), tag.clone().into());
                 return fields.serialize(serializer);
             }
+            Self::CrossesLine { .. } => unreachable!("handled above"),
         }
         .serialize(serializer)
     }
@@ -279,6 +404,13 @@ impl<'de> Deserialize<'de> for AlertCondition {
             "crossesAbove" => raw.target.map(|target| Self::CrossesAbove { target }),
             "crossesBelow" => raw.target.map(|target| Self::CrossesBelow { target }),
             "crosses" => raw.target.map(|target| Self::Crosses { target }),
+            "crossesLine" if raw.rest.is_empty() => match (raw.line.as_ref(), raw.way.as_ref()) {
+                (Some(line), Some(way)) => serde_json::from_value::<PriceLine>(line.clone())
+                    .ok()
+                    .zip(serde_json::from_value::<Way>(way.clone()).ok())
+                    .map(|(line, way)| Self::CrossesLine { line, way }),
+                _ => None,
+            },
             "risesBy" => match (raw.percent, raw.reference, raw.target) {
                 (Some(percent), Some(reference), Some(target)) => Some(Self::RisesBy {
                     percent,
@@ -301,12 +433,14 @@ impl<'de> Deserialize<'de> for AlertCondition {
             // Keep everything the row said, the named fields included, for the way back out.
             let mut rest = raw.rest;
             for (name, value) in [
-                ("target", raw.target),
-                ("percent", raw.percent),
-                ("reference", raw.reference),
+                ("target", raw.target.map(serde_json::Value::from)),
+                ("percent", raw.percent.map(serde_json::Value::from)),
+                ("reference", raw.reference.map(serde_json::Value::from)),
+                ("line", raw.line),
+                ("way", raw.way),
             ] {
                 if let Some(value) = value {
-                    rest.insert(name.into(), value.into());
+                    rest.insert(name.into(), value);
                 }
             }
             Self::Unsupported { tag: raw.tag, rest }
@@ -1024,6 +1158,186 @@ mod tests {
         assert_eq!(below.is_armed_at(101.0), Some(true));
         assert_eq!(below.is_armed_at(100.0), Some(false));
         assert_eq!(AlertCondition::unsupported("x").is_armed_at(1.0), None);
+    }
+
+    fn sample_line() -> PriceLine {
+        use crate::model::drawings::Anchor;
+        PriceLine::new(
+            Anchor {
+                time_ms: 1_000,
+                price: 100.0,
+            },
+            Anchor {
+                time_ms: 11_000,
+                price: 200.0,
+            },
+            false,
+            false,
+        )
+    }
+
+    fn line_condition(way: Way) -> AlertCondition {
+        AlertCondition::CrossesLine {
+            line: sample_line(),
+            way,
+        }
+    }
+
+    #[test]
+    fn a_line_condition_round_trips_with_its_geometry_and_way() {
+        for (condition, way) in [
+            (line_condition(Way::Up), "up"),
+            (line_condition(Way::Down), "down"),
+            (line_condition(Way::Both), "both"),
+        ] {
+            let json = serde_json::to_value(&condition).unwrap();
+            assert_eq!(json["tag"], "crossesLine");
+            assert_eq!(json["way"], way);
+            assert!(
+                json.get("target").is_none()
+                    && json.get("percent").is_none()
+                    && json.get("reference").is_none(),
+                "a line carries no fixed target fields an older build would strip"
+            );
+            assert_eq!(
+                serde_json::from_value::<AlertCondition>(json.clone()).unwrap(),
+                condition
+            );
+        }
+        let extended = AlertCondition::CrossesLine {
+            line: PriceLine::new(sample_line().a, sample_line().b, true, true),
+            way: Way::Both,
+        };
+        let json = serde_json::to_string(&extended).unwrap();
+        assert_eq!(
+            serde_json::from_str::<AlertCondition>(&json).unwrap(),
+            extended
+        );
+    }
+
+    #[test]
+    fn a_line_condition_a_future_or_partial_row_cannot_decode_is_preserved() {
+        // Unknown tag carrying line fields (as an older build would see a future line tag).
+        let raw = serde_json::json!({
+            "tag": "touchesLine",
+            "line": {
+                "a": {"time_ms": 0, "price": 1.5},
+                "b": {"time_ms": 60_000, "price": 2.5},
+                "extend_left": true,
+                "extend_right": false
+            },
+            "way": "up",
+            "band": 0.25
+        });
+        let future: AlertCondition = serde_json::from_value(raw.clone()).unwrap();
+        assert!(matches!(&future, AlertCondition::Unsupported { tag, .. } if tag == "touchesLine"));
+        assert_eq!(future.target(), None);
+        assert_eq!(future.way(), None);
+        assert_eq!(serde_json::to_value(&future).unwrap(), raw);
+
+        // A known tag missing or spoiling a field falls back whole, not to a different rule.
+        for raw in [
+            serde_json::json!({"tag":"crossesLine","line":sample_line_json(),"way":"up","extra":1}),
+            serde_json::json!({"tag":"crossesLine","line":sample_line_json()}),
+            serde_json::json!({"tag":"crossesLine","way":"sideways"}),
+        ] {
+            let broken: AlertCondition = serde_json::from_value(raw.clone()).unwrap();
+            assert!(
+                matches!(&broken, AlertCondition::Unsupported { tag, .. } if tag == "crossesLine"),
+                "{raw}"
+            );
+            assert_eq!(serde_json::to_value(&broken).unwrap(), raw);
+        }
+        // A future field inside the line object is preserved whole too, never dropped.
+        let mut line = sample_line_json();
+        line["a"]["future"] = serde_json::json!(true);
+        let raw = serde_json::json!({"tag":"crossesLine","line":line,"way":"up"});
+        let future_field: AlertCondition = serde_json::from_value(raw.clone()).unwrap();
+        assert!(matches!(future_field, AlertCondition::Unsupported { .. }));
+        assert_eq!(serde_json::to_value(&future_field).unwrap(), raw);
+    }
+
+    fn sample_line_json() -> serde_json::Value {
+        serde_json::json!({
+            "a": {"time_ms": 1_000, "price": 100.0},
+            "b": {"time_ms": 11_000, "price": 200.0},
+            "extend_left": false,
+            "extend_right": false
+        })
+    }
+
+    #[test]
+    fn line_conditions_cross_and_arm_at_the_quotes_own_times() {
+        let up = line_condition(Way::Up);
+        let line = sample_line();
+        assert_eq!(up.target(), None);
+        assert!(up.is_line());
+        assert_eq!(up.way(), Some(Way::Up));
+        assert_eq!(up.line(), Some((&line, Way::Up)));
+        assert!(!up.crossed(99.0, 201.0), "a line needs the quote times");
+        assert_eq!(up.is_armed_at(99.0), None);
+
+        // Level at t=1000 is 100, at t=11000 is 200, at t=6000 is 150.
+        assert_eq!(up.level_at(6_000, 1.0), Some(150.0));
+        assert!(up.is_armed_at_time(149.0, 6_000, 1.0).unwrap());
+        assert!(!up.is_armed_at_time(150.0, 6_000, 1.0).unwrap());
+        assert!(up.crossed_at(99.0, 1_000, 151.0, 6_000, 1.0));
+        assert!(
+            up.crossed_at(99.0, 1_000, 150.0, 6_000, 1.0),
+            "touching counts"
+        );
+        assert!(!up.crossed_at(151.0, 6_000, 101.0, 1_000, 1.0));
+
+        let down = line_condition(Way::Down);
+        assert!(down.is_armed_at_time(151.0, 6_000, 1.0).unwrap());
+        assert!(!down.is_armed_at_time(150.0, 6_000, 1.0).unwrap());
+        assert!(!down.crossed_at(149.0, 6_000, 151.0, 6_000, 1.0));
+        assert!(
+            down.crossed_at(151.0, 6_000, 150.0, 6_000, 1.0),
+            "touching counts"
+        );
+        assert!(down.crossed_at(151.0, 6_000, 149.0, 6_000, 1.0));
+
+        let both = line_condition(Way::Both);
+        assert_eq!(both.is_armed_at_time(150.0, 6_000, 1.0), Some(true));
+        assert!(both.crossed_at(99.0, 1_000, 150.0, 6_000, 1.0));
+        assert!(both.crossed_at(201.0, 11_000, 149.0, 6_000, 1.0));
+        assert!(!both.crossed_at(150.0, 6_000, 151.0, 6_000, 1.0));
+
+        // A line undefined at either quote's time cannot cross.
+        assert!(!up.crossed_at(50.0, 0, 201.0, 11_000, 1.0));
+        assert_eq!(up.is_armed_at_time(50.0, 0, 1.0), None);
+        assert_eq!(up.level_at(0, 1.0), None);
+        let extended = AlertCondition::CrossesLine {
+            line: PriceLine::new(sample_line().a, sample_line().b, true, true),
+            way: Way::Up,
+        };
+        // Extended level at t=0 is 90.
+        assert_eq!(extended.level_at(0, 1.0), Some(90.0));
+        assert!(extended.crossed_at(89.0, 0, 201.0, 11_000, 1.0));
+
+        // Converted unit: both the price and the line are in the alert's unit.
+        assert_eq!(up.level_at(11_000, 0.9), Some(180.0));
+        assert!(!up.is_armed_at_time(180.0, 11_000, 0.9).unwrap());
+        assert!(up.is_armed_at_time(179.0, 11_000, 0.9).unwrap());
+        assert!(!up.crossed_at(181.0, 11_000, 179.0, 11_000, 0.9));
+        assert!(
+            up.crossed_at(179.0, 11_000, 180.0, 11_000, 0.9),
+            "touch in unit"
+        );
+        assert!(up.crossed_at(179.0, 11_000, 181.0, 11_000, 0.9));
+        assert_eq!(up.level_at(11_000, 0.0), None);
+        assert!(!up.crossed_at(100.0, 11_000, 250.0, 11_000, f64::NAN));
+        assert_eq!(up.is_armed_at_time(100.0, 11_000, -1.0), None);
+    }
+
+    #[test]
+    fn fixed_conditions_ignore_quote_times_and_rates() {
+        let above = AlertCondition::CrossesAbove { target: 100.0 };
+        assert!(above.crossed_at(99.0, 0, 100.0, 10, f64::NAN));
+        assert!(!above.crossed_at(101.0, 0, 99.0, 10, 0.0));
+        assert_eq!(above.is_armed_at_time(99.0, 123, 0.0), Some(true));
+        assert_eq!(above.level_at(123, 0.0), Some(100.0));
     }
 
     #[test]

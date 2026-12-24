@@ -217,6 +217,30 @@ mod tests {
     }
 
     #[test]
+    fn a_line_alert_is_not_drawn_as_a_fixed_level_line() {
+        use crate::model::alert::PriceLine;
+        use crate::model::drawings::Anchor;
+        let line = PriceLine::new(
+            Anchor {
+                time_ms: 1_000,
+                price: 100.0,
+            },
+            Anchor {
+                time_ms: 11_000,
+                price: 200.0,
+            },
+            false,
+            false,
+        );
+        let alerts = [alert(
+            1,
+            "BTCUSDT",
+            AlertCondition::CrossesLine { line, way: Way::Up },
+        )];
+        assert!(lines_for(&alerts, &market("BTCUSDT"), &HashMap::new()).is_empty());
+    }
+
+    #[test]
     fn a_dragged_alert_watches_the_side_its_level_is_on() {
         assert_eq!(way_after_drag(Way::Down, 110.0, Some(100.0)), Way::Up);
         assert_eq!(way_after_drag(Way::Up, 90.0, Some(100.0)), Way::Down);
