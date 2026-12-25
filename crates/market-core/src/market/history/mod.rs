@@ -131,6 +131,11 @@ impl OlderHistory {
         self.retry_at = Some(now + RETRY_AFTER);
     }
 
+    /// Whether the last page failed and the next try is still waiting out [`RETRY_AFTER`].
+    pub fn is_backing_off(&self, now: Instant) -> bool {
+        self.retry_at.is_some_and(|at| now < at)
+    }
+
     /// The provider has said it has nothing older.
     pub fn is_exhausted(&self) -> bool {
         self.exhausted

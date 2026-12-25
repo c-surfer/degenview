@@ -485,6 +485,10 @@ pub struct ChartCard {
     preview_inputs: HashMap<String, InputValue>,
     /// The instances' runs: the latest output, failure and logs of each, run in the background.
     pine: ChartRuns,
+    /// Visible scripts wait for the chart's history window before starting: the workspace sets
+    /// this while a standard older-page backfill or full reload is under way, so the script runs
+    /// once on the full window instead of replaying an incomplete first fetch.
+    scripts_waiting: bool,
     /// What a click on a candle is for while the chart is in "click a candle" mode.
     pick_kind: overlay::PickKind,
     /// The bars a price-based chart type constructed from the candles, kept until the candles or
@@ -775,6 +779,7 @@ impl Default for ChartCard {
             instances: Vec::new(),
             preview_inputs: HashMap::new(),
             pine: ChartRuns::default(),
+            scripts_waiting: false,
             pick_kind: overlay::PickKind::default(),
             constructed: None,
             constructed_key: None,

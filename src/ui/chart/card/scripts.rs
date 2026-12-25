@@ -558,6 +558,38 @@ impl ChartCard {
         self.instances.iter().any(|instance| instance.visible)
     }
 
+    /// Whether the visible scripts are held back until the chart's history is complete.
+    #[cfg(test)]
+    pub(crate) fn scripts_waiting(&self) -> bool {
+        self.scripts_waiting
+    }
+
+    /// Holds the visible scripts back (`waiting`) or lets them start on the bars now held.
+    /// Entering the wait drops the runs and pane geometry of the bars they were over, so no
+    /// output of another timeframe or an incomplete history stays on screen.
+    pub(crate) fn set_scripts_waiting(&mut self, waiting: bool) {
+        if self.scripts_waiting == waiting {
+            return;
+        }
+        self.scripts_waiting = waiting;
+        if waiting {
+            crate::perf::count("scripts_wait_begin", 1);
+            self.stop_scripts();
+        } else {
+            crate::perf::count("scripts_wait_end", 1);
+        }
+    }
+
+    /// Drops every script run and the geometry derived from its output (a market/timeframe change
+    /// or a fresh history behind the candles); the scripts start again when next drawn.
+    pub(crate) fn stop_scripts(&mut self) {
+        self.pine.stop_all();
+        self.forget_script_outputs_cache();
+        self.script_extent = OverlayExtent::default();
+        self.pane_auto_ranges.clear();
+        self.pane_ids.clear();
+    }
+
     pub fn pine_status(&self, id: u64) -> Option<InstanceStatus<'_>> {
         self.pine.status(id)
     }
@@ -581,6 +613,18 @@ impl ChartCard {
     /// hidden instance has no run, so it is never busy.
     pub fn pine_busy(&self, id: u64, now: Instant) -> bool {
         self.pine.busy(id, now)
+    }
+
+    /// Which request `id`'s script run is on, if it has one.
+    #[cfg(test)]
+    pub(crate) fn pine_generation_for_tests(&self, id: u64) -> Option<u64> {
+        self.pine.generation_for_tests(id)
+    }
+
+    /// `(worker updates, worker rebuilds)` of `id`'s script run, if it has one.
+    #[cfg(test)]
+    pub(crate) fn pine_worker_counts_for_tests(&self, id: u64) -> Option<(u64, u64)> {
+        self.pine.worker_counts_for_tests(id)
     }
 
     // The single-script preview (Pine Studio): one instance, id 0, that keeps its last good
@@ -695,6 +739,11 @@ impl ChartCard {
         series: Series,
         bars: &[Kline],
     ) -> Vec<frame::Placed> {
+        if self.scripts_waiting {
+            crate::perf::count("scripts_wait_frames", 1);
+            self.script_remaps.clear();
+            return Vec::new();
+        }
         let visible_range = self.visible_open_range(bars);
         // Pine Studio's preview chooses its own history range (up to 99,000 bars), so only a
         // workspace chart's scripts are bounded to the recent tail.

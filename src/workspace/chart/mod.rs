@@ -546,6 +546,7 @@ impl Chart {
         self.first_load_done = false;
         self.full_reload = false;
         self.chart.forget_script_outputs_cache();
+        self.chart.set_scripts_waiting(false);
         self.series_publisher = None;
         self.series_gap_since_ms = None;
         self.data_as_of_ms = None;
@@ -577,6 +578,7 @@ impl Chart {
         self.older_batch = None;
         self.older.abandoned();
         self.chart.forget_script_outputs_cache();
+        self.chart.set_scripts_waiting(false);
     }
 
     #[cfg(test)]
@@ -1173,13 +1175,55 @@ impl Chart {
     }
 
     /// Forgets what was learnt of the history behind the candles: they are another market's or
-    /// timeframe's now, and any older page still on its way is cancelled.
+    /// timeframe's now, and any older page still on its way is cancelled. What scripts drew over
+    /// the old bars is dropped with them.
     pub(super) fn reset_history(&mut self) {
         self.older_generation.fetch_add(1, Ordering::AcqRel);
         self.older = OlderHistory::default();
         self.older_inbox = None;
         self.older_batch = None;
         self.chart.forget_script_outputs_cache();
+        self.chart.stop_scripts();
+    }
+
+    /// Whether the chart's visible scripts should wait for more history before starting: they
+    /// run over [`market::history::SCRIPT_DEPTH`] bars or all the source has, and a standard
+    /// backfill is still under way (or a restarted cached series is reloading its full depth).
+    /// A short, exhausted, failed or cached first look is ready at once, as is a chart with no
+    /// visible script.
+    pub(super) fn scripts_wait_for_history(&self, timeframe: Timeframe) -> bool {
+        if !self.is_market()
+            || self.hidden
+            || !self.chart.runs_scripts()
+            || self.candles.is_empty()
+            || self.candles.len() >= market::history::SCRIPT_DEPTH
+        {
+            return false;
+        }
+        // Cached bars are shown at once and kept current by a tail refresh; a script may start
+        // on them without waiting for the network, and a short first look is all there is yet.
+        // A terminal's newest-first look (whose bars are already marked for the timeframe) is
+        // followed by the rest of its window, so scripts wait for that answer unless it failed.
+        if self.partial {
+            return self.data_timeframe.is_some() && self.error.is_none();
+        }
+        // A restarted cached series reloads its full depth; wait for that answer unless it failed.
+        if self.full_reload {
+            return self.error.is_none();
+        }
+        if !self.pm_series.is_empty()
+            || !crate::service::pages_back(self.source, timeframe)
+            || self.older.is_exhausted()
+            || self.older.is_backing_off(self.now())
+        {
+            return false;
+        }
+        // Wait only while a page is buffered or in flight, or the backfill is due to start; with
+        // no request under way the bars on hand are the most the chart is going to get now.
+        self.older.untouched()
+            || self.older.is_loading()
+            || self.older_inbox.is_some()
+            || self.older_batch.is_some()
     }
 
     /// Whether paging back could give a replay cut at `cut` its bars before the chart is full.
@@ -1749,7 +1793,7 @@ pub(super) fn displayed_candles(candles: &[Kline], replay_ms: Option<i64>) -> &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workspace::test_support::candle;
+    use crate::workspace::test_support::{candle, empty_workspace};
     use degenview_pine::compiler::NoLibraries;
     use degenview_pine::runtime::execution::ExecutionController;
 
@@ -3647,5 +3691,533 @@ mod tests {
                 "the next launch writes a full contiguous fresh series"
             );
         });
+    }
+
+    // MARK: Scripts wait for the history window
+
+    /// Draws one headless frame of `chart`'s card on `ctx`, as the workspace grid does.
+    fn draw_card(chart: &mut Chart, ctx: &egui::Context, timeframe: Timeframe) {
+        chart.chart.set_timeframe(timeframe);
+        let Chart {
+            chart: card,
+            symbol,
+            candles,
+            error,
+            scale_mode,
+            source,
+            indicators,
+            ..
+        } = chart;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(760.0, 520.0),
+            )),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            let mut drawing =
+                crate::ui::DrawingFrame::new(&[], crate::model::Tool::Cursor, None, 1)
+                    .with_view(timeframe, false);
+            let mut replay = crate::ui::ReplayChartFrame {
+                selecting: false,
+                active: false,
+                picked_ms: None,
+                picked_range: None,
+            };
+            let _ = card.body(
+                ui,
+                symbol,
+                candles,
+                None,
+                error.as_ref(),
+                *scale_mode,
+                *source,
+                indicators,
+                None,
+                1,
+                &mut drawing,
+                &mut replay,
+            );
+        });
+        output.textures_delta.clear();
+    }
+
+    fn wait_for_script(chart: &mut Chart, ctx: &egui::Context, timeframe: Timeframe, id: u64) {
+        crate::service::work_queue::wait_until("script did not finish", || {
+            draw_card(chart, ctx, timeframe);
+            chart.chart.pine_status(id).is_some()
+        });
+    }
+
+    fn deliver_fetched(
+        chart: &mut Chart,
+        timeframe: Timeframe,
+        candles: Vec<Kline>,
+        opening: Option<Opening>,
+        limit: u32,
+    ) {
+        let (sender, receiver) = mpsc::channel();
+        sender
+            .send(Ok(Fetched {
+                candles,
+                bars: Vec::new(),
+                series: Vec::new(),
+                limit,
+                opening,
+                borrowed: false,
+                provided_ms: crate::clock::now_ms(),
+            }))
+            .expect("send");
+        chart.inbox = Some(receiver);
+        chart.loading = true;
+        chart.receive_fetch(timeframe);
+    }
+
+    fn queue_older_page(
+        chart: &mut Chart,
+        timeframe: Timeframe,
+        page: Result<Vec<Kline>, ProviderError>,
+        batching: bool,
+    ) {
+        let (sender, receiver) = mpsc::channel();
+        sender.send(page).expect("send");
+        chart.older_inbox = Some(OlderRequest {
+            receiver,
+            source: chart.source,
+            symbol: chart.symbol.clone(),
+            session: chart.shown_session,
+            timeframe,
+            generation: chart.older_generation.load(Ordering::Acquire),
+            batching,
+        });
+    }
+
+    fn hourly_bars(start: i64, count: usize, close: f64) -> Vec<Kline> {
+        (0..count as i64)
+            .map(|index| candle((start + index) * Timeframe::HOUR_1.nominal_ms(), close))
+            .collect()
+    }
+
+    #[test]
+    fn scripts_wait_for_history_only_while_a_backfill_can_still_arrive() {
+        let tf = Timeframe::HOUR_1;
+        let mut chart = Chart::blank(1, "FPT", DataSource::Vci);
+        chart.candles = hourly_bars(0, 2_000, 1.0);
+        assert!(
+            !chart.scripts_wait_for_history(tf),
+            "a chart with no visible script never waits"
+        );
+        let id =
+            chart
+                .chart
+                .add_pine_instance(None, "S", "//@version=6\nindicator(\"S\")\nplot(close)");
+        assert!(
+            chart.scripts_wait_for_history(tf),
+            "a short chart with an untouched backfill waits for it"
+        );
+        chart.older.started();
+        assert!(
+            chart.scripts_wait_for_history(tf),
+            "an older page in flight counts as waiting"
+        );
+        let now = Instant::now();
+        chart.set_test_now(Some(now));
+        chart.older.failed(now);
+        assert!(
+            !chart.scripts_wait_for_history(tf),
+            "a failed backfill starts the scripts on the bars it has"
+        );
+        let retry = now + market::history::RETRY_AFTER + Duration::from_secs(1);
+        chart.set_test_now(Some(retry));
+        chart.older.started();
+        assert!(
+            chart.scripts_wait_for_history(tf),
+            "a retry in flight waits again"
+        );
+        chart.set_test_now(None);
+        chart.reset_history();
+        chart.older.started();
+        chart.older.arrived(0);
+        assert!(
+            !chart.scripts_wait_for_history(tf),
+            "exhausted history starts the scripts on what it has"
+        );
+        chart.reset_history();
+        chart.older.started();
+        chart.older.arrived(1_000);
+        assert!(
+            !chart.scripts_wait_for_history(tf),
+            "loaded history with no request under way does not wait"
+        );
+        chart.older_batch = Some(OlderBatch::default());
+        assert!(
+            chart.scripts_wait_for_history(tf),
+            "a buffered batch counts as a backfill under way"
+        );
+        chart.reset_history();
+
+        chart.candles = hourly_bars(0, market::history::SCRIPT_DEPTH, 1.0);
+        assert!(
+            !chart.scripts_wait_for_history(tf),
+            "the full script window is ready"
+        );
+        chart.candles = hourly_bars(0, 2_000, 1.0);
+        chart.partial = true;
+        assert!(
+            !chart.scripts_wait_for_history(tf),
+            "cached or short first-look bars are ready at once"
+        );
+        chart.data_timeframe = Some(tf);
+        assert!(
+            chart.scripts_wait_for_history(tf),
+            "a newest-first terminal look waits for the rest of its window"
+        );
+        chart.error = Some(ProviderError::refused(DataSource::Vci, "busy"));
+        assert!(!chart.scripts_wait_for_history(tf));
+        chart.error = None;
+        chart.data_timeframe = None;
+        chart.partial = false;
+        chart.full_reload = true;
+        assert!(
+            chart.scripts_wait_for_history(tf),
+            "a restarted cached series waits for its full reload"
+        );
+        chart.error = Some(ProviderError::refused(DataSource::Vci, "busy"));
+        assert!(
+            !chart.scripts_wait_for_history(tf),
+            "a failed full reload starts the scripts on the fresh tail"
+        );
+        chart.error = None;
+        chart.full_reload = false;
+
+        chart.source = DataSource::DexScreener;
+        chart.symbol = "pair".into();
+        assert!(
+            !chart.scripts_wait_for_history(Timeframe::DAY_1),
+            "a source that does not page back starts on what it has"
+        );
+        chart.source = DataSource::Vci;
+        chart.symbol = "FPT".into();
+        chart.chart.set_pine_visible(id, false);
+        assert!(
+            !chart.scripts_wait_for_history(tf),
+            "hidden scripts never hold the history wait"
+        );
+        chart.chart.set_pine_visible(id, true);
+        chart.hidden = true;
+        assert!(
+            !chart.scripts_wait_for_history(tf),
+            "a hidden chart asks for nothing"
+        );
+        chart.hidden = false;
+    }
+
+    #[test]
+    fn a_cold_script_waits_for_the_older_backfill_and_runs_once_on_the_full_window() {
+        let tf = Timeframe::HOUR_1;
+        let ctx = egui::Context::default();
+        let mut chart = Chart::blank(1, "FPT", DataSource::Vci);
+        chart.chart.set_timeframe(tf);
+        let id = chart.chart.add_pine_instance(
+            None,
+            "Pane",
+            "//@version=6\nindicator(\"Pane\")\nplot(close)",
+        );
+        chart.go_offline();
+        deliver_fetched(
+            &mut chart,
+            tf,
+            hourly_bars(10_000, 2_000, 1.0),
+            None,
+            market::history::INITIAL_CANDLES,
+        );
+        let mut workspace = empty_workspace(1);
+        workspace.shared_timeframe = tf;
+        workspace.charts.push(chart);
+
+        workspace.update_market_data(&ctx);
+        assert_eq!(workspace.charts[0].candles.len(), 2_000);
+        assert!(
+            workspace.charts[0].chart.scripts_waiting(),
+            "the script waits for the older backfill"
+        );
+        {
+            let chart = &mut workspace.charts[0];
+            assert_eq!(chart.chart.pine_generation_for_tests(id), None);
+            assert_eq!(chart.chart.pine_worker_counts_for_tests(id), None);
+            draw_card(chart, &ctx, tf);
+            assert!(
+                chart.chart.pine_status(id).is_none(),
+                "no script ran on the incomplete 2000 bars"
+            );
+            assert_eq!(
+                chart.chart.pane_count(),
+                0,
+                "no pane before the script runs"
+            );
+        }
+
+        let mut oldest = workspace.charts[0].candles[0].open_time;
+        let step = tf.nominal_ms();
+        for page in 1..=3i64 {
+            let bars: Vec<Kline> = (0..1_000i64)
+                .map(|index| candle(oldest - (1_000 - index) * step, 0.5 + index as f64 * 0.001))
+                .collect();
+            oldest -= 1_000 * step;
+            queue_older_page(&mut workspace.charts[0], tf, Ok(bars), true);
+            workspace.update_market_data(&ctx);
+            if page < 3 {
+                assert_eq!(
+                    workspace.charts[0].candles.len(),
+                    2_000,
+                    "page {page} waits in the batch"
+                );
+                assert!(
+                    workspace.charts[0].chart.scripts_waiting(),
+                    "still waiting after {page} older pages"
+                );
+                let chart = &mut workspace.charts[0];
+                draw_card(chart, &ctx, tf);
+                assert!(chart.chart.pine_status(id).is_none());
+            }
+        }
+        assert_eq!(
+            workspace.charts[0].candles.len(),
+            5_000,
+            "the backfill reaches the script window"
+        );
+        assert!(!workspace.charts[0].chart.scripts_waiting());
+        let chart = &mut workspace.charts[0];
+        wait_for_script(chart, &ctx, tf, id);
+        assert_eq!(
+            chart.chart.pine_generation_for_tests(id),
+            Some(1),
+            "one request for the full window"
+        );
+        assert_eq!(
+            chart.chart.pine_worker_counts_for_tests(id),
+            Some((1, 1)),
+            "one full calculation over 5000 bars, none over 2000"
+        );
+        assert_eq!(
+            chart
+                .chart
+                .pine_status(id)
+                .map(|status| status.output.bar_count),
+            Some(5_000)
+        );
+        assert_eq!(chart.chart.pane_count(), 1, "the pane appears once ready");
+    }
+
+    #[test]
+    fn a_failed_older_backfill_still_starts_the_scripts_on_the_bars_it_has() {
+        let tf = Timeframe::HOUR_1;
+        let ctx = egui::Context::default();
+        let mut chart = Chart::blank(1, "FPT", DataSource::Vci);
+        chart.chart.set_timeframe(tf);
+        let id = chart.chart.add_pine_instance(
+            None,
+            "Plain",
+            "//@version=6\nindicator(\"Plain\", overlay = true)\nplot(close)",
+        );
+        chart.go_offline();
+        deliver_fetched(
+            &mut chart,
+            tf,
+            hourly_bars(10_000, 2_000, 1.0),
+            None,
+            market::history::INITIAL_CANDLES,
+        );
+        let mut workspace = empty_workspace(1);
+        workspace.shared_timeframe = tf;
+        workspace.charts.push(chart);
+
+        workspace.update_market_data(&ctx);
+        assert!(workspace.charts[0].chart.scripts_waiting());
+        let step = tf.nominal_ms();
+        let oldest = workspace.charts[0].candles[0].open_time;
+        let bars: Vec<Kline> = (0..1_000i64)
+            .map(|index| candle(oldest - (1_000 - index) * step, 0.5))
+            .collect();
+        queue_older_page(&mut workspace.charts[0], tf, Ok(bars), true);
+        workspace.update_market_data(&ctx);
+        assert_eq!(workspace.charts[0].candles.len(), 2_000);
+        assert!(workspace.charts[0].chart.scripts_waiting());
+
+        queue_older_page(
+            &mut workspace.charts[0],
+            tf,
+            Err(ProviderError::refused(DataSource::Vci, "offline")),
+            true,
+        );
+        workspace.update_market_data(&ctx);
+        assert_eq!(
+            workspace.charts[0].candles.len(),
+            3_000,
+            "the buffered page was applied before the failure"
+        );
+        assert!(
+            !workspace.charts[0].chart.scripts_waiting(),
+            "a failed backfill does not leave the scripts waiting forever"
+        );
+        let chart = &mut workspace.charts[0];
+        wait_for_script(chart, &ctx, tf, id);
+        assert_eq!(chart.chart.pine_worker_counts_for_tests(id), Some((1, 1)));
+        assert_eq!(
+            chart
+                .chart
+                .pine_status(id)
+                .map(|status| status.output.bar_count),
+            Some(3_000),
+            "the script runs once on the bars available after the error"
+        );
+    }
+
+    #[test]
+    fn a_short_exhausted_history_starts_the_scripts_once_on_its_bars() {
+        let tf = Timeframe::HOUR_1;
+        let ctx = egui::Context::default();
+        let mut chart = Chart::blank(1, "FPT", DataSource::Vci);
+        chart.chart.set_timeframe(tf);
+        let id = chart.chart.add_pine_instance(
+            None,
+            "Plain",
+            "//@version=6\nindicator(\"Plain\", overlay = true)\nplot(close)",
+        );
+        chart.candles = hourly_bars(10_000, 1_500, 1.0);
+        chart.older.started();
+        chart.older.arrived(0);
+        chart.note_arrival(tf, crate::clock::now_ms());
+        assert!(!chart.scripts_wait_for_history(tf));
+        wait_for_script(&mut chart, &ctx, tf, id);
+        assert_eq!(chart.chart.pine_generation_for_tests(id), Some(1));
+        assert_eq!(chart.chart.pine_worker_counts_for_tests(id), Some((1, 1)));
+        assert_eq!(
+            chart
+                .chart
+                .pine_status(id)
+                .map(|status| status.output.bar_count),
+            Some(1_500)
+        );
+    }
+
+    #[test]
+    fn a_cached_full_window_starts_scripts_once_and_the_refresh_tail_catches_up_incrementally() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let tf = Timeframe::MINUTE_1;
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = crate::store::chart_candle_cache::SeriesKey::new(
+            DataSource::Vci,
+            "FPT",
+            SessionMode::Regular,
+            tf,
+        );
+        let cached: Vec<Kline> = (0..5_000i64)
+            .map(|index| candle(index * 60_000, 1.0))
+            .collect();
+        let fresh_tail: Vec<Kline> = (4_501..5_001i64)
+            .map(|index| candle(index * 60_000, if index == 5_000 { 2.0 } else { 1.0 }))
+            .collect();
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            temp.cache.storage().store_bars(&key, &cached);
+            let mut chart = Chart::blank(1, "FPT", DataSource::Vci);
+            chart.chart.set_timeframe(tf);
+            let id = chart.chart.add_pine_instance(
+                None,
+                "Plain",
+                "//@version=6\nindicator(\"Plain\", overlay = true)\nplot(close)",
+            );
+            chart.fetch(tf, &ctx);
+            wait_for_fetch(&mut chart, tf);
+            assert_eq!(chart.candles, cached);
+            assert!(chart.partial, "the cached bars are a first look");
+            assert!(
+                !chart.scripts_wait_for_history(tf),
+                "a cached full window is ready without waiting for the network"
+            );
+            let mut workspace = empty_workspace(1);
+            workspace.shared_timeframe = tf;
+            workspace.charts.push(chart);
+            workspace.charts[0].answer_next_fetch_with(fresh_tail.clone());
+            workspace.update_market_data(&ctx);
+            assert!(
+                workspace.charts[0].inbox.is_some(),
+                "the tail refresh is out"
+            );
+            assert!(!workspace.charts[0].chart.scripts_waiting());
+            {
+                let chart = &mut workspace.charts[0];
+                wait_for_script(chart, &ctx, tf, id);
+                assert_eq!(
+                    chart.chart.pine_generation_for_tests(id),
+                    Some(1),
+                    "the cached 5000 bars start the script once, before the refresh answers"
+                );
+                assert_eq!(chart.chart.pine_worker_counts_for_tests(id), Some((1, 1)));
+                assert_eq!(
+                    chart
+                        .chart
+                        .pine_status(id)
+                        .map(|status| status.output.bar_count),
+                    Some(5_000)
+                );
+            }
+
+            wait_for_fetch(&mut workspace.charts[0], tf);
+            assert_eq!(workspace.charts[0].candles.len(), 5_001);
+            assert!(!workspace.charts[0].partial);
+            workspace.charts[0].go_offline();
+            workspace.update_market_data(&ctx);
+            assert!(!workspace.charts[0].chart.scripts_waiting());
+            {
+                let chart = &mut workspace.charts[0];
+                crate::service::work_queue::wait_until("the refresh tail never caught up", || {
+                    draw_card(chart, &ctx, tf);
+                    chart
+                        .chart
+                        .pine_worker_counts_for_tests(id)
+                        .is_some_and(|(updates, _)| updates >= 2)
+                        && chart
+                            .chart
+                            .pine_status(id)
+                            .is_some_and(|status| status.output.bar_count == 5_001)
+                });
+                assert_eq!(
+                    chart.chart.pine_generation_for_tests(id),
+                    Some(2),
+                    "one incremental request for the contiguous refresh"
+                );
+                assert_eq!(
+                    chart.chart.pine_worker_counts_for_tests(id),
+                    Some((2, 1)),
+                    "the contiguous tail catch-up did not replay the 5000 bars"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn forgetting_candles_drops_the_old_timeframes_script_runs_and_panes() {
+        let tf = Timeframe::HOUR_1;
+        let ctx = egui::Context::default();
+        let mut chart = Chart::blank(1, "FPT", DataSource::Vci);
+        chart.chart.set_timeframe(tf);
+        let id = chart.chart.add_pine_instance(
+            None,
+            "Pane",
+            "//@version=6\nindicator(\"Pane\")\nplot(close)",
+        );
+        chart.candles = hourly_bars(0, 5_000, 1.0);
+        chart.note_arrival(tf, crate::clock::now_ms());
+        wait_for_script(&mut chart, &ctx, tf, id);
+        assert_eq!(chart.chart.pane_count(), 1);
+        chart.forget_candles();
+        assert!(!chart.chart.scripts_waiting());
+        assert!(chart.chart.pine_status(id).is_none());
+        assert_eq!(chart.chart.pine_generation_for_tests(id), None);
+        assert_eq!(chart.chart.pane_count(), 0);
     }
 }

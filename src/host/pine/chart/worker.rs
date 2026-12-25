@@ -90,6 +90,11 @@ struct WorkerState {
     libraries: u64,
     running: bool,
     cancelled: bool,
+    /// How many updates a ready controller has run and how many replayed the whole history.
+    #[cfg(test)]
+    updates: u64,
+    #[cfg(test)]
+    rebuilds: u64,
 }
 
 /// Latest-wins background runner. Only one work-queue job touches a controller at a time; updates
@@ -166,6 +171,10 @@ impl PineWorker {
                 libraries,
                 running: false,
                 cancelled: false,
+                #[cfg(test)]
+                updates: 0,
+                #[cfg(test)]
+                rebuilds: 0,
             })),
             results,
             result_sender,
@@ -286,6 +295,8 @@ impl PineWorker {
                     now_ms,
                 } = request;
                 let mut reload = false;
+                #[cfg(test)]
+                let mut rebuilt = false;
                 let result = match &mut engine {
                     WorkerEngine::Ready(controller) => {
                         let update = crate::perf::timing("worker_update.ns", || match bars {
@@ -347,8 +358,11 @@ impl PineWorker {
                             }
                         });
                         #[cfg(test)]
-                        if update.rebuilt {
-                            crate::perf::count("worker_rebuilds", 1);
+                        {
+                            rebuilt = update.rebuilt;
+                            if update.rebuilt {
+                                crate::perf::count("worker_rebuilds", 1);
+                            }
                         }
                         WorkerResult {
                             generation,
@@ -379,6 +393,11 @@ impl PineWorker {
                     };
                     state.engine = Some(engine);
                     state.libraries = libraries;
+                    #[cfg(test)]
+                    if matches!(state.engine.as_ref(), Some(WorkerEngine::Ready(_))) {
+                        state.updates += 1;
+                        state.rebuilds += u64::from(rebuilt);
+                    }
                     if state.cancelled {
                         state.running = false;
                         return;
@@ -389,6 +408,17 @@ impl PineWorker {
                 repaint.request_repaint();
             }
         });
+    }
+}
+
+#[cfg(test)]
+impl PineWorker {
+    /// `(updates a ready controller ran, whole-history rebuilds it did)`.
+    pub(super) fn counts_for_tests(&self) -> (u64, u64) {
+        match self.state.lock() {
+            Ok(state) => (state.updates, state.rebuilds),
+            Err(_) => (0, 0),
+        }
     }
 }
 

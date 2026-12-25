@@ -80,9 +80,16 @@ fn a_failure_waits_before_the_next_try() {
     let now = Instant::now();
     history.started();
     history.failed(now);
+    assert!(history.is_backing_off(now));
+    assert!(history.is_backing_off(now + RETRY_AFTER / 2));
+    assert!(!history.is_backing_off(now + RETRY_AFTER));
     assert!(!history.should_request(true, true, 500, now));
     assert!(!history.should_request(true, true, 500, now + RETRY_AFTER / 2));
     assert!(history.should_request(true, true, 500, now + RETRY_AFTER));
+    history.started();
+    assert!(!history.is_backing_off(now + RETRY_AFTER));
+    history.arrived(10);
+    assert!(!history.is_backing_off(now + RETRY_AFTER));
 }
 
 #[test]

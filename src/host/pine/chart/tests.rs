@@ -263,6 +263,31 @@ fn a_run_restarts_when_any_bar_changes_and_never_for_the_same_bars() {
 }
 
 #[test]
+fn stopping_all_runs_drops_their_outputs_and_the_handed_bars() {
+    let symbol = symbol();
+    let mut runs = ChartRuns::default();
+    let instances = vec![PineInstance::new(1, None, "Plain", PLAIN)];
+    let bars = hourly(30);
+    let chart = frame(&bars, &symbol);
+    wait_for_plots(&mut runs, &chart, &instances);
+    assert!(runs.status(1).is_some() && runs.handed.is_some());
+
+    runs.stop_all();
+    assert!(runs.status(1).is_none());
+    assert!(
+        runs.handed.is_none(),
+        "the next run gets a fresh full snapshot"
+    );
+    assert!(
+        runs.last_outputs(&instances, &chart.series, &bars)
+            .is_empty()
+    );
+
+    wait_for_plots(&mut runs, &chart, &instances);
+    assert!(runs.status(1).is_some());
+}
+
+#[test]
 fn a_chart_with_no_visible_script_keeps_no_runs_and_no_bars() {
     let ctx = egui::Context::default();
     let symbol = symbol();

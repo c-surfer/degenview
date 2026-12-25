@@ -468,9 +468,11 @@ impl ChartRuns {
             .any(|run| run.held_series.read_own_data())
     }
 
-    /// Stops every run; the next frame starts the visible instances afresh. Logging choices stay.
+    /// Stops every run; the next frame starts the visible instances afresh over a full snapshot.
+    /// Logging choices stay.
     pub fn stop_all(&mut self) {
         self.runs.clear();
+        self.handed = None;
     }
 
     /// Stops instance `id`'s run and forgets its logging choice (the script was removed).
@@ -974,6 +976,12 @@ impl ChartRuns {
     #[cfg(test)]
     pub(crate) fn generation_for_tests(&self, id: u64) -> Option<u64> {
         self.runs.get(&id).map(|run| run.generation)
+    }
+
+    /// `(worker updates, worker rebuilds)` for instance `id`'s run, if it has one.
+    #[cfg(test)]
+    pub(crate) fn worker_counts_for_tests(&self, id: u64) -> Option<(u64, u64)> {
+        self.runs.get(&id).map(|run| run.worker.counts_for_tests())
     }
 
     /// What instance `id`'s last run drew, with its style applied.

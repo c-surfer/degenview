@@ -356,6 +356,79 @@ fn a_script_that_repaints_candles_does_not_draw_them_over_another_market() {
 }
 
 #[test]
+fn a_timeframe_switch_waits_for_the_new_history_without_showing_the_old_script_output() {
+    let mut h = harness(DataSource::Binance, series(120));
+    h.card.set_pine_source(Some(REPAINT.to_owned()));
+    wait_for_repaint(&mut h);
+    assert!(h.card.pine_status(0).is_some());
+
+    // The workspace switches timeframe and shows the incomplete first fetch (2000 bars): the old
+    // timeframe's output is gone and nothing runs until the full 5000-bar window is ready.
+    h.card.set_timeframe(Timeframe::HOUR_4);
+    h.candles = series(2_000);
+    h.card.set_scripts_waiting(true);
+    assert!(h.card.scripts_waiting());
+    assert!(h.card.pine_status(0).is_none());
+    assert_eq!(h.card.pine_generation_for_tests(0), None);
+    for _ in 0..4 {
+        assert_eq!(
+            repainted_candles(&mut h),
+            0,
+            "the old repaint must not draw over the waiting chart"
+        );
+    }
+    assert!(h.card.pine_status(0).is_none());
+
+    h.candles = series(5_000);
+    h.card.set_scripts_waiting(false);
+    wait_for_repaint(&mut h);
+    assert_eq!(
+        h.card.pine_status(0).map(|status| status.output.bar_count),
+        Some(5_000),
+        "the new timeframe's script output appears once the history is ready"
+    );
+}
+
+const WAITING_PANE: &str = "//@version=6\nindicator(\"Waiting pane\")\nplot(close)";
+
+#[test]
+fn waiting_for_history_clears_the_old_output_and_pane_until_the_full_window_is_ready() {
+    let mut h = Harness::new(ChartCanvas::default());
+    let id = h.card.add_pine_instance(None, "Waiting", WAITING_PANE);
+    super::canvas_tests::wait_for_run(&mut h, id);
+    assert!(h.card.pine_status(id).is_some());
+    assert_eq!(h.card.pane_count(), 1);
+
+    h.card.set_scripts_waiting(true);
+    assert!(h.card.scripts_waiting());
+    assert!(h.card.pine_status(id).is_none());
+    assert_eq!(h.card.pane_count(), 0, "the old pane geometry is dropped");
+    assert!(h.card.pane_auto_ranges.is_empty());
+    assert_eq!(h.card.pine_generation_for_tests(id), None);
+    for _ in 0..4 {
+        h.frame();
+        assert!(h.card.pine_status(id).is_none());
+        assert_eq!(h.card.pane_count(), 0);
+    }
+    assert_eq!(
+        h.card.pine_generation_for_tests(id),
+        None,
+        "no worker was started while waiting"
+    );
+    assert_eq!(h.card.pine_worker_counts_for_tests(id), None);
+
+    h.card.set_scripts_waiting(false);
+    super::canvas_tests::wait_for_run(&mut h, id);
+    assert_eq!(h.card.pine_generation_for_tests(id), Some(1));
+    assert_eq!(h.card.pine_worker_counts_for_tests(id), Some((1, 1)));
+    assert_eq!(h.card.pane_count(), 1);
+    assert_eq!(
+        h.card.pine_status(id).map(|status| status.output.bar_count),
+        Some(h.candles.len())
+    );
+}
+
+#[test]
 fn an_undrawn_chart_answers_a_script_status_only_for_what_it_still_shows() {
     let mut h = harness(DataSource::Binance, series(120));
     h.card.set_pine_source(Some(REPAINT.to_owned()));
