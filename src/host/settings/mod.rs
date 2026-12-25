@@ -114,6 +114,8 @@ pub struct SettingsHost {
     dns_check: dns_check::DnsChecker,
     /// The `graphics.prefs` setting the Graphics page shows, read again only after a write.
     graphics_prefs: ChangeCached<GraphicsPrefs>,
+    /// Whether the Storage page's candle cache is on, read again only after a write.
+    candle_cache_enabled: ChangeCached<bool>,
     /// The GPU and API this launch runs on, and the API choice it started with (set by the app).
     graphics_adapter: String,
     graphics_active_backend: String,
@@ -308,6 +310,9 @@ impl SettingsHost {
         let graphics_prefs = *self
             .graphics_prefs
             .get(store.change_stamp(), || graphics::load(store));
+        self.state.storage.candle_cache_enabled = *self
+            .candle_cache_enabled
+            .get(store.change_stamp(), || store.candle_cache_enabled());
         let metatrader = self.metatrader_input(ctx);
         let proxy_status = crate::service::net::proxy_status();
         self.collect_network();
@@ -371,7 +376,7 @@ impl SettingsHost {
                 SettingsAction::Webhook(action) => {
                     self.apply_webhook(action, store, &endpoints, now_ms, &mut out);
                 }
-                SettingsAction::Storage(action) => self.apply_storage(action, ctx),
+                SettingsAction::Storage(action) => self.apply_storage(action, store, ctx),
                 SettingsAction::Tiingo(action) => self.apply_tiingo(action, store, ctx),
                 SettingsAction::MetaTrader(MetaTraderAction::Save(settings)) => {
                     // Applied even when the save fails, like the time zone.
@@ -629,19 +634,47 @@ impl SettingsHost {
 
     /// Walking and deleting the cache folder are disk work: both run off the UI thread and
     /// report back through `storage_events`.
-    fn apply_storage(&mut self, action: StorageAction, ctx: &egui::Context) {
-        let sender = self.storage_events.sender.clone();
-        let repaint = ctx.clone();
+    fn apply_storage(&mut self, action: StorageAction, store: &Store, ctx: &egui::Context) {
         match action {
-            StorageAction::Refresh => control::stats_in_background(move |stats| {
-                let _ = sender.send(StorageEvent::Stats(stats));
-                repaint.request_repaint();
-            }),
-            StorageAction::Clear => control::clear_in_background(ctx, move |outcome| {
-                let _ = sender.send(StorageEvent::Cleared(outcome));
-                let _ = sender.send(StorageEvent::Stats(control::stats()));
-                repaint.request_repaint();
-            }),
+            StorageAction::Refresh => {
+                let sender = self.storage_events.sender.clone();
+                let repaint = ctx.clone();
+                control::stats_in_background(move |stats| {
+                    let _ = sender.send(StorageEvent::Stats(stats));
+                    repaint.request_repaint();
+                });
+            }
+            StorageAction::Clear => {
+                let sender = self.storage_events.sender.clone();
+                let repaint = ctx.clone();
+                control::clear_in_background(ctx, move |outcome| {
+                    let _ = sender.send(StorageEvent::Cleared(outcome));
+                    let _ = sender.send(StorageEvent::Stats(control::stats()));
+                    repaint.request_repaint();
+                });
+            }
+            StorageAction::SetCandleCache(on) => {
+                match crate::service::candle_cache::set_enabled(store, on) {
+                    Ok(()) => {
+                        self.state.storage.candle_cache_enabled = on;
+                        // The sizes change once the background clear or prune has finished.
+                        let sender = self.storage_events.sender.clone();
+                        let repaint = ctx.clone();
+                        work_queue::submit(move || {
+                            crate::service::candle_cache::wait_for_background();
+                            let _ = sender.send(StorageEvent::Stats(control::stats()));
+                            repaint.request_repaint();
+                        });
+                    }
+                    Err(error) => {
+                        self.state.storage.notice = Some(crate::ui::settings::storage::Notice {
+                            text: tr!("Could not save the settings: {error}", error = error)
+                                .to_owned(),
+                            is_error: true,
+                        });
+                    }
+                }
+            }
         }
     }
 

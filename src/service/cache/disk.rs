@@ -10,11 +10,12 @@
 //! lookups/<namespace>.json persisted keyed lookups (`cache::lookup`)
 //! fx/<name>.json           FX and BTC history (`service::fx`)
 //! fundamentals/            the fundamentals service's database, which it deletes itself
+//! chart-candles/           the SQLite cache of Favorites' candles (`store::chart_candle_cache`)
 //! ```
 //!
 //! File names are always generated (a hash or a constant), never taken from a URL or a ticker, so
 //! nothing a provider returns can name a path. Writes are atomic (temporary file + rename).
-//! Clearing removes only the four directories above, so pointing `DEGENVIEW_CACHE_DIR` at a
+//! Clearing removes only the five directories above, so pointing `DEGENVIEW_CACHE_DIR` at a
 //! shared folder can never delete anything else.
 
 use std::fs;
@@ -44,15 +45,18 @@ pub enum Kind {
     Fundamentals,
     /// Charts' candles, where the user asks for them to be kept.
     Candles,
+    /// The SQLite cache of the Favorites' candles on favorite timeframes.
+    ChartCandles,
 }
 
 impl Kind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Images,
         Self::Lookups,
         Self::Fx,
         Self::Fundamentals,
         Self::Candles,
+        Self::ChartCandles,
     ];
 
     fn directory(self) -> &'static str {
@@ -62,6 +66,7 @@ impl Kind {
             Self::Fx => "fx",
             Self::Fundamentals => "fundamentals",
             Self::Candles => "candles",
+            Self::ChartCandles => "chart-candles",
         }
     }
 }
@@ -90,12 +95,14 @@ pub struct CacheStats {
     pub images: Usage,
     /// Persisted lookups, FX rates, fundamentals and kept candles.
     pub lookups: Usage,
+    /// The SQLite candle cache of the Favorites' assets (`chart-candles/`).
+    pub candle_cache: Usage,
     pub location: Option<PathBuf>,
 }
 
 impl CacheStats {
     pub fn total_bytes(&self) -> u64 {
-        self.images.bytes + self.lookups.bytes
+        self.images.bytes + self.lookups.bytes + self.candle_cache.bytes
     }
 }
 
@@ -241,6 +248,7 @@ impl DiskCache {
                 files: other.iter().map(|usage| usage.files).sum(),
                 bytes: other.iter().map(|usage| usage.bytes).sum(),
             },
+            candle_cache: usage(Kind::ChartCandles),
             location: Some(root.clone()),
         }
     }
@@ -322,6 +330,10 @@ impl DiskCache {
         let Ok(_gate) = self.gate.write() else {
             return ClearOutcome::default();
         };
+        if owned != Some(Kind::ChartCandles) {
+            // The SQLite cache must close its handle before its directory goes.
+            crate::store::chart_candle_cache::prepare_clear_all();
+        }
         let mut outcome = ClearOutcome::default();
         for kind in Kind::ALL.into_iter().filter(|&kind| Some(kind) != owned) {
             let directory = root.join(kind.directory());
@@ -547,6 +559,12 @@ mod tests {
         cache.write(Kind::Images, "bb22", &[0; 50], generation);
         cache.write(Kind::Lookups, "icon_url.json", &[0; 10], generation);
         cache.write(Kind::Fx, "rates.json", &[0; 5], generation);
+        cache.write(
+            Kind::ChartCandles,
+            "candle-cache.sqlite",
+            &[0; 30],
+            generation,
+        );
         let stats = cache.stats();
         assert_eq!(
             stats.images,
@@ -562,8 +580,73 @@ mod tests {
                 bytes: 15
             }
         );
-        assert_eq!(stats.total_bytes(), 165);
+        assert_eq!(
+            stats.candle_cache,
+            Usage {
+                files: 1,
+                bytes: 30
+            }
+        );
+        assert_eq!(stats.total_bytes(), 195);
         assert_eq!(stats.location.as_deref(), Some(temp.path()));
+    }
+
+    #[test]
+    fn prune_leaves_the_candle_cache_alone_while_sweeping_dead_temporaries() {
+        let temp = TempCache::new();
+        let cache = &temp.cache;
+        let generation = cache.generation();
+        cache.write(
+            Kind::ChartCandles,
+            "candle-cache.sqlite",
+            &[0; 1_000],
+            generation,
+        );
+        let directory = temp.path().join("chart-candles");
+        let dead = directory.join("candle-cache.sqlite.1.0.tmp");
+        fs::write(&dead, b"x").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&dead)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(7_200))
+            .unwrap();
+        cache.prune(
+            SystemTime::now(),
+            Limits {
+                max_age: Duration::from_secs(1),
+                max_bytes: 10,
+            },
+        );
+        assert!(!dead.exists(), "a stale temporary file is swept");
+        let file = directory.join("candle-cache.sqlite");
+        assert_eq!(fs::metadata(&file).unwrap().len(), 1_000);
+        assert!(file.exists());
+    }
+
+    #[test]
+    fn clear_removes_the_candle_cache_with_the_other_kinds() {
+        let temp = TempCache::new();
+        let cache = &temp.cache;
+        let generation = cache.generation();
+        cache.write(Kind::Lookups, "icon_url.json", &[0; 10], generation);
+        cache.write(
+            Kind::ChartCandles,
+            "candle-cache.sqlite",
+            &[0; 40],
+            generation,
+        );
+        let outcome = cache.clear(None);
+        assert_eq!(
+            outcome,
+            ClearOutcome {
+                freed_bytes: 50,
+                failures: 0
+            }
+        );
+        assert!(!temp.path().join("chart-candles").exists());
+        assert_eq!(cache.stats().candle_cache, Usage::default());
+        assert_eq!(cache.stats().total_bytes(), 0);
     }
 
     #[test]
@@ -649,6 +732,47 @@ mod tests {
         // Clearing an empty or never-created cache is fine.
         cache.clear(None);
         assert_eq!(cache.clear(None), ClearOutcome::default());
+    }
+
+    #[test]
+    fn clearing_closes_the_candle_cache_database_before_removing_it() {
+        use crate::store::chart_candle_cache::{
+            SeriesKey, TempCache as CandleTempCache, use_cache,
+        };
+        use degenview_market_core::Kline;
+        use degenview_market_core::market::session::SessionMode;
+        use degenview_market_core::{DataSource, Timeframe};
+
+        let temp = CandleTempCache::new();
+        let _active = use_cache(temp.cache.clone());
+        let key = SeriesKey::new(
+            DataSource::Binance,
+            "BTCUSDT",
+            SessionMode::Regular,
+            Timeframe::HOUR_1,
+        );
+        let bar = Kline {
+            open_time: 1_000,
+            close_time: 59_999,
+            open: 1.0,
+            high: 1.0,
+            low: 1.0,
+            close: 1.0,
+            volume: 1.0,
+        };
+        temp.cache
+            .storage()
+            .store_bars(&key, std::slice::from_ref(&bar));
+        assert!(temp.cache.bytes_on_disk() > 0);
+        let disk = DiskCache::at(temp.root());
+        let outcome = disk.clear(None);
+        assert!(outcome.freed_bytes > 0);
+        assert_eq!(temp.cache.bytes_on_disk(), 0);
+        assert!(!temp.root().join("chart-candles").exists());
+        assert!(temp.cache.storage().load(&key, 10).is_empty());
+        // The handle reopens lazily after the deletion.
+        temp.cache.storage().store_bars(&key, &[bar]);
+        assert_eq!(temp.cache.storage().load(&key, 10).len(), 1);
     }
 
     /// The service that holds a database open may reopen it between its own delete and the

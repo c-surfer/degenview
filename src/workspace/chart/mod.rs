@@ -24,7 +24,8 @@ use crate::model::portfolio::card::PortfolioCard;
 use crate::model::watchlist::WatchlistInstrument;
 use crate::model::watchlist::quote::{Freshness, evaluate_freshness};
 use crate::service::metatrader::Opening;
-use crate::service::{self};
+use crate::service::{self, LiveCandles};
+use crate::store::chart_candle_cache::WriteKind;
 use crate::ui::ReplayGap;
 use crate::ui::{ChartCard, SeriesLine};
 use degenview_market::error::{ErrorKind, ProviderError};
@@ -133,6 +134,9 @@ pub(super) struct Chart {
     /// Tests only: `(symbol, count, initial)` of each fetch actually submitted.
     #[cfg(test)]
     test_submits: Vec<(String, u32, bool)>,
+    /// Tests only: when set, the next fetch answers with these bars instead of the network.
+    #[cfg(test)]
+    test_fetch: Option<Result<Vec<Kline>, ProviderError>>,
     /// Tests only: `end` cursor of each older-page request actually submitted.
     #[cfg(test)]
     test_older_ends: Vec<i64>,
@@ -334,6 +338,8 @@ impl Chart {
             offline_fetch: false,
             #[cfg(test)]
             test_submits: Vec::new(),
+            #[cfg(test)]
+            test_fetch: None,
             #[cfg(test)]
             test_older_ends: Vec::new(),
             chart: ChartCard::default(),
@@ -578,6 +584,12 @@ impl Chart {
         self.offline_fetch = true;
     }
 
+    #[cfg(test)]
+    pub(super) fn answer_next_fetch_with(&mut self, bars: Vec<Kline>) {
+        self.offline_fetch = false;
+        self.test_fetch = Some(Ok(bars));
+    }
+
     fn now(&self) -> Instant {
         #[cfg(test)]
         if let Some(now) = self.test_now {
@@ -708,8 +720,30 @@ impl Chart {
         let market = self.venue_symbol();
         self.publish_series(timeframe, now);
         let initial = !self.first_load_done;
+        let choices = self.pm_series.clone();
+        let holds_none = self.candles.is_empty();
+        // The cache handle and eligibility are read on the caller's side; the worker checks them
+        // again (and the clear generation) before reading or storing a bar.
+        let cache = crate::service::candle_cache::CacheAccess::for_current();
+        let cache_key = cache.key_if_eligible(
+            source,
+            &symbol,
+            self.shown_session,
+            timeframe,
+            choices.is_empty(),
+        );
+        let read_key = (initial && holds_none).then(|| cache_key.clone()).flatten();
         let newest = if initial {
-            source.opening_candles(service::chart_series::initial_count_of(&market, timeframe))
+            let usual =
+                source.opening_candles(service::chart_series::initial_count_of(&market, timeframe));
+            // An eligible first load with caching on fills the cache's window in one go where
+            // the source is fast (its usual initial load is already the larger INITIAL_CANDLES);
+            // paced, folded and short-page sources keep their smaller count and skip extra requests.
+            if read_key.is_some() && usual >= market::history::INITIAL_CANDLES {
+                usual.max(market::history::SCRIPT_DEPTH as u32)
+            } else {
+                usual
+            }
         } else {
             source.opening_candles(CANDLE_LIMIT)
         };
@@ -718,9 +752,9 @@ impl Chart {
         // Noted before the read, so that what arrives during it is read again.
         self.data_version = crate::service::custom::changes::version_of(source, &symbol);
         self.chart.set_market(source, &symbol, timeframe);
-        let choices = self.pm_series.clone();
         let repaint = ctx.clone();
-        let holds_none = self.candles.is_empty();
+        #[cfg(test)]
+        let test_fetch = self.test_fetch.clone();
 
         let generation = self.fetch_generation.fetch_add(1, Ordering::AcqRel) + 1;
         let current = Arc::downgrade(&self.fetch_generation);
@@ -742,13 +776,51 @@ impl Chart {
                 crate::perf::count("fetch_refresh_requests", 1);
                 crate::perf::count("fetch_refresh_bars", count as u64);
             }
-            let result = if choices.is_empty() {
+            let cached = read_key.as_ref().and_then(|key| {
+                let bars = cache.load(key, market::history::SCRIPT_DEPTH);
+                (!bars.is_empty()).then(|| (key.clone(), bars))
+            });
+            if read_key.is_some() {
+                crate::perf::count(
+                    if cached.is_some() {
+                        "candle_cache_hit"
+                    } else {
+                        "candle_cache_miss"
+                    },
+                    1,
+                );
+            }
+            let cache_hit = cached.is_some();
+            let result = if let Some((_, bars)) = cached {
+                let bars_len = bars.len() as u32;
+                Ok(Fetched {
+                    candles: bars,
+                    bars: Vec::new(),
+                    series: Vec::new(),
+                    limit: count.max(bars_len),
+                    // Shown at once, but kept bars are not current: `partial` asks for a network
+                    // refresh next frame and nothing treats them as live.
+                    opening: Some(Opening::Kept),
+                    borrowed: false,
+                    provided_ms: crate::clock::now_ms(),
+                })
+            } else if choices.is_empty() {
                 let fetch = |count| service::fetch_klines_live(&market, timeframe, count, refresh);
-                let answered = if source == DataSource::MetaTrader {
-                    service::metatrader::bridge()
-                        .chart_candles(&market, timeframe, count, holds_none, fetch)
-                } else {
-                    fetch(count).map(|live| (live, None))
+                let answered = {
+                    #[cfg(test)]
+                    let injected = test_fetch
+                        .clone()
+                        .map(|bars| bars.map(|candles| (LiveCandles::from(candles), None)));
+                    #[cfg(not(test))]
+                    let injected: Option<
+                        Result<(LiveCandles, Option<Opening>), ProviderError>,
+                    > = None;
+                    match injected {
+                        Some(answer) => answer,
+                        None if source == DataSource::MetaTrader => service::metatrader::bridge()
+                            .chart_candles(&market, timeframe, count, holds_none, fetch),
+                        None => fetch(count).map(|live| (live, None)),
+                    }
                 };
                 answered.map(|(live, opening)| Fetched {
                     candles: live.candles,
@@ -773,6 +845,20 @@ impl Chart {
             {
                 crate::perf::count("fetch_stale_result", 1);
                 return;
+            }
+            if !cache_hit
+                && let Ok(fetched) = &result
+                && let Some(key) = &cache_key
+            {
+                cache.store(
+                    key,
+                    &fetched.candles,
+                    if initial {
+                        WriteKind::Initial
+                    } else {
+                        WriteKind::Refresh
+                    },
+                );
             }
             let _ = sender.send(result);
             repaint.request_repaint();
@@ -818,8 +904,9 @@ impl Chart {
         crate::perf::count("fetch_submit", 1);
         let _ = (initial, count);
         #[cfg(test)]
+        self.test_submits.push((symbol.to_owned(), count, initial));
+        #[cfg(test)]
         if self.offline_fetch {
-            self.test_submits.push((symbol.to_owned(), count, initial));
             return;
         }
         service::work_queue::submit_for_market(source, symbol, job);
@@ -1212,6 +1299,14 @@ impl Chart {
         let session = self.shown_session;
         let repaint = ctx.clone();
         let asked = self.venue_symbol();
+        let cache = crate::service::candle_cache::CacheAccess::for_current();
+        let cache_key = cache.key_if_eligible(
+            self.source,
+            &self.symbol,
+            session,
+            timeframe,
+            self.pm_series.is_empty(),
+        );
         let generation = self.older_generation.fetch_add(1, Ordering::AcqRel) + 1;
         let current = Arc::downgrade(&self.older_generation);
         let job = move || {
@@ -1229,6 +1324,9 @@ impl Chart {
             {
                 crate::perf::count("older_stale_result", 1);
                 return;
+            }
+            if let (Ok(bars), Some(key)) = (&page, &cache_key) {
+                cache.store(key, bars, WriteKind::Older);
             }
             let _ = sender.send(page);
             repaint.request_repaint();
@@ -1430,6 +1528,24 @@ impl Chart {
                         refreshed_change(&self.candles, &refreshed.candles, refreshed.restarted);
                     if change != CandlesChange::Same {
                         self.candles = refreshed.candles;
+                    }
+                    if (refreshed.restarted || rewritten)
+                        && !self.candles.is_empty()
+                        && let Some(key) = crate::service::candle_cache::CacheAccess::for_current()
+                            .key_if_eligible(
+                                self.source,
+                                &self.symbol,
+                                self.shown_session,
+                                timeframe,
+                                self.pm_series.is_empty(),
+                            )
+                    {
+                        // A series that restarted cannot join what the cache held before it:
+                        // replace the stored series with the chart's fresh one.
+                        crate::service::candle_cache::replace_in_background(
+                            key,
+                            self.candles.clone(),
+                        );
                     }
                     self.borrowed_candles = fetched.borrowed;
                     self.candles_restated = self.data_version.restated;
@@ -3075,5 +3191,256 @@ mod tests {
             crate::service::chart_series::initial_count(DataSource::Binance, "BTCUSDT", folded),
             CANDLE_LIMIT
         );
+    }
+
+    // MARK: On-disk candle cache
+
+    fn wait_for_fetch(chart: &mut Chart, timeframe: Timeframe) {
+        crate::service::work_queue::wait_until("chart fetch completes", || {
+            chart.receive_fetch(timeframe);
+            chart.inbox.is_none() && !chart.loading
+        });
+    }
+
+    fn cache_key(symbol: &str) -> crate::store::chart_candle_cache::SeriesKey {
+        crate::store::chart_candle_cache::SeriesKey::new(
+            DataSource::Binance,
+            symbol,
+            SessionMode::Regular,
+            Timeframe::MINUTE_1,
+        )
+    }
+
+    fn allow_only(
+        cache: &std::sync::Arc<crate::store::chart_candle_cache::CandleCache>,
+        keys: &[crate::store::chart_candle_cache::SeriesKey],
+    ) {
+        let allowed = crate::store::chart_candle_cache::AllowedSeries::new(
+            keys.iter().map(|key| key.asset_key()),
+            [Timeframe::MINUTE_1.label().to_owned()],
+        );
+        crate::store::chart_candle_cache::apply_enabled_on(cache, true, allowed);
+        crate::store::chart_candle_cache::wait_for_background();
+    }
+
+    #[test]
+    fn an_eligible_cached_series_is_shown_at_once_and_a_refresh_is_due() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let bars = vec![
+            candle(60_000, 1.0),
+            candle(120_000, 2.0),
+            candle(180_000, 3.0),
+        ];
+        let key = cache_key("BTCUSDT");
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            temp.cache.storage().store_bars(&key, &bars);
+            let mut chart =
+                Chart::new(1, "BTCUSDT", DataSource::Binance, Timeframe::MINUTE_1, &ctx);
+            wait_for_fetch(&mut chart, Timeframe::MINUTE_1);
+            assert_eq!(
+                chart.candles, bars,
+                "the cached bars are drawn without a network fetch"
+            );
+            assert!(chart.error.is_none());
+            assert!(chart.partial, "cached bars are a first look, not live data");
+            assert!(chart.refresh_due(), "the tail is refreshed straight away");
+            assert!(
+                chart.data_as_of_ms.is_none() && chart.provided_ms.is_none(),
+                "alerts and scripts must not take kept bars for current ones"
+            );
+            // The follow-up fetch is a normal refresh of the newest tail.
+            chart.go_offline();
+            chart.fetch(Timeframe::MINUTE_1, &ctx);
+            assert_eq!(
+                chart.test_submits.last(),
+                Some(&("BTCUSDT".to_owned(), CANDLE_LIMIT, false)),
+                "the follow-up is a normal refresh of the newest tail"
+            );
+        });
+    }
+
+    #[test]
+    fn an_eligible_network_fetch_is_normalized_and_written_to_the_cache() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = cache_key("BTCUSDT");
+        let mut broken = candle(60_000, 1.0);
+        broken.close = f64::NAN;
+        let later = candle(120_000, 4.0);
+        let earlier = candle(60_000, 2.0);
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            chart.answer_next_fetch_with(vec![later.clone(), broken, earlier.clone()]);
+            chart.fetch(Timeframe::MINUTE_1, &ctx);
+            assert_eq!(
+                chart.test_submits,
+                [(
+                    "BTCUSDT".to_owned(),
+                    market::history::SCRIPT_DEPTH as u32,
+                    true
+                )],
+                "a fast eligible first load asks for the cache's 5000 bars"
+            );
+            wait_for_fetch(&mut chart, Timeframe::MINUTE_1);
+            let cached = temp.cache.storage().load(&key, 5_000);
+            assert_eq!(
+                cached.iter().map(|bar| bar.close).collect::<Vec<_>>(),
+                [2.0, 4.0],
+                "only finite, sorted, deduplicated bars reach the cache"
+            );
+        });
+    }
+
+    #[test]
+    fn with_the_setting_off_the_cache_is_neither_read_nor_written() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = cache_key("BTCUSDT");
+        let cached = vec![candle(60_000, 1.0)];
+        let network = vec![candle(60_000, 9.0), candle(120_000, 10.0)];
+        with_cache(temp.cache.clone(), || {
+            crate::store::chart_candle_cache::apply_enabled_on(
+                &temp.cache,
+                false,
+                crate::store::chart_candle_cache::AllowedSeries::new(
+                    [key.asset_key()],
+                    [Timeframe::MINUTE_1.label().to_owned()],
+                ),
+            );
+            crate::store::chart_candle_cache::wait_for_background();
+            temp.cache.storage().store_bars(&key, &cached);
+            let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            chart.answer_next_fetch_with(network.clone());
+            chart.fetch(Timeframe::MINUTE_1, &ctx);
+            assert_eq!(
+                chart.test_submits.last(),
+                Some(&("BTCUSDT".to_owned(), market::history::INITIAL_CANDLES, true)),
+                "the initial count is unchanged while the cache is off"
+            );
+            wait_for_fetch(&mut chart, Timeframe::MINUTE_1);
+            assert_eq!(chart.candles, network, "the network answer is shown");
+            assert_eq!(
+                temp.cache.storage().load(&key, 5_000),
+                cached,
+                "the cache was not written"
+            );
+        });
+    }
+
+    #[test]
+    fn a_non_favorite_pair_is_not_cached() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let btc = cache_key("BTCUSDT");
+        let eth = cache_key("ETHUSDT");
+        let cached = vec![candle(60_000, 1.0)];
+        let network = vec![candle(60_000, 7.0)];
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&eth));
+            temp.cache.storage().store_bars(&btc, &cached);
+            let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            chart.answer_next_fetch_with(network.clone());
+            chart.fetch(Timeframe::MINUTE_1, &ctx);
+            wait_for_fetch(&mut chart, Timeframe::MINUTE_1);
+            assert_eq!(chart.candles, network, "the cache hit was not used");
+            assert_eq!(
+                temp.cache.storage().load(&btc, 5_000),
+                cached,
+                "a pair outside Favorites is not written"
+            );
+        });
+    }
+
+    #[test]
+    fn meta_trader_and_rewritten_sources_are_excluded_from_the_cache() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let mt = crate::store::chart_candle_cache::SeriesKey::new(
+            DataSource::MetaTrader,
+            "EURUSD",
+            SessionMode::Regular,
+            Timeframe::MINUTE_1,
+        );
+        let custom = crate::store::chart_candle_cache::SeriesKey::new(
+            DataSource::Custom,
+            "MYDATA",
+            SessionMode::Regular,
+            Timeframe::MINUTE_1,
+        );
+        let formula = crate::store::chart_candle_cache::SeriesKey::new(
+            DataSource::Formula,
+            "BTCUSDT/ETHUSDT",
+            SessionMode::Regular,
+            Timeframe::MINUTE_1,
+        );
+        let cached = vec![candle(60_000, 1.0)];
+        with_cache(temp.cache.clone(), || {
+            let allowed = crate::store::chart_candle_cache::AllowedSeries::new(
+                [mt.asset_key(), custom.asset_key(), formula.asset_key()],
+                [Timeframe::MINUTE_1.label().to_owned()],
+            );
+            crate::store::chart_candle_cache::apply_enabled_on(&temp.cache, true, allowed);
+            crate::store::chart_candle_cache::wait_for_background();
+            for (key, source, symbol) in [
+                (&mt, DataSource::MetaTrader, "EURUSD"),
+                (&custom, DataSource::Custom, "MYDATA"),
+                (&formula, DataSource::Formula, "BTCUSDT/ETHUSDT"),
+            ] {
+                temp.cache.storage().store_bars(key, &cached);
+                let mut chart = Chart::blank(1, symbol, source);
+                let network = vec![candle(60_000, 5.0)];
+                chart.answer_next_fetch_with(network.clone());
+                chart.fetch(Timeframe::MINUTE_1, &ctx);
+                wait_for_fetch(&mut chart, Timeframe::MINUTE_1);
+                assert_eq!(chart.candles, network, "{source:?} read the network");
+                assert_eq!(
+                    temp.cache.storage().load(key, 5_000),
+                    cached,
+                    "{source:?} must not write the cache"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn a_restarted_series_replaces_the_cached_history() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let temp = TempCache::new();
+        let key = cache_key("BTCUSDT");
+        let stale = vec![candle(1_000, 1.0), candle(2_000, 2.0)];
+        let fresh = vec![candle(9_000, 9.0), candle(10_000, 10.0)];
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            temp.cache.storage().store_bars(&key, &stale);
+            let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            chart.candles = stale;
+            chart.first_load_done = true;
+            let (sender, receiver) = mpsc::channel();
+            sender
+                .send(Ok(Fetched {
+                    candles: fresh.clone(),
+                    bars: Vec::new(),
+                    series: Vec::new(),
+                    limit: CANDLE_LIMIT,
+                    opening: None,
+                    borrowed: false,
+                    provided_ms: crate::clock::now_ms(),
+                }))
+                .expect("fetch answer");
+            chart.inbox = Some(receiver);
+            chart.receive_fetch(Timeframe::MINUTE_1);
+            assert_eq!(chart.candles, fresh, "the gapped series restarted");
+            crate::service::work_queue::wait_until("cache replaced after restart", || {
+                temp.cache.storage().load(&key, 5_000) == fresh
+            });
+        });
     }
 }

@@ -5836,8 +5836,8 @@ msgid "Deleted “{name}”."
 msgstr "已刪除「{name}」。"
 
 #: src/ui/settings/storage.rs
-msgid "Deletes downloaded logos, saved lookups and kept candles. Your charts, watchlists, portfolios, alerts and scripts are not affected. They download again as needed."
-msgstr "刪除已下載的標誌、已儲存的查詢結果和已保存的 K 線。你的圖表、自選清單、投資組合、提醒和腳本不受影響。它們會在需要時重新下載。"
+msgid "Deletes downloaded logos, saved lookups, kept candles and the candle cache. Your charts, watchlists, portfolios, alerts and scripts are not affected. They download again as needed."
+msgstr "刪除已下載的標誌、已儲存的查詢結果、已保存的 K 線和 K 線快取。你的圖表、自選清單、投資組合、提醒和腳本不受影響。它們會在需要時重新下載。"
 
 #: src/pine_studio/library/script_actions.rs src/ui/alert/center.rs
 #: src/ui/alert/script_list.rs src/ui/settings/pine_studio/mod.rs
@@ -6225,8 +6225,8 @@ msgid "Download the bridge"
 msgstr "下載 Bridge"
 
 #: src/ui/settings/storage.rs
-msgid "Downloaded logos and saved lookups are deleted and fetched again as needed. Your charts, watchlists, portfolios, alerts and scripts are not affected."
-msgstr "已下載的標誌和已儲存的查詢結果會被刪除，並在需要時重新取得。你的圖表、自選清單、投資組合、提醒和腳本不受影響。"
+msgid "Downloaded logos, saved lookups, kept candles and the candle cache are deleted and fetched again as needed. Your charts, watchlists, portfolios, alerts and scripts are not affected."
+msgstr "已下載的標誌、已儲存的查詢結果、已保存的 K 線和 K 線快取會被刪除，並在需要時重新取得。你的圖表、自選清單、投資組合、提醒和腳本不受影響。"
 
 #: src/service/update/install/mod.rs
 msgid "Downloading the new version…"
@@ -27880,3 +27880,13 @@ msgstr "向下穿越該線"
 #: src/ui/alert/center.rs
 msgid "Crosses line"
 msgstr "穿越該線"
+
+
+msgid "Cache candle data"
+msgstr "快取 K 線資料"
+
+msgid "Caches every asset in Favorites on your favorite timeframes."
+msgstr "在我的最愛週期上快取我的最愛中的所有資產資料。"
+
+msgid "Candle cache"
+msgstr "K 線快取"

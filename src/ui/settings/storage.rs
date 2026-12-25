@@ -24,6 +24,8 @@ pub struct Notice {
 pub struct StorageState {
     /// The last sizes read; `None` until the first read finishes.
     pub stats: Option<CacheStats>,
+    /// Whether Settings ▸ Storage caches candles on this computer.
+    pub candle_cache_enabled: bool,
     /// Sizes were asked for on this visit to the page.
     requested: bool,
     confirming: bool,
@@ -52,6 +54,8 @@ pub enum StorageAction {
     Refresh,
     /// Delete the cache, then read the sizes again.
     Clear,
+    /// Switch the on-disk candle cache on or off.
+    SetCandleCache(bool),
 }
 
 // MARK: Pure labels
@@ -131,21 +135,39 @@ pub fn body(ui: &mut egui::Ui, state: &mut StorageState, actions: &mut Vec<Stora
             "Logos and lookups kept so they appear instantly and need fewer requests."
         )),
         |ui| {
+            let mut candle_cache = state.candle_cache_enabled;
+            card::card(
+                ui,
+                Icon::BarChart,
+                tr!("Cache candle data"),
+                Some(tr!(
+                    "Caches every asset in Favorites on your favorite timeframes."
+                )),
+                |ui| {
+                    if card::switch(ui, &mut candle_cache) {
+                        actions.push(StorageAction::SetCandleCache(candle_cache));
+                    }
+                },
+            );
+            ui.add_space(12.0);
             card(ui, |ui| {
-                let (images, lookups, total) = match &state.stats {
+                let (images, lookups, candles, total) = match &state.stats {
                     Some(stats) => (
                         usage_label(stats.images),
                         usage_label(stats.lookups),
+                        usage_label(stats.candle_cache),
                         format_bytes(stats.total_bytes()),
                     ),
                     None => {
                         let waiting = tr!("Calculating…").to_owned();
-                        (waiting.clone(), waiting.clone(), waiting)
+                        (waiting.clone(), waiting.clone(), waiting.clone(), waiting)
                     }
                 };
                 value_row(ui, tr!("Logos"), &images);
                 kit::divider(ui);
                 value_row(ui, tr!("Lookups"), &lookups);
+                kit::divider(ui);
+                value_row(ui, tr!("Candle cache"), &candles);
                 kit::divider(ui);
                 value_row(ui, tr!("Total"), &total);
                 if let Some(location) = &location {
@@ -186,7 +208,7 @@ pub fn body(ui: &mut egui::Ui, state: &mut StorageState, actions: &mut Vec<Stora
             Icon::Trash,
             tr!("Clear Cache"),
             Some(tr!(
-                "Deletes downloaded logos, saved lookups and kept candles. Your charts, watchlists, portfolios, alerts and scripts are not affected. They download again as needed."
+                "Deletes downloaded logos, saved lookups, kept candles and the candle cache. Your charts, watchlists, portfolios, alerts and scripts are not affected. They download again as needed."
             )),
             reserve,
             |ui| {
@@ -246,7 +268,7 @@ fn confirm_clear(ctx: &egui::Context, state: &mut StorageState, actions: &mut Ve
             icon: Icon::Trash,
             title: tr!("Clear the cache?"),
             message: tr!(
-                "Downloaded logos and saved lookups are deleted and fetched again as needed. Your charts, watchlists, portfolios, alerts and scripts are not affected."
+                "Downloaded logos, saved lookups, kept candles and the candle cache are deleted and fetched again as needed. Your charts, watchlists, portfolios, alerts and scripts are not affected."
             ),
             destructive: tr!("Clear Cache"),
         },
@@ -396,5 +418,155 @@ mod tests {
             assert!(pseudo > english, "{pseudo} against {english}");
         });
         output.textures_delta.clear();
+    }
+
+    fn stats() -> CacheStats {
+        CacheStats {
+            images: Usage {
+                files: 2,
+                bytes: 1024,
+            },
+            lookups: Usage {
+                files: 3,
+                bytes: 2048,
+            },
+            candle_cache: Usage {
+                files: 1,
+                bytes: 4096,
+            },
+            location: Some(std::path::PathBuf::from("/tmp/degenview-cache-test")),
+        }
+    }
+
+    fn draw_storage(
+        ctx: &egui::Context,
+        state: &mut StorageState,
+        actions: &mut Vec<StorageAction>,
+        events: Vec<egui::Event>,
+        time: f64,
+    ) -> egui::FullOutput {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(640.0, 900.0),
+            )),
+            time: Some(time),
+            events,
+            ..egui::RawInput::default()
+        };
+        let mut output = ctx.run_ui(raw, |ui| body(ui, state, actions));
+        output.textures_delta.clear();
+        output
+    }
+
+    #[test]
+    fn the_candle_cache_switch_reports_the_other_position_and_rows_show_its_size() {
+        use crate::ui::render_tests::Screen;
+        let ctx = egui::Context::default();
+        let mut state = StorageState {
+            stats: Some(stats()),
+            requested: true,
+            candle_cache_enabled: false,
+            ..StorageState::default()
+        };
+        let mut actions = Vec::new();
+        let mut time = 0.1;
+        let first = draw_storage(&ctx, &mut state, &mut actions, Vec::new(), time);
+        let words = Screen::words(&first);
+        for word in [
+            "Cache candle data",
+            "Caches every asset in Favorites on your favorite timeframes.",
+            "Logos",
+            "Lookups",
+            "Candle cache",
+            "1 file · 4.0 KB",
+            "7.0 KB",
+        ] {
+            assert!(
+                words.iter().any(|shown| shown == word),
+                "{word:?} is not on the storage page: {words:?}"
+            );
+        }
+        assert!(
+            actions.is_empty(),
+            "opening the page only reads sizes: {actions:?}"
+        );
+        let title = Screen::rect_of(&first, "Cache candle data").expect("title drawn");
+        // Find the switch on the right of the title's row.
+        let mut clicked = false;
+        for x in (520..635).step_by(4) {
+            for dy in [-8.0, 0.0, 8.0] {
+                let pos = egui::Pos2::new(x as f32, title.center().y + dy);
+                let button = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                draw_storage(
+                    &ctx,
+                    &mut state,
+                    &mut actions,
+                    vec![egui::Event::PointerMoved(pos)],
+                    {
+                        time += 0.1;
+                        time
+                    },
+                );
+                draw_storage(
+                    &ctx,
+                    &mut state,
+                    &mut actions,
+                    vec![button(true), button(false)],
+                    {
+                        time += 0.1;
+                        time
+                    },
+                );
+                if !actions.is_empty() {
+                    clicked = true;
+                    break;
+                }
+            }
+            if clicked {
+                break;
+            }
+        }
+        assert!(clicked, "the candle cache switch was not clickable");
+        assert_eq!(actions, [StorageAction::SetCandleCache(true)]);
+        assert!(
+            !state.candle_cache_enabled,
+            "the view reports the choice and leaves the state to the host"
+        );
+    }
+
+    #[test]
+    fn the_storage_page_draws_in_the_pseudo_locale_without_cut_text() {
+        use crate::i18n::{Locale, with_locale};
+        use crate::ui::render_tests::Screen;
+        let mut screen = Screen::new(egui::vec2(520.0, 820.0));
+        let mut state = StorageState {
+            stats: Some(stats()),
+            requested: true,
+            candle_cache_enabled: true,
+            ..StorageState::default()
+        };
+        let mut actions = Vec::new();
+        let mut last = None;
+        with_locale(Locale::PSEUDO, || {
+            for _ in 0..3 {
+                last = Some(screen.run(Vec::new(), |ui| {
+                    body(ui, &mut state, &mut actions);
+                }));
+            }
+        });
+        let last = last.expect("a frame");
+        assert_eq!(Screen::truncated_text(&last), Vec::<String>::new());
+        let expected = with_locale(Locale::PSEUDO, || tr!("Candle cache").to_owned());
+        assert!(
+            Screen::words(&last).contains(&expected),
+            "{expected:?} not in {:?}",
+            Screen::words(&last)
+        );
     }
 }

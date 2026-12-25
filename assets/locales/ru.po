@@ -5752,8 +5752,8 @@ msgid "Deleted “{name}”."
 msgstr "Удалено: «{name}»."
 
 #: src/ui/settings/storage.rs
-msgid "Deletes downloaded logos, saved lookups and kept candles. Your charts, watchlists, portfolios, alerts and scripts are not affected. They download again as needed."
-msgstr "Удаляет загруженные логотипы, сохранённые результаты поиска и сохранённые свечи. Ваши графики, списки наблюдения, портфели, оповещения и скрипты не затрагиваются. При необходимости всё загрузится снова."
+msgid "Deletes downloaded logos, saved lookups, kept candles and the candle cache. Your charts, watchlists, portfolios, alerts and scripts are not affected. They download again as needed."
+msgstr "Удаляет загруженные логотипы, сохранённые результаты поиска, сохранённые свечи и кэш свечей. Ваши графики, списки наблюдения, портфели, оповещения и скрипты не затрагиваются. При необходимости всё загрузится снова."
 
 #: src/pine_studio/library/script_actions.rs src/ui/alert/center.rs
 #: src/ui/settings/pine_studio/mod.rs src/ui/settings/sync.rs
@@ -6055,13 +6055,8 @@ msgid "Download image"
 msgstr "Скачать изображение"
 
 #: src/ui/settings/storage.rs
-msgid ""
-"Downloaded logos and saved lookups are deleted and fetched again as needed. "
-"Your charts, watchlists, portfolios, alerts and scripts are not affected."
-msgstr ""
-"Загруженные логотипы и сохранённые справочные данные удаляются и загружаются "
-"заново при необходимости. Ваши графики, списки наблюдения, портфели, "
-"оповещения и скрипты не затрагиваются."
+msgid "Downloaded logos, saved lookups, kept candles and the candle cache are deleted and fetched again as needed. Your charts, watchlists, portfolios, alerts and scripts are not affected."
+msgstr "Загруженные логотипы, сохранённые результаты поиска, сохранённые свечи и кэш свечей удаляются и загружаются снова по необходимости. Ваши графики, списки наблюдения, портфели, оповещения и скрипты не затрагиваются."
 
 #: src/service/update/install/mod.rs
 msgid "Downloading the new version…"
@@ -29639,3 +29634,13 @@ msgstr "Пересекает линию сверху вниз"
 #: src/ui/alert/center.rs
 msgid "Crosses line"
 msgstr "Пересекает линию"
+
+
+msgid "Cache candle data"
+msgstr "Кэшировать данные свечей"
+
+msgid "Caches every asset in Favorites on your favorite timeframes."
+msgstr "Кэшируются данные всех Избранных активов на Избранных таймфреймах"
+
+msgid "Candle cache"
+msgstr "Кэш свечей"

@@ -257,6 +257,9 @@ impl DegenViewApp {
             crate::service::annotation::asset_host::AssetHost::new(store.clone()),
         );
         crate::service::cache::control::launch(&creation.egui_ctx);
+        if let Ok(store) = store.lock() {
+            crate::service::candle_cache::launch(&store);
+        }
         crate::service::archive::set_enabled(
             store
                 .lock()

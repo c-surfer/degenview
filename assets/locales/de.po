@@ -5422,8 +5422,8 @@ msgid "Deleted “{name}”."
 msgstr "„{name}“ gelöscht."
 
 #: src/ui/settings/storage.rs
-msgid "Deletes downloaded logos, saved lookups and kept candles. Your charts, watchlists, portfolios, alerts and scripts are not affected. They download again as needed."
-msgstr "Löscht heruntergeladene Logos, gespeicherte Abfragen und gespeicherte Kerzen. Deine Charts, Watchlists, Portfolios, Alarme und Skripte sind nicht betroffen. Sie werden bei Bedarf erneut geladen."
+msgid "Deletes downloaded logos, saved lookups, kept candles and the candle cache. Your charts, watchlists, portfolios, alerts and scripts are not affected. They download again as needed."
+msgstr "Löscht heruntergeladene Logos, gespeicherte Abfragen, gespeicherte Kerzen und den Kerzen-Cache. Deine Charts, Watchlists, Portfolios, Alarme und Skripte sind nicht betroffen. Sie werden bei Bedarf erneut geladen."
 
 #: src/pine_studio/library/script_actions.rs src/ui/alert/center.rs
 #: src/ui/settings/pine_studio/mod.rs src/ui/settings/sync.rs
@@ -5710,8 +5710,8 @@ msgid "Download image"
 msgstr "Bild herunterladen"
 
 #: src/ui/settings/storage.rs
-msgid "Downloaded logos and saved lookups are deleted and fetched again as needed. Your charts, watchlists, portfolios, alerts and scripts are not affected."
-msgstr "Heruntergeladene Logos und gespeicherte Abfragen werden gelöscht und bei Bedarf neu geladen. Deine Charts, Watchlists, Portfolios, Alarme und Skripte sind nicht betroffen."
+msgid "Downloaded logos, saved lookups, kept candles and the candle cache are deleted and fetched again as needed. Your charts, watchlists, portfolios, alerts and scripts are not affected."
+msgstr "Heruntergeladene Logos, gespeicherte Abfragen, gespeicherte Kerzen und der Kerzen-Cache werden gelöscht und bei Bedarf neu geladen. Deine Charts, Watchlists, Portfolios, Alarme und Skripte sind nicht betroffen."
 
 #: src/service/update/install/mod.rs
 msgid "Downloading the new version…"
@@ -28008,3 +28008,13 @@ msgstr "Kreuzt Linie nach unten"
 #: src/ui/alert/center.rs
 msgid "Crosses line"
 msgstr "Kreuzt Linie"
+
+
+msgid "Cache candle data"
+msgstr "Kerzendaten zwischenspeichern"
+
+msgid "Caches every asset in Favorites on your favorite timeframes."
+msgstr "Speichert alle Werte aus Favoriten für deine bevorzugten Zeiteinheiten."
+
+msgid "Candle cache"
+msgstr "Kerzen-Cache"

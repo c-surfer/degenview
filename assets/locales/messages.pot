@@ -3516,8 +3516,16 @@ msgstr ""
 msgid "CURRENT"
 msgstr ""
 
+#: src/ui/settings/storage.rs
+msgid "Cache candle data"
+msgstr ""
+
 #: src/ui/portfolio/tab/mod.rs
 msgid "Cached market value"
+msgstr ""
+
+#: src/ui/settings/storage.rs
+msgid "Caches every asset in Favorites on your favorite timeframes."
 msgstr ""
 
 #: src/ui/settings/storage.rs
@@ -3760,6 +3768,10 @@ msgstr ""
 
 #: src/pine_studio/profiler/ui.rs
 msgid "Cancelling…"
+msgstr ""
+
+#: src/ui/settings/storage.rs
+msgid "Candle cache"
 msgstr ""
 
 #: src/model/app_theme/color.rs
@@ -7123,9 +7135,9 @@ msgstr ""
 
 #: src/ui/settings/storage.rs
 msgid ""
-"Deletes downloaded logos, saved lookups and kept candles. Your charts, "
-"watchlists, portfolios, alerts and scripts are not affected. They download "
-"again as needed."
+"Deletes downloaded logos, saved lookups, kept candles and the candle cache. "
+"Your charts, watchlists, portfolios, alerts and scripts are not affected. They"
+" download again as needed."
 msgstr ""
 
 #: src/pine_studio/library/script_actions.rs
@@ -7623,8 +7635,9 @@ msgstr ""
 
 #: src/ui/settings/storage.rs
 msgid ""
-"Downloaded logos and saved lookups are deleted and fetched again as needed. "
-"Your charts, watchlists, portfolios, alerts and scripts are not affected."
+"Downloaded logos, saved lookups, kept candles and the candle cache are deleted"
+" and fetched again as needed. Your charts, watchlists, portfolios, alerts and "
+"scripts are not affected."
 msgstr ""
 
 #: src/service/update/install/mod.rs

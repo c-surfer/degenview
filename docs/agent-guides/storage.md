@@ -39,3 +39,18 @@ See [iCloud Sync](../icloud-sync.md) and [Tabs and state](tabs-state.md) for fea
 - **Derived writes.** Only write marks, stale days or rebuilt points for a portfolio still in
   the store. A stale background ledger must never revive one deleted by sync.
   `move_to_new_device` preserves unreadable derived settings.
+- **Chart candle cache.** Settings ▸ Storage ▸ *Cache candle data* (`storage.cacheCandles`, local,
+  off by default) keeps the candles of Favorites assets (cards excluded, matched by
+  `InstrumentId::key()`) on the starred favorite timeframes (`favorite_timeframes()`, pins are not
+  favorites) in its own SQLite cache, `chart-candles/candle-cache.sqlite` under `paths::cache_dir()`
+  (`store::chart_candle_cache`, WAL, `PRAGMA user_version = 1`, 5,000 bars per series). It never
+  writes to `candles/` (MetaTrader's shelf) and is not in `lookups`: `CacheStats::candle_cache`
+  counts its database and sidecars, `total_bytes()` includes it, `DiskCache::prune` applies no size
+  limit to it, and Clear Cache / switching the setting off clear it (closing the SQLite handle
+  first). Only chart initial loads and refreshes read and write it, never `service::fetch_candles`
+  (alerts, portfolios, overlays, Pine `request.security`); Formula, Custom, MetaTrader, line and
+  prediction markets and multi-choice prediction series are excluded. On launch and when the switch
+  is turned on it is pruned to the current Favorites × favorite timeframes; watchlist edits,
+  `WatchlistStore::reload`, `Store::edit_timeframes` and sync changes prune it in the background.
+  A `user_version` newer than 1 is left untouched and treated as unavailable; a damaged file is
+  dropped and rebuilt lazily.

@@ -17,6 +17,7 @@ pub mod asset_store;
 mod calendar;
 pub mod candle_archive;
 pub mod chart;
+pub mod chart_candle_cache;
 mod custom;
 pub mod daily_change;
 mod deferred;

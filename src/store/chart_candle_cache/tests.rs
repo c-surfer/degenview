@@ -1,0 +1,576 @@
+use super::*;
+
+fn bar(open_time: i64, close: f64) -> Kline {
+    Kline {
+        open_time,
+        close_time: open_time + 59_999,
+        open: close,
+        high: close + 1.0,
+        low: (close - 1.0).max(0.0),
+        close,
+        volume: 10.0,
+    }
+}
+
+fn key(source: DataSource, symbol: &str, session: SessionMode, length: Timeframe) -> SeriesKey {
+    SeriesKey::new(source, symbol, session, length)
+}
+
+fn btc(length: Timeframe) -> SeriesKey {
+    key(DataSource::Binance, "BTCUSDT", SessionMode::Regular, length)
+}
+
+#[test]
+fn bars_round_trip_across_reopens_and_aliases_are_one_series() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let bars = vec![bar(1_000, 2.0), bar(2_000, 3.0), bar(3_000, 4.0)];
+    // A bare Binance asset canonicalizes to its USDT market, as InstrumentId::key does.
+    let alias = key(
+        DataSource::Binance,
+        "btc",
+        SessionMode::Regular,
+        Timeframe::HOUR_1,
+    );
+    storage.store_bars(&alias, &bars);
+    assert_eq!(storage.load(&btc(Timeframe::HOUR_1), MAX_BARS), bars);
+    assert!(storage.updated_at_ms(&btc(Timeframe::HOUR_1)).is_some());
+    // A second cache at the same root opens the file afresh and reads the same bars back.
+    let reopened = ChartCandleCache::at_root(temp.root());
+    assert_eq!(reopened.load(&btc(Timeframe::HOUR_1), MAX_BARS), bars);
+    assert!(reopened.bytes_on_disk() > 0);
+}
+
+#[test]
+fn every_part_of_the_key_is_its_own_series() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let base = btc(Timeframe::HOUR_1);
+    storage.store_bars(&base, &[bar(1_000, 1.0)]);
+    let other_tf = btc(Timeframe::MINUTE_5);
+    storage.store_bars(&other_tf, &[bar(1_000, 2.0)]);
+    let other_session = key(
+        DataSource::Binance,
+        "BTCUSDT",
+        SessionMode::Extended,
+        Timeframe::HOUR_1,
+    );
+    storage.store_bars(&other_session, &[bar(1_000, 3.0)]);
+    let other_source = key(
+        DataSource::Bybit,
+        "BTCUSDT",
+        SessionMode::Regular,
+        Timeframe::HOUR_1,
+    );
+    storage.store_bars(&other_source, &[bar(1_000, 4.0)]);
+    let other_symbol = key(
+        DataSource::Binance,
+        "ETHUSDT",
+        SessionMode::Regular,
+        Timeframe::HOUR_1,
+    );
+    storage.store_bars(&other_symbol, &[bar(1_000, 5.0)]);
+
+    assert_eq!(storage.load(&base, MAX_BARS)[0].close, 1.0);
+    assert_eq!(storage.load(&other_tf, MAX_BARS)[0].close, 2.0);
+    assert_eq!(storage.load(&other_session, MAX_BARS)[0].close, 3.0);
+    assert_eq!(storage.load(&other_source, MAX_BARS)[0].close, 4.0);
+    assert_eq!(storage.load(&other_symbol, MAX_BARS)[0].close, 5.0);
+}
+
+#[test]
+fn upsert_updates_a_bar_and_trim_keeps_the_newest_five_thousand() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::MINUTE_1);
+    let bars: Vec<Kline> = (0..MAX_BARS as i64 + 5)
+        .map(|index| bar(index * 60_000, index as f64))
+        .collect();
+    storage.store_bars(&key, &bars);
+    let loaded = storage.load(&key, MAX_BARS + 100);
+    assert_eq!(loaded.len(), MAX_BARS);
+    assert_eq!(loaded.first().unwrap().open_time, 5 * 60_000);
+    assert_eq!(
+        loaded.last().unwrap().open_time,
+        (MAX_BARS as i64 + 4) * 60_000
+    );
+
+    let mut changed = bar(4 * 60_000, 99.0);
+    changed.volume = 42.0;
+    storage.store_bars(&key, &[changed]);
+    let loaded = storage.load(&key, MAX_BARS);
+    assert_eq!(loaded.len(), MAX_BARS);
+    let tail = loaded.last().unwrap();
+    assert_eq!(tail.open_time, (MAX_BARS as i64 + 4) * 60_000);
+    // The changed bar fell out of the newest 5000 window, so it must not reappear.
+    assert!(loaded.iter().all(|bar| bar.open_time >= 5 * 60_000));
+    // An upsert inside the window replaces the bar.
+    let mut touched = bar(10 * 60_000, 77.0);
+    touched.volume = 7.0;
+    storage.store_bars(&key, &[touched]);
+    let loaded = storage.load(&key, MAX_BARS);
+    let at_ten = loaded
+        .iter()
+        .find(|bar| bar.open_time == 10 * 60_000)
+        .expect("still in the window");
+    assert_eq!((at_ten.close, at_ten.volume), (77.0, 7.0));
+}
+
+#[test]
+fn broken_bars_are_filtered_sorted_deduplicated_and_widened() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::HOUR_1);
+    let mut duplicate = bar(2_000, 20.0);
+    duplicate.close = 25.0;
+    let mut nan = bar(3_000, 30.0);
+    nan.low = f64::NAN;
+    let mut infinite = bar(4_000, 40.0);
+    infinite.open = f64::INFINITY;
+    let mut volume = bar(1_000, 10.0);
+    volume.volume = f64::NAN;
+    volume.high = 5.0;
+    volume.low = 20.0;
+    storage.store_bars(
+        &key,
+        &[
+            bar(2_000, 1.0),
+            nan,
+            duplicate,
+            infinite,
+            volume,
+            bar(0, -1.0),
+        ],
+    );
+    let loaded = storage.load(&key, MAX_BARS);
+    assert_eq!(
+        loaded.iter().map(|bar| bar.open_time).collect::<Vec<_>>(),
+        [0, 1_000, 2_000]
+    );
+    // Sorted ascending, the later duplicate wins.
+    assert_eq!(loaded[0].open_time, 0);
+    assert_eq!(loaded[1].open_time, 1_000);
+    assert_eq!(loaded[1].volume, 0.0);
+    assert_eq!(loaded[1].high, 10.0);
+    assert_eq!(loaded[1].low, 10.0);
+    assert_eq!(loaded[2].open_time, 2_000);
+    assert_eq!(loaded[2].close, 25.0);
+    assert_eq!(loaded[2].high, 25.0);
+}
+
+#[test]
+fn replace_bars_drops_the_old_history() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::HOUR_1);
+    storage.store_bars(&key, &[bar(1_000, 1.0), bar(2_000, 2.0)]);
+    storage.replace_bars(&key, &[bar(9_000, 9.0), bar(10_000, 10.0)]);
+    let loaded = storage.load(&key, MAX_BARS);
+    assert_eq!(
+        loaded.iter().map(|bar| bar.open_time).collect::<Vec<_>>(),
+        [9_000, 10_000]
+    );
+    assert_eq!(loaded[1].close, 10.0);
+}
+
+#[test]
+fn prune_allowed_removes_disallowed_assets_and_timeframes() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let allowed_key = btc(Timeframe::HOUR_1);
+    let removed_tf = btc(Timeframe::MINUTE_5);
+    let removed_asset = key(
+        DataSource::Binance,
+        "ETHUSDT",
+        SessionMode::Regular,
+        Timeframe::HOUR_1,
+    );
+    storage.store_bars(&allowed_key, &[bar(1_000, 1.0)]);
+    storage.store_bars(&removed_tf, &[bar(1_000, 2.0)]);
+    storage.store_bars(&removed_asset, &[bar(1_000, 3.0)]);
+    let allowed = AllowedSeries::new(
+        [allowed_key.asset_key()],
+        [Timeframe::HOUR_1.label().to_owned()],
+    );
+    storage.prune_allowed(&allowed);
+    assert_eq!(storage.load(&allowed_key, MAX_BARS).len(), 1);
+    assert!(storage.load(&removed_tf, MAX_BARS).is_empty());
+    assert!(storage.load(&removed_asset, MAX_BARS).is_empty());
+    // Sessions of an allowed asset and timeframe stay.
+    let extended = key(
+        DataSource::Binance,
+        "BTCUSDT",
+        SessionMode::Extended,
+        Timeframe::HOUR_1,
+    );
+    storage.store_bars(&extended, &[bar(1_000, 4.0)]);
+    storage.prune_allowed(&allowed);
+    assert_eq!(storage.load(&extended, MAX_BARS).len(), 1);
+}
+
+#[test]
+fn clear_all_removes_the_file_and_data() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::HOUR_1);
+    storage.store_bars(&key, &[bar(1_000, 1.0)]);
+    let path = storage.path().expect("file cache").to_path_buf();
+    assert!(path.exists());
+    assert!(storage.bytes_on_disk() > 0);
+    storage.clear_all();
+    assert!(!path.exists());
+    assert_eq!(storage.bytes_on_disk(), 0);
+    assert!(storage.load(&key, MAX_BARS).is_empty());
+    // The cache recreates itself lazily after a clear.
+    storage.store_bars(&key, &[bar(2_000, 2.0)]);
+    assert_eq!(storage.load(&key, MAX_BARS).len(), 1);
+}
+
+#[test]
+fn the_file_stamps_its_version_and_a_newer_one_is_left_untouched() {
+    let temp = TempCache::new();
+    let path = cache_file_in(temp.root());
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    {
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        connection
+            .execute("CREATE TABLE future_layout (id INTEGER PRIMARY KEY)", [])
+            .unwrap();
+    }
+    let storage = ChartCandleCache::at_root(temp.root());
+    storage.store_bars(&btc(Timeframe::HOUR_1), &[bar(1_000, 1.0)]);
+    assert!(storage.load(&btc(Timeframe::HOUR_1), MAX_BARS).is_empty());
+    let connection = Connection::open(&path).unwrap();
+    let version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION + 1);
+    // The file was not recreated and the future table is still there.
+    let tables: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'future_layout'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(tables, 1);
+    drop(connection);
+
+    let fresh = TempCache::new();
+    fresh
+        .cache
+        .storage()
+        .store_bars(&btc(Timeframe::HOUR_1), &[bar(1_000, 1.0)]);
+    let connection = Connection::open(cache_file_in(fresh.root())).unwrap();
+    let version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+}
+
+#[test]
+fn a_damaged_file_is_dropped_and_rebuilt() {
+    let temp = TempCache::new();
+    let path = cache_file_in(temp.root());
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, b"not a sqlite database at all").unwrap();
+    let storage = ChartCandleCache::at_root(temp.root());
+    assert!(storage.load(&btc(Timeframe::HOUR_1), MAX_BARS).is_empty());
+    storage.store_bars(&btc(Timeframe::HOUR_1), &[bar(1_000, 1.0)]);
+    assert_eq!(
+        storage.load(&btc(Timeframe::HOUR_1), MAX_BARS).len(),
+        1,
+        "the damaged file was replaced"
+    );
+}
+
+#[test]
+fn bytes_on_disk_counts_the_database_and_its_sidecars() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::HOUR_1);
+    storage.store_bars(&key, &[bar(1_000, 1.0)]);
+    let path = storage.path().unwrap().to_path_buf();
+    let expected: u64 = [path.clone(), sidecar(&path, "-wal"), sidecar(&path, "-shm")]
+        .into_iter()
+        .filter_map(|file| fs::metadata(file).ok())
+        .map(|metadata| metadata.len())
+        .sum();
+    assert_eq!(storage.bytes_on_disk(), expected);
+    assert!(expected > 0);
+}
+
+#[test]
+fn a_disabled_cache_never_writes_a_file() {
+    let cache = ChartCandleCache::new(Target::Disabled);
+    let key = btc(Timeframe::HOUR_1);
+    cache.store_bars(&key, &[bar(1_000, 1.0)]);
+    assert!(cache.load(&key, MAX_BARS).is_empty());
+    assert_eq!(cache.bytes_on_disk(), 0);
+    assert!(cache.path().is_none());
+}
+
+#[test]
+fn the_in_memory_cache_keeps_its_data_until_cleared() {
+    let storage = ChartCandleCache::in_memory();
+    let key = btc(Timeframe::HOUR_1);
+    storage.store_bars(&key, &[bar(1_000, 1.0)]);
+    assert_eq!(storage.load(&key, MAX_BARS).len(), 1);
+    assert_eq!(storage.bytes_on_disk(), 0);
+    storage.clear_all();
+    assert!(storage.load(&key, MAX_BARS).is_empty());
+}
+
+#[test]
+fn eligibility_excludes_rewritten_and_non_candle_sources() {
+    assert!(eligible_source(DataSource::Binance, "BTCUSDT", true));
+    assert!(!eligible_source(DataSource::Binance, "BTCUSDT", false));
+    for source in [
+        DataSource::Formula,
+        DataSource::Custom,
+        DataSource::MetaTrader,
+        DataSource::Polymarket,
+        DataSource::Kalshi,
+        DataSource::CoinMarketCap,
+    ] {
+        assert!(
+            !eligible_source(source, "BTCUSDT", true),
+            "{source:?} must not be cached"
+        );
+    }
+}
+
+#[test]
+fn allowed_series_are_the_favorites_assets_on_favorite_timeframes() {
+    use crate::model::watchlist::{Watchlist, WatchlistInstrument};
+    let mut favorites = Watchlist::new("Favorites");
+    favorites.is_favorites = true;
+    let btc = WatchlistInstrument::new(
+        InstrumentId::new(DataSource::Binance, "BTC"),
+        "Bitcoin",
+        "BTC",
+    );
+    let mut card = WatchlistInstrument::new(
+        InstrumentId::new(DataSource::CoinMarketCap, "portfolio:value"),
+        "Portfolio Value",
+        "PORT",
+    );
+    card.card = Some(crate::model::portfolio::card::PortfolioCard::new(
+        crate::model::portfolio::card::CardKind::Value,
+        None,
+    ));
+    favorites
+        .entries
+        .push(crate::model::watchlist::WatchlistEntry::Instrument(btc));
+    favorites
+        .entries
+        .push(crate::model::watchlist::WatchlistEntry::Instrument(card));
+    let other = Watchlist::new("Watch");
+    let allowed = AllowedSeries::from_lists(&[favorites, other], &[Timeframe::HOUR_1]);
+    assert!(allowed.allows(&key(
+        DataSource::Binance,
+        "BTCUSDT",
+        SessionMode::Regular,
+        Timeframe::HOUR_1
+    )));
+    // Alias spelling of the same market matches.
+    assert!(allowed.allows(&key(
+        DataSource::Binance,
+        "btc",
+        SessionMode::Regular,
+        Timeframe::HOUR_1
+    )));
+    assert!(!allowed.allows(&key(
+        DataSource::Binance,
+        "ETHUSDT",
+        SessionMode::Regular,
+        Timeframe::HOUR_1
+    )));
+    assert!(!allowed.allows(&key(
+        DataSource::Binance,
+        "BTCUSDT",
+        SessionMode::Regular,
+        Timeframe::MINUTE_5
+    )));
+}
+
+#[test]
+fn the_setting_defaults_off_round_trips_and_ignores_garbage() {
+    let store = Store::open_in_memory().expect("store");
+    assert!(!store.candle_cache_enabled());
+    store.set_candle_cache_enabled(true).unwrap();
+    assert!(store.candle_cache_enabled());
+    store.set_candle_cache_enabled(false).unwrap();
+    assert!(!store.candle_cache_enabled());
+    store.set_setting(ENABLED_KEY, &"garbage").unwrap();
+    assert!(!store.candle_cache_enabled());
+}
+
+#[test]
+fn a_ballooning_series_is_trimmed_to_the_newest_limit_by_offset() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::HOUR_1);
+    for chunk in 0..6 {
+        let bars: Vec<Kline> = (0..1_000)
+            .map(|index| bar((chunk * 1_000 + index) * 3_600_000, index as f64))
+            .collect();
+        storage.store_bars(&key, &bars);
+    }
+    let loaded = storage.load(&key, MAX_BARS);
+    assert_eq!(loaded.len(), MAX_BARS);
+    assert_eq!(loaded.first().unwrap().open_time, 1_000 * 3_600_000);
+    assert_eq!(loaded.last().unwrap().open_time, 5_999 * 3_600_000);
+}
+
+fn shared_store() -> crate::store::SharedStore {
+    Arc::new(std::sync::Mutex::new(
+        Store::open_in_memory().expect("store"),
+    ))
+}
+
+fn favorite_timeframe(shared: &crate::store::SharedStore, timeframe: Timeframe) {
+    let store = shared.lock().expect("store");
+    crate::store::Store::edit_timeframes(
+        &store,
+        crate::store::timeframe_picker::TimeframeEdit::ToggleFavorite(timeframe),
+    )
+    .expect("favorite timeframe");
+}
+
+fn btc_instrument() -> crate::model::watchlist::WatchlistInstrument {
+    crate::model::watchlist::WatchlistInstrument::new(
+        InstrumentId::new(DataSource::Binance, "BTCUSDT"),
+        "Bitcoin",
+        "BTC",
+    )
+}
+
+#[test]
+fn changing_the_favorites_list_prunes_the_cache() {
+    let temp = TempCache::new();
+    let _active = use_cache(temp.cache.clone());
+    temp.cache.set_enabled(true);
+    let shared = shared_store();
+    let mut watchlist = crate::store::watchlist::WatchlistStore::new(shared.clone());
+    favorite_timeframe(&shared, Timeframe::HOUR_1);
+    let favorites = watchlist.favorites();
+    let btc_id = InstrumentId::new(DataSource::Binance, "BTCUSDT");
+    watchlist
+        .add_to_list(favorites, btc_instrument())
+        .expect("favorite");
+    wait_for_background();
+    let series = btc(Timeframe::HOUR_1);
+    assert!(
+        temp.cache.eligible(&series),
+        "the added favorite is allowed"
+    );
+    temp.cache.storage().store_bars(&series, &[bar(1_000, 1.0)]);
+
+    watchlist
+        .remove_from_list(favorites, &btc_id)
+        .expect("remove");
+    wait_for_background();
+    assert!(!temp.cache.eligible(&series));
+    assert!(
+        temp.cache.storage().load(&series, MAX_BARS).is_empty(),
+        "removing the only favorite pruned its series"
+    );
+}
+
+#[test]
+fn changing_favorite_timeframes_prunes_only_the_removed_timeframe() {
+    let temp = TempCache::new();
+    let _active = use_cache(temp.cache.clone());
+    temp.cache.set_enabled(true);
+    let shared = shared_store();
+    let mut watchlist = crate::store::watchlist::WatchlistStore::new(shared.clone());
+    watchlist
+        .add_to_list(watchlist.favorites(), btc_instrument())
+        .expect("favorite");
+    favorite_timeframe(&shared, Timeframe::HOUR_1);
+    favorite_timeframe(&shared, Timeframe::MINUTE_5);
+    wait_for_background();
+
+    let hour = btc(Timeframe::HOUR_1);
+    let five = btc(Timeframe::MINUTE_5);
+    let eth = key(
+        DataSource::Binance,
+        "ETHUSDT",
+        SessionMode::Regular,
+        Timeframe::HOUR_1,
+    );
+    assert!(temp.cache.eligible(&hour));
+    assert!(temp.cache.eligible(&five));
+    temp.cache.storage().store_bars(&hour, &[bar(1_000, 1.0)]);
+    temp.cache.storage().store_bars(&five, &[bar(1_000, 2.0)]);
+    temp.cache.storage().store_bars(&eth, &[bar(1_000, 3.0)]);
+
+    favorite_timeframe(&shared, Timeframe::MINUTE_5);
+    wait_for_background();
+    assert_eq!(temp.cache.storage().load(&hour, MAX_BARS).len(), 1);
+    assert!(temp.cache.storage().load(&five, MAX_BARS).is_empty());
+    assert!(temp.cache.storage().load(&eth, MAX_BARS).is_empty());
+
+    // A pinned (not starred) timeframe is not a favorite one.
+    let custom = Timeframe::new(22, degenview_market_core::TimeUnit::Minute).unwrap();
+    let store = shared.lock().unwrap();
+    store
+        .edit_timeframes(crate::store::timeframe_picker::TimeframeEdit::Keep(custom))
+        .unwrap();
+    assert!(!temp.cache.eligible(&btc(custom)));
+}
+
+#[test]
+fn reloading_the_watchlists_from_store_prunes_the_cache() {
+    let temp = TempCache::new();
+    let _active = use_cache(temp.cache.clone());
+    temp.cache.set_enabled(true);
+    let shared = shared_store();
+    let mut watchlist = crate::store::watchlist::WatchlistStore::new(shared.clone());
+    watchlist
+        .add_to_list(watchlist.favorites(), btc_instrument())
+        .expect("favorite");
+    favorite_timeframe(&shared, Timeframe::HOUR_1);
+    wait_for_background();
+
+    let btc_key = btc(Timeframe::HOUR_1);
+    let eth_key = key(
+        DataSource::Binance,
+        "ETHUSDT",
+        SessionMode::Regular,
+        Timeframe::HOUR_1,
+    );
+    temp.cache
+        .storage()
+        .store_bars(&btc_key, &[bar(1_000, 1.0)]);
+    temp.cache
+        .storage()
+        .store_bars(&eth_key, &[bar(1_000, 2.0)]);
+
+    // Another process (sync) replaced the Favorites list with ETH alone.
+    {
+        let store = shared.lock().unwrap();
+        let mut favorites = crate::model::watchlist::Watchlist::new("Favorites");
+        favorites.is_favorites = true;
+        favorites
+            .entries
+            .push(crate::model::watchlist::WatchlistEntry::Instrument(
+                crate::model::watchlist::WatchlistInstrument::new(
+                    InstrumentId::new(DataSource::Binance, "ETHUSDT"),
+                    "Ethereum",
+                    "ETH",
+                ),
+            ));
+        store
+            .replace_documents("watchlist", &[favorites])
+            .expect("store watchlists");
+    }
+    watchlist.reload();
+    wait_for_background();
+    assert!(temp.cache.storage().load(&btc_key, MAX_BARS).is_empty());
+    assert_eq!(temp.cache.storage().load(&eth_key, MAX_BARS).len(), 1);
+}

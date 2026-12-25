@@ -312,3 +312,48 @@ fn the_terminal_is_not_asked_again_while_a_question_waits() {
     answer.send(()).unwrap();
     assert!(check_is_due(Some(&mut last), Duration::ZERO));
 }
+
+#[test]
+fn the_storage_switch_saves_applies_and_clears_the_candle_cache() {
+    use crate::store::chart_candle_cache::{SeriesKey, TempCache, use_cache, wait_for_background};
+    use crate::ui::settings::storage::StorageAction;
+    use degenview_market_core::market::session::SessionMode;
+    use degenview_market_core::{DataSource, Kline, Timeframe};
+
+    let temp = TempCache::new();
+    let _active = use_cache(temp.cache.clone());
+    let store = Store::open_in_memory().unwrap();
+    let mut host = SettingsHost::default();
+    let ctx = egui::Context::default();
+
+    host.apply_storage(StorageAction::SetCandleCache(true), &store, &ctx);
+    assert!(store.candle_cache_enabled());
+    assert!(crate::service::candle_cache::enabled());
+    assert!(host.state.storage.candle_cache_enabled);
+    wait_for_background();
+    let key = SeriesKey::new(
+        DataSource::Binance,
+        "BTCUSDT",
+        SessionMode::Regular,
+        Timeframe::HOUR_1,
+    );
+    let bar = Kline {
+        open_time: 1_000,
+        close_time: 59_999,
+        open: 1.0,
+        high: 1.0,
+        low: 1.0,
+        close: 1.0,
+        volume: 1.0,
+    };
+    temp.cache.storage().store_bars(&key, &[bar]);
+    assert!(temp.cache.bytes_on_disk() > 0);
+
+    host.apply_storage(StorageAction::SetCandleCache(false), &store, &ctx);
+    assert!(!store.candle_cache_enabled());
+    assert!(!crate::service::candle_cache::enabled());
+    assert!(!host.state.storage.candle_cache_enabled);
+    wait_for_background();
+    assert_eq!(temp.cache.bytes_on_disk(), 0);
+    assert!(temp.cache.storage().load(&key, 10).is_empty());
+}

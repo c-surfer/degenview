@@ -283,6 +283,12 @@ impl WatchlistStore {
         if !had_favorites || repaired {
             self.persist();
         }
+        if !self.load_failed {
+            let allowed = lock(&self.store).candle_cache_allowed();
+            if let Some(allowed) = allowed {
+                crate::store::chart_candle_cache::apply_allowed(allowed);
+            }
+        }
     }
 
     /// Puts stored lists right where they can be without losing anything the user chose: a
@@ -321,26 +327,32 @@ impl WatchlistStore {
         if self.load_failed {
             return false;
         }
-        let store = lock(&self.store);
-        match store.replace_documents("watchlist", &self.lists) {
-            Ok(()) => true,
-            Err(error) => {
-                self.last_error = Some(format!("Could not save watchlists: {error}"));
-                match store.documents_strict::<Watchlist>("watchlist") {
-                    Ok(mut lists) => {
-                        if !lists.iter().any(|list| list.is_favorites) {
-                            let mut favorites = Watchlist::new("Favorites");
-                            favorites.is_favorites = true;
-                            lists.push(favorites);
+        let (saved, allowed) = {
+            let store = lock(&self.store);
+            match store.replace_documents("watchlist", &self.lists) {
+                Ok(()) => (true, store.candle_cache_allowed()),
+                Err(error) => {
+                    self.last_error = Some(format!("Could not save watchlists: {error}"));
+                    match store.documents_strict::<Watchlist>("watchlist") {
+                        Ok(mut lists) => {
+                            if !lists.iter().any(|list| list.is_favorites) {
+                                let mut favorites = Watchlist::new("Favorites");
+                                favorites.is_favorites = true;
+                                lists.push(favorites);
+                            }
+                            apply_symbol_displays(&mut lists, &self.symbol_displays);
+                            self.lists = lists;
                         }
-                        apply_symbol_displays(&mut lists, &self.symbol_displays);
-                        self.lists = lists;
+                        Err(_) => self.load_failed = true,
                     }
-                    Err(_) => self.load_failed = true,
+                    (false, None)
                 }
-                false
             }
+        };
+        if saved && let Some(allowed) = allowed {
+            crate::store::chart_candle_cache::apply_allowed(allowed);
         }
+        saved
     }
 
     fn persist_flags(&mut self) {

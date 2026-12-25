@@ -4,6 +4,7 @@ pub mod annotation;
 pub mod archive;
 pub mod cache;
 pub mod calendar;
+pub mod candle_cache;
 pub(crate) mod chart_series;
 pub mod custom;
 pub mod depth;

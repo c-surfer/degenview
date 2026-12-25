@@ -382,6 +382,8 @@ mod tests {
             "net.doh",
             // Whether this computer downloads Tiingo's history, which it keeps itself.
             "tiingo.backgroundFill",
+            // Whether this computer keeps the Favorites' candle cache, which it keeps itself.
+            crate::store::chart_candle_cache::ENABLED_KEY,
             // Where Trader Workstation listens: a program on this computer.
             "ibkr.connection",
             // Their prompts about their own scripts, and the model's replies.

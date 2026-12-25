@@ -6119,8 +6119,8 @@ msgid "Deleted “{name}”."
 msgstr "Usunięto „{name}”."
 
 #: src/ui/settings/storage.rs
-msgid "Deletes downloaded logos, saved lookups and kept candles. Your charts, watchlists, portfolios, alerts and scripts are not affected. They download again as needed."
-msgstr "Usuwa pobrane logo, zapisane wyniki wyszukiwania i przechowywane świece. Twoje wykresy, listy obserwowanych, portfele, alerty i skrypty pozostają bez zmian. W razie potrzeby zostaną pobrane ponownie."
+msgid "Deletes downloaded logos, saved lookups, kept candles and the candle cache. Your charts, watchlists, portfolios, alerts and scripts are not affected. They download again as needed."
+msgstr "Usuwa pobrane logo, zapisane wyniki wyszukiwania, przechowywane świece i pamięć podręczną świec. Twoje wykresy, listy obserwowanych, portfele, alerty i skrypty pozostają bez zmian. W razie potrzeby zostaną pobrane ponownie."
 
 #: src/pine_studio/library/script_actions.rs src/ui/alert/center.rs
 #: src/ui/settings/pine_studio/mod.rs src/ui/settings/sync.rs
@@ -6496,13 +6496,8 @@ msgid "Download image"
 msgstr "Pobierz obraz"
 
 #: src/ui/settings/storage.rs
-msgid ""
-"Downloaded logos and saved lookups are deleted and fetched again as needed. "
-"Your charts, watchlists, portfolios, alerts and scripts are not affected."
-msgstr ""
-"Pobrane logo i zapisane zapytania są usuwane i ponownie pobierane w razie "
-"potrzeby. Twoje wykresy, listy obserwowanych, portfele, alerty i skrypty nie "
-"są dotknięte."
+msgid "Downloaded logos, saved lookups, kept candles and the candle cache are deleted and fetched again as needed. Your charts, watchlists, portfolios, alerts and scripts are not affected."
+msgstr "Pobrane logo, zapisane zapytania, przechowywane świece i pamięć podręczna świec są usuwane i ponownie pobierane w razie potrzeby. Twoje wykresy, listy obserwowanych, portfele, alerty i skrypty nie są dotknięte."
 
 #: src/service/update/install/mod.rs
 msgid "Downloading the new version…"
@@ -30515,3 +30510,13 @@ msgstr "Przekracza linię od góry"
 #: src/ui/alert/center.rs
 msgid "Crosses line"
 msgstr "Przecina linię"
+
+
+msgid "Cache candle data"
+msgstr "Zapisuj dane świec w pamięci podręcznej"
+
+msgid "Caches every asset in Favorites on your favorite timeframes."
+msgstr "Zapisuje w pamięci podręcznej wszystkie aktywa z listy Ulubione na Twoich ulubionych interwałach."
+
+msgid "Candle cache"
+msgstr "Pamięć podręczna świec"

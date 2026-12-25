@@ -5422,8 +5422,8 @@ msgid "Deleted “{name}”."
 msgstr "Plantilla “{name}” eliminada."
 
 #: src/ui/settings/storage.rs
-msgid "Deletes downloaded logos, saved lookups and kept candles. Your charts, watchlists, portfolios, alerts and scripts are not affected. They download again as needed."
-msgstr "Elimina los logotipos descargados, las consultas guardadas y las velas guardadas. Tus gráficos, listas de seguimiento, carteras, alertas y scripts no se ven afectados. Se vuelven a descargar cuando hace falta."
+msgid "Deletes downloaded logos, saved lookups, kept candles and the candle cache. Your charts, watchlists, portfolios, alerts and scripts are not affected. They download again as needed."
+msgstr "Elimina los logotipos descargados, las consultas guardadas, las velas guardadas y la caché de velas. Tus gráficos, listas de seguimiento, carteras, alertas y scripts no se ven afectados. Se vuelven a descargar cuando hace falta."
 
 #: src/pine_studio/library/script_actions.rs src/ui/alert/center.rs
 #: src/ui/settings/pine_studio/mod.rs src/ui/settings/sync.rs
@@ -5710,8 +5710,8 @@ msgid "Download image"
 msgstr "Descargar imagen"
 
 #: src/ui/settings/storage.rs
-msgid "Downloaded logos and saved lookups are deleted and fetched again as needed. Your charts, watchlists, portfolios, alerts and scripts are not affected."
-msgstr "Los logotipos descargados y las consultas guardadas se eliminan y se vuelven a obtener cuando hace falta. Tus gráficos, listas de seguimiento, carteras, alertas y scripts no se ven afectados."
+msgid "Downloaded logos, saved lookups, kept candles and the candle cache are deleted and fetched again as needed. Your charts, watchlists, portfolios, alerts and scripts are not affected."
+msgstr "Los logotipos descargados, las consultas guardadas, las velas guardadas y la caché de velas se eliminan y se vuelven a obtener cuando hace falta. Tus gráficos, listas de seguimiento, carteras, alertas y scripts no se ven afectados."
 
 #: src/service/update/install/mod.rs
 msgid "Downloading the new version…"
@@ -27943,3 +27943,13 @@ msgstr "Cruza por debajo de la línea"
 #: src/ui/alert/center.rs
 msgid "Crosses line"
 msgstr "Cruza la línea"
+
+
+msgid "Cache candle data"
+msgstr "Guardar en caché los datos de las velas"
+
+msgid "Caches every asset in Favorites on your favorite timeframes."
+msgstr "Guarda en caché todos los activos de Favoritos en tus marcos temporales favoritos."
+
+msgid "Candle cache"
+msgstr "Caché de velas"

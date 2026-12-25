@@ -28,12 +28,18 @@ pub enum TimeframeEdit {
 
 impl Store {
     pub fn edit_timeframes(&self, edit: TimeframeEdit) -> rusqlite::Result<()> {
-        match edit {
+        let result = match edit {
             TimeframeEdit::Keep(timeframe) => self.keep_timeframe(timeframe),
             TimeframeEdit::Remove(timeframe) => self.remove_timeframe(timeframe),
             TimeframeEdit::ToggleFavorite(timeframe) => self.toggle_favorite_timeframe(timeframe),
             TimeframeEdit::RestoreDefaults => self.set_timeframe_list(HIDDEN_KEY, &[]),
+        };
+        if result.is_ok()
+            && let Some(allowed) = self.candle_cache_allowed()
+        {
+            crate::store::chart_candle_cache::apply_allowed(allowed);
         }
+        result
     }
 
     /// The custom timeframes in the order they were added. A label this build cannot read, a

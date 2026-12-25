@@ -39,7 +39,11 @@ pub fn clear(ctx: &egui::Context) -> ClearOutcome {
     // asks again, so it alone deletes it and the sweep leaves its folder.
     let before = disk::global().bytes(disk::Kind::Fundamentals);
     let service = crate::service::fundamentals::clear();
+    // The SQLite candle cache closes and deletes its own file first, so the sweep never unlinks a
+    // database another handle still writes.
+    let candle_cache_bytes = crate::service::candle_cache::clear_now();
     let mut outcome = disk::global().clear(service.map(|_| disk::Kind::Fundamentals));
+    outcome.freed_bytes += candle_cache_bytes;
     if let Some(failed) = service {
         outcome.freed_bytes +=
             before.saturating_sub(disk::global().bytes(disk::Kind::Fundamentals));

@@ -1,0 +1,999 @@
+//! A regenerable on-disk cache of chart candles, for the pairs the user follows: the assets of
+//! the Favorites list on the favorite timeframes (Settings ▸ Storage switches it on).
+//!
+//! The cache lives in its own directory of the cache root (`chart-candles/candle-cache.sqlite`,
+//! beside the other regenerable kinds) and never in `candles/`, where MetaTrader's kept candles
+//! live and pruning evicts the oldest. Each series holds at most [`MAX_BARS`] newest bars, keyed by
+//! source, canonical symbol, shown session and timeframe label. The file has a layout version in
+//! `PRAGMA user_version`; a file written by a newer build is left untouched and treated as
+//! unavailable, a damaged one is dropped and recreated lazily.
+//!
+//! Everything here is a cache: a read that fails is a miss, a write that fails is dropped, and
+//! neither reaches the UI as an error.
+
+use crate::model::watchlist::Watchlist;
+use crate::paths;
+use crate::store::Store;
+use degenview_market_core::market::session::SessionMode;
+use degenview_market_core::{DataSource, InstrumentId, Kline, Timeframe};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::time::{Duration, Instant};
+
+/// The directory under the cache root, and the database file in it.
+pub const DIRECTORY: &str = "chart-candles";
+pub const FILE_NAME: &str = "candle-cache.sqlite";
+/// The layout of the database, stamped in `PRAGMA user_version`.
+pub const SCHEMA_VERSION: i64 = 1;
+/// The newest bars a series keeps.
+pub const MAX_BARS: usize = 5_000;
+/// The `setting` key that switches the cache on. Local to this computer, off until switched on.
+pub const ENABLED_KEY: &str = "storage.cacheCandles";
+
+/// How often a refresh rewrites a series while its newest bar has not changed. An initial load,
+/// a new bar and an older page are written at once.
+const REFRESH_WRITE_INTERVAL: Duration = Duration::from_secs(30);
+
+/// The path of the cache file under a cache root.
+pub fn cache_file_in(cache_root: &Path) -> PathBuf {
+    cache_root.join(DIRECTORY).join(FILE_NAME)
+}
+
+/// Which series of the cache one market read belongs to.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct SeriesKey {
+    pub source: DataSource,
+    /// The market's canonical symbol (`InstrumentId::canonical_symbol`).
+    pub symbol: String,
+    pub session: SessionMode,
+    pub length: Timeframe,
+}
+
+impl SeriesKey {
+    /// The key for `source` and any spelling of its market: aliases canonicalize to one symbol,
+    /// the same way `InstrumentId::key` identifies a watchlist row.
+    pub fn new(source: DataSource, symbol: &str, session: SessionMode, length: Timeframe) -> Self {
+        Self {
+            source,
+            symbol: InstrumentId::new(source, symbol).canonical_symbol(),
+            session,
+            length,
+        }
+    }
+
+    /// The market's identity as `InstrumentId::key` spells it, which is what Favorites stores.
+    pub fn asset_key(&self) -> String {
+        format!("{}:{}", self.source.watchlist_slug(), self.symbol)
+    }
+}
+
+fn session_key(session: SessionMode) -> &'static str {
+    match session {
+        SessionMode::Regular => "regular",
+        SessionMode::Extended => "extended",
+        SessionMode::Hours24 => "hours24",
+        SessionMode::Hours23 => "hours23",
+    }
+}
+
+/// The assets and timeframes the cache may hold at this moment.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct AllowedSeries {
+    /// `InstrumentId::key()` of each Favorites instrument (cards excluded).
+    assets: HashSet<String>,
+    /// `Timeframe::label()` of each favorite timeframe.
+    timeframes: HashSet<String>,
+}
+
+impl AllowedSeries {
+    #[cfg(test)]
+    pub fn new(
+        assets: impl IntoIterator<Item = String>,
+        timeframes: impl IntoIterator<Item = String>,
+    ) -> Self {
+        Self {
+            assets: assets.into_iter().collect(),
+            timeframes: timeframes.into_iter().collect(),
+        }
+    }
+
+    /// The allowed pairs from the saved lists and favorite timeframes.
+    pub fn from_lists(lists: &[Watchlist], timeframes: &[Timeframe]) -> Self {
+        let assets = lists
+            .iter()
+            .filter(|list| list.is_favorites)
+            .flat_map(|list| list.instruments())
+            .filter(|item| item.card.is_none())
+            .map(|item| item.instrument.key())
+            .collect();
+        let timeframes = timeframes
+            .iter()
+            .map(|timeframe| timeframe.label().to_owned())
+            .collect();
+        Self { assets, timeframes }
+    }
+
+    pub fn allows(&self, key: &SeriesKey) -> bool {
+        let length = key.length.label();
+        self.timeframes.contains(&length) && self.assets.contains(&key.asset_key())
+    }
+
+    fn allows_parts(&self, source_slug: &str, symbol: &str, length: &str) -> bool {
+        self.timeframes.contains(length) && self.assets.contains(&format!("{source_slug}:{symbol}"))
+    }
+}
+
+/// Whether a source can take part in the candle cache at all: not a formula or the user's own
+/// series (their history is theirs and may be rewritten), not a terminal's local bars (its own
+/// shelf and clock), and not a line or prediction market (whose points and outcomes are not
+/// candles to replay from disk).
+pub fn eligible_source(source: DataSource, symbol: &str, choices_empty: bool) -> bool {
+    choices_empty
+        && !matches!(
+            source,
+            DataSource::Formula | DataSource::Custom | DataSource::MetaTrader
+        )
+        && !source.is_line_chart()
+        && !source.is_prediction_market()
+        && !source.restates_history(symbol)
+        && !source.reads_own_data(symbol)
+}
+
+/// Normalizes bars before they are stored or handed back: finite OHLC only, non-finite volume is
+/// zero, sorted by open time with the later duplicate kept, and high/low widened to cover open
+/// and close. Mirrors `degenview_market::candles::normalize` without making the store depend on
+/// the market crate.
+pub fn normalize_bars(mut bars: Vec<Kline>) -> Vec<Kline> {
+    bars.retain(|bar| {
+        [bar.open, bar.high, bar.low, bar.close]
+            .iter()
+            .all(|price| price.is_finite())
+    });
+    bars.sort_by_key(|bar| bar.open_time);
+    bars.reverse();
+    bars.dedup_by_key(|bar| bar.open_time);
+    bars.reverse();
+    for bar in &mut bars {
+        bar.high = bar.high.max(bar.open).max(bar.close);
+        bar.low = bar.low.min(bar.open).min(bar.close);
+        if !bar.volume.is_finite() {
+            bar.volume = 0.0;
+        }
+    }
+    bars
+}
+
+const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS series (
+     id INTEGER PRIMARY KEY,
+     source TEXT NOT NULL,
+     symbol TEXT NOT NULL,
+     session TEXT NOT NULL,
+     length TEXT NOT NULL,
+     updated_at_ms INTEGER NOT NULL,
+     UNIQUE (source, symbol, session, length)
+ );
+ CREATE TABLE IF NOT EXISTS candle (
+     series INTEGER NOT NULL REFERENCES series (id) ON DELETE CASCADE,
+     open_time INTEGER NOT NULL,
+     close_time INTEGER NOT NULL,
+     open REAL NOT NULL,
+     high REAL NOT NULL,
+     low REAL NOT NULL,
+     close REAL NOT NULL,
+     volume REAL NOT NULL,
+     PRIMARY KEY (series, open_time)
+ ) WITHOUT ROWID;";
+
+enum OpenFailure {
+    /// Written by a newer build: left as it is.
+    Unavailable,
+    /// Not a database or damaged: removed and recreated.
+    Corrupt,
+    /// A permission or I/O refusal: try again later, touch nothing.
+    Other,
+}
+
+fn is_corruption(error: &rusqlite::Error) -> bool {
+    matches!(
+        error,
+        rusqlite::Error::SqliteFailure(code, _)
+            if code.code == rusqlite::ErrorCode::DatabaseCorrupt
+                || code.extended_code == rusqlite::ffi::SQLITE_NOTADB
+    )
+}
+
+fn open_file(path: &Path) -> Result<Connection, OpenFailure> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|_| OpenFailure::Other)?;
+    }
+    let connection = Connection::open(path).map_err(classify_open)?;
+    configure(&connection)?;
+    let version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(classify_open)?;
+    if !(0..=SCHEMA_VERSION).contains(&version) {
+        return Err(OpenFailure::Unavailable);
+    }
+    connection.execute_batch(SCHEMA).map_err(classify_open)?;
+    connection
+        .pragma_update(None, "user_version", SCHEMA_VERSION)
+        .map_err(classify_open)?;
+    Ok(connection)
+}
+
+#[cfg(test)]
+fn open_memory() -> rusqlite::Result<Connection> {
+    let connection = Connection::open_in_memory()?;
+    configure_memory(&connection)?;
+    connection.execute_batch(SCHEMA)?;
+    connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    Ok(connection)
+}
+
+fn configure(connection: &Connection) -> Result<(), OpenFailure> {
+    connection
+        .busy_timeout(Duration::from_secs(5))
+        .map_err(classify_open)?;
+    connection
+        .pragma_update(None, "journal_mode", "WAL")
+        .map_err(classify_open)?;
+    connection
+        .pragma_update(None, "synchronous", "NORMAL")
+        .map_err(classify_open)?;
+    connection
+        .pragma_update(None, "foreign_keys", "ON")
+        .map_err(classify_open)?;
+    Ok(())
+}
+
+#[cfg(test)]
+fn configure_memory(connection: &Connection) -> rusqlite::Result<()> {
+    connection.busy_timeout(Duration::from_secs(5))?;
+    connection.pragma_update(None, "foreign_keys", "ON")?;
+    Ok(())
+}
+
+fn classify_open(error: rusqlite::Error) -> OpenFailure {
+    if is_corruption(&error) {
+        OpenFailure::Corrupt
+    } else {
+        OpenFailure::Other
+    }
+}
+
+fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+fn remove_db_files(path: &Path) {
+    for file in [
+        path.to_path_buf(),
+        sidecar(path, "-wal"),
+        sidecar(path, "-shm"),
+        sidecar(path, "-journal"),
+    ] {
+        let _ = fs::remove_file(file);
+    }
+    if let Some(parent) = path.parent() {
+        let _ = fs::remove_dir(parent);
+    }
+}
+
+#[derive(Clone)]
+enum Target {
+    Disabled,
+    #[cfg(test)]
+    Memory,
+    File(PathBuf),
+}
+
+/// The SQLite file itself. Cheap to keep open; opened lazily on the first read or write.
+pub struct ChartCandleCache {
+    target: Target,
+    connection: Mutex<Option<Connection>>,
+}
+
+impl ChartCandleCache {
+    fn new(target: Target) -> Self {
+        Self {
+            target,
+            connection: Mutex::new(None),
+        }
+    }
+
+    #[cfg(test)]
+    fn at_root(root: &Path) -> Self {
+        Self::new(Target::File(cache_file_in(root)))
+    }
+
+    #[cfg(test)]
+    fn in_memory() -> Self {
+        Self::new(Target::Memory)
+    }
+
+    #[cfg(test)]
+    pub fn path(&self) -> Option<&Path> {
+        match &self.target {
+            Target::File(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    /// Closes the open connection, if any, before the directory is removed.
+    pub fn close(&self) {
+        let mut guard = degenview_market_core::lock::lock(&self.connection);
+        guard.take();
+    }
+
+    fn connect(&self) -> Option<Connection> {
+        match &self.target {
+            Target::Disabled => None,
+            #[cfg(test)]
+            Target::Memory => open_memory().ok(),
+            Target::File(path) => match open_file(path) {
+                Ok(connection) => Some(connection),
+                Err(OpenFailure::Unavailable | OpenFailure::Other) => None,
+                Err(OpenFailure::Corrupt) => {
+                    remove_db_files(path);
+                    open_file(path).ok()
+                }
+            },
+        }
+    }
+
+    fn with_connection<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
+    ) -> Option<T> {
+        if matches!(self.target, Target::Disabled) {
+            return None;
+        }
+        let mut guard = degenview_market_core::lock::lock(&self.connection);
+        if guard.is_none() {
+            *guard = self.connect();
+        }
+        let connection = guard.as_mut()?;
+        match f(connection) {
+            Ok(value) => Some(value),
+            Err(error) => {
+                // A failed statement leaves the handle usable, but a damaged file or a dropped
+                // schema is best forgotten and reopened (or rebuilt) on the next call.
+                let corrupt = is_corruption(&error);
+                guard.take();
+                if corrupt && let Target::File(path) = &self.target {
+                    remove_db_files(path);
+                }
+                None
+            }
+        }
+    }
+
+    fn series_id(connection: &Connection, key: &SeriesKey) -> rusqlite::Result<Option<i64>> {
+        connection
+            .query_row(
+                "SELECT id FROM series WHERE source = ?1 AND symbol = ?2 AND session = ?3 AND length = ?4",
+                params![
+                    key.source.watchlist_slug(),
+                    key.symbol,
+                    session_key(key.session),
+                    key.length.label()
+                ],
+                |row| row.get(0),
+            )
+            .optional()
+    }
+
+    /// The newest `max` bars of `key`, oldest first. A miss, a damaged file or a disabled cache
+    /// all answer an empty list.
+    pub fn load(&self, key: &SeriesKey, max: usize) -> Vec<Kline> {
+        if max == 0 {
+            return Vec::new();
+        }
+        self.with_connection(|connection| {
+            let Some(series) = Self::series_id(connection, key)? else {
+                return Ok(Vec::new());
+            };
+            let mut statement = connection.prepare(
+                "SELECT open_time, close_time, open, high, low, close, volume
+                 FROM candle WHERE series = ?1 ORDER BY open_time DESC LIMIT ?2",
+            )?;
+            let rows = statement.query_map(params![series, max as i64], |row| {
+                Ok(Kline {
+                    open_time: row.get(0)?,
+                    close_time: row.get(1)?,
+                    open: row.get(2)?,
+                    high: row.get(3)?,
+                    low: row.get(4)?,
+                    close: row.get(5)?,
+                    volume: row.get(6)?,
+                })
+            })?;
+            let mut bars = Vec::new();
+            for row in rows {
+                bars.push(row?);
+            }
+            bars.reverse();
+            Ok(normalize_bars(bars))
+        })
+        .unwrap_or_default()
+    }
+
+    /// The most recent time a series was written, if it is stored.
+    #[cfg(test)]
+    pub fn updated_at_ms(&self, key: &SeriesKey) -> Option<i64> {
+        self.with_connection(|connection| {
+            connection
+                .query_row(
+                    "SELECT updated_at_ms FROM series WHERE source = ?1 AND symbol = ?2 AND session = ?3 AND length = ?4",
+                    params![
+                        key.source.watchlist_slug(),
+                        key.symbol,
+                        session_key(key.session),
+                        key.length.label()
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()
+        })
+        .flatten()
+    }
+
+    /// Upserts `bars` into `key` in one immediate transaction, stamps `updated_at_ms`, and trims
+    /// the series to its newest [`MAX_BARS`] bars.
+    pub fn store_bars(&self, key: &SeriesKey, bars: &[Kline]) {
+        let bars = normalize_bars(bars.to_vec());
+        if bars.is_empty() {
+            return;
+        }
+        let _ = self.with_connection(|connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            write_series(&transaction, key, &bars, false)?;
+            transaction.commit()
+        });
+    }
+
+    /// Replaces every stored bar of `key` with `bars` (the newest [`MAX_BARS`] of them), for a
+    /// history that restarted and cannot join what was stored.
+    pub fn replace_bars(&self, key: &SeriesKey, bars: &[Kline]) {
+        let mut bars = normalize_bars(bars.to_vec());
+        if bars.is_empty() {
+            return;
+        }
+        if bars.len() > MAX_BARS {
+            bars.drain(..bars.len() - MAX_BARS);
+        }
+        let _ = self.with_connection(|connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            write_series(&transaction, key, &bars, true)?;
+            transaction.commit()
+        });
+    }
+
+    /// Deletes the series and its bars that are no longer allowed. Sessions are kept for any
+    /// allowed asset and timeframe.
+    pub fn prune_allowed(&self, allowed: &AllowedSeries) {
+        let _ = self.with_connection(|connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let mut statement =
+                transaction.prepare("SELECT id, source, symbol, length FROM series")?;
+            let rows: Vec<(i64, String, String, String)> = statement
+                .query_map([], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            drop(statement);
+            for (id, source, symbol, length) in rows {
+                if !allowed.allows_parts(&source, &symbol, &length) {
+                    transaction.execute("DELETE FROM candle WHERE series = ?1", params![id])?;
+                    transaction.execute("DELETE FROM series WHERE id = ?1", params![id])?;
+                }
+            }
+            transaction.commit()
+        });
+    }
+
+    /// Closes the connection and deletes the database file and its WAL sidecars.
+    pub fn clear_all(&self) {
+        self.close();
+        if let Target::File(path) = &self.target {
+            remove_db_files(path);
+        }
+    }
+
+    /// The bytes on disk of the database and its `-wal` and `-shm` sidecars.
+    pub fn bytes_on_disk(&self) -> u64 {
+        let Target::File(path) = &self.target else {
+            return 0;
+        };
+        [path.clone(), sidecar(path, "-wal"), sidecar(path, "-shm")]
+            .into_iter()
+            .filter_map(|file| fs::metadata(file).ok().map(|metadata| metadata.len()))
+            .sum()
+    }
+}
+
+fn write_series(
+    transaction: &rusqlite::Transaction<'_>,
+    key: &SeriesKey,
+    bars: &[Kline],
+    replace: bool,
+) -> rusqlite::Result<i64> {
+    let now_ms = crate::clock::now_ms();
+    transaction.execute(
+        "INSERT INTO series (source, symbol, session, length, updated_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (source, symbol, session, length)
+         DO UPDATE SET updated_at_ms = excluded.updated_at_ms",
+        params![
+            key.source.watchlist_slug(),
+            key.symbol,
+            session_key(key.session),
+            key.length.label(),
+            now_ms
+        ],
+    )?;
+    let id: i64 = transaction.query_row(
+        "SELECT id FROM series WHERE source = ?1 AND symbol = ?2 AND session = ?3 AND length = ?4",
+        params![
+            key.source.watchlist_slug(),
+            key.symbol,
+            session_key(key.session),
+            key.length.label()
+        ],
+        |row| row.get(0),
+    )?;
+    if replace {
+        transaction.execute("DELETE FROM candle WHERE series = ?1", params![id])?;
+    }
+    {
+        let mut insert = transaction.prepare(
+            "INSERT INTO candle (series, open_time, close_time, open, high, low, close, volume)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (series, open_time) DO UPDATE SET
+                 close_time = excluded.close_time,
+                 open = excluded.open,
+                 high = excluded.high,
+                 low = excluded.low,
+                 close = excluded.close,
+                 volume = excluded.volume",
+        )?;
+        for bar in bars {
+            insert.execute(params![
+                id,
+                bar.open_time,
+                bar.close_time,
+                bar.open,
+                bar.high,
+                bar.low,
+                bar.close,
+                bar.volume
+            ])?;
+        }
+    }
+    // Keep the newest MAX_BARS: drop everything older than the bar MAX_BARS-1 places from the end.
+    transaction.execute(
+        "DELETE FROM candle
+         WHERE series = ?1
+           AND open_time < (
+               SELECT open_time FROM candle
+               WHERE series = ?1 ORDER BY open_time DESC LIMIT 1 OFFSET ?2
+           )",
+        params![id, MAX_BARS as i64 - 1],
+    )?;
+    Ok(id)
+}
+
+/// What a network answer is writing: an initial full load, a refresh tail or an older page.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WriteKind {
+    Initial,
+    Refresh,
+    Older,
+}
+
+struct WriteMemory {
+    at: Instant,
+    newest_open_time: i64,
+}
+
+/// The running cache: the SQLite storage, whether it is switched on, the pairs allowed right now,
+/// and a generation bumped whenever a clear invalidates writes already in flight.
+pub struct CandleCache {
+    storage: ChartCandleCache,
+    enabled: AtomicBool,
+    allowed: RwLock<AllowedSeries>,
+    generation: AtomicU64,
+    writes: Mutex<HashMap<SeriesKey, WriteMemory>>,
+}
+
+impl CandleCache {
+    fn new(path: Option<PathBuf>) -> Self {
+        let target = path.map_or(Target::Disabled, Target::File);
+        Self {
+            storage: ChartCandleCache::new(target),
+            enabled: AtomicBool::new(false),
+            allowed: RwLock::new(AllowedSeries::default()),
+            generation: AtomicU64::new(0),
+            writes: Mutex::new(HashMap::new()),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn storage(&self) -> &ChartCandleCache {
+        &self.storage
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled.load(Ordering::Acquire)
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    fn bump_generation(&self) -> u64 {
+        self.generation.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    fn clear_writes(&self) {
+        degenview_market_core::lock::lock(&self.writes).clear();
+    }
+
+    fn set_enabled(&self, enabled: bool) {
+        if self.enabled.swap(enabled, Ordering::AcqRel) != enabled {
+            self.bump_generation();
+            self.clear_writes();
+        }
+    }
+
+    fn set_allowed(&self, allowed: AllowedSeries) {
+        *degenview_market_core::lock::write(&self.allowed) = allowed;
+    }
+
+    pub fn eligible(&self, key: &SeriesKey) -> bool {
+        self.is_enabled() && degenview_market_core::lock::read(&self.allowed).allows(key)
+    }
+
+    /// Reads the cached bars if `key` is currently eligible; empty otherwise.
+    pub fn load(&self, key: &SeriesKey, max: usize) -> Vec<Kline> {
+        if !self.eligible(key) {
+            return Vec::new();
+        }
+        self.storage.load(key, max)
+    }
+
+    /// Writes network bars for an eligible series, dropping the write if the cache was cleared
+    /// or switched off since `generation` was read. A refresh that changes no bar's open time is
+    /// written at most once per [`REFRESH_WRITE_INTERVAL`].
+    pub fn store_fetched(&self, key: &SeriesKey, bars: &[Kline], kind: WriteKind, generation: u64) {
+        if bars.is_empty() || !self.eligible(key) || self.generation() != generation {
+            return;
+        }
+        let bars = normalize_bars(bars.to_vec());
+        let Some(newest) = bars.last() else {
+            return;
+        };
+        if kind == WriteKind::Refresh {
+            let now = Instant::now();
+            let mut writes = degenview_market_core::lock::lock(&self.writes);
+            if writes.get(key).is_some_and(|last| {
+                last.newest_open_time == newest.open_time
+                    && now.saturating_duration_since(last.at) < REFRESH_WRITE_INTERVAL
+            }) {
+                return;
+            }
+            writes.insert(
+                key.clone(),
+                WriteMemory {
+                    at: now,
+                    newest_open_time: newest.open_time,
+                },
+            );
+        }
+        self.storage.store_bars(key, &bars);
+    }
+
+    /// Replaces the series after a history restart, provided it is still eligible and nothing
+    /// cleared the cache in between.
+    pub fn replace_fetched(&self, key: &SeriesKey, bars: &[Kline], generation: u64) {
+        if bars.is_empty() || !self.eligible(key) || self.generation() != generation {
+            return;
+        }
+        self.storage.replace_bars(key, bars);
+    }
+
+    /// Invalidates writes in flight and closes the SQLite handle before another owner removes the
+    /// files.
+    pub fn prepare_clear(&self) {
+        self.bump_generation();
+        self.clear_writes();
+        self.storage.close();
+    }
+
+    /// Closes the handle and removes the database files.
+    pub fn clear_now(&self) {
+        self.bump_generation();
+        self.clear_writes();
+        self.storage.clear_all();
+    }
+
+    /// Deletes every stored series that is not in the allowed snapshot now.
+    pub fn prune_now(&self) {
+        let allowed = degenview_market_core::lock::read(&self.allowed).clone();
+        self.storage.prune_allowed(&allowed);
+    }
+
+    pub fn bytes_on_disk(&self) -> u64 {
+        self.storage.bytes_on_disk()
+    }
+}
+
+impl Store {
+    /// Whether Settings ▸ Storage caches candles on this computer. Off when missing or unreadable.
+    pub fn candle_cache_enabled(&self) -> bool {
+        self.setting::<bool>(ENABLED_KEY).unwrap_or(false)
+    }
+
+    pub fn set_candle_cache_enabled(&self, enabled: bool) -> rusqlite::Result<()> {
+        self.set_setting(ENABLED_KEY, &enabled)
+    }
+
+    /// The assets and timeframes the cache may hold, from the saved watchlists and favorite
+    /// timeframes; `None` when the watchlists cannot be read.
+    pub fn candle_cache_allowed(&self) -> Option<AllowedSeries> {
+        let lists = self.documents_strict::<Watchlist>("watchlist").ok()?;
+        Some(AllowedSeries::from_lists(
+            &lists,
+            &self.favorite_timeframes(),
+        ))
+    }
+}
+
+static GLOBAL: OnceLock<Arc<CandleCache>> = OnceLock::new();
+
+/// The app's cache. Disabled under `cfg(test)` (like `DiskCache::global`), so tests never read
+/// or fill a real `~/.cache`.
+pub fn global() -> Arc<CandleCache> {
+    GLOBAL
+        .get_or_init(|| {
+            let path = if cfg!(test) {
+                None
+            } else {
+                paths::cache_dir().map(|root| cache_file_in(&root))
+            };
+            Arc::new(CandleCache::new(path))
+        })
+        .clone()
+}
+
+#[cfg(test)]
+mod test_support {
+    use super::*;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static ACTIVE: RefCell<Option<Arc<CandleCache>>> = const { RefCell::new(None) };
+    }
+
+    /// A cache in a fresh temporary cache root, removed on drop.
+    pub struct TempCache {
+        pub cache: Arc<CandleCache>,
+        root: PathBuf,
+    }
+
+    impl TempCache {
+        pub fn new() -> Self {
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let root = std::env::temp_dir().join(format!(
+                "degenview-chart-candle-cache-{}-{}",
+                std::process::id(),
+                COUNTER.fetch_add(1, Ordering::Relaxed)
+            ));
+            Self {
+                cache: Arc::new(CandleCache::new(Some(cache_file_in(&root)))),
+                root,
+            }
+        }
+
+        pub fn root(&self) -> &Path {
+            &self.root
+        }
+    }
+
+    impl Drop for TempCache {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    pub struct ActiveGuard {
+        previous: Option<Arc<CandleCache>>,
+    }
+
+    impl Drop for ActiveGuard {
+        fn drop(&mut self) {
+            ACTIVE.with(|cell| *cell.borrow_mut() = self.previous.take());
+        }
+    }
+
+    /// Makes `cache` the cache this test thread's store hooks and chart fetches see.
+    pub fn use_cache(cache: Arc<CandleCache>) -> ActiveGuard {
+        let previous = ACTIVE.with(|cell| cell.borrow_mut().replace(cache));
+        ActiveGuard { previous }
+    }
+
+    pub fn active_test() -> Option<Arc<CandleCache>> {
+        ACTIVE.with(|cell| cell.borrow().clone())
+    }
+}
+
+#[cfg(test)]
+pub(crate) use test_support::{TempCache, active_test, use_cache};
+
+/// The cache this thread uses: a test's own under `cfg(test)`, the app's otherwise.
+pub fn active() -> Arc<CandleCache> {
+    #[cfg(test)]
+    if let Some(cache) = active_test() {
+        return cache;
+    }
+    global()
+}
+
+#[cfg(test)]
+/// Runs `f` with `cache` as the active cache on this thread.
+pub(crate) fn with_cache<R>(cache: Arc<CandleCache>, f: impl FnOnce() -> R) -> R {
+    let _guard = use_cache(cache);
+    f()
+}
+
+#[derive(Clone, Copy)]
+enum JobKind {
+    Clear,
+    Prune,
+}
+
+struct Job {
+    cache: Arc<CandleCache>,
+    kind: JobKind,
+}
+
+struct Queue {
+    /// Latest job for each cache instance: a newer prune/clear for the same cache replaces the
+    /// pending one, while caches of separate tests never drop one another's jobs.
+    pending: Vec<Job>,
+    running: bool,
+}
+
+static QUEUE: Mutex<Option<Queue>> = Mutex::new(None);
+static WORKER: OnceLock<std::sync::mpsc::Sender<()>> = OnceLock::new();
+
+fn worker() -> &'static std::sync::mpsc::Sender<()> {
+    WORKER.get_or_init(|| {
+        let (sender, receiver) = std::sync::mpsc::channel::<()>();
+        let _ = std::thread::Builder::new()
+            .name("chart-candle-cache".to_owned())
+            .spawn(move || {
+                while receiver.recv().is_ok() {
+                    loop {
+                        let job = {
+                            let mut queue = degenview_market_core::lock::lock(&QUEUE);
+                            let queue = queue.get_or_insert_with(|| Queue {
+                                pending: Vec::new(),
+                                running: false,
+                            });
+                            if queue.pending.is_empty() {
+                                queue.running = false;
+                                None
+                            } else {
+                                queue.running = true;
+                                Some(queue.pending.remove(0))
+                            }
+                        };
+                        let Some(job) = job else {
+                            break;
+                        };
+                        let _ =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                match job.kind {
+                                    JobKind::Clear => job.cache.clear_now(),
+                                    JobKind::Prune => job.cache.prune_now(),
+                                }
+                            }));
+                        let mut queue = degenview_market_core::lock::lock(&QUEUE);
+                        if let Some(queue) = queue.as_mut() {
+                            queue.running = false;
+                        }
+                    }
+                }
+            });
+        sender
+    })
+}
+
+fn schedule(cache: Arc<CandleCache>, kind: JobKind) {
+    {
+        let mut queue = degenview_market_core::lock::lock(&QUEUE);
+        let queue = queue.get_or_insert_with(|| Queue {
+            pending: Vec::new(),
+            running: false,
+        });
+        let job = Job { cache, kind };
+        if let Some(existing) = queue
+            .pending
+            .iter_mut()
+            .find(|existing| Arc::ptr_eq(&existing.cache, &job.cache))
+        {
+            *existing = job;
+        } else {
+            queue.pending.push(job);
+        }
+    }
+    let _ = worker().send(());
+}
+
+/// Waits until the background clear/prune worker has finished every queued job.
+pub(crate) fn wait_for_background() {
+    loop {
+        let busy = {
+            let queue = degenview_market_core::lock::lock(&QUEUE);
+            queue
+                .as_ref()
+                .is_some_and(|queue| !queue.pending.is_empty() || queue.running)
+        };
+        if !busy {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Updates the active runtime and schedules pruning for the pairs it now allows.
+pub(crate) fn apply_allowed(allowed: AllowedSeries) {
+    let cache = active();
+    cache.set_allowed(allowed);
+    if cache.is_enabled() {
+        schedule(cache, JobKind::Prune);
+    }
+}
+
+/// Applies the setting to `cache`: on prunes by the allowed pairs, off clears the cache's files
+/// in the background.
+pub(crate) fn apply_enabled_on(cache: &Arc<CandleCache>, enabled: bool, allowed: AllowedSeries) {
+    cache.set_enabled(enabled);
+    cache.set_allowed(allowed);
+    if enabled {
+        schedule(cache.clone(), JobKind::Prune);
+    } else {
+        cache.prepare_clear();
+        schedule(cache.clone(), JobKind::Clear);
+    }
+}
+
+/// Applies the setting to the active runtime.
+pub(crate) fn apply_enabled(enabled: bool, allowed: AllowedSeries) {
+    let cache = active();
+    apply_enabled_on(&cache, enabled, allowed);
+}
+
+/// Closes and invalidates every active cache handle before the cache directory is removed.
+pub(crate) fn prepare_clear_all() {
+    global().prepare_clear();
+    #[cfg(test)]
+    if let Some(cache) = active_test()
+        && !Arc::ptr_eq(&cache, &global())
+    {
+        cache.prepare_clear();
+    }
+}
+
+#[cfg(test)]
+mod tests;
