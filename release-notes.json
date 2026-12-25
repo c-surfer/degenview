@@ -2,7 +2,7 @@
   "versions": [
     {
       "version": "0.6.0-rc.60",
-      "date": "2026-12-24",
+      "date": "2026-12-25",
       "changes": [
         {
           "kind": "fixed",

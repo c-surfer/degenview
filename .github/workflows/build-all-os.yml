@@ -15,7 +15,7 @@ permissions:
 
 env:
   RUST_TOOLCHAIN: "1.100.0"
-  TAG: "v0.6.0-rc.59+ru"
+  TAG: "v0.6.0-rc.60+ru"
 
 jobs:
   guard:
@@ -266,7 +266,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/flatpak.yml
     with:
-      bundle-prefix: DegenView-v0.6.0-rc.59+ru-linux
+      bundle-prefix: DegenView-v0.6.0-rc.60+ru-linux
       branch: beta
       arm64: false
 
@@ -314,25 +314,25 @@ jobs:
         run: |
           cat << 'EOF' > release-notes.md
           ## Что нового и исправлено / Custom Improvements
-          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.59`.
-          * **Брокеры и торговля**: экспериментальные живые торги на BingX spot и Bybit spot (лимитные и рыночные ордера, изменение и отмена, свой API-ключ); графики и наблюдение за акциями и фондами США через Interactive Brokers (Trader Workstation или IB Gateway с включённым API, ключи и пароли не сохраняются).
-          * **Рынки и данные**: BingX как новый источник (spot-пары и бессрочные фьючерсы, например BTCUSDT.P, а также акции, форекс и сырьё); Twelve Data по API-ключу; фьючерсы VN30/VN100 (VN30F1M) из Vietcap; на Windows DegenView сам читает MetaTrader 5 — символы брокера в выборе символов и свечи без моста и токена.
-          * **Графики и оповещения**: кнопка «+» у цены перекрестия (оповещение, ордер или горизонтальная линия); скрытие метки последней цены и её пунктирной линии из меню ценовой шкалы или настроек холста; Alt+H и другие горячие клавиши при наведении на график; карточка ошибки загрузки с «Открыть настройки» и «Повторить»; уведомления Windows для оповещений, ордеров и вопросов ИИ; исправления Strategy Tester, iCloud Sync, dxFeed, формул, свечей, шкалы и другое.
-          * **Прочее от автора**: пункт «Проверить обновления…» в меню DegenView в macOS; исправления Pine (фон графика, request.security до 1970), MCP, диалогов источников данных и другие.
-          * **Наши доработки**: оповещения на нарисованных наклонных линиях (трендовая линия, луч или продлённая линия на основном графике: срабатывание при пересечении ценой, по умолчанию «Пересечение», валюта линии и тип рисунка; те же повтор, заметка, звук и вебхук, что у других оповещений); оптимизации производительности (кэш компиляции Pine, кэш кадров и индикаторов, пакетный бэкфилл, дебаунс пана и переключений, отмена устаревших запросов); сохранены наши доработки: «Перейти к дате», сохранение монитора, позиции, размера и режима окна (обычный, развёрнутый, полноэкранный) между запусками и F11 для полноэкранного режима в Windows и Linux; выбор звука (Перезвон, Колокол, Тик), прослушивание и повторов (1/2/3/5) для оповещений скриптов; адаптивный цвет линий, плашек и колокольчика оповещений на светлом, белом и градиентном фоне графика; меню цены без `Scale price chart only`, лимиты Fibonacci/Gann 40/20, чистый график без логотипа, значения O/H/L/C по направлению свечи, MOEX/BCS, мультичарт и Sync Symbol.
+          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.60`.
+          * **Брокеры и торговля**: экспериментальные живые торги на Bitget spot (лимитные и рыночные ордера, изменение и отмена, свой API-ключ; нужен Unified Trading Account, Bitget Demo позволяет потренироваться на виртуальных деньгах); опционы акций и фондов США из Interactive Brokers через вкладку Options в выборе символов.
+          * **Рынки и данные**: dxFeed стал отдельным рынком (включается в Настройки ▸ Рыночные данные, символы ищутся в поиске или пишутся с префиксом `DXFEED:`); открытый интерес бессрочных фьючерсов Binance и Bybit на графиках и в Pine-скриптах (добавьте `_OI` к символу, например `BINANCE:BTCUSDT.P_OI`); исправлена загрузка истории Bitstamp и MEXC.
+          * **Pine и графики**: сохранение Pine-скрипта обновляет открытые графики с ним, сохраняя их настройки; `request.security` в цикле получает значения каждого символа и таймфрейма; исправления времени на графиках MetaTrader 5, дневных и недельных баров акций по часам биржи, отрисовки `offset` за последней свечой (например, облако Ichimoku), `show_last` для линий и заливок, `editable = false` в настройках стиля, маркеров, стрелок и цветов с `offset` и `show_last`; цены в выборе рынка Pine Studio и оповещений скриптов; контекстное меню по правому клику в текстовых полях (Вырезать, Копировать, Вставить, Выделить всё).
+          * **Исправления**: рисунок или измерение больше не теряется, когда указатель пересекает или ставит точку на легенду индикатора, сравниваемые рынки, кнопку «+» ценовой шкалы, маркеры событий, линии оповещений и ордеров; правка темы редактора Pine не удаляет тему, пришедшую из iCloud Sync; `request.security` на формирующейся свече читает другие рынки OANDA и не обрезает историю MEXC, BingX, Binance и DEX Screener; графики Interactive Brokers больше не перестают обновляться без биржевых данных в реальном времени.
+          * **Наши доработки**: сохранены наши доработки: оповещения на нарисованных наклонных линиях (трендовая линия, луч или продлённая линия на основном графике), рисование и масштаб в подвалах индикаторов, оптимизации производительности (кэш компиляции Pine, кэш кадров и индикаторов, пакетный бэкфилл, дебаунс пана и переключений, отмена устаревших запросов), «Перейти к дате», сохранение монитора, позиции, размера и режима окна (обычный, развёрнутый, полноэкранный) между запусками и F11 для полноэкранного режима в Windows и Linux; выбор звука (Перезвон, Колокол, Тик), прослушивание и повторов (1/2/3/5) для оповещений скриптов; адаптивный цвет линий, плашек и колокольчика оповещений на светлом, белом и градиентном фоне графика; меню цены без `Scale price chart only`, лимиты Fibonacci/Gann 40/20, чистый график без логотипа, значения O/H/L/C по направлению свечи, MOEX/BCS, мультичарт и Sync Symbol.
 
           ### Downloads
 
           | Platform | Arch | Link |
           | --- | --- | --- |
-          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.59+ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.59+ru/DegenView-v0.6.0-rc.59+ru-macos-arm64.dmg) |
-          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.59+ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.59+ru/DegenView-v0.6.0-rc.59+ru-macos-x64.dmg) |
-          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.59+ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.59+ru/DegenView-v0.6.0-rc.59+ru-macos-arm64.zip) |
-          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.59+ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.59+ru/DegenView-v0.6.0-rc.59+ru-macos-x64.zip) |
-          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.59+ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.59+ru/DegenView-v0.6.0-rc.59+ru-windows-x64-setup.exe) |
-          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.59+ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.59+ru/DegenView-v0.6.0-rc.59+ru-windows-x64.zip) |
-          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.59+ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.59+ru/DegenView-v0.6.0-rc.59+ru-linux-x64.tar.gz) |
-          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.59+ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.59+ru/DegenView-v0.6.0-rc.59+ru-linux-x64.flatpak) |
+          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.60+ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.60+ru/DegenView-v0.6.0-rc.60+ru-macos-arm64.dmg) |
+          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.60+ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.60+ru/DegenView-v0.6.0-rc.60+ru-macos-x64.dmg) |
+          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.60+ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.60+ru/DegenView-v0.6.0-rc.60+ru-macos-arm64.zip) |
+          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.60+ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.60+ru/DegenView-v0.6.0-rc.60+ru-macos-x64.zip) |
+          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.60+ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.60+ru/DegenView-v0.6.0-rc.60+ru-windows-x64-setup.exe) |
+          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.60+ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.60+ru/DegenView-v0.6.0-rc.60+ru-windows-x64.zip) |
+          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.60+ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.60+ru/DegenView-v0.6.0-rc.60+ru-linux-x64.tar.gz) |
+          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.60+ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.60+ru/DegenView-v0.6.0-rc.60+ru-linux-x64.flatpak) |
           EOF
 
           # The repository page must show this release as "Latest": GitHub gives that badge only
