@@ -681,6 +681,7 @@ impl ChartWorkspace {
         chart.hidden = false;
         let timeframe = chart.timeframe_in(shared);
         chart.fetch(timeframe, ctx);
+        chart.refresh_scripts_waiting(timeframe);
     }
 
     /// Marks the chart as shown without asking for its candles: a card never fetches, and the

@@ -64,6 +64,9 @@ impl Rig {
             let index = workspace.chart_index(id).expect("the chart");
             workspace.charts[index].candles = series(300);
             workspace.charts[index].loading = false;
+            // The fixture draws fixed 300 bars without market updates: its history is complete
+            // for the frame it renders, so scripts do not wait for an older page nobody requests.
+            workspace.charts[index].older.satisfied();
             ids.push(id);
         }
         let store: SharedStore = Arc::new(Mutex::new(

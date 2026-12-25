@@ -36,8 +36,7 @@ impl ChartWorkspace {
             if chart.refresh_due() {
                 chart.fetch(timeframe, ctx);
             }
-            let waiting = chart.scripts_wait_for_history(timeframe);
-            chart.chart.set_scripts_waiting(waiting);
+            chart.refresh_scripts_waiting(timeframe);
         }
         self.tick_link_probation(ctx);
         self.tick_overlays(ctx);

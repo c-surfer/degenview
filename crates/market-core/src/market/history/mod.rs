@@ -85,6 +85,12 @@ impl OlderHistory {
         !self.loaded && !self.exhausted && !self.in_flight && self.retry_at.is_none()
     }
 
+    /// The chart already holds the full history window it would page back for: no automatic first
+    /// page is fetched ahead of the user, while paging near the oldest candle still works.
+    pub fn satisfied(&mut self) {
+        self.loaded = true;
+    }
+
     pub fn started(&mut self) {
         self.in_flight = true;
         self.overtaken = false;

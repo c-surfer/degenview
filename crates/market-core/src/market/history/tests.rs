@@ -56,6 +56,23 @@ fn the_first_page_is_fetched_ahead_of_the_user_once() {
 }
 
 #[test]
+fn a_satisfied_history_skips_the_first_page_but_still_pages_at_the_edge() {
+    let mut history = OlderHistory::default();
+    let now = Instant::now();
+    history.satisfied();
+    assert!(!history.untouched());
+    assert!(
+        !history.should_request(true, history.untouched(), 5_000, now),
+        "a full window is not paged ahead of the user"
+    );
+    assert!(
+        history.should_request(true, true, 5_000, now),
+        "scrolling to the oldest candle still pages back"
+    );
+    assert!(!history.is_exhausted() && !history.is_loading());
+}
+
+#[test]
 fn only_one_request_is_out_at_a_time() {
     let mut history = OlderHistory::default();
     let now = Instant::now();

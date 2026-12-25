@@ -335,6 +335,7 @@ impl ChartWorkspace {
                     let gap = chart.replay_gap(timeframe, replay_ms);
                     chart.chart.set_replay_gap(gap);
                     chart.chart.set_timeframe(timeframe);
+                    chart.refresh_scripts_waiting(timeframe);
                     let mut setup = self.script_setups.view(chart_id);
                     setup.press_spent = self.over_charts.press_spent;
                     if sheet_up && let Some(pick) = &mut setup.pick {
