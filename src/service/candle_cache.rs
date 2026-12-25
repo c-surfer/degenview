@@ -6,7 +6,6 @@
 //! Pine `request.security`) never reads or writes this cache, so a cached bar cannot be taken for a
 //! live one there.
 
-use crate::service::work_queue;
 use crate::store::Store;
 use crate::store::chart_candle_cache::{self, CandleCache, SeriesKey, WriteKind};
 use degenview_market_core::market::session::SessionMode;
@@ -19,11 +18,12 @@ pub fn launch(store: &Store) {
     apply_enabled(store);
 }
 
-/// Reads the setting and the allowed pairs and applies both to the running cache.
+/// Reads the setting and the allowed pairs and applies both to the running cache. When the
+/// watchlists cannot be read the previous allowed pairs stay and no prune runs; the periodic
+/// [`refresh_allowed`] retries once the store is readable.
 pub fn apply_enabled(store: &Store) {
     let enabled = store.candle_cache_enabled();
-    let allowed = store.candle_cache_allowed().unwrap_or_default();
-    chart_candle_cache::apply_enabled(enabled, allowed);
+    chart_candle_cache::apply_enabled_or_keep(enabled, store.candle_cache_allowed());
 }
 
 /// Saves the Storage switch and applies it. On turns the cache off and clears its files; off
@@ -95,6 +95,9 @@ impl CacheAccess {
     }
 
     pub fn load(&self, key: &SeriesKey, max: usize) -> Vec<Kline> {
+        if self.cache.generation() != self.generation {
+            return Vec::new();
+        }
         self.cache.load(key, max)
     }
 
@@ -108,15 +111,6 @@ impl CacheAccess {
     pub fn replace(&self, key: &SeriesKey, bars: &[Kline]) {
         self.cache.replace_fetched(key, bars, self.generation);
     }
-}
-
-/// Replaces a restarted series in the background, after checking its eligibility there.
-pub fn replace_in_background(key: SeriesKey, bars: Vec<Kline>) {
-    let access = CacheAccess::for_current();
-    if !access.cache.eligible(&key) {
-        return;
-    }
-    work_queue::submit(move || access.replace(&key, &bars));
 }
 
 #[cfg(test)]
@@ -290,6 +284,112 @@ mod tests {
             .storage()
             .store_bars(&btc_hour(), &[bar(2_000, 2.0)]);
         assert_eq!(temp.cache.storage().load(&btc_hour(), 5_000).len(), 1);
+    }
+
+    #[test]
+    fn clear_now_then_set_enabled_or_refresh_does_not_recreate_the_file() {
+        let temp = TempCache::new();
+        let _active = use_cache(temp.cache.clone());
+        let shared = favorite_store();
+        let store = shared.lock().unwrap();
+        set_enabled(&store, true).expect("save");
+        wait_for_background();
+        temp.cache
+            .storage()
+            .store_bars(&btc_hour(), &[bar(1_000, 1.0)]);
+        let path = crate::store::chart_candle_cache::cache_file_in(temp.root()).to_path_buf();
+        assert!(temp.cache.bytes_on_disk() > 0);
+        let freed = clear_now();
+        assert!(freed > 0);
+        wait_for_background();
+        assert_eq!(temp.cache.bytes_on_disk(), 0);
+        assert!(!path.exists());
+
+        set_enabled(&store, true).expect("save");
+        wait_for_background();
+        assert_eq!(temp.cache.bytes_on_disk(), 0);
+        assert!(!path.exists(), "set_enabled does not revive the file");
+
+        set_enabled(&store, false).expect("save");
+        set_enabled(&store, true).expect("save");
+        wait_for_background();
+        assert_eq!(temp.cache.bytes_on_disk(), 0);
+        assert!(!path.exists(), "off then on does not revive the file");
+
+        refresh_allowed(&store);
+        wait_for_background();
+        assert_eq!(temp.cache.bytes_on_disk(), 0);
+        assert!(!path.exists(), "refresh_allowed does not revive the file");
+    }
+
+    #[test]
+    fn an_unreadable_watchlist_keeps_the_allowed_series_and_does_not_prune() {
+        let temp = TempCache::new();
+        let _active = use_cache(temp.cache.clone());
+        let shared = favorite_store();
+        let store = shared.lock().unwrap();
+        set_enabled(&store, true).expect("save");
+        wait_for_background();
+        temp.cache
+            .storage()
+            .store_bars(&btc_hour(), &[bar(1_000, 1.0)]);
+        temp.cache
+            .storage()
+            .store_bars(&eth_hour(), &[bar(1_000, 2.0)]);
+        assert!(temp.cache.eligible(&btc_hour()));
+        assert!(!temp.cache.eligible(&eth_hour()));
+        let saved: Vec<(i64, String)> = {
+            let mut statement = store
+                .raw_connection()
+                .prepare("SELECT position, payload FROM watchlist ORDER BY position")
+                .unwrap();
+            statement
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+        };
+        store
+            .raw_connection()
+            .execute("UPDATE watchlist SET payload = 'not json'", [])
+            .unwrap();
+        assert!(store.candle_cache_allowed().is_none());
+
+        apply_enabled(&store);
+        wait_for_background();
+        assert_eq!(
+            temp.cache.storage().load(&btc_hour(), 5_000).len(),
+            1,
+            "the allowed series was not pruned on a read error"
+        );
+        assert_eq!(
+            temp.cache.storage().load(&eth_hour(), 5_000).len(),
+            1,
+            "nothing was pruned with an empty allowed set"
+        );
+        assert!(temp.cache.eligible(&btc_hour()));
+        assert!(!temp.cache.eligible(&eth_hour()));
+
+        set_enabled(&store, true).expect("save");
+        wait_for_background();
+        assert_eq!(temp.cache.storage().load(&btc_hour(), 5_000).len(), 1);
+        assert_eq!(temp.cache.storage().load(&eth_hour(), 5_000).len(), 1);
+        assert!(temp.cache.eligible(&btc_hour()));
+
+        for (position, payload) in saved {
+            store
+                .raw_connection()
+                .execute(
+                    "UPDATE watchlist SET payload = ?1 WHERE position = ?2",
+                    rusqlite::params![payload, position],
+                )
+                .unwrap();
+        }
+        assert!(store.candle_cache_allowed().is_some());
+        refresh_allowed(&store);
+        wait_for_background();
+        assert_eq!(temp.cache.storage().load(&btc_hour(), 5_000).len(), 1);
+        assert!(temp.cache.storage().load(&eth_hour(), 5_000).is_empty());
     }
 
     #[test]

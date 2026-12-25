@@ -234,30 +234,66 @@ fn the_file_stamps_its_version_and_a_newer_one_is_left_untouched() {
     {
         let connection = Connection::open(&path).unwrap();
         connection
+            .pragma_update(None, "journal_mode", "DELETE")
+            .unwrap();
+        connection
             .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
             .unwrap();
         connection
             .execute("CREATE TABLE future_layout (id INTEGER PRIMARY KEY)", [])
             .unwrap();
     }
+    let before = fs::read(&path).unwrap();
+    let modified_before = fs::metadata(&path).unwrap().modified().unwrap();
+    assert!(!sidecar(&path, "-wal").exists());
+    assert!(!sidecar(&path, "-shm").exists());
+
     let storage = ChartCandleCache::at_root(temp.root());
-    storage.store_bars(&btc(Timeframe::HOUR_1), &[bar(1_000, 1.0)]);
-    assert!(storage.load(&btc(Timeframe::HOUR_1), MAX_BARS).is_empty());
-    let connection = Connection::open(&path).unwrap();
-    let version: i64 = connection
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(version, SCHEMA_VERSION + 1);
-    // The file was not recreated and the future table is still there.
-    let tables: i64 = connection
-        .query_row(
-            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'future_layout'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(tables, 1);
-    drop(connection);
+    for _ in 0..3 {
+        storage.store_bars(&btc(Timeframe::HOUR_1), &[bar(1_000, 1.0)]);
+        assert!(storage.load(&btc(Timeframe::HOUR_1), MAX_BARS).is_empty());
+    }
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        before,
+        "the file bytes are unchanged"
+    );
+    assert_eq!(
+        fs::metadata(&path).unwrap().modified().unwrap(),
+        modified_before,
+        "repeated reads and writes do not touch the file"
+    );
+    assert!(!sidecar(&path, "-wal").exists());
+    assert!(!sidecar(&path, "-shm").exists());
+    {
+        let connection =
+            Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let mode: String = connection
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            mode.to_lowercase(),
+            "delete",
+            "the journal mode is unchanged"
+        );
+        let version: i64 = connection
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION + 1);
+        let tables: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'future_layout'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(tables, 1);
+    }
+
+    // The unavailable path is remembered for this handle: it is not retried or recreated.
+    fs::remove_file(&path).unwrap();
+    storage.store_bars(&btc(Timeframe::HOUR_1), &[bar(2_000, 2.0)]);
+    assert!(!path.exists(), "the unavailable path is not touched again");
 
     let fresh = TempCache::new();
     fresh
@@ -573,4 +609,173 @@ fn reloading_the_watchlists_from_store_prunes_the_cache() {
     wait_for_background();
     assert!(temp.cache.storage().load(&btc_key, MAX_BARS).is_empty());
     assert_eq!(temp.cache.storage().load(&eth_key, MAX_BARS).len(), 1);
+}
+
+#[test]
+fn a_quick_off_then_on_still_clears_the_old_cache_before_pruning() {
+    let temp = TempCache::new();
+    let _active = use_cache(temp.cache.clone());
+    let allowed = AllowedSeries::new(
+        [btc(Timeframe::HOUR_1).asset_key()],
+        [Timeframe::HOUR_1.label().to_owned()],
+    );
+    apply_enabled_on(&temp.cache, true, allowed.clone());
+    wait_for_background();
+    let kept = btc(Timeframe::HOUR_1);
+    let removed = key(
+        DataSource::Binance,
+        "ETHUSDT",
+        SessionMode::Regular,
+        Timeframe::HOUR_1,
+    );
+    temp.cache.storage().store_bars(&kept, &[bar(1_000, 1.0)]);
+    temp.cache
+        .storage()
+        .store_bars(&removed, &[bar(1_000, 2.0)]);
+
+    // Turning the cache off and on again before the worker ran must still clear the old files,
+    // then prune what is written after the clear.
+    apply_enabled_on(&temp.cache, false, allowed.clone());
+    apply_enabled_on(&temp.cache, true, allowed.clone());
+    wait_for_background();
+    assert!(temp.cache.storage().load(&kept, MAX_BARS).is_empty());
+    assert!(temp.cache.storage().load(&removed, MAX_BARS).is_empty());
+    assert!(!cache_file_in(temp.root()).exists());
+    assert_eq!(temp.cache.bytes_on_disk(), 0);
+
+    temp.cache.storage().store_bars(&kept, &[bar(2_000, 3.0)]);
+    temp.cache
+        .storage()
+        .store_bars(&removed, &[bar(2_000, 4.0)]);
+    apply_allowed(allowed);
+    wait_for_background();
+    assert_eq!(temp.cache.storage().load(&kept, MAX_BARS).len(), 1);
+    assert!(temp.cache.storage().load(&removed, MAX_BARS).is_empty());
+}
+
+#[test]
+fn clear_now_invalidates_a_pending_prune_and_does_not_recreate_the_file() {
+    let temp = TempCache::new();
+    let _active = use_cache(temp.cache.clone());
+    let allowed = AllowedSeries::new(
+        [btc(Timeframe::HOUR_1).asset_key()],
+        [Timeframe::HOUR_1.label().to_owned()],
+    );
+    apply_enabled_on(&temp.cache, true, allowed.clone());
+    wait_for_background();
+    temp.cache
+        .storage()
+        .store_bars(&btc(Timeframe::HOUR_1), &[bar(1_000, 1.0)]);
+    {
+        let mut queue = degenview_market_core::lock::lock(&QUEUE);
+        let queue = queue.get_or_insert_with(|| Queue {
+            pending: Vec::new(),
+            running: false,
+        });
+        queue.pending.push(Job {
+            cache: temp.cache.clone(),
+            clear: false,
+            prune: true,
+            generation: temp.cache.generation(),
+        });
+    }
+    temp.cache.clear_now();
+    let pending = degenview_market_core::lock::lock(&QUEUE)
+        .as_ref()
+        .is_some_and(|queue| {
+            queue
+                .pending
+                .iter()
+                .any(|job| Arc::ptr_eq(&job.cache, &temp.cache))
+        });
+    assert!(!pending, "the queued prune job was dropped");
+    wait_for_background();
+    assert!(!cache_file_in(temp.root()).exists());
+    assert_eq!(temp.cache.bytes_on_disk(), 0);
+
+    apply_allowed(allowed);
+    wait_for_background();
+    assert!(
+        !cache_file_in(temp.root()).exists(),
+        "a later prune does not recreate the cleared file"
+    );
+    assert_eq!(temp.cache.bytes_on_disk(), 0);
+}
+
+#[test]
+fn clear_now_waits_out_an_in_flight_prune_and_no_background_work_revives_the_file() {
+    let temp = TempCache::new();
+    let _active = use_cache(temp.cache.clone());
+    let kept = btc(Timeframe::HOUR_1);
+    let allowed = AllowedSeries::new([kept.asset_key()], [Timeframe::HOUR_1.label().to_owned()]);
+    apply_enabled_on(&temp.cache, true, allowed.clone());
+    wait_for_background();
+    temp.cache.storage().store_bars(&kept, &[bar(1_000, 1.0)]);
+
+    let gate = Arc::new(PruneGate::new());
+    temp.cache.set_test_prune_gate(Some(gate.clone()));
+    apply_allowed(allowed.clone());
+    gate.wait_entered();
+
+    let generation = temp.cache.generation();
+    let cache = temp.cache.clone();
+    let clearer = std::thread::spawn(move || cache.clear_now());
+    while temp.cache.generation() == generation {
+        std::thread::yield_now();
+    }
+    gate.release();
+    clearer.join().expect("clear thread");
+    temp.cache.set_test_prune_gate(None);
+    wait_for_background();
+
+    assert!(!cache_file_in(temp.root()).exists());
+    assert_eq!(temp.cache.bytes_on_disk(), 0);
+    assert!(temp.cache.storage().load(&kept, MAX_BARS).is_empty());
+
+    apply_allowed(allowed.clone());
+    wait_for_background();
+    assert!(!cache_file_in(temp.root()).exists());
+    apply_enabled_on(&temp.cache, true, allowed);
+    wait_for_background();
+    assert!(!cache_file_in(temp.root()).exists());
+    assert_eq!(temp.cache.bytes_on_disk(), 0);
+}
+
+#[test]
+fn a_newer_wal_file_is_left_untouched_and_its_unavailability_remembered() {
+    let temp = TempCache::new();
+    let path = cache_file_in(temp.root());
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let writer = Connection::open(&path).unwrap();
+    writer.pragma_update(None, "journal_mode", "WAL").unwrap();
+    writer
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+        .unwrap();
+    writer
+        .execute("CREATE TABLE future_layout (id INTEGER PRIMARY KEY)", [])
+        .unwrap();
+    assert!(
+        sidecar(&path, "-wal").exists(),
+        "the newer stamp lives in the WAL"
+    );
+
+    let storage = ChartCandleCache::at_root(temp.root());
+    storage.store_bars(&btc(Timeframe::HOUR_1), &[bar(1_000, 1.0)]);
+    assert!(storage.load(&btc(Timeframe::HOUR_1), MAX_BARS).is_empty());
+    let version: i64 = writer
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION + 1);
+    let series_tables: i64 = writer
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'series'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        series_tables, 0,
+        "the newer file was not migrated or stamped"
+    );
+    drop(writer);
 }

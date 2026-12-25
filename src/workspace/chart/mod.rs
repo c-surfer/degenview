@@ -123,6 +123,9 @@ pub(super) struct Chart {
     /// failed, empty, cancelled or hidden initial load stays false so its retry asks for the
     /// initial count again.
     first_load_done: bool,
+    /// A restarted eligible series needs a full-depth initial load, not the refresh tail; the
+    /// cache is replaced only by that full answer.
+    full_reload: bool,
     /// When the last switch was asked for, to coalesce rapid switches.
     last_switch: Option<Instant>,
     /// Tests only: a fixed clock for switch debounce and fetch timestamps.
@@ -331,6 +334,7 @@ impl Chart {
             fetch_generation: Arc::new(AtomicU64::new(0)),
             pending_fetch: None,
             first_load_done: false,
+            full_reload: false,
             last_switch: None,
             #[cfg(test)]
             test_now: None,
@@ -540,6 +544,7 @@ impl Chart {
         self.fetch_generation.fetch_add(1, Ordering::AcqRel);
         self.pending_fetch = None;
         self.first_load_done = false;
+        self.full_reload = false;
         self.chart.forget_script_outputs_cache();
         self.series_publisher = None;
         self.series_gap_since_ms = None;
@@ -733,13 +738,15 @@ impl Chart {
             choices.is_empty(),
         );
         let read_key = (initial && holds_none).then(|| cache_key.clone()).flatten();
+        let reload_full = self.full_reload && cache_key.is_some();
         let newest = if initial {
             let usual =
                 source.opening_candles(service::chart_series::initial_count_of(&market, timeframe));
-            // An eligible first load with caching on fills the cache's window in one go where
-            // the source is fast (its usual initial load is already the larger INITIAL_CANDLES);
-            // paced, folded and short-page sources keep their smaller count and skip extra requests.
-            if read_key.is_some() && usual >= market::history::INITIAL_CANDLES {
+            // An eligible initial load (including a full reload after a restarted history)
+            // fills the cache's window in one go where the source is fast (its usual initial
+            // load is already the larger INITIAL_CANDLES); paced, folded and short-page sources
+            // keep their smaller count and skip extra requests.
+            if cache_key.is_some() && usual >= market::history::INITIAL_CANDLES {
                 usual.max(market::history::SCRIPT_DEPTH as u32)
             } else {
                 usual
@@ -850,15 +857,21 @@ impl Chart {
                 && let Ok(fetched) = &result
                 && let Some(key) = &cache_key
             {
-                cache.store(
-                    key,
-                    &fetched.candles,
-                    if initial {
-                        WriteKind::Initial
-                    } else {
-                        WriteKind::Refresh
-                    },
-                );
+                if reload_full {
+                    // The series restarted: the full-depth answer replaces what the cache held,
+                    // including any refresh tail written while it was still asked for.
+                    cache.replace(key, &fetched.candles);
+                } else {
+                    cache.store(
+                        key,
+                        &fetched.candles,
+                        if initial {
+                            WriteKind::Initial
+                        } else {
+                            WriteKind::Refresh
+                        },
+                    );
+                }
             }
             let _ = sender.send(result);
             repaint.request_repaint();
@@ -1106,6 +1119,7 @@ impl Chart {
             && (self.confirm_due(crate::clock::now_ms())
                 || self.has_news()
                 || (self.partial && self.error.is_none())
+                || (self.full_reload && self.error.is_none())
                 || self.last_fetch.elapsed() >= self.refresh_after(crate::clock::now_ms()))
             && !self
                 .error
@@ -1196,7 +1210,12 @@ impl Chart {
         ctx: &egui::Context,
     ) {
         // The history behind a first look is on its way: a page asked now would hold it up.
-        if !self.is_market() || self.hidden || !self.pm_series.is_empty() || self.partial {
+        if !self.is_market()
+            || self.hidden
+            || !self.pm_series.is_empty()
+            || self.partial
+            || self.full_reload
+        {
             return;
         }
         if self.older_inbox.is_some() {
@@ -1529,23 +1548,28 @@ impl Chart {
                     if change != CandlesChange::Same {
                         self.candles = refreshed.candles;
                     }
-                    if (refreshed.restarted || rewritten)
-                        && !self.candles.is_empty()
-                        && let Some(key) = crate::service::candle_cache::CacheAccess::for_current()
-                            .key_if_eligible(
-                                self.source,
-                                &self.symbol,
-                                self.shown_session,
-                                timeframe,
-                                self.pm_series.is_empty(),
-                            )
-                    {
-                        // A series that restarted cannot join what the cache held before it:
-                        // replace the stored series with the chart's fresh one.
-                        crate::service::candle_cache::replace_in_background(
-                            key,
-                            self.candles.clone(),
-                        );
+                    let was_full_reload = self.full_reload;
+                    let reload_needed = if refreshed.restarted || rewritten {
+                        !self.candles.is_empty()
+                            && crate::service::candle_cache::CacheAccess::for_current()
+                                .key_if_eligible(
+                                    self.source,
+                                    &self.symbol,
+                                    self.shown_session,
+                                    timeframe,
+                                    self.pm_series.is_empty(),
+                                )
+                                .is_some()
+                    } else {
+                        false
+                    };
+                    if reload_needed {
+                        // A series that restarted cannot join what the cache held before it,
+                        // and its 500-bar tail must not replace the full cached history either:
+                        // reload the full depth and let that answer replace the cache.
+                        self.full_reload = true;
+                    } else if was_full_reload {
+                        self.full_reload = false;
                     }
                     self.borrowed_candles = fetched.borrowed;
                     self.candles_restated = self.data_version.restated;
@@ -1560,9 +1584,11 @@ impl Chart {
                     }
                     self.error = None;
                     self.partial = fetched.opening.is_some();
-                    // Only an accepted non-empty answer completes the initial load; a refresh
-                    // that came back empty is retried as an initial load.
-                    self.first_load_done = fetched_nonempty && !self.candles.is_empty();
+                    // Only an accepted non-empty answer completes the initial load (a restarted
+                    // series waits for its full-depth reload); a refresh that came back empty is
+                    // retried as an initial load.
+                    self.first_load_done =
+                        fetched_nonempty && !self.candles.is_empty() && !self.full_reload;
                     // Candles from an earlier run are shown and nothing more: they are not
                     // current, so no alert reads them and no countdown runs on them.
                     if fetched.opening == Some(Opening::Kept) {
@@ -3411,36 +3437,97 @@ mod tests {
     }
 
     #[test]
-    fn a_restarted_series_replaces_the_cached_history() {
+    fn a_restarted_series_reloads_the_full_history_before_replacing_the_cache() {
         use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
         let temp = TempCache::new();
         let key = cache_key("BTCUSDT");
-        let stale = vec![candle(1_000, 1.0), candle(2_000, 2.0)];
-        let fresh = vec![candle(9_000, 9.0), candle(10_000, 10.0)];
+        let stale: Vec<Kline> = (0..5_000i64).map(|i| candle(i * 60_000, 1.0)).collect();
+        let fresh_tail: Vec<Kline> = (100_000..100_500i64)
+            .map(|i| candle(i * 60_000, 20_000.0 + i as f64))
+            .collect();
+        let full_fresh: Vec<Kline> = (95_500..100_500i64)
+            .map(|i| candle(i * 60_000, 20_000.0 + i as f64))
+            .collect();
         with_cache(temp.cache.clone(), || {
             allow_only(&temp.cache, std::slice::from_ref(&key));
             temp.cache.storage().store_bars(&key, &stale);
             let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
-            chart.candles = stale;
-            chart.first_load_done = true;
-            let (sender, receiver) = mpsc::channel();
-            sender
-                .send(Ok(Fetched {
-                    candles: fresh.clone(),
-                    bars: Vec::new(),
-                    series: Vec::new(),
-                    limit: CANDLE_LIMIT,
-                    opening: None,
-                    borrowed: false,
-                    provided_ms: crate::clock::now_ms(),
-                }))
-                .expect("fetch answer");
-            chart.inbox = Some(receiver);
-            chart.receive_fetch(Timeframe::MINUTE_1);
-            assert_eq!(chart.candles, fresh, "the gapped series restarted");
-            crate::service::work_queue::wait_until("cache replaced after restart", || {
-                temp.cache.storage().load(&key, 5_000) == fresh
+            chart.fetch(Timeframe::MINUTE_1, &ctx);
+            assert_eq!(
+                chart.test_submits.last(),
+                Some(&(
+                    "BTCUSDT".to_owned(),
+                    market::history::SCRIPT_DEPTH as u32,
+                    true
+                )),
+                "the stale cache is shown whole"
+            );
+            wait_for_fetch(&mut chart, Timeframe::MINUTE_1);
+            assert_eq!(chart.candles, stale);
+            assert!(chart.partial);
+            assert!(
+                chart.refresh_due(),
+                "the cached history is refreshed at once"
+            );
+
+            chart.answer_next_fetch_with(fresh_tail.clone());
+            chart.fetch(Timeframe::MINUTE_1, &ctx);
+            assert_eq!(
+                chart.test_submits.last(),
+                Some(&("BTCUSDT".to_owned(), CANDLE_LIMIT, false)),
+                "the automatic refresh asks for the newest tail"
+            );
+            wait_for_fetch(&mut chart, Timeframe::MINUTE_1);
+            assert_eq!(chart.candles, fresh_tail, "the gapped series restarted");
+            assert!(
+                chart.refresh_due(),
+                "a restarted cached series reloads its full depth straight away"
+            );
+            let after_tail = temp.cache.storage().load(&key, 5_000);
+            assert_eq!(
+                after_tail.len(),
+                5_000,
+                "the refresh tail does not truncate the cached history"
+            );
+            assert_ne!(
+                after_tail, fresh_tail,
+                "the cache is not replaced by the 500-bar tail"
+            );
+
+            chart.answer_next_fetch_with(full_fresh.clone());
+            chart.fetch(Timeframe::MINUTE_1, &ctx);
+            assert_eq!(
+                chart.test_submits.last(),
+                Some(&(
+                    "BTCUSDT".to_owned(),
+                    market::history::SCRIPT_DEPTH as u32,
+                    true
+                )),
+                "the restart asks for the full 5000-bar history"
+            );
+            wait_for_fetch(&mut chart, Timeframe::MINUTE_1);
+            assert_eq!(
+                chart.candles, full_fresh,
+                "the chart holds the full history"
+            );
+            crate::service::work_queue::wait_until("cache replaced after full reload", || {
+                temp.cache.storage().load(&key, 5_000) == full_fresh
             });
+            assert_eq!(
+                temp.cache.storage().load(&key, 5_000),
+                full_fresh,
+                "the cache holds the full fresh history, not 500 or 1500 bars"
+            );
+            assert!(
+                !chart.refresh_due(),
+                "the full answer ends the reload with no extra request"
+            );
+            assert_eq!(
+                chart.test_submits.len(),
+                3,
+                "cache hit, tail refresh and one full reload: no looping"
+            );
         });
     }
 }

@@ -330,10 +330,11 @@ impl DiskCache {
         let Ok(_gate) = self.gate.write() else {
             return ClearOutcome::default();
         };
-        if owned != Some(Kind::ChartCandles) {
-            // The SQLite cache must close its handle before its directory goes.
-            crate::store::chart_candle_cache::prepare_clear_all();
-        }
+        let _candle_guard = (owned != Some(Kind::ChartCandles)).then(|| {
+            // The SQLite cache must close its handle before its directory goes, and its
+            // background worker must stay out until the files are gone.
+            crate::store::chart_candle_cache::prepare_clear_all()
+        });
         let mut outcome = ClearOutcome::default();
         for kind in Kind::ALL.into_iter().filter(|&kind| Some(kind) != owned) {
             let directory = root.join(kind.directory());
@@ -773,6 +774,63 @@ mod tests {
         // The handle reopens lazily after the deletion.
         temp.cache.storage().store_bars(&key, &[bar]);
         assert_eq!(temp.cache.storage().load(&key, 10).len(), 1);
+    }
+
+    #[test]
+    fn clearing_waits_out_a_background_candle_prune_and_removes_the_folder() {
+        use crate::store::chart_candle_cache::{
+            AllowedSeries, PruneGate, SeriesKey, TempCache as CandleTempCache, apply_allowed,
+            apply_enabled_on, use_cache, wait_for_background,
+        };
+        use degenview_market_core::Kline;
+        use degenview_market_core::market::session::SessionMode;
+        use degenview_market_core::{DataSource, Timeframe};
+
+        let temp = CandleTempCache::new();
+        let _active = use_cache(temp.cache.clone());
+        let key = SeriesKey::new(
+            DataSource::Binance,
+            "BTCUSDT",
+            SessionMode::Regular,
+            Timeframe::HOUR_1,
+        );
+        let allowed = AllowedSeries::new([key.asset_key()], [Timeframe::HOUR_1.label().to_owned()]);
+        apply_enabled_on(&temp.cache, true, allowed.clone());
+        wait_for_background();
+        let bar = Kline {
+            open_time: 1_000,
+            close_time: 59_999,
+            open: 1.0,
+            high: 1.0,
+            low: 1.0,
+            close: 1.0,
+            volume: 1.0,
+        };
+        temp.cache
+            .storage()
+            .store_bars(&key, std::slice::from_ref(&bar));
+        let gate = std::sync::Arc::new(PruneGate::new());
+        temp.cache.set_test_prune_gate(Some(gate.clone()));
+        apply_allowed(allowed.clone());
+        gate.wait_entered();
+        let release = gate.clone();
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            release.release();
+        });
+        let disk = DiskCache::at(temp.root());
+        let outcome = disk.clear(None);
+        releaser.join().expect("releaser");
+        temp.cache.set_test_prune_gate(None);
+        wait_for_background();
+        assert!(outcome.freed_bytes > 0);
+        assert!(!temp.root().join("chart-candles").exists());
+        assert_eq!(temp.cache.bytes_on_disk(), 0);
+
+        apply_allowed(allowed);
+        wait_for_background();
+        assert!(!temp.root().join("chart-candles").exists());
+        assert_eq!(temp.cache.bytes_on_disk(), 0);
     }
 
     /// The service that holds a database open may reopen it between its own delete and the

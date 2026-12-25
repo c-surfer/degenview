@@ -16,7 +16,7 @@ use crate::paths;
 use crate::store::Store;
 use degenview_market_core::market::session::SessionMode;
 use degenview_market_core::{DataSource, InstrumentId, Kline, Timeframe};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -206,18 +206,67 @@ fn is_corruption(error: &rusqlite::Error) -> bool {
     )
 }
 
+/// The URI of a file opened read-only, so reading its layout does not change it. Without a WAL
+/// file the main file is complete, and `immutable=1` keeps SQLite from creating `-shm`/`-wal`
+/// beside it; with a WAL file the frame there may carry the newest layout stamp, so that one is
+/// read too (read-only, without changing the main file or its journal mode).
+fn readonly_uri(path: &Path, with_wal: bool) -> String {
+    use std::fmt::Write;
+    let mut uri = String::from("file:");
+    for byte in path.to_string_lossy().bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b':' | b'-' | b'_' | b'.' | b'~' => {
+                uri.push(char::from(byte));
+            }
+            b'\\' => uri.push('/'),
+            _ => {
+                let _ = write!(uri, "%{byte:02X}");
+            }
+        }
+    }
+    if with_wal {
+        uri.push_str("?mode=ro");
+    } else {
+        uri.push_str("?mode=ro&immutable=1");
+    }
+    uri
+}
+
+/// Reads the layout stamp of an existing file without changing it.
+fn file_version(path: &Path) -> Result<i64, OpenFailure> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
+        | OpenFlags::SQLITE_OPEN_URI
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let with_wal = sidecar(path, "-wal").exists();
+    let connection =
+        Connection::open_with_flags(readonly_uri(path, with_wal), flags).map_err(classify_open)?;
+    connection
+        .busy_timeout(Duration::from_secs(5))
+        .map_err(classify_open)?;
+    connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(classify_open)
+}
+
 fn open_file(path: &Path) -> Result<Connection, OpenFailure> {
-    if let Some(parent) = path.parent() {
+    if path.exists() {
+        let version = file_version(path)?;
+        if !(0..=SCHEMA_VERSION).contains(&version) {
+            return Err(OpenFailure::Unavailable);
+        }
+    } else if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|_| OpenFailure::Other)?;
     }
     let connection = Connection::open(path).map_err(classify_open)?;
-    configure(&connection)?;
+    // Check again before any changing pragma: a file that became newer while we got here is still
+    // left alone.
     let version: i64 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(classify_open)?;
     if !(0..=SCHEMA_VERSION).contains(&version) {
         return Err(OpenFailure::Unavailable);
     }
+    configure(&connection)?;
     connection.execute_batch(SCHEMA).map_err(classify_open)?;
     connection
         .pragma_update(None, "user_version", SCHEMA_VERSION)
@@ -297,6 +346,8 @@ enum Target {
 pub struct ChartCandleCache {
     target: Target,
     connection: Mutex<Option<Connection>>,
+    /// The file was written by a newer build: leave it untouched for the rest of this run.
+    unavailable: AtomicBool,
 }
 
 impl ChartCandleCache {
@@ -304,6 +355,7 @@ impl ChartCandleCache {
         Self {
             target,
             connection: Mutex::new(None),
+            unavailable: AtomicBool::new(false),
         }
     }
 
@@ -331,24 +383,42 @@ impl ChartCandleCache {
         guard.take();
     }
 
-    fn connect(&self) -> Option<Connection> {
+    /// Opens the file, or returns `None` when it is unavailable or a read has nothing to read.
+    /// `create` asks for a file to be created if it does not exist yet (writes only).
+    fn connect(&self, create: bool) -> Option<Connection> {
         match &self.target {
             Target::Disabled => None,
             #[cfg(test)]
             Target::Memory => open_memory().ok(),
-            Target::File(path) => match open_file(path) {
-                Ok(connection) => Some(connection),
-                Err(OpenFailure::Unavailable | OpenFailure::Other) => None,
-                Err(OpenFailure::Corrupt) => {
-                    remove_db_files(path);
-                    open_file(path).ok()
+            Target::File(path) => {
+                if self.unavailable.load(Ordering::Acquire) {
+                    return None;
                 }
-            },
+                if !create && !path.exists() {
+                    return None;
+                }
+                match open_file(path) {
+                    Ok(connection) => Some(connection),
+                    Err(OpenFailure::Unavailable) => {
+                        self.unavailable.store(true, Ordering::Release);
+                        None
+                    }
+                    Err(OpenFailure::Other) => None,
+                    Err(OpenFailure::Corrupt) => {
+                        remove_db_files(path);
+                        if !create {
+                            return None;
+                        }
+                        open_file(path).ok()
+                    }
+                }
+            }
         }
     }
 
     fn with_connection<T>(
         &self,
+        create: bool,
         f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
     ) -> Option<T> {
         if matches!(self.target, Target::Disabled) {
@@ -356,7 +426,7 @@ impl ChartCandleCache {
         }
         let mut guard = degenview_market_core::lock::lock(&self.connection);
         if guard.is_none() {
-            *guard = self.connect();
+            *guard = self.connect(create);
         }
         let connection = guard.as_mut()?;
         match f(connection) {
@@ -395,7 +465,7 @@ impl ChartCandleCache {
         if max == 0 {
             return Vec::new();
         }
-        self.with_connection(|connection| {
+        self.with_connection(false, |connection| {
             let Some(series) = Self::series_id(connection, key)? else {
                 return Ok(Vec::new());
             };
@@ -427,7 +497,7 @@ impl ChartCandleCache {
     /// The most recent time a series was written, if it is stored.
     #[cfg(test)]
     pub fn updated_at_ms(&self, key: &SeriesKey) -> Option<i64> {
-        self.with_connection(|connection| {
+        self.with_connection(false, |connection| {
             connection
                 .query_row(
                     "SELECT updated_at_ms FROM series WHERE source = ?1 AND symbol = ?2 AND session = ?3 AND length = ?4",
@@ -451,7 +521,7 @@ impl ChartCandleCache {
         if bars.is_empty() {
             return;
         }
-        let _ = self.with_connection(|connection| {
+        let _ = self.with_connection(true, |connection| {
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             write_series(&transaction, key, &bars, false)?;
@@ -469,7 +539,7 @@ impl ChartCandleCache {
         if bars.len() > MAX_BARS {
             bars.drain(..bars.len() - MAX_BARS);
         }
-        let _ = self.with_connection(|connection| {
+        let _ = self.with_connection(true, |connection| {
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             write_series(&transaction, key, &bars, true)?;
@@ -480,7 +550,7 @@ impl ChartCandleCache {
     /// Deletes the series and its bars that are no longer allowed. Sessions are kept for any
     /// allowed asset and timeframe.
     pub fn prune_allowed(&self, allowed: &AllowedSeries) {
-        let _ = self.with_connection(|connection| {
+        let _ = self.with_connection(false, |connection| {
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let mut statement =
@@ -506,6 +576,7 @@ impl ChartCandleCache {
         self.close();
         if let Target::File(path) = &self.target {
             remove_db_files(path);
+            self.unavailable.store(false, Ordering::Release);
         }
     }
 
@@ -613,6 +684,10 @@ pub struct CandleCache {
     allowed: RwLock<AllowedSeries>,
     generation: AtomicU64,
     writes: Mutex<HashMap<SeriesKey, WriteMemory>>,
+    /// Serializes writes and clears of the SQLite file with background pruning.
+    maintenance: Mutex<()>,
+    #[cfg(test)]
+    test_prune_gate: Mutex<Option<Arc<test_support::PruneGate>>>,
 }
 
 impl CandleCache {
@@ -624,7 +699,15 @@ impl CandleCache {
             allowed: RwLock::new(AllowedSeries::default()),
             generation: AtomicU64::new(0),
             writes: Mutex::new(HashMap::new()),
+            maintenance: Mutex::new(()),
+            #[cfg(test)]
+            test_prune_gate: Mutex::new(None),
         }
+    }
+
+    #[cfg(test)]
+    pub fn set_test_prune_gate(&self, gate: Option<Arc<test_support::PruneGate>>) {
+        *degenview_market_core::lock::lock(&self.test_prune_gate) = gate;
     }
 
     #[cfg(test)]
@@ -682,6 +765,10 @@ impl CandleCache {
         let Some(newest) = bars.last() else {
             return;
         };
+        let _maintenance = degenview_market_core::lock::lock(&self.maintenance);
+        if !self.eligible(key) || self.generation() != generation {
+            return;
+        }
         if kind == WriteKind::Refresh {
             let now = Instant::now();
             let mut writes = degenview_market_core::lock::lock(&self.writes);
@@ -705,29 +792,70 @@ impl CandleCache {
     /// Replaces the series after a history restart, provided it is still eligible and nothing
     /// cleared the cache in between.
     pub fn replace_fetched(&self, key: &SeriesKey, bars: &[Kline], generation: u64) {
-        if bars.is_empty() || !self.eligible(key) || self.generation() != generation {
+        if bars.is_empty() {
+            return;
+        }
+        let _maintenance = degenview_market_core::lock::lock(&self.maintenance);
+        if !self.eligible(key) || self.generation() != generation {
             return;
         }
         self.storage.replace_bars(key, bars);
+    }
+
+    fn invalidate_prune_jobs(&self) {
+        let ptr = self as *const Self;
+        if let Some(queue) = degenview_market_core::lock::lock(&QUEUE).as_mut() {
+            queue.pending.retain_mut(|job| {
+                if std::ptr::eq(Arc::as_ptr(&job.cache), ptr) {
+                    job.prune = false;
+                }
+                job.clear || job.prune
+            });
+        }
     }
 
     /// Invalidates writes in flight and closes the SQLite handle before another owner removes the
     /// files.
     pub fn prepare_clear(&self) {
         self.bump_generation();
+        self.invalidate_prune_jobs();
+        let _maintenance = degenview_market_core::lock::lock(&self.maintenance);
         self.clear_writes();
         self.storage.close();
     }
 
-    /// Closes the handle and removes the database files.
+    /// Closes the handle and removes the database files. Any queued or in-flight prune is
+    /// invalidated and waited out first, so it cannot open the file again after the clear.
     pub fn clear_now(&self) {
         self.bump_generation();
+        self.invalidate_prune_jobs();
+        let _file_gate = degenview_market_core::lock::write(&FILE_GATE);
+        let _maintenance = degenview_market_core::lock::lock(&self.maintenance);
         self.clear_writes();
         self.storage.clear_all();
     }
 
     /// Deletes every stored series that is not in the allowed snapshot now.
+    #[cfg(test)]
+    #[allow(dead_code)]
     pub fn prune_now(&self) {
+        let generation = self.generation();
+        self.prune_at_generation(generation);
+    }
+
+    fn prune_at_generation(&self, generation: u64) {
+        let _file_gate = degenview_market_core::lock::read(&FILE_GATE);
+        #[cfg(test)]
+        if let Some(gate) = degenview_market_core::lock::lock(&self.test_prune_gate).clone() {
+            gate.enter_and_wait();
+        }
+        if self.generation() != generation || !self.is_enabled() {
+            return;
+        }
+        let _maintenance = degenview_market_core::lock::lock(&self.maintenance);
+        if self.generation() != generation || !self.is_enabled() {
+            return;
+        }
         let allowed = degenview_market_core::lock::read(&self.allowed).clone();
         self.storage.prune_allowed(&allowed);
     }
@@ -815,6 +943,49 @@ mod test_support {
         }
     }
 
+    /// A gate that holds a prune inside the worker until the test releases it.
+    pub struct PruneGate {
+        state: Mutex<(bool, bool)>,
+        cond: std::sync::Condvar,
+    }
+
+    impl PruneGate {
+        pub fn new() -> Self {
+            Self {
+                state: Mutex::new((false, false)),
+                cond: std::sync::Condvar::new(),
+            }
+        }
+
+        pub(super) fn enter_and_wait(&self) {
+            let mut state = degenview_market_core::lock::lock(&self.state);
+            state.0 = true;
+            self.cond.notify_all();
+            while !state.1 {
+                state = self
+                    .cond
+                    .wait(state)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            }
+        }
+
+        pub fn wait_entered(&self) {
+            let mut state = degenview_market_core::lock::lock(&self.state);
+            while !state.0 {
+                state = self
+                    .cond
+                    .wait(state)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            }
+        }
+
+        pub fn release(&self) {
+            let mut state = degenview_market_core::lock::lock(&self.state);
+            state.1 = true;
+            self.cond.notify_all();
+        }
+    }
+
     pub struct ActiveGuard {
         previous: Option<Arc<CandleCache>>,
     }
@@ -837,7 +1008,7 @@ mod test_support {
 }
 
 #[cfg(test)]
-pub(crate) use test_support::{TempCache, active_test, use_cache};
+pub(crate) use test_support::{PruneGate, TempCache, active_test, use_cache};
 
 /// The cache this thread uses: a test's own under `cfg(test)`, the app's otherwise.
 pub fn active() -> Arc<CandleCache> {
@@ -863,18 +1034,31 @@ enum JobKind {
 
 struct Job {
     cache: Arc<CandleCache>,
-    kind: JobKind,
+    clear: bool,
+    prune: bool,
+    /// The cache generation a prune was scheduled for; a later clear or switch bumps it and
+    /// cancels this prune.
+    generation: u64,
 }
 
 struct Queue {
-    /// Latest job for each cache instance: a newer prune/clear for the same cache replaces the
-    /// pending one, while caches of separate tests never drop one another's jobs.
+    /// One pending job per cache instance, holding both operations that are still due for it so
+    /// a clear is never dropped by a later prune, while caches of separate tests never drop one
+    /// another's jobs.
     pending: Vec<Job>,
     running: bool,
 }
 
 static QUEUE: Mutex<Option<Queue>> = Mutex::new(None);
 static WORKER: OnceLock<std::sync::mpsc::Sender<()>> = OnceLock::new();
+/// Serializes background pruning and storage clears; a directory clear holds the write side until
+/// it has removed the files.
+static FILE_GATE: RwLock<()> = RwLock::new(());
+
+/// Keeps the candle cache files untouched by background work while another owner removes them.
+pub(crate) struct ClearGuard {
+    _gate: std::sync::RwLockWriteGuard<'static, ()>,
+}
 
 fn worker() -> &'static std::sync::mpsc::Sender<()> {
     WORKER.get_or_init(|| {
@@ -901,13 +1085,19 @@ fn worker() -> &'static std::sync::mpsc::Sender<()> {
                         let Some(job) = job else {
                             break;
                         };
-                        let _ =
-                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                match job.kind {
-                                    JobKind::Clear => job.cache.clear_now(),
-                                    JobKind::Prune => job.cache.prune_now(),
-                                }
-                            }));
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            if job.clear {
+                                job.cache.clear_now();
+                            }
+                            if job.prune && job.cache.is_enabled() {
+                                let generation = if job.clear {
+                                    job.cache.generation()
+                                } else {
+                                    job.generation
+                                };
+                                job.cache.prune_at_generation(generation);
+                            }
+                        }));
                         let mut queue = degenview_market_core::lock::lock(&QUEUE);
                         if let Some(queue) = queue.as_mut() {
                             queue.running = false;
@@ -926,15 +1116,30 @@ fn schedule(cache: Arc<CandleCache>, kind: JobKind) {
             pending: Vec::new(),
             running: false,
         });
-        let job = Job { cache, kind };
+        let generation = cache.generation();
         if let Some(existing) = queue
             .pending
             .iter_mut()
-            .find(|existing| Arc::ptr_eq(&existing.cache, &job.cache))
+            .find(|existing| Arc::ptr_eq(&existing.cache, &cache))
         {
-            *existing = job;
+            match kind {
+                JobKind::Clear => existing.clear = true,
+                JobKind::Prune => {
+                    existing.prune = true;
+                    existing.generation = generation;
+                }
+            }
         } else {
-            queue.pending.push(job);
+            let (clear, prune) = match kind {
+                JobKind::Clear => (true, false),
+                JobKind::Prune => (false, true),
+            };
+            queue.pending.push(Job {
+                cache,
+                clear,
+                prune,
+                generation,
+            });
         }
     }
     let _ = worker().send(());
@@ -965,34 +1170,63 @@ pub(crate) fn apply_allowed(allowed: AllowedSeries) {
     }
 }
 
-/// Applies the setting to `cache`: on prunes by the allowed pairs, off clears the cache's files
-/// in the background.
-pub(crate) fn apply_enabled_on(cache: &Arc<CandleCache>, enabled: bool, allowed: AllowedSeries) {
+fn apply_enabled_with_allowed(
+    cache: &Arc<CandleCache>,
+    enabled: bool,
+    allowed: Option<AllowedSeries>,
+) {
     cache.set_enabled(enabled);
-    cache.set_allowed(allowed);
+    let has_allowed = allowed.is_some();
+    if let Some(allowed) = allowed {
+        cache.set_allowed(allowed);
+    }
     if enabled {
-        schedule(cache.clone(), JobKind::Prune);
+        // Without a readable watchlist the previous allowed snapshot stays and no prune runs;
+        // `refresh_allowed` applies it once the watchlists can be read again.
+        if has_allowed {
+            schedule(cache.clone(), JobKind::Prune);
+        }
     } else {
         cache.prepare_clear();
         schedule(cache.clone(), JobKind::Clear);
     }
 }
 
-/// Applies the setting to the active runtime.
-pub(crate) fn apply_enabled(enabled: bool, allowed: AllowedSeries) {
-    let cache = active();
-    apply_enabled_on(&cache, enabled, allowed);
+/// Applies the setting to `cache`: on prunes by the allowed pairs, off clears the cache's files
+/// in the background.
+#[cfg(test)]
+pub(crate) fn apply_enabled_on(cache: &Arc<CandleCache>, enabled: bool, allowed: AllowedSeries) {
+    apply_enabled_with_allowed(cache, enabled, Some(allowed));
 }
 
-/// Closes and invalidates every active cache handle before the cache directory is removed.
-pub(crate) fn prepare_clear_all() {
-    global().prepare_clear();
+/// Applies the setting to the active runtime.
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn apply_enabled(enabled: bool, allowed: AllowedSeries) {
+    let cache = active();
+    apply_enabled_with_allowed(&cache, enabled, Some(allowed));
+}
+
+/// Applies the setting when the allowed pairs may be unreadable: `None` keeps the previous
+/// snapshot and skips pruning until [`apply_allowed`] brings a fresh one.
+pub(crate) fn apply_enabled_or_keep(enabled: bool, allowed: Option<AllowedSeries>) {
+    let cache = active();
+    apply_enabled_with_allowed(&cache, enabled, allowed);
+}
+
+/// Closes and invalidates every active cache handle before the cache directory is removed. The
+/// returned guard keeps background pruning out until it is dropped.
+pub(crate) fn prepare_clear_all() -> ClearGuard {
+    let gate = degenview_market_core::lock::write(&FILE_GATE);
+    let global_cache = global();
+    global_cache.prepare_clear();
     #[cfg(test)]
     if let Some(cache) = active_test()
-        && !Arc::ptr_eq(&cache, &global())
+        && !Arc::ptr_eq(&cache, &global_cache)
     {
         cache.prepare_clear();
     }
+    ClearGuard { _gate: gate }
 }
 
 #[cfg(test)]
