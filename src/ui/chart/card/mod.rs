@@ -485,6 +485,9 @@ pub struct ChartCard {
     preview_inputs: HashMap<String, InputValue>,
     /// The instances' runs: the latest output, failure and logs of each, run in the background.
     pine: ChartRuns,
+    /// Ready-made outputs per series (timeframe/market/chart type), so a card that returns to a
+    /// series shows them at once and keeps the last shown output up while a worker recomputes.
+    script_cache: script_cache::ScriptOutputCache,
     /// Visible scripts wait for the chart's history window before starting: the workspace sets
     /// this while a standard older-page backfill or full reload is under way, so the script runs
     /// once on the full window instead of replaying an incomplete first fetch.
@@ -779,6 +782,7 @@ impl Default for ChartCard {
             instances: Vec::new(),
             preview_inputs: HashMap::new(),
             pine: ChartRuns::default(),
+            script_cache: script_cache::ScriptOutputCache::default(),
             scripts_waiting: false,
             pick_kind: overlay::PickKind::default(),
             constructed: None,
@@ -1119,14 +1123,20 @@ impl ChartCard {
     /// What the card has to know of the market it is about to draw: whether it has volume at this
     /// timeframe, and whether it is a series of values, which have chart types of their own.
     pub fn set_market(&mut self, source: DataSource, symbol: &str, timeframe: Timeframe) {
-        let changed = match &self.script_market {
-            Some((old_source, old_symbol, old_timeframe)) => {
-                *old_source != source || old_symbol != symbol || *old_timeframe != timeframe
-            }
-            None => false,
+        let (changed, market_changed) = match &self.script_market {
+            Some((old_source, old_symbol, old_timeframe)) => (
+                *old_source != source || old_symbol != symbol || *old_timeframe != timeframe,
+                *old_source != source || old_symbol != symbol,
+            ),
+            None => (false, false),
         };
         if changed {
             self.script_remaps.clear();
+        }
+        if market_changed {
+            // Another market's scripts computed nothing over these bars; another timeframe of the
+            // same market keeps its cached timeframes.
+            self.script_cache.clear();
         }
         if changed || self.script_market.is_none() {
             self.script_market = Some((source, symbol.to_owned(), timeframe));
@@ -1600,6 +1610,7 @@ mod plus_button;
 mod points;
 mod press_claim;
 mod price_scale;
+mod script_cache;
 mod scripts;
 mod session_shade;
 mod snapshot;
@@ -1627,6 +1638,8 @@ mod canvas_tests;
 mod countdown_tests;
 #[cfg(test)]
 mod overlay_tests;
+#[cfg(test)]
+mod script_cache_tests;
 #[cfg(test)]
 mod values_line_tests;
 #[cfg(test)]

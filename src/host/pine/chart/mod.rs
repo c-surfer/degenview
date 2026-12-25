@@ -47,7 +47,7 @@ pub(crate) fn reads_chart_colors(source: &str) -> bool {
 
 /// The library catalog a run of `source` is compiled against, for a script that imports one:
 /// when a library is saved it runs again. `None` for every other script.
-fn imported_libraries(source: &str) -> Option<u64> {
+pub(crate) fn imported_libraries(source: &str) -> Option<u64> {
     source.contains("import").then(LibraryRegistry::revision)
 }
 
@@ -78,9 +78,9 @@ pub(crate) fn last_candle_is_closed(candles: &[Kline], now_ms: i64) -> bool {
 /// revision), the visible range for a script that reads it, and whether the last bar has closed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct RunRevision {
-    candles: u64,
-    visible_range: Option<(i64, i64)>,
-    last_is_closed: bool,
+    pub(crate) candles: u64,
+    pub(crate) visible_range: Option<(i64, i64)>,
+    pub(crate) last_is_closed: bool,
 }
 
 impl RunRevision {
@@ -276,6 +276,12 @@ struct Run {
     styled_with: Option<Styling>,
     /// When the run in flight was first requested; `None` while its latest result is in.
     busy_since: Option<Instant>,
+    /// The revision of the request the current output was last confirmed for by the worker.
+    confirmed: Option<RunRevision>,
+    /// The effective revision of the latest frame that asked this run for an output.
+    effective: Option<RunRevision>,
+    /// A worker result arrived for the current output and awaits the card's output cache.
+    capture_pending: bool,
 }
 
 impl Run {
@@ -392,7 +398,7 @@ impl Run {
 /// history. Checked in O(1) to notice a caller that changed bars without a revision (tests) or a
 /// tail tick (whose full change was a revision ago).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct BarsMeta {
+pub(crate) struct BarsMeta {
     len: usize,
     first_open: i64,
     last_open: i64,
@@ -405,7 +411,7 @@ struct BarsMeta {
 }
 
 impl BarsMeta {
-    fn of(bars: &[Kline]) -> Self {
+    pub(crate) fn of(bars: &[Kline]) -> Self {
         let last = bars.last();
         Self {
             len: bars.len(),
@@ -460,7 +466,74 @@ pub struct ChartRuns {
     test_now: Option<Instant>,
 }
 
+/// What one run has for the card's output cache: an output confirmed for the frame's current
+/// bars and look, with the identity it was computed with.
+pub(crate) struct CacheCapture {
+    pub(crate) id: u64,
+    pub(crate) source: Arc<str>,
+    pub(crate) inputs: HashMap<String, StoredInput>,
+    pub(crate) libraries: Option<u64>,
+    pub(crate) theme: ChartTheme,
+    pub(crate) visible_range: Option<(i64, i64)>,
+    pub(crate) last_is_closed: bool,
+    pub(crate) output: Arc<VisualOutput>,
+    pub(crate) output_bars: Arc<Vec<Kline>>,
+    pub(crate) error: Option<Diagnostic>,
+    pub(crate) own_data: bool,
+}
+
 impl ChartRuns {
+    /// Whether no instance has a run (all runs were stopped, or none started yet).
+    pub(crate) fn is_empty(&self) -> bool {
+        self.runs.is_empty()
+    }
+
+    /// Whether instance `id` has a run with a computed output of `series` to draw now.
+    pub(crate) fn has_output_for_series(&self, id: u64, series: &Series) -> bool {
+        self.runs.get(&id).is_some_and(|run| {
+            run.declared.is_some() && run.output.is_some() && run.series == *series
+        })
+    }
+
+    /// Takes the outputs whose latest worker result was confirmed for the frame's current state,
+    /// for the card's output cache.
+    pub(crate) fn take_cache_captures(&mut self, series: &Series) -> Vec<CacheCapture> {
+        let mut captures = Vec::new();
+        for (&id, run) in self.runs.iter_mut() {
+            if !run.capture_pending {
+                continue;
+            }
+            let Some(confirmed) = run.confirmed else {
+                run.capture_pending = false;
+                continue;
+            };
+            if run.effective != Some(confirmed) || run.series != *series {
+                continue;
+            }
+            run.capture_pending = false;
+            if run.declared.is_none() || (run.error.is_some() && run.last_valid.is_none()) {
+                continue;
+            }
+            let Some(computed) = run.output.as_ref() else {
+                continue;
+            };
+            captures.push(CacheCapture {
+                id,
+                source: Arc::clone(&run.source),
+                inputs: run.inputs.clone(),
+                libraries: run.libraries,
+                theme: run.theme,
+                visible_range: confirmed.visible_range,
+                last_is_closed: confirmed.last_is_closed,
+                output: Arc::clone(&computed.output),
+                output_bars: Arc::clone(&computed.bars),
+                error: run.error.clone(),
+                own_data: run.held_series.read_own_data(),
+            });
+        }
+        captures
+    }
+
     /// Whether a script here reads the user's own data, so that what it drew may carry it.
     pub fn read_own_data(&self) -> bool {
         self.runs
@@ -706,6 +779,13 @@ impl ChartRuns {
                             run.styled_with = None;
                         }
                     }
+                    if reload {
+                        run.confirmed = None;
+                        run.capture_pending = false;
+                    } else {
+                        run.confirmed = run.requested;
+                        run.capture_pending = true;
+                    }
                 }
                 // Only a script that reads the visible range depends on where the chart is scrolled:
                 // for every other one, panning is not a reason to run it again.
@@ -720,6 +800,7 @@ impl ChartRuns {
                         None,
                     )
                 };
+                run.effective = Some(revision);
                 let mut send_request = run.requested != Some(revision);
                 if send_request {
                     // A pan alone (same data revision, same bar-close state, only the visible
@@ -756,6 +837,8 @@ impl ChartRuns {
                 if send_request {
                     run.pending_visible_range = None;
                     run.visible_range_changed_at = None;
+                    run.confirmed = None;
+                    run.capture_pending = false;
                     run.generation = run.generation.wrapping_add(1);
                     run.requested = Some(revision);
                     crate::perf::count("run_worker_requests", 1);
@@ -872,6 +955,9 @@ impl ChartRuns {
                 error: None,
                 last_valid,
                 busy_since: None,
+                confirmed: None,
+                effective: None,
+                capture_pending: false,
             },
         );
     }

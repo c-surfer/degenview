@@ -106,6 +106,14 @@ impl FrozenOutputs {
     pub fn is_empty(&self) -> bool {
         self.outputs.is_empty()
     }
+
+    /// Whether any script's output actually has plot values (for tests of cached fallbacks).
+    #[cfg(test)]
+    pub(crate) fn has_plots_for_tests(&self) -> bool {
+        self.outputs
+            .iter()
+            .any(|(output, _, _)| output.plots.iter().any(|plot| !plot.values.is_empty()))
+    }
 }
 
 /// Where a snapshot puts its parts, in points from the corner of the frame it is drawn in: what
@@ -233,7 +241,35 @@ impl ChartCard {
     /// its `bars`. Unlike [`Self::pine_outputs`] it starts and requests nothing.
     fn last_pine_outputs(&self, input: &SnapshotInput, bars: &[Kline]) -> Vec<Placed> {
         let series = self.pine_series(input.symbol, input.source, self.timeframe, input.candles);
-        self.with_empty_panes(self.pine.last_outputs(&self.instances, &series, bars))
+        let mut run_outputs: HashMap<u64, (Arc<VisualOutput>, VisualOrder)> = self
+            .pine
+            .last_outputs(&self.instances, &series, bars)
+            .into_iter()
+            .map(|(output, order, id)| (id, (output, order)))
+            .collect();
+        let mut outputs = Vec::new();
+        for instance in self.instances.iter().filter(|instance| instance.visible) {
+            let run_output = run_outputs.remove(&instance.id);
+            if let Some((output, _)) = &run_output
+                && self.pine.has_output_for_series(instance.id, &series)
+            {
+                outputs.push((Arc::clone(output), instance.visual_order, instance.id));
+                continue;
+            }
+            if let Some(output) = self.script_cache.snapshot_style(
+                &series,
+                instance.id,
+                &instance.style_overrides,
+                bars,
+            ) {
+                outputs.push((output, instance.visual_order, instance.id));
+                continue;
+            }
+            if let Some((output, _)) = run_output {
+                outputs.push((output, instance.visual_order, instance.id));
+            }
+        }
+        self.with_empty_panes(outputs)
     }
 
     /// The scripts' last runs, frozen for a snapshot to draw whatever happens to them next.

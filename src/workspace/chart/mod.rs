@@ -1644,6 +1644,9 @@ impl Chart {
                         if refreshed.restarted {
                             crate::perf::count("fetch_restarted", 1);
                         }
+                        // The bars now mean something else even where their open times match: no
+                        // cached script output of this timeframe may stand on them.
+                        self.chart.invalidate_script_outputs(timeframe);
                         self.reset_history();
                     }
                     let change =
@@ -1727,6 +1730,7 @@ impl Chart {
                         if had_candles {
                             self.chart.note_candles_changed();
                         }
+                        self.chart.invalidate_script_outputs(timeframe);
                         self.reset_history();
                     }
                     self.error = Some(error);
@@ -4712,5 +4716,176 @@ mod tests {
         assert!(chart.chart.pine_status(id).is_none());
         assert_eq!(chart.chart.pine_generation_for_tests(id), None);
         assert_eq!(chart.chart.pane_count(), 0);
+    }
+    #[test]
+    fn restarted_rewritten_or_emptied_history_drops_the_timeframes_cached_script_output() {
+        let tf = Timeframe::HOUR_1;
+        let ctx = egui::Context::default();
+        let script = "//@version=6\nindicator(\"Pane\")\nplot(close)";
+
+        // A refresh whose tail leaves a gap restarts the history: the old cached output may not
+        // stand over the new bars, and while the history waits the old pane does not appear.
+        let mut chart = Chart::blank(1, "FPT", DataSource::Vci);
+        chart.chart.set_timeframe(tf);
+        let id = chart.chart.add_pine_instance(None, "Pane", script);
+        chart.candles = hourly_bars(10_000, market::history::SCRIPT_DEPTH, 1.0);
+        chart.older.satisfied();
+        wait_for_script(&mut chart, &ctx, tf, id);
+        assert_eq!(chart.chart.pine_generation_for_tests(id), Some(1));
+        assert_eq!(chart.chart.pine_worker_counts_for_tests(id), Some((1, 1)));
+        let series = chart
+            .chart
+            .pine_series_for_tests("FPT", DataSource::Vci, tf, &chart.candles);
+        assert!(chart.chart.script_cache_has_entry_for_tests(&series, id));
+
+        let restarted = hourly_bars(30_000, 10, 2.0);
+        deliver_fetched(
+            &mut chart,
+            tf,
+            restarted.clone(),
+            None,
+            market::history::INITIAL_CANDLES,
+        );
+        assert_eq!(chart.candles, restarted, "the gapped series restarted");
+        assert_eq!(chart.chart.script_cache_series_count_for_tests(), 0);
+        assert!(!chart.chart.script_cache_has_entry_for_tests(&series, id));
+        assert!(chart.chart.pine_status(id).is_none());
+        chart.refresh_scripts_waiting(tf);
+        assert!(chart.chart.scripts_waiting());
+        draw_card(&mut chart, &ctx, tf);
+        assert!(
+            chart.chart.pine_status(id).is_none(),
+            "the old output must not show on the restarted history"
+        );
+        assert_eq!(chart.chart.pane_count(), 0);
+        assert_eq!(chart.chart.pine_generation_for_tests(id), None);
+
+        // A rewritten history (same open times, new values) drops the cache too.
+        let mut chart = Chart::blank(2, "FPT2", DataSource::Vci);
+        chart.chart.set_timeframe(tf);
+        let id = chart.chart.add_pine_instance(None, "Pane", script);
+        chart.candles = hourly_bars(10_000, market::history::SCRIPT_DEPTH, 1.0);
+        chart.older.satisfied();
+        wait_for_script(&mut chart, &ctx, tf, id);
+        let series = chart
+            .chart
+            .pine_series_for_tests("FPT2", DataSource::Vci, tf, &chart.candles);
+        assert!(chart.chart.script_cache_has_entry_for_tests(&series, id));
+        chart.data_version.restated = 1;
+        let rewritten = hourly_bars(10_000, market::history::SCRIPT_DEPTH, 3.0);
+        deliver_fetched(
+            &mut chart,
+            tf,
+            rewritten.clone(),
+            None,
+            market::history::SCRIPT_DEPTH as u32,
+        );
+        assert_eq!(chart.candles, rewritten);
+        assert!(!chart.chart.script_cache_has_entry_for_tests(&series, id));
+        assert_eq!(chart.chart.script_cache_series_count_for_tests(), 0);
+        assert!(chart.chart.pine_status(id).is_none());
+        assert_eq!(chart.chart.pane_count(), 0);
+        draw_card(&mut chart, &ctx, tf);
+        wait_for_script(&mut chart, &ctx, tf, id);
+        assert_eq!(
+            chart
+                .chart
+                .pine_status(id)
+                .map(|status| status.output.bar_count),
+            Some(market::history::SCRIPT_DEPTH),
+            "the rewritten history computes fresh output"
+        );
+
+        // A series of the user's own that was emptied drops its cached output as well.
+        use degenview_data_core::{DataKind, SymbolCode, SymbolDefinition};
+        let code = SymbolCode::parse("CHART_CACHE_DROP").unwrap();
+        crate::service::custom::add_for_test(SymbolDefinition::new(
+            code,
+            "test",
+            DataKind::Candles,
+        ));
+        let mut chart = Chart::blank(3, "CHART_CACHE_DROP", DataSource::Custom);
+        chart.chart.set_timeframe(tf);
+        let id = chart.chart.add_pine_instance(None, "Pane", script);
+        chart.candles = hourly_bars(10_000, market::history::SCRIPT_DEPTH, 1.0);
+        chart.older.satisfied();
+        wait_for_script(&mut chart, &ctx, tf, id);
+        let series = chart.chart.pine_series_for_tests(
+            "CHART_CACHE_DROP",
+            DataSource::Custom,
+            tf,
+            &chart.candles,
+        );
+        assert!(chart.chart.script_cache_has_entry_for_tests(&series, id));
+        let (sender, receiver) = mpsc::channel();
+        sender
+            .send(Err(ProviderError::new(
+                DataSource::Custom,
+                ErrorKind::NoData,
+            )))
+            .unwrap();
+        chart.inbox = Some(receiver);
+        chart.receive_fetch(tf);
+        assert!(chart.candles.is_empty());
+        assert_eq!(chart.chart.script_cache_series_count_for_tests(), 0);
+        assert!(!chart.chart.script_cache_has_entry_for_tests(&series, id));
+        assert!(chart.chart.pine_status(id).is_none());
+        assert_eq!(chart.chart.pane_count(), 0);
+    }
+
+    #[test]
+    fn returning_to_a_timeframe_in_a_chart_uses_the_cached_script_output_without_a_worker() {
+        let ctx = egui::Context::default();
+        let tf4 = Timeframe::HOUR_4;
+        let tf1 = Timeframe::HOUR_1;
+        let mut chart = Chart::blank(1, "FPT", DataSource::Vci);
+        chart.chart.set_timeframe(tf4);
+        let id = chart.chart.add_pine_instance(
+            None,
+            "Pane",
+            "//@version=6\nindicator(\"Pane\")\nplot(close)",
+        );
+        chart.candles = hourly_bars(10_000, 5_000, 1.0);
+        chart.older.satisfied();
+        wait_for_script(&mut chart, &ctx, tf4, id);
+        assert_eq!(chart.chart.pine_generation_for_tests(id), Some(1));
+        assert_eq!(chart.chart.pine_worker_counts_for_tests(id), Some((1, 1)));
+        let bars4 = chart.candles.clone();
+
+        // A timeframe switch clears candles and runs but keeps the 4h cached output.
+        chart.chart.set_market(DataSource::Vci, "FPT", tf1);
+        chart.chart.set_timeframe(tf1);
+        chart.forget_candles();
+        chart.candles = hourly_bars(20_000, 5_000, 2.0);
+        chart.older.satisfied();
+        wait_for_script(&mut chart, &ctx, tf1, id);
+        assert_eq!(chart.chart.pine_generation_for_tests(id), Some(1));
+        assert_eq!(chart.chart.pine_worker_counts_for_tests(id), Some((1, 1)));
+        assert_eq!(chart.chart.pane_count(), 1);
+
+        // Back on 4h with the same bars: the cached output appears on the first frame and no
+        // worker starts.
+        chart.chart.set_market(DataSource::Vci, "FPT", tf4);
+        chart.chart.set_timeframe(tf4);
+        chart.forget_candles();
+        chart.candles = bars4;
+        chart.older.satisfied();
+        for frame in 0..4 {
+            draw_card(&mut chart, &ctx, tf4);
+            assert_eq!(
+                chart.chart.pine_generation_for_tests(id),
+                None,
+                "frame {frame}: no worker may start"
+            );
+            assert_eq!(chart.chart.pine_worker_counts_for_tests(id), None);
+            assert_eq!(chart.chart.pane_count(), 1);
+            assert_eq!(
+                chart
+                    .chart
+                    .pine_status(id)
+                    .map(|status| status.output.bar_count),
+                Some(5_000)
+            );
+        }
     }
 }

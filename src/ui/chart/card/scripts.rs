@@ -3,6 +3,7 @@
 
 use super::indicator_hit::{self, Targets};
 use super::*;
+use crate::host::pine::chart::last_candle_is_closed;
 use crate::model::SmallPrices;
 use crate::model::chart::price_format::MAX_DECIMALS;
 use crate::model::chart::value_format::ValueFormat;
@@ -263,6 +264,7 @@ impl ChartCard {
         }
         self.instances = instances;
         self.script_remaps.clear();
+        self.script_cache.clear();
         let present: std::collections::BTreeSet<u64> =
             self.instances.iter().map(|instance| instance.id).collect();
         self.pane_vertical.retain(|id, _| present.contains(id));
@@ -306,6 +308,7 @@ impl ChartCard {
     pub fn remove_pine_instance(&mut self, id: u64) {
         self.instances.retain(|instance| instance.id != id);
         self.pine.remove(id);
+        self.script_cache.remove_instance(id);
         self.pane_vertical.remove(&id);
         self.pin_panes_on_draw.remove(&id);
         self.pane_auto_ranges.remove(&id);
@@ -516,13 +519,15 @@ impl ChartCard {
 
     /// Whether a script on this card reads the user's own data.
     pub fn pine_reads_own_data(&self) -> bool {
-        self.pine.read_own_data()
+        self.pine.read_own_data() || self.script_cache.displayed_own_data(&self.instances)
     }
 
     /// What the user can restyle in an instance's output, as the script itself draws it. `None`
     /// until the script has run.
     pub fn pine_style_rows(&self, id: u64) -> Option<Vec<StyleRow>> {
-        self.pine.style_rows(id)
+        self.pine
+            .style_rows(id)
+            .or_else(|| self.script_cache.style_rows(id))
     }
 
     /// Sets an instance's input overrides; its next run uses them.
@@ -585,13 +590,22 @@ impl ChartCard {
     pub(crate) fn stop_scripts(&mut self) {
         self.pine.stop_all();
         self.forget_script_outputs_cache();
+        self.script_cache.clear_displayed();
         self.script_extent = OverlayExtent::default();
         self.pane_auto_ranges.clear();
         self.pane_ids.clear();
     }
 
+    /// Drops the cached ready-made outputs of one timeframe (its history was rewritten, restarted
+    /// or emptied): the old values must not stand over bars that now mean something else.
+    pub(crate) fn invalidate_script_outputs(&mut self, timeframe: Timeframe) {
+        self.script_cache.invalidate_timeframe(timeframe);
+    }
+
     pub fn pine_status(&self, id: u64) -> Option<InstanceStatus<'_>> {
-        self.pine.status(id)
+        self.pine
+            .status(id)
+            .or_else(|| self.script_cache.displayed_status(id, &self.instances))
     }
 
     /// [`Self::pine_status`] of `instance` as it is applied now, on the chart of `symbol` from
@@ -606,7 +620,9 @@ impl ChartCard {
         candles: &[Kline],
     ) -> Option<InstanceStatus<'_>> {
         let series = self.pine_series(symbol, source, Some(timeframe), candles);
-        self.pine.status_of(instance, &series)
+        self.pine
+            .status_of(instance, &series)
+            .or_else(|| self.script_cache.status_for(instance, &series))
     }
 
     /// Whether the instance's latest run has been going on long enough to show a busy state. A
@@ -627,12 +643,79 @@ impl ChartCard {
         self.pine.worker_counts_for_tests(id)
     }
 
+    #[cfg(test)]
+    pub(crate) fn pine_series_for_tests(
+        &self,
+        symbol: &str,
+        source: DataSource,
+        timeframe: Timeframe,
+        candles: &[Kline],
+    ) -> Series {
+        self.pine_series(symbol, source, Some(timeframe), candles)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn script_cache_series_count_for_tests(&self) -> usize {
+        self.script_cache.series_count()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn script_cache_entry_count_for_tests(&self) -> usize {
+        self.script_cache.entry_count()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn script_cache_has_entry_for_tests(&self, series: &Series, id: u64) -> bool {
+        self.script_cache.has_entry(series, id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn script_cache_timeframes_for_tests(&self) -> Vec<Option<Timeframe>> {
+        self.script_cache.series_timeframes()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn script_cache_stored_window_for_tests(
+        &self,
+        series: &Series,
+    ) -> Option<Arc<Vec<Kline>>> {
+        self.script_cache.stored_window(series)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn script_cache_entry_bars_for_tests(
+        &self,
+        series: &Series,
+        id: u64,
+    ) -> Option<Arc<Vec<Kline>>> {
+        self.script_cache.entry_bars(series, id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn script_cache_styled_arc_for_tests(
+        &mut self,
+        series: &Series,
+        window: &[Kline],
+        instance: &PineInstance,
+    ) -> Option<Arc<VisualOutput>> {
+        self.script_cache.styled_arc(series, window, instance)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn remapped_output_for_tests(&self, id: u64) -> Option<Arc<VisualOutput>> {
+        self.script_remaps
+            .iter()
+            .find(|entry| entry.key.id == id)
+            .map(|entry| Arc::clone(&entry.mapped))
+    }
+
     // The single-script preview (Pine Studio): one instance, id 0, that keeps its last good
     // output while a newer source fails to run.
 
     /// Makes this card Pine Studio's preview chart (see the `preview` field).
     pub fn set_preview(&mut self) {
         self.preview = true;
+        self.script_cache.clear();
     }
 
     /// Where the last frame's status line and legend ended: what is laid over the chart stands
@@ -643,6 +726,7 @@ impl ChartCard {
 
     /// Sets (or clears) the one script the preview chart runs.
     pub fn set_pine_source(&mut self, source: Option<String>) {
+        self.script_cache.clear();
         match source {
             Some(source) => match self.instances.first_mut() {
                 Some(instance) if instance.id == PREVIEW_INSTANCE => {
@@ -741,8 +825,26 @@ impl ChartCard {
     ) -> Vec<frame::Placed> {
         if self.scripts_waiting {
             crate::perf::count("scripts_wait_frames", 1);
-            self.script_remaps.clear();
-            return Vec::new();
+            if self.preview {
+                self.script_remaps.clear();
+                return Vec::new();
+            }
+            let visible_range = self.visible_open_range(bars);
+            let range = script_window(bars, visible_range);
+            let window = &bars[range.clone()];
+            let outputs = self
+                .script_cache
+                .waiting_outputs(&series, window, &self.instances);
+            if outputs.is_empty() {
+                self.script_cache.clear_displayed();
+                self.script_remaps.clear();
+                return Vec::new();
+            }
+            // The cached output of the same series still stands over the incomplete history: no
+            // worker runs until the history is ready.
+            self.script_cache.set_displayed(Some(series));
+            let truncated = range.start > 0 || range.end < bars.len();
+            return self.place_script_outputs(outputs, window, bars, &range, truncated);
         }
         let visible_range = self.visible_open_range(bars);
         // Pine Studio's preview chooses its own history range (up to 99,000 bars), so only a
@@ -754,24 +856,96 @@ impl ChartCard {
         };
         let window = &bars[range.clone()];
         crate::perf::count("script_window_bars", window.len() as u64);
-        if range.start > 0 || range.end < bars.len() {
+        let truncated = range.start > 0 || range.end < bars.len();
+        if truncated {
             crate::perf::count("script_window_truncated", 1);
+        }
+        let theme = self.script_theme();
+        let cache_enabled = !self.preview;
+        let now_ms = crate::clock::now_ms();
+        let last_is_closed = last_candle_is_closed(window, series.symbol.market_time_ms(now_ms));
+        if cache_enabled && self.pine.is_empty() {
+            let stamp = self.script_cache.stamp_for(window, self.bars_revision);
+            if let Some(outputs) = self.script_cache.fresh_outputs(
+                &series,
+                window,
+                stamp,
+                theme,
+                visible_range,
+                last_is_closed,
+                &self.instances,
+            ) {
+                self.script_cache.set_displayed(Some(series));
+                return self.place_script_outputs(outputs, window, bars, &range, truncated);
+            }
         }
         let chart = ChartFrame {
             bars: window,
             bars_revision: self.bars_revision,
-            series,
-            theme: self.script_theme(),
+            series: series.clone(),
+            theme,
             visible_range,
         };
-        let outputs = self.pine.update(ctx, &chart, &self.instances);
-        let truncated = range.start > 0 || range.end < bars.len();
+        let run_outputs = self.pine.update(ctx, &chart, &self.instances);
+        if cache_enabled {
+            let captures = self.pine.take_cache_captures(&series);
+            if !captures.is_empty() {
+                let stamp = self.script_cache.stamp_for(window, self.bars_revision);
+                for capture in captures {
+                    self.script_cache
+                        .store_capture(&series, stamp, window, capture);
+                }
+            }
+        }
+        let mut run_outputs: HashMap<u64, (Arc<VisualOutput>, VisualOrder)> = run_outputs
+            .into_iter()
+            .map(|(output, order, id)| (id, (output, order)))
+            .collect();
+        let mut outputs = Vec::new();
+        let mut used_cache = false;
+        for instance in self.instances.iter().filter(|instance| instance.visible) {
+            let run_output = run_outputs.remove(&instance.id);
+            if let Some((output, _)) = &run_output
+                && self.pine.has_output_for_series(instance.id, &series)
+            {
+                outputs.push((Arc::clone(output), instance.visual_order, instance.id));
+                continue;
+            }
+            if cache_enabled
+                && let Some(output) = self.script_cache.styled_entry(&series, window, instance)
+            {
+                used_cache = true;
+                outputs.push((output, instance.visual_order, instance.id));
+                continue;
+            }
+            if let Some((output, _)) = run_output {
+                outputs.push((output, instance.visual_order, instance.id));
+            }
+        }
+        if cache_enabled && used_cache {
+            self.script_cache.set_displayed(Some(series));
+        } else {
+            self.script_cache.clear_displayed();
+        }
+        self.place_script_outputs(outputs, window, bars, &range, truncated)
+    }
+
+    /// Remaps outputs computed over the bounded script window onto the full chart bars, fills in
+    /// the empty panes of scripts without an output, and adds the pending pane scripts.
+    fn place_script_outputs(
+        &mut self,
+        outputs: Vec<frame::Placed>,
+        window: &[Kline],
+        bars: &[Kline],
+        range: &std::ops::Range<usize>,
+        truncated: bool,
+    ) -> Vec<frame::Placed> {
         let mut remapped = Vec::with_capacity(outputs.len());
         let mut kept_ids = Vec::new();
         for (output, order, id) in outputs {
             let output = if truncated {
                 kept_ids.push(id);
-                self.remap_script_output(id, output, window, bars, &range)
+                self.remap_script_output(id, output, window, bars, range)
             } else {
                 output
             };
@@ -784,8 +958,7 @@ impl ChartCard {
         } else {
             self.script_remaps.clear();
         }
-        let outputs = remapped;
-        let mut outputs = self.with_empty_panes(outputs);
+        let mut outputs = self.with_empty_panes(remapped);
         // A script waiting for its inputs that draws under the chart has its pane already, empty.
         outputs.extend(
             self.setup

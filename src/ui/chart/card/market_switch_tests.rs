@@ -398,7 +398,10 @@ fn waiting_for_history_clears_the_old_output_and_pane_until_the_full_window_is_r
     super::canvas_tests::wait_for_run(&mut h, id);
     assert!(h.card.pine_status(id).is_some());
     assert_eq!(h.card.pane_count(), 1);
+    let bars = h.candles.len();
 
+    // Entering the wait stops the run and drops the pane geometry; the cached output of the same
+    // series is laid out again on the very next frame, with no worker started.
     h.card.set_scripts_waiting(true);
     assert!(h.card.scripts_waiting());
     assert!(h.card.pine_status(id).is_none());
@@ -407,8 +410,19 @@ fn waiting_for_history_clears_the_old_output_and_pane_until_the_full_window_is_r
     assert_eq!(h.card.pine_generation_for_tests(id), None);
     for _ in 0..4 {
         h.frame();
-        assert!(h.card.pine_status(id).is_none());
-        assert_eq!(h.card.pane_count(), 0);
+        assert!(
+            h.card.pine_status(id).is_some(),
+            "the cached output of the same series stays visible while waiting"
+        );
+        assert_eq!(
+            h.card.pine_status(id).map(|status| status.output.bar_count),
+            Some(bars)
+        );
+        assert_eq!(
+            h.card.pane_count(),
+            1,
+            "its pane is laid out from the cache"
+        );
     }
     assert_eq!(
         h.card.pine_generation_for_tests(id),
@@ -417,15 +431,19 @@ fn waiting_for_history_clears_the_old_output_and_pane_until_the_full_window_is_r
     );
     assert_eq!(h.card.pine_worker_counts_for_tests(id), None);
 
+    // The full window is ready and the bars are the same: the cached output is fresh, so the
+    // worker is never started at all.
     h.card.set_scripts_waiting(false);
-    super::canvas_tests::wait_for_run(&mut h, id);
-    assert_eq!(h.card.pine_generation_for_tests(id), Some(1));
-    assert_eq!(h.card.pine_worker_counts_for_tests(id), Some((1, 1)));
-    assert_eq!(h.card.pane_count(), 1);
-    assert_eq!(
-        h.card.pine_status(id).map(|status| status.output.bar_count),
-        Some(h.candles.len())
-    );
+    for _ in 0..4 {
+        h.frame();
+        assert_eq!(h.card.pine_generation_for_tests(id), None);
+        assert_eq!(h.card.pine_worker_counts_for_tests(id), None);
+        assert_eq!(h.card.pane_count(), 1);
+        assert_eq!(
+            h.card.pine_status(id).map(|status| status.output.bar_count),
+            Some(h.candles.len())
+        );
+    }
 }
 
 #[test]
