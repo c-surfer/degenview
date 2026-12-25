@@ -671,6 +671,16 @@ impl ChartCard {
     }
 
     #[cfg(test)]
+    pub(crate) fn script_cache_entry_matches_instance_for_tests(
+        &self,
+        series: &Series,
+        instance: &PineInstance,
+    ) -> Option<bool> {
+        self.script_cache
+            .entry_matches_instance_for_tests(series, instance)
+    }
+
+    #[cfg(test)]
     pub(crate) fn script_cache_timeframes_for_tests(&self) -> Vec<Option<Timeframe>> {
         self.script_cache.series_timeframes()
     }

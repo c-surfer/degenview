@@ -538,6 +538,16 @@ impl ScriptOutputCache {
     }
 
     #[cfg(test)]
+    pub(crate) fn entry_matches_instance_for_tests(
+        &self,
+        series: &Series,
+        instance: &PineInstance,
+    ) -> Option<bool> {
+        let slot = self.slots.iter().find(|slot| slot.series == *series)?;
+        Some(slot.entries.get(&instance.id)?.matches_instance(instance))
+    }
+
+    #[cfg(test)]
     pub(crate) fn has_entry(&self, series: &Series, id: u64) -> bool {
         self.slots
             .iter()

@@ -1062,3 +1062,148 @@ fn a_saved_library_runs_its_importers_again() {
     runs.update(&egui::Context::default(), &chart, &instances);
     assert!(runs.runs[&1].epoch > epoch);
 }
+
+const STYLE_SOURCE: &str = "//@version=6\nindicator(\"Styled\", overlay = true)\n\
+    len = input.int(1, \"Len\")\n\
+    if len == 20\n    runtime.error(\"stop\")\n\
+    plot(close, title = \"OldClose\")\nplot(open, title = \"OldOpen\")\n";
+const STYLE_RUNTIME_FAILURE: &str = "//@version=6\nindicator(\"RuntimeFailure\", overlay = true)\n\
+    if bar_index == 2\n    runtime.error(\"stop\")\nplot(low, title = \"NewLow\")\n";
+const STYLE_COMPILE_FAILURE: &str = "//@version=6\nindicator(\"CompileFailure\", overlay = true)\n\
+    plot(no_such_function(), title = \"Broken\")\n";
+
+#[test]
+fn a_failed_restart_keeps_the_last_valid_output_without_its_style_rows_or_a_cache_capture() {
+    let ctx = egui::Context::default();
+    let symbol = symbol();
+    let bars = hourly(30);
+    let chart = frame(&bars, &symbol);
+    let mut runs = ChartRuns::default();
+    let mut instances = vec![PineInstance::new(1, None, "Styled", STYLE_SOURCE)];
+    wait_for_plots(&mut runs, &chart, &instances);
+    let captured = runs.take_cache_captures(&chart.series);
+    assert_eq!(captured.len(), 1);
+    assert_eq!(captured[0].source.as_ref(), STYLE_SOURCE);
+    assert_eq!(
+        runs.style_rows(&instances[0]).map(|rows| rows.len()),
+        Some(2)
+    );
+
+    // New inputs whose run stops at runtime keep the old valid output up, but neither its rows
+    // nor a cache capture belong to the new inputs.
+    let epoch = runs.logs(1).unwrap().epoch;
+    instances[0]
+        .inputs
+        .insert("len".into(), StoredInput::Int(20));
+    wait_until("the changed inputs never failed", || {
+        runs.update(&ctx, &chart, &instances);
+        runs.logs(1).is_some_and(|logs| logs.epoch > epoch) && runs.error(1).is_some()
+    });
+    let status = runs.status(1).expect("a status");
+    assert!(status.error.is_some());
+    assert_eq!(
+        status.output.bar_count, 30,
+        "the last valid output stays up"
+    );
+    assert_eq!(status.output.plots.len(), 2);
+    assert!(
+        runs.style_rows(&instances[0]).is_none(),
+        "the old output's rows are not offered for the new inputs"
+    );
+    assert!(
+        runs.take_cache_captures(&chart.series).is_empty(),
+        "the old valid output is not captured under the new inputs"
+    );
+
+    // Another source that fails at runtime leaves the old output up too, without its rows.
+    let epoch = runs.logs(1).unwrap().epoch;
+    instances[0].source = STYLE_RUNTIME_FAILURE.into();
+    wait_until("the runtime-failing source never failed", || {
+        runs.update(&ctx, &chart, &instances);
+        runs.logs(1).is_some_and(|logs| logs.epoch > epoch) && runs.error(1).is_some()
+    });
+    let status = runs.status(1).expect("a status");
+    assert!(status.error.is_some());
+    assert_eq!(status.output.bar_count, 30);
+    assert_eq!(status.output.plots.len(), 2);
+    assert!(runs.style_rows(&instances[0]).is_none());
+    assert!(runs.take_cache_captures(&chart.series).is_empty());
+
+    // A source that does not compile keeps the last valid output up, yet declares none of the
+    // broken script's own and captures nothing under its source.
+    let epoch = runs.logs(1).unwrap().epoch;
+    instances[0].source = STYLE_COMPILE_FAILURE.into();
+    wait_until("the broken source never failed", || {
+        runs.update(&ctx, &chart, &instances);
+        runs.logs(1).is_some_and(|logs| logs.epoch > epoch) && runs.error(1).is_some()
+    });
+    let status = runs.status(1).expect("a status");
+    assert!(status.error.is_some());
+    assert_eq!(status.output.bar_count, 30);
+    assert_eq!(status.output.plots.len(), 2);
+    assert!(runs.style_rows(&instances[0]).is_none());
+    assert!(runs.take_cache_captures(&chart.series).is_empty());
+}
+
+const CHART_LIBRARY_STYLED_SCRIPT: &str = "//@version=6\nindicator(\"LibStyled\", overlay = true)\n\
+    import user/ChartCacheLib/1 as lib\n\
+    plot(lib.value(), title = \"LibValue\")\nplot(close, title = \"LibClose\")\n";
+
+fn chart_broken_library() -> crate::model::pine::script::LocalScript {
+    use crate::model::pine::script::ScriptType;
+    crate::model::pine::script::LocalScript {
+        id: "chart-cache-lib".into(),
+        name: "ChartCacheLib".into(),
+        script_type: ScriptType::Library,
+        source: "//@version=6\nlibrary(\"ChartCacheLib\")\nexport value() =>\n    no_such_library_call()\n"
+            .into(),
+        latest_revision_id: None,
+        created_at_ms: 0,
+        modified_at_ms: 0,
+        is_favorite: false,
+        compile_record: None,
+    }
+}
+
+#[test]
+fn a_failed_library_restart_keeps_the_last_valid_output_without_its_style_rows_or_a_capture() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
+    crate::store::scripts::registry::LibraryRegistry::publish(&[chart_library("1")]);
+    let ctx = egui::Context::default();
+    let symbol = symbol();
+    let bars = hourly(30);
+    let chart = frame(&bars, &symbol);
+    let mut runs = ChartRuns::default();
+    let instances = vec![PineInstance::new(
+        1,
+        None,
+        "LibStyled",
+        CHART_LIBRARY_STYLED_SCRIPT,
+    )];
+    wait_for_plots(&mut runs, &chart, &instances);
+    let captured = runs.take_cache_captures(&chart.series);
+    assert_eq!(captured.len(), 1);
+    assert_eq!(
+        runs.style_rows(&instances[0]).map(|rows| rows.len()),
+        Some(2)
+    );
+
+    let epoch = runs.logs(1).unwrap().epoch;
+    crate::store::scripts::registry::LibraryRegistry::publish(&[chart_broken_library()]);
+    wait_until("the broken library never failed", || {
+        runs.update(&ctx, &chart, &instances);
+        runs.logs(1).is_some_and(|logs| logs.epoch > epoch) && runs.error(1).is_some()
+    });
+    let status = runs.status(1).expect("a status");
+    assert!(status.error.is_some());
+    assert_eq!(status.output.bar_count, 30);
+    assert_eq!(status.output.plots.len(), 2);
+    assert!(
+        runs.style_rows(&instances[0]).is_none(),
+        "the old library's rows are not offered for the new library catalog"
+    );
+    assert!(
+        runs.take_cache_captures(&chart.series).is_empty(),
+        "the old valid output is not captured under the new library catalog"
+    );
+}

@@ -958,3 +958,233 @@ fn a_request_security_script_is_never_fresh_from_the_cache_after_a_restated_seri
     assert_eq!(last_plot(&h, id), Some(999.0));
     wait_for_plot(&mut h, id, 1_111.0);
 }
+
+const CACHE_STYLE_SOURCE: &str = "//@version=6\nindicator(\"CacheStyleA\")\n\
+    len = input.int(1, \"Len\")\n\
+    if len == 20\n    runtime.error(\"stop\")\n\
+    plot(close, title = \"OldClose\")\nplot(open, title = \"OldOpen\")\n";
+const CACHE_STYLE_RUNTIME_FAILURE: &str = "//@version=6\nindicator(\"CacheRuntimeFail\")\n\
+    if bar_index == 2\n    runtime.error(\"stop\")\nplot(low, title = \"NewLow\")\n";
+const CACHE_STYLE_COMPILE_FAILURE: &str = "//@version=6\nindicator(\"CacheCompileFail\")\n\
+    plot(no_such_function(), title = \"Broken\")\n";
+
+fn wait_for_script_error(h: &mut Harness, ids: &[u64]) {
+    wait_until("the script never reported its error", || {
+        h.frame();
+        ids.iter().all(|id| {
+            h.card
+                .pine_status(*id)
+                .is_some_and(|status| status.error.is_some())
+        })
+    });
+}
+
+fn assert_no_old_titles(rows: &[degenview_pine::outputs::style_overrides::StyleRow]) {
+    for row in rows {
+        assert!(
+            row.title != "OldClose" && row.title != "OldOpen",
+            "the old output's row leaked: {}",
+            row.title
+        );
+    }
+}
+
+#[test]
+fn a_failed_source_change_never_borrows_the_last_valid_outputs_rows_or_cache_origin() {
+    let mut h = Harness::new(ChartCanvas::default());
+    h.card.set_timeframe(Timeframe::HOUR_4);
+    let a = h
+        .card
+        .add_pine_instance(None, "CacheStyleA", CACHE_STYLE_SOURCE);
+    let b = h
+        .card
+        .add_pine_instance(None, "CacheStyleA", CACHE_STYLE_SOURCE);
+    wait_for_run(&mut h, a);
+    wait_for_run(&mut h, b);
+    let old_bars = h.card.pine_status(a).expect("status").output.bar_count;
+    assert_eq!(h.card.pine_style_rows(a).map(|rows| rows.len()), Some(2));
+    assert_eq!(h.card.pine_style_rows(b).map(|rows| rows.len()), Some(2));
+    let series4 = series_of(&h, Timeframe::HOUR_4);
+    assert!(h.card.script_cache_has_entry_for_tests(&series4, a));
+    assert!(h.card.script_cache_has_entry_for_tests(&series4, b));
+
+    // `a` stops compiling, `b` stops at runtime: both keep their last valid output up.
+    h.card.update_pine_instances(|instance| {
+        if instance.id == a {
+            instance.source = CACHE_STYLE_COMPILE_FAILURE.into();
+            true
+        } else if instance.id == b {
+            instance.source = CACHE_STYLE_RUNTIME_FAILURE.into();
+            true
+        } else {
+            false
+        }
+    });
+    assert!(h.card.pine_style_rows(a).is_none());
+    assert!(h.card.pine_style_rows(b).is_none());
+    wait_for_script_error(&mut h, &[a, b]);
+    for id in [a, b] {
+        let status = h.card.pine_status(id).expect("a status");
+        assert!(status.error.is_some());
+        assert_eq!(status.output.bar_count, old_bars, "the old output stays up");
+        assert_eq!(status.output.plots.len(), 2, "the old output stays up");
+        assert!(
+            h.card.pine_style_rows(id).is_none(),
+            "the old output's rows are not offered for the changed source"
+        );
+        let instance = h
+            .card
+            .pine_instances()
+            .iter()
+            .find(|instance| instance.id == id)
+            .expect("an instance")
+            .clone();
+        assert_eq!(
+            h.card
+                .script_cache_entry_matches_instance_for_tests(&series4, &instance),
+            Some(false),
+            "the cache entry keeps its old origin, not the failed new script's"
+        );
+    }
+
+    // Stopping the runs and returning from another timeframe never serves the old rows.
+    h.card.stop_scripts();
+    assert!(h.card.pine_style_rows(a).is_none());
+    assert!(h.card.pine_style_rows(b).is_none());
+    h.card.set_timeframe(Timeframe::HOUR_1);
+    h.card.stop_scripts();
+    h.frame();
+    assert!(h.card.pine_style_rows(a).is_none());
+    assert!(h.card.pine_style_rows(b).is_none());
+    h.card.set_timeframe(Timeframe::HOUR_4);
+    h.card.stop_scripts();
+    assert!(h.card.pine_style_rows(a).is_none());
+    assert!(h.card.pine_style_rows(b).is_none());
+    h.frame();
+    assert!(h.card.pine_style_rows(a).is_none());
+    assert!(h.card.pine_style_rows(b).is_none());
+
+    // A fresh failed run may declare the new script's own rows, never the old output's.
+    wait_for_script_error(&mut h, &[a, b]);
+    assert!(h.card.pine_style_rows(a).is_none());
+    if let Some(rows) = h.card.pine_style_rows(b) {
+        assert_no_old_titles(&rows);
+    }
+}
+
+#[test]
+fn a_failed_input_change_never_borrows_the_last_valid_outputs_rows_or_cache_origin() {
+    let mut h = Harness::new(ChartCanvas::default());
+    h.card.set_timeframe(Timeframe::HOUR_4);
+    let id = h
+        .card
+        .add_pine_instance(None, "CacheStyleA", CACHE_STYLE_SOURCE);
+    wait_for_run(&mut h, id);
+    let old_bars = h.card.pine_status(id).expect("status").output.bar_count;
+    assert_eq!(h.card.pine_style_rows(id).map(|rows| rows.len()), Some(2));
+    let series4 = series_of(&h, Timeframe::HOUR_4);
+    assert_eq!(
+        h.card
+            .script_cache_entry_matches_instance_for_tests(&series4, &h.card.pine_instances()[0],),
+        Some(true)
+    );
+
+    h.card.set_pine_instance_inputs(
+        id,
+        &HashMap::from([("len".to_owned(), InputValue::Int(20))]),
+    );
+    wait_for_script_error(&mut h, &[id]);
+    let status = h.card.pine_status(id).expect("a status");
+    assert!(status.error.is_some());
+    assert_eq!(status.output.bar_count, old_bars, "the old output stays up");
+    assert_eq!(status.output.plots.len(), 2);
+    assert!(
+        h.card.pine_style_rows(id).is_none(),
+        "the old output's rows are not offered for the new inputs"
+    );
+    let instance = h.card.pine_instances()[0].clone();
+    assert_eq!(
+        h.card
+            .script_cache_entry_matches_instance_for_tests(&series4, &instance),
+        Some(false),
+        "the cache entry keeps its old inputs, not the failed new run's"
+    );
+
+    h.card.stop_scripts();
+    assert!(h.card.pine_style_rows(id).is_none());
+    h.card.set_timeframe(Timeframe::HOUR_1);
+    h.card.stop_scripts();
+    h.frame();
+    assert!(h.card.pine_style_rows(id).is_none());
+    h.card.set_timeframe(Timeframe::HOUR_4);
+    h.card.stop_scripts();
+    assert!(h.card.pine_style_rows(id).is_none());
+    h.frame();
+    assert!(h.card.pine_style_rows(id).is_none());
+}
+
+#[test]
+fn a_failed_library_change_never_borrows_the_last_valid_outputs_rows_or_cache_origin() {
+    let _restore = CatalogRestore::new();
+    let library = |source: &str| LocalScript {
+        id: "cache-style-lib".into(),
+        name: "CacheStyleLib".into(),
+        script_type: ScriptType::Library,
+        source: source.into(),
+        latest_revision_id: None,
+        created_at_ms: 0,
+        modified_at_ms: 0,
+        is_favorite: false,
+        compile_record: None,
+    };
+    LibraryRegistry::publish(&[library(
+        "//@version=6\nlibrary(\"CacheStyleLib\")\nexport one() =>\n    1\n",
+    )]);
+    let script = "//@version=6\nindicator(\"CacheLibStyle\")\n\
+        import me/CacheStyleLib/1 as lib\n\
+        plot(lib.one(), title = \"OldLib\")\nplot(close, title = \"OldClose\")\n";
+    let mut h = Harness::new(ChartCanvas::default());
+    h.card.set_timeframe(Timeframe::HOUR_4);
+    let id = h.card.add_pine_instance(None, "CacheLibStyle", script);
+    wait_for_run(&mut h, id);
+    let old_bars = h.card.pine_status(id).expect("status").output.bar_count;
+    assert_eq!(h.card.pine_style_rows(id).map(|rows| rows.len()), Some(2));
+    let series4 = series_of(&h, Timeframe::HOUR_4);
+    assert_eq!(
+        h.card
+            .script_cache_entry_matches_instance_for_tests(&series4, &h.card.pine_instances()[0],),
+        Some(true)
+    );
+
+    LibraryRegistry::publish(&[library(
+        "//@version=6\nlibrary(\"CacheStyleLib\")\nexport one() =>\n    no_such_library_call()\n",
+    )]);
+    wait_for_script_error(&mut h, &[id]);
+    let status = h.card.pine_status(id).expect("a status");
+    assert!(status.error.is_some());
+    assert_eq!(status.output.bar_count, old_bars, "the old output stays up");
+    assert_eq!(status.output.plots.len(), 2);
+    assert!(
+        h.card.pine_style_rows(id).is_none(),
+        "the old library's rows are not offered for the new library catalog"
+    );
+    let instance = h.card.pine_instances()[0].clone();
+    assert_eq!(
+        h.card
+            .script_cache_entry_matches_instance_for_tests(&series4, &instance),
+        Some(false),
+        "the cache entry keeps its old library catalog, not the failed new one's"
+    );
+
+    h.card.stop_scripts();
+    assert!(h.card.pine_style_rows(id).is_none());
+    h.card.set_timeframe(Timeframe::HOUR_1);
+    h.card.stop_scripts();
+    h.frame();
+    assert!(h.card.pine_style_rows(id).is_none());
+    h.card.set_timeframe(Timeframe::HOUR_4);
+    h.card.stop_scripts();
+    assert!(h.card.pine_style_rows(id).is_none());
+    h.frame();
+    assert!(h.card.pine_style_rows(id).is_none());
+}

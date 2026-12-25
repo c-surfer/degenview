@@ -195,12 +195,43 @@ pub struct InstanceStatus<'a> {
     pub error: Option<&'a Diagnostic>,
 }
 
-/// An output with the bars it was computed over. Its bar 0 is the first of them, and a script that
-/// stopped covers only as many as it got through.
+/// The script an output was computed from: the source, inputs and library catalog revision it
+/// ran with. An output can stay up after its run was replaced by a changed script or failed one,
+/// so its origin travels with it instead of being assumed from the current run.
+#[derive(Clone)]
+struct Origin {
+    source: Arc<str>,
+    inputs: HashMap<String, StoredInput>,
+    libraries: Option<u64>,
+}
+
+impl Origin {
+    fn new(source: Arc<str>, inputs: HashMap<String, StoredInput>, libraries: Option<u64>) -> Self {
+        Self {
+            source,
+            inputs,
+            libraries,
+        }
+    }
+
+    fn of(run: &Run) -> Self {
+        Self::new(Arc::clone(&run.source), run.inputs.clone(), run.libraries)
+    }
+
+    fn matches_script(&self, instance: &PineInstance) -> bool {
+        (Arc::ptr_eq(&self.source, &instance.source) || self.source == instance.source)
+            && self.inputs == instance.inputs
+            && self.libraries == imported_libraries(&instance.source)
+    }
+}
+
+/// An output with the bars it was computed over, and its origin. Its bar 0 is the first of them,
+/// and a script that stopped covers only as many as it got through.
 #[derive(Clone)]
 struct Computed {
     output: Arc<VisualOutput>,
     bars: Arc<Vec<Kline>>,
+    origin: Origin,
 }
 
 /// How an output was last made ready to draw: the style choices, and where the run's bars lie
@@ -221,28 +252,17 @@ struct MapCache {
 
 /// What a script has shown of itself, which holds whatever bars it runs over: where it draws and
 /// what can be restyled. The output these are read from may be of other bars than the run holding
-/// this, so nothing else of it is handed out. It remembers the script it came from, so an old
-/// script's rows are not served while a changed source, inputs or library compiles.
+/// this, so nothing else of it is handed out. It remembers the script the shown output came from,
+/// so an old script's rows are not served while a changed source, inputs or library compiles or
+/// after the new run fails and the old last valid output stays up.
 struct Declared {
     output: Arc<VisualOutput>,
-    source: Arc<str>,
-    inputs: HashMap<String, StoredInput>,
-    libraries: Option<u64>,
+    origin: Origin,
 }
 
 impl Declared {
-    fn new(
-        output: Arc<VisualOutput>,
-        source: Arc<str>,
-        inputs: HashMap<String, StoredInput>,
-        libraries: Option<u64>,
-    ) -> Self {
-        Self {
-            output,
-            source,
-            inputs,
-            libraries,
-        }
+    fn new(output: Arc<VisualOutput>, origin: Origin) -> Self {
+        Self { output, origin }
     }
 
     /// An output with nothing drawn that says where the script draws.
@@ -255,9 +275,7 @@ impl Declared {
     }
 
     fn matches_script(&self, instance: &PineInstance) -> bool {
-        (Arc::ptr_eq(&self.source, &instance.source) || self.source == instance.source)
-            && self.inputs == instance.inputs
-            && self.libraries == imported_libraries(&instance.source)
+        self.origin.matches_script(instance)
     }
 }
 
@@ -551,7 +569,7 @@ impl ChartRuns {
                 continue;
             }
             run.capture_pending = false;
-            if run.declared.is_none() || (run.error.is_some() && run.last_valid.is_none()) {
+            if run.declared.is_none() || run.error.is_some() {
                 continue;
             }
             let Some(computed) = run.output.as_ref() else {
@@ -560,9 +578,9 @@ impl ChartRuns {
             let own_data = run.held_series.read_own_data();
             captures.push(CacheCapture {
                 id,
-                source: Arc::clone(&run.source),
-                inputs: run.inputs.clone(),
-                libraries: run.libraries,
+                source: Arc::clone(&computed.origin.source),
+                inputs: computed.origin.inputs.clone(),
+                libraries: computed.origin.libraries,
                 theme: run.theme,
                 visible_range: confirmed.visible_range,
                 last_is_closed: confirmed.last_is_closed,
@@ -804,6 +822,7 @@ impl ChartRuns {
                             let computed = Computed {
                                 output,
                                 bars: Arc::clone(&run.requested_bars),
+                                origin: Origin::of(run),
                             };
                             let shown = match (&error, run.last_valid.clone()) {
                                 (None, _) => {
@@ -817,9 +836,7 @@ impl ChartRuns {
                             if compiled {
                                 run.declared = Some(Declared::new(
                                     Arc::clone(&shown.output),
-                                    Arc::clone(&run.source),
-                                    run.inputs.clone(),
-                                    run.libraries,
+                                    shown.origin.clone(),
                                 ));
                             } else {
                                 run.declared = None;
@@ -833,9 +850,7 @@ impl ChartRuns {
                         {
                             run.declared = Some(Declared::new(
                                 Arc::clone(&existing.output),
-                                Arc::clone(&run.source),
-                                run.inputs.clone(),
-                                run.libraries,
+                                existing.origin.clone(),
                             ));
                             run.styled_with = None;
                         }
