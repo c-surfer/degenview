@@ -36,6 +36,7 @@ fn session(symbols: &[VenueSymbol], base: Timeframe) -> Option<Session> {
         port: 443,
         headers: Vec::new(),
         subscribe: vec![subscribe.to_string()],
+        after: None,
         max_data_silence: Duration::from_secs(30),
         keepalive: Keepalive::Frame,
     })

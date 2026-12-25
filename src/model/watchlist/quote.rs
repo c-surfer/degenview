@@ -51,6 +51,7 @@ impl ChangeBasis {
             | DataSource::Yahoo
             | DataSource::Ibkr
             | DataSource::TwelveData
+            | DataSource::DxFeed
             | DataSource::Moex
             | DataSource::Bcs
             | DataSource::Vci
@@ -348,6 +349,8 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         // BCS's quotes are a socket, and the poll beside it is a round of the whole board: real
         // time, so a row is refreshed faster than MOEX's.
         DataSource::Bcs => 15,
+        // A connection of its own each round.
+        DataSource::DxFeed => 15,
         DataSource::CoinGecko | DataSource::Polymarket | DataSource::Kalshi => 30,
         // Every market is a request of its own, out of 220 a minute; its socket brings the price.
         DataSource::Deriv => 30,
@@ -367,6 +370,9 @@ pub fn maximum_price_age_secs((symbol, source): (&str, DataSource)) -> i64 {
     if let Some(secs) = own_age_limit_secs(source, symbol) {
         return secs;
     }
+    if source.open_interest_of(symbol).is_some() {
+        return OPEN_INTEREST_PRICE_AGE_SECS;
+    }
     match source.data_delay(symbol) {
         Some(delay) => delay.as_secs() as i64 + 60,
         None => maximum_age_secs(source),
@@ -380,6 +386,10 @@ pub fn maximum_price_age_secs((symbol, source): (&str, DataSource)) -> i64 {
 /// is polled once a minute: two spacings hold all of that, where a bound under the spacing would
 /// call every reading stale and never let an alert judge a price.
 const CRYPTO_CAP_PRICE_AGE_SECS: i64 = 2 * crypto_cap::FINEST_SPACING_MS / 1_000;
+
+/// Open interest is counted every five minutes and published some minutes after, so the newest
+/// count is up to two spacings old; a minute more for the poll.
+const OPEN_INTEREST_PRICE_AGE_SECS: i64 = 11 * 60;
 
 /// How long after its last refresh a price is still shown as current: a few poll
 /// intervals, so one missed round does not dim a row but a real outage does.
@@ -408,9 +418,10 @@ pub fn maximum_age_secs(source: DataSource) -> i64 {
         DataSource::DexScreener
         | DataSource::Hyperliquid
         | DataSource::Formula
-        | DataSource::Ibkr => 60,
+        | DataSource::Ibkr
         // Refreshed every fifteen seconds: four rounds hold one missed round, and no more.
-        DataSource::Bcs => 60,
+        | DataSource::Bcs
+        | DataSource::DxFeed => 60,
         // Three rounds, which a plan's budget may spread over more than one minute.
         DataSource::TwelveData => 180,
         // Coinbase is refreshed from REST every 30 seconds when the socket has been quiet, and
@@ -834,6 +845,15 @@ mod tests {
             Freshness::Stale,
             "a weekend does not stop a cap's reading from ageing"
         );
+    }
+
+    /// Open interest is counted every five minutes and published a few minutes later.
+    #[test]
+    fn an_alert_judges_open_interest_between_two_counts() {
+        for source in [DataSource::Binance, DataSource::Bybit] {
+            assert!(maximum_price_age_secs(("BTCUSDT.P_OI", source)) >= 2 * 300);
+            assert_eq!(maximum_price_age_secs(("BTCUSDT.P", source)), 45);
+        }
     }
 
     #[test]

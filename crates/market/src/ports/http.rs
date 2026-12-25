@@ -72,6 +72,9 @@ pub enum Pace {
         futures: bool,
         weight: u16,
     },
+    /// Binance's open interest history, counted apart from the request weight: 1,000 requests in
+    /// five minutes. It keeps the futures host's pause after a 418 or 429.
+    BinanceOpenInterest,
     /// Twelve Data's credits a minute, which the plan of the key sets (8 on the free one): a
     /// request takes one while there is room, and waits where its thread may be held. `per_minute`
     /// is what the venue may spend of them, which is set by what the key's plan says.
@@ -88,7 +91,11 @@ impl Pace {
     pub fn spaces_requests(self) -> bool {
         !matches!(
             self,
-            Self::Alpaca { .. } | Self::Bcs | Self::Binance { .. } | Self::TwelveData { .. }
+            Self::Alpaca { .. }
+                | Self::Bcs
+                | Self::Binance { .. }
+                | Self::BinanceOpenInterest
+                | Self::TwelveData { .. }
         )
     }
 }

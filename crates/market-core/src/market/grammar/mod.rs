@@ -23,6 +23,7 @@ mod custom;
 mod dashed;
 mod deriv;
 mod dexscreener;
+pub mod dxfeed;
 mod formula;
 mod gate;
 mod hyperliquid;
@@ -161,8 +162,14 @@ pub fn of(source: DataSource) -> &'static dyn SymbolGrammar {
         DataSource::Alpaca => &alpaca::Grammar,
         DataSource::Bcs => &bcs::Grammar,
         DataSource::Biquote => &biquote::Grammar,
-        DataSource::Binance | DataSource::Bybit => &perpetual::Grammar { requoted: true },
-        DataSource::Bitget | DataSource::BingX => &perpetual::Grammar { requoted: false },
+        DataSource::Binance | DataSource::Bybit => &perpetual::Grammar {
+            requoted: true,
+            open_interest: true,
+        },
+        DataSource::Bitget | DataSource::BingX => &perpetual::Grammar {
+            requoted: false,
+            open_interest: false,
+        },
         DataSource::Bitvavo => &bitvavo::Grammar,
         DataSource::Bitstamp => &bitstamp::Grammar,
         DataSource::CoinGecko => &coingecko::Grammar,
@@ -171,6 +178,7 @@ pub fn of(source: DataSource) -> &'static dyn SymbolGrammar {
         DataSource::Coinbase => &coinbase::Grammar,
         DataSource::Custom => &custom::Grammar,
         DataSource::Deriv => &deriv::Grammar,
+        DataSource::DxFeed => &dxfeed::Grammar,
         DataSource::DexScreener => &dexscreener::Grammar,
         DataSource::Formula => &formula::Grammar,
         DataSource::Gate => &gate::Grammar,

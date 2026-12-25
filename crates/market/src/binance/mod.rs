@@ -11,11 +11,13 @@ mod depth;
 mod endpoints;
 mod klines;
 mod liquidations;
+mod open_interest;
 mod quote_stream;
 mod quotes;
 mod taker_flow;
 
 use super::catalog::Catalog;
+use super::open_interest::SampleCache;
 use super::ports::clock::Clock;
 use super::ports::context::MarketContext;
 use super::ports::http::{Http, Pace, Request};
@@ -29,6 +31,7 @@ use super::venue::quotes::QuoteSource;
 use super::venue::search::{Found, SymbolSearch, TraditionalListings};
 use super::venue::streams::{CandleStream, QuoteStream};
 use crate::error::{ErrorKind, ProviderError, Statuses};
+use crate::ports::archive::CandleArchive;
 use catalog::Pair;
 use degenview_market_core::exchange::Market;
 use degenview_market_core::{DataSource, Listing};
@@ -37,6 +40,10 @@ use std::sync::Arc;
 pub(crate) use endpoints::{Endpoints, endpoints};
 
 pub struct Binance {
+    /// Where a chart's open interest samples are kept.
+    archive: Arc<dyn CandleArchive>,
+    /// The open interest samples read so far.
+    open_interest: SampleCache,
     http: Arc<dyn Http>,
     clock: Arc<dyn Clock>,
     /// Every spot market that trades, downloaded at most once a day.
@@ -48,6 +55,8 @@ pub struct Binance {
 impl Binance {
     pub fn new(context: &MarketContext) -> Self {
         Self {
+            open_interest: SampleCache::default(),
+            archive: context.archive.clone(),
             http: context.http.clone(),
             clock: context.clock.clone(),
             spot_catalog: Catalog::new(

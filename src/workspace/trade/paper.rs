@@ -22,7 +22,7 @@ impl ChartWorkspace {
         let shared_timeframe = self.shared_timeframe;
         let mut snapshot_demand = Vec::new();
         for chart in &mut self.charts {
-            if !chart.is_market() || !Self::supports_paper_trading(chart.source) {
+            if !chart.is_market() || !chart.source.has_tradable_price_of(&chart.symbol) {
                 continue;
             }
             let timeframe = chart.timeframe_in(shared_timeframe);
@@ -102,7 +102,7 @@ impl ChartWorkspace {
         for chart in &mut self.charts {
             let key = Self::paper_instrument(chart).key;
             let chart_enabled =
-                enabled && chart.is_market() && Self::supports_paper_trading(chart.source);
+                enabled && chart.is_market() && chart.source.has_tradable_price_of(&chart.symbol);
             chart.chart.paper.trading_enabled = chart_enabled;
             chart.chart.paper.show_markers = chart_enabled;
             chart.chart.paper.currency = currency;
@@ -140,6 +140,7 @@ impl ChartWorkspace {
         )
     }
 
+    #[cfg(test)]
     pub(in crate::workspace) fn supports_paper_trading(source: DataSource) -> bool {
         // MOEX's sessions, holidays and lunch break are not modelled, so its quote reads as open at
         // night and on a weekend and an order would fill at the last session's close: paper

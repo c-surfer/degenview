@@ -52,6 +52,7 @@ impl DepthVenue for Scripted {
                 port: 0,
                 headers: Vec::new(),
                 subscribe: Vec::new(),
+                after: None,
                 max_data_silence: Duration::from_secs(1),
                 keepalive: Keepalive::Frame,
             },

@@ -340,6 +340,7 @@ pub(super) fn session(token: Option<&str>, subscriptions: Vec<String>) -> Sessio
             .map(|token| vec![("Authorization".to_owned(), Bcs::authorization(token))])
             .unwrap_or_default(),
         subscribe: subscriptions,
+        after: None,
         max_data_silence: MAX_DATA_SILENCE,
         keepalive: Keepalive::Frame,
     }

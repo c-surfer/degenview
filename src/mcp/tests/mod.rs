@@ -3603,6 +3603,7 @@ fn a_saved_script_reaches_the_app_with_checked_inputs() {
 #[test]
 fn an_unusable_script_or_input_never_reaches_the_app() {
     use crate::model::pine::script::ScriptType;
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let harness = Harness::start(&[("c1", "tok", APPLY_ONLY)]);
     let url = harness.url();
     let good = seed_script(&harness, "Good", GOOD_SCRIPT);

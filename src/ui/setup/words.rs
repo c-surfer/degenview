@@ -6,20 +6,30 @@ use crate::i18n::tr;
 use crate::model::setup::{Occasion, StepKey};
 use crate::ui::icons::Icon;
 use crate::ui::settings::api_keys::KeyPage;
+use crate::ui::settings::market_data::Service;
 use crate::ui::settings::window::SettingsSection;
 
 /// The Settings page a step is the setup of; the import has none.
 pub fn section(step: StepKey) -> Option<SettingsSection> {
     match step {
-        StepKey::Alpaca => Some(SettingsSection::Alpaca),
-        StepKey::Oanda => Some(SettingsSection::Oanda),
-        StepKey::Tiingo => Some(SettingsSection::Tiingo),
-        StepKey::Bcs => Some(SettingsSection::Bcs),
-        StepKey::CoinMarketCap => Some(SettingsSection::CoinMarketCap),
-        StepKey::MetaTrader => Some(SettingsSection::MetaTrader),
-        StepKey::SecEdgar => Some(SettingsSection::SecEdgar),
         StepKey::Sync => Some(SettingsSection::Sync),
+        StepKey::MetaTrader => Some(SettingsSection::MetaTrader),
         StepKey::TradingView => None,
+        _ => service(step).map(|_| SettingsSection::MarketData),
+    }
+}
+
+/// The card of the Market Data page a step is the setup of.
+pub fn service(step: StepKey) -> Option<Service> {
+    match step {
+        StepKey::Alpaca => Some(Service::Alpaca),
+        StepKey::Oanda => Some(Service::Oanda),
+        StepKey::Tiingo => Some(Service::Tiingo),
+        StepKey::Bcs => Some(Service::Bcs),
+        StepKey::DxFeed => Some(Service::DxFeed),
+        StepKey::CoinMarketCap => Some(Service::CoinMarketCap),
+        StepKey::SecEdgar => Some(Service::SecEdgar),
+        StepKey::MetaTrader | StepKey::Sync | StepKey::TradingView => None,
     }
 }
 
@@ -43,6 +53,7 @@ pub fn mark(step: StepKey) -> Option<Icon> {
         | StepKey::Oanda
         | StepKey::Tiingo
         | StepKey::Bcs
+        | StepKey::DxFeed
         | StepKey::CoinMarketCap
         | StepKey::SecEdgar => Some(icon(step)),
         StepKey::MetaTrader | StepKey::Sync | StepKey::TradingView => None,
@@ -50,14 +61,19 @@ pub fn mark(step: StepKey) -> Option<Icon> {
 }
 
 pub fn icon(step: StepKey) -> Icon {
-    section(step).map_or(Icon::Download, SettingsSection::icon)
+    service(step).map_or_else(
+        || section(step).map_or(Icon::Download, SettingsSection::icon),
+        Service::icon,
+    )
 }
 
 pub fn title(step: StepKey) -> &'static str {
     match step {
         StepKey::TradingView => tr!("Import from TradingView"),
-        StepKey::Bcs => tr!("Connect BCS Trade API"),
-        _ => section(step).map_or("", SettingsSection::title),
+        _ => service(step).map_or_else(
+            || section(step).map_or("", SettingsSection::title),
+            Service::title,
+        ),
     }
 }
 
@@ -68,6 +84,7 @@ pub fn subtitle(step: StepKey) -> &'static str {
         StepKey::Oanda => tr!("Forex, metals and index CFDs"),
         StepKey::Tiingo => tr!("Forex history kept on this computer"),
         StepKey::Bcs => tr!("Chart MOEX markets in real time with your BCS token."),
+        StepKey::DxFeed => tr!("US stocks and indices"),
         StepKey::CoinMarketCap => tr!("Market sentiment charts"),
         StepKey::MetaTrader => tr!("Your broker's markets"),
         StepKey::SecEdgar => tr!("Earnings dates and filings"),
@@ -83,6 +100,7 @@ pub fn chips(step: StepKey) -> Vec<&'static str> {
         StepKey::Oanda => vec![tr!("Free practice account")],
         StepKey::Tiingo => vec![tr!("Free plan")],
         StepKey::Bcs => vec![tr!("Free account")],
+        StepKey::DxFeed => vec![tr!("Free demo"), tr!("Optional")],
         StepKey::CoinMarketCap => vec![tr!("Free Basic plan"), tr!("Optional")],
         StepKey::MetaTrader => vec![tr!("Free, no account"), tr!("Optional")],
         StepKey::SecEdgar => vec![tr!("Free, no account")],
@@ -105,6 +123,9 @@ pub fn why(step: StepKey) -> &'static str {
         ),
         StepKey::Bcs => tr!(
             "MOEX shares come from BCS in real time once its token is saved. Without one they come from MOEX ISS, fifteen minutes late; FORTS futures need the token."
+        ),
+        StepKey::DxFeed => tr!(
+            "dxFeed's public demo charts a few US stocks, ETFs and indices without an account. With a dxFeed account of your own you get the markets it includes."
         ),
         StepKey::CoinMarketCap => tr!(
             "Sentiment charts such as Fear and Greed and Altcoin Season come from CoinMarketCap. They work without a key; a free one raises the request limits."
@@ -144,6 +165,10 @@ pub fn benefits(step: StepKey) -> Vec<&'static str> {
         StepKey::Bcs => vec![
             tr!("MOEX shares and FORTS futures in real time"),
             tr!("The public MOEX ISS feed stays the fallback without a token"),
+        ],
+        StepKey::DxFeed => vec![
+            tr!("Live quotes and candles, searched with DXFEED: before a symbol"),
+            tr!("No account needed for the demo, which runs about 15 minutes late"),
         ],
         StepKey::CoinMarketCap => vec![
             tr!("Fear and Greed and Altcoin Season charts"),

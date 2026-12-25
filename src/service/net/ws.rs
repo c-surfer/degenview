@@ -424,6 +424,7 @@ fn run_session(
                 let mut health = Health::new(session.max_data_silence, session.keepalive, route);
                 on_link(true);
                 let mut listening = true;
+                let mut held = session.after.as_ref();
                 while listening && !shutdown.load(Ordering::Acquire) {
                     if let Some(changes) = changes
                         && !send_all(&mut socket, &changes.take_unsent())
@@ -432,6 +433,14 @@ fn run_session(
                     }
                     match health.read(&mut socket) {
                         Ok(Some(Message::Text(text))) => {
+                            if let Some(gate) = held
+                                && text.as_str().contains(gate.awaits)
+                            {
+                                if !send_all(&mut socket, &gate.then) {
+                                    break;
+                                }
+                                held = None;
+                            }
                             backoff.reset();
                             listening = on_frame(Frame::Text(text.as_str()));
                         }
@@ -556,6 +565,7 @@ mod tests {
             port,
             headers: Vec::new(),
             subscribe: vec!["one".to_owned(), "two".to_owned(), "three".to_owned()],
+            after: None,
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Frame,
         };
@@ -590,6 +600,7 @@ mod tests {
             port,
             headers: Vec::new(),
             subscribe: vec!["first".to_owned()],
+            after: None,
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Frame,
         };
@@ -633,6 +644,7 @@ mod tests {
             port,
             headers: Vec::new(),
             subscribe: vec!["subscribe".to_owned()],
+            after: None,
             max_data_silence: Duration::from_millis(100),
             keepalive: Keepalive::Frame,
         };
@@ -667,6 +679,7 @@ mod tests {
             port,
             headers: Vec::new(),
             subscribe: Vec::new(),
+            after: None,
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Frame,
         };
@@ -701,6 +714,7 @@ mod tests {
             port,
             headers: Vec::new(),
             subscribe: vec!["auth".to_owned()],
+            after: None,
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Frame,
         };
@@ -737,6 +751,7 @@ mod tests {
             port,
             headers: Vec::new(),
             subscribe: Vec::new(),
+            after: None,
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Frame,
         };
@@ -758,6 +773,7 @@ mod tests {
             port,
             headers: Vec::new(),
             subscribe: vec!["subscribe".to_owned()],
+            after: None,
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Frame,
         };
@@ -793,6 +809,7 @@ mod tests {
             port,
             headers: Vec::new(),
             subscribe: vec!["subscribe".to_owned()],
+            after: None,
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Frame,
         };
@@ -815,6 +832,7 @@ mod tests {
             port,
             headers: Vec::new(),
             subscribe: vec!["subscribe".to_owned()],
+            after: None,
             max_data_silence: Duration::from_millis(400),
             keepalive: Keepalive::Frame,
         };
@@ -843,6 +861,7 @@ mod tests {
             port,
             headers: Vec::new(),
             subscribe: vec!["subscribe".to_owned()],
+            after: None,
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Text {
                 ping: "ping",
@@ -871,6 +890,7 @@ mod tests {
             port,
             headers: Vec::new(),
             subscribe: vec!["subscribe".to_owned()],
+            after: None,
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Text {
                 ping: r#"{"op":"ping"}"#,
@@ -918,6 +938,7 @@ mod tests {
             port,
             headers: Vec::new(),
             subscribe: vec!["subscribe".to_owned()],
+            after: None,
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Gzipped {
                 ping: "Ping",
@@ -972,6 +993,7 @@ mod tests {
             port,
             headers: Vec::new(),
             subscribe: vec!["subscribe".to_owned()],
+            after: None,
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Beat {
                 ping: "beat",

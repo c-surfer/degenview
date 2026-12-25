@@ -55,6 +55,7 @@ fn session(market: Market, products: &[VenueSymbol]) -> Session {
         port: 443,
         headers: Vec::new(),
         subscribe,
+        after: None,
         // `@ticker` pushes about once a second, and the transport pings a link that has said
         // nothing for 15 s and drops one that does not answer within 10 s: this is only a backstop,
         // so a market that stops trading does not cost a reconnect.

@@ -273,6 +273,7 @@ fn ignoring_the_indicator_scale_fits_the_price_alone() {
     // An overlay script's plot sits far above the candles; a script in its own pane has a value
     // axis of its own and never asks for a range on this one.
     let plot_value = |value: f64| PlotOutput {
+        ahead: Default::default(),
         id: 0,
         title: None,
         values: vec![Some(value); 50],
@@ -284,6 +285,9 @@ fn ignoring_the_indicator_scale_fits_the_price_alone() {
         hist_base: 0.0,
         offset: 0,
         force_overlay: false,
+        editable: true,
+        show_last: None,
+        drawn_from: 0,
     };
     let overlay = VisualOutput {
         overlay: true,
@@ -404,6 +408,7 @@ fn a_script_panes_scale_makes_room_for_its_markers() {
         DISPLAY_PANE, MarkerKind, MarkerLocation, MarkerOutput, MarkerShape, Size,
     };
     let marker = |location| MarkerOutput {
+        ahead: Default::default(),
         id: 0,
         kind: MarkerKind::Shape,
         title: None,
@@ -421,6 +426,7 @@ fn a_script_panes_scale_makes_room_for_its_markers() {
         show_last: None,
         display: DISPLAY_PANE,
         force_overlay: false,
+        editable: true,
     };
     let visible = VisibleBars {
         count: 2,

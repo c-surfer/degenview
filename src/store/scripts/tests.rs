@@ -419,6 +419,27 @@ fn saving_a_library_records_the_catalog_it_was_published_into() {
 }
 
 #[test]
+fn only_a_save_that_can_run_is_noted_for_the_charts() {
+    let (mut store, root) = temp_store("saved");
+    let script = store
+        .create("Noted", ScriptType::Indicator, None, true)
+        .unwrap();
+    let good = "//@version=6\nindicator(\"Noted\")\nplot(open)\n";
+    store.save(&script.id, good).unwrap();
+    store
+        .save(&script.id, "//@version=6\nindicator(\"Noted\")\nplot(\n")
+        .unwrap();
+    // Other tests save too: only this script's note counts.
+    let noted: Vec<_> = saved::take()
+        .into_iter()
+        .filter(|saved| saved.id == script.id)
+        .collect();
+    assert_eq!(noted.len(), 1);
+    assert_eq!(noted[0].source, good);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn compile_records_from_an_older_catalog_or_without_fingerprint_are_stale() {
     let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, root) = temp_store("stale-catalog-record");
@@ -470,5 +491,24 @@ fn compile_records_from_an_older_catalog_or_without_fingerprint_are_stale() {
         )
         .unwrap();
     assert!(!compile_record_is_current(loaded_record, &hash));
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_loaded_chart_is_offered_the_newest_text_that_compiles() {
+    let (mut store, root) = temp_store("current");
+    let script = store
+        .create("Current", ScriptType::Indicator, None, true)
+        .unwrap();
+    assert_eq!(saved::current(&script.id).unwrap().source, script.source);
+    let good = "//@version=6\nindicator(\"Current\")\nplot(open)\n";
+    store.save(&script.id, good).unwrap();
+    store
+        .save(&script.id, "//@version=6\nindicator(\"Current\")\nplot(\n")
+        .unwrap();
+    assert_eq!(saved::current(&script.id).unwrap().source, good);
+
+    store.delete(&script.id).unwrap();
+    assert_eq!(saved::current(&script.id), None);
     let _ = fs::remove_dir_all(root);
 }

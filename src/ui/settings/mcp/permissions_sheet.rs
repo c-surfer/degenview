@@ -127,7 +127,9 @@ pub(super) fn permissions_sheet(
     });
 
     // Escape backs out of the revoke question first, then closes.
-    if !egui::Popup::is_any_open(ctx) && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+    if !crate::ui::kit::focus::any_menu_open(ctx)
+        && ctx.input(|input| input.key_pressed(egui::Key::Escape))
+    {
         if state.confirm_revoke {
             state.confirm_revoke = false;
         } else {

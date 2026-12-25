@@ -438,24 +438,32 @@ fn the_theme_the_chart_is_drawn_on_is_part_of_what_a_profile_is_of() {
 
 #[test]
 fn a_library_change_makes_the_profile_stale() {
+    let mut rig = Rig::new("profiler-libraries");
     let _restore = crate::store::scripts::registry::CatalogRestore::new();
-    let mut rig = ready_on(
-        "profiler-libraries",
-        crate::pine_studio::debug::studio_tests::bars(45),
+    let publish = |value: u32| {
+        crate::store::scripts::registry::LibraryRegistry::publish(&[
+            crate::model::pine::script::LocalScript {
+                id: "profiler-lib".into(),
+                name: "ProfilerLib".into(),
+                script_type: crate::model::pine::script::ScriptType::Library,
+                source: format!(
+                    "//@version=6\nlibrary(\"ProfilerLib\")\nexport value() => {value}\n"
+                ),
+                latest_revision_id: None,
+                created_at_ms: 0,
+                modified_at_ms: 0,
+                is_favorite: false,
+                compile_record: None,
+            },
+        ]);
+    };
+    publish(1);
+    rig.set_source(
+        "//@version=6\nindicator(\"Imports\")\nimport me/ProfilerLib/1 as lib\nplot(lib.value())\n",
     );
-    crate::store::scripts::registry::LibraryRegistry::publish(&[
-        crate::model::pine::script::LocalScript {
-            id: "profiler-lib".into(),
-            name: "ProfilerLib".into(),
-            script_type: crate::model::pine::script::ScriptType::Library,
-            source: "//@version=6\nlibrary(\"ProfilerLib\")\nexport value() => 1\n".into(),
-            latest_revision_id: None,
-            created_at_ms: 0,
-            modified_at_ms: 0,
-            is_favorite: false,
-            compile_record: None,
-        },
-    ]);
+    rig.manager.cmds.push(Cmd::ProfilerToggle);
+    until(&mut rig, "a profile", |s| *s == Status::Ready);
+    publish(2);
     stale_after(&mut rig, "a library change");
 }
 

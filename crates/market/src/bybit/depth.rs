@@ -47,6 +47,7 @@ impl DepthVenue for Book {
                 headers: Vec::new(),
                 subscribe: vec![json!({"op": "subscribe", "args": topics}).to_string()],
                 // A thin market can be quiet for a long while: the pong says the socket is alive.
+                after: None,
                 max_data_silence: Duration::from_secs(600),
                 keepalive: KEEPALIVE,
             },

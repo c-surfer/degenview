@@ -54,6 +54,7 @@ impl QuoteStream for Plan {
             port: 1,
             headers: Vec::new(),
             subscribe: Vec::new(),
+            after: None,
             max_data_silence: Duration::from_secs(60),
             keepalive: Keepalive::Frame,
         };
@@ -1207,6 +1208,7 @@ mod fake_alpaca {
                     r#"{"action":"auth","key":"k","secret":"s"}"#.to_owned(),
                     serde_json::json!({"action": "subscribe", "trades": names}).to_string(),
                 ],
+                after: None,
                 max_data_silence: Duration::from_secs(60),
                 keepalive: Keepalive::Frame,
             };

@@ -45,6 +45,12 @@ pub(crate) fn reads_chart_colors(source: &str) -> bool {
         .any(|name| source.contains(name))
 }
 
+/// The library catalog a run of `source` is compiled against, for a script that imports one:
+/// when a library is saved it runs again. `None` for every other script.
+fn imported_libraries(source: &str) -> Option<u64> {
+    source.contains("import").then(LibraryRegistry::revision)
+}
+
 /// A hash of every field of every candle: two series with equal fingerprints run a script the same
 /// way. The chart's run revision and the Pine Studio's profiler both identify their data by it.
 pub(crate) fn candles_fingerprint(candles: &[Kline]) -> u64 {
@@ -226,6 +232,8 @@ struct Run {
     /// The chart colours the script ran against; a script that reads them runs again when they
     /// change.
     theme: ChartTheme,
+    /// See [`imported_libraries`].
+    libraries: Option<u64>,
     worker: PineWorker,
     /// The `request.*` series the worker's run reads, and until it has replayed those of the run
     /// it replaced. Dropped with the run, which releases them.
@@ -238,7 +246,7 @@ struct Run {
     pending_visible_range: Option<(i64, i64)>,
     visible_range_changed_at: Option<Instant>,
     /// The library catalog revision this run was started for; a change starts a new run.
-    libraries: u64,
+    catalog_revision: u64,
     /// The full-bar epoch the worker's controller has been sent (`None` before its first request).
     sent_full: Option<u64>,
     /// Where the last output's bars lie among the chart's, kept for as long as neither the
@@ -277,7 +285,9 @@ impl Run {
         self.source == instance.source
             && self.inputs == instance.inputs
             && self.series == *series
-            && self.libraries == LibraryRegistry::revision()
+            // Only a script that imports libraries depends on the catalog: another script keeps
+            // its compiled run when a library is saved (the same rule as `configured` below).
+            && (self.libraries.is_none() || self.catalog_revision == LibraryRegistry::revision())
     }
 
     fn status(&self) -> Option<InstanceStatus<'_>> {
@@ -633,6 +643,7 @@ impl ChartRuns {
                         && (run.theme == chart.theme || !reads_chart_colors(&instance.source))
                         // A series it requested was rewritten: its earlier bars are computed again.
                         && !run.held_series.restated()
+                        && run.libraries == imported_libraries(&instance.source)
                 });
                 if !configured {
                     self.start(repaint, chart, instance);
@@ -660,7 +671,7 @@ impl ChartRuns {
                         continue;
                     }
                     run.busy_since = None;
-                    run.libraries = libraries;
+                    run.catalog_revision = libraries;
                     if reload {
                         // The tail lacked its full snapshot: ask for a full request again.
                         run.sent_full = None;
@@ -839,13 +850,14 @@ impl ChartRuns {
                 inputs: instance.inputs.clone(),
                 series: chart.series.clone(),
                 theme: chart.theme,
+                libraries: imported_libraries(&instance.source),
                 worker,
                 held_series,
                 requested: None,
                 requested_bars: Arc::default(),
                 pending_visible_range: None,
                 visible_range_changed_at: None,
-                libraries,
+                catalog_revision: libraries,
                 sent_full: None,
                 map_cache: None,
                 generation: 0,

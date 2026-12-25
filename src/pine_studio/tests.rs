@@ -1274,6 +1274,7 @@ fn a_script_that_is_gone_changes_nothing_and_says_so() {
 
 #[test]
 fn a_library_call_opens_the_library_by_name() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut manager, root) = manager("reveal-library");
     manager.first_load();
     let library = manager

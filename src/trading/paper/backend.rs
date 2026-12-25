@@ -147,7 +147,7 @@ fn instrument(market: &MarketRef) -> Result<PaperInstrument, Unavailable> {
     };
     let source = DataSource::from_watchlist_slug(&market.source)
         .ok_or_else(|| not_here(tr!("Paper trading has no price for this chart.")))?;
-    if !source.supports_paper_trading() {
+    if !source.has_tradable_price_of(&market.symbol) {
         return Err(not_here(match source {
             DataSource::Moex | DataSource::Bcs => {
                 tr!("This exchange's sessions are not modelled yet, so paper trading skips it.")

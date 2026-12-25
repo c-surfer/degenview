@@ -277,6 +277,20 @@ impl ChartCard {
             .retain(|id| self.instances.iter().any(|instance| instance.id == id));
     }
 
+    /// Lets `update` change the scripts where they are; returns whether it changed any. The next
+    /// frame runs a changed script again, keeping what it drew until then and its logging switch:
+    /// unlike [`Self::set_pine_instances`], nothing is taken off the chart.
+    pub fn update_pine_instances(
+        &mut self,
+        mut update: impl FnMut(&mut PineInstance) -> bool,
+    ) -> bool {
+        let mut changed = false;
+        for instance in &mut self.instances {
+            changed |= update(instance);
+        }
+        changed
+    }
+
     /// Applies a script to the chart, after the ones already there. Returns the new instance's id.
     pub fn add_pine_instance(
         &mut self,
@@ -1289,6 +1303,7 @@ mod tests {
         VisualOutput {
             bar_count: window_len,
             plots: vec![PlotOutput {
+                ahead: Default::default(),
                 id: 0,
                 title: None,
                 values: (0..window_len)
@@ -1302,6 +1317,9 @@ mod tests {
                 hist_base: 0.0,
                 offset: 0,
                 force_overlay: false,
+                editable: true,
+                show_last: None,
+                drawn_from: 0,
             }],
             lines: vec![line_output(2, 10)],
             polylines: vec![polyline(5)],

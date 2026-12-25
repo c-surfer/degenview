@@ -1557,6 +1557,7 @@ mod tests {
                     legs: Arc::clone(&rig.legs),
                     series: Arc::clone(&rig.series),
                     terminal: Arc::clone(&rig.terminal),
+                    dxlink: Arc::clone(&rig.dxlink),
                 },
                 venues: Venues::new(&rig.context()),
                 prices: Mutex::default(),

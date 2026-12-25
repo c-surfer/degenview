@@ -18,13 +18,21 @@ impl Http for NetHttp {
                 budget: move || wait(pace),
                 spent: move |used| limiter(pace).spent(Instant::now(), used),
             },
+            Some(pace @ Pace::BinanceOpenInterest) => &HostTurn {
+                pause: rate_limit::binance_pause(true),
+                now: Instant::now,
+                sleep: std::thread::sleep,
+                budget: move || wait(pace),
+                // The weight header counts the other budget.
+                spent: |_| {},
+            },
             _ => &AnyTurn,
         };
         send(
             request,
             |pace| {
                 // Binance's is waited for by each attempt, not once for them all.
-                if !matches!(pace, Pace::Binance { .. }) {
+                if !matches!(pace, Pace::Binance { .. } | Pace::BinanceOpenInterest) {
                     wait(pace);
                 }
             },
@@ -166,7 +174,7 @@ pub(super) fn is_held(pace: Pace, may_wait: bool) -> bool {
         // BCS's three-hundred-millisecond gap is waited for on its lane (charts and the catalog)
         // and counted where a thread must not be held.
         Pace::Bcs => may_wait,
-        Pace::Binance { .. } | Pace::TwelveData { .. } => may_wait,
+        Pace::Binance { .. } | Pace::BinanceOpenInterest | Pace::TwelveData { .. } => may_wait,
         _ => true,
     }
 }
@@ -184,6 +192,7 @@ pub(super) fn limiter(pace: Pace) -> &'static RateLimiter {
         Pace::Alpaca { .. } => rate_limit::alpaca(),
         Pace::Bcs => rate_limit::bcs(),
         Pace::Binance { futures, .. } => rate_limit::binance(futures),
+        Pace::BinanceOpenInterest => rate_limit::binance_open_interest(),
         Pace::TwelveData { per_minute } => rate_limit::twelvedata(per_minute),
     }
 }

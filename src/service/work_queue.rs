@@ -435,7 +435,9 @@ impl Lanes {
             Some(Pace::Deriv | Pace::DerivHistory) => &self.deriv,
             Some(Pace::Alpaca { .. }) => &self.alpaca,
             Some(Pace::Bcs) => &self.bcs,
-            Some(Pace::Binance { futures: true, .. }) => &self.binance_futures,
+            Some(Pace::Binance { futures: true, .. } | Pace::BinanceOpenInterest) => {
+                &self.binance_futures
+            }
             Some(Pace::Binance { .. }) => &self.binance,
             Some(Pace::TwelveData { .. }) => &self.twelvedata,
             None => &self.general,

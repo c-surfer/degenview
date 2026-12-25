@@ -144,7 +144,7 @@ impl DrawingLayer {
             || self.menu.is_some()
             || self.is_editing_text()
             || ui.ctx().egui_wants_keyboard_input()
-            || egui::Popup::is_any_open(ui.ctx())
+            || crate::ui::kit::focus::any_menu_open(ui.ctx())
             // A button held is the pointer's gesture, whatever it is on.
             || ui.input(pointer_busy)
         {

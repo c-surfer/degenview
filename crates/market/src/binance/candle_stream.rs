@@ -29,6 +29,7 @@ fn session(market: Market, symbols: &[VenueSymbol], base: Timeframe) -> Session 
         port: 443,
         headers: Vec::new(),
         subscribe: Vec::new(),
+        after: None,
         max_data_silence: Duration::from_secs(60),
         keepalive: Keepalive::Frame,
     }

@@ -356,8 +356,9 @@ impl DrawingProperties {
         });
         // A press outside the window dismisses it, unless a picker or the calendar opened from it
         // owns the press: those are the pop-ups of the dialog, not the world around it.
-        let nested_open =
-            egui::Popup::is_any_open(ctx) || crate::ui::kit::popover::is_open(ctx) || calendar_open;
+        let nested_open = crate::ui::kit::focus::any_menu_open(ctx)
+            || crate::ui::kit::popover::is_open(ctx)
+            || calendar_open;
         if matches!(outcome, Outcome::Open)
             && self.shown
             && !nested_open

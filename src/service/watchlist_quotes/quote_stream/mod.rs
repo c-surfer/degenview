@@ -265,6 +265,7 @@ mod tests {
                 port: self.0,
                 headers: Vec::new(),
                 subscribe: vec![products.iter().map(VenueSymbol::as_str).collect()],
+                after: None,
                 max_data_silence: std::time::Duration::from_secs(60),
                 keepalive: Keepalive::Frame,
             };
@@ -396,6 +397,7 @@ mod tests {
                 port,
                 headers: Vec::new(),
                 subscribe: vec![products[0].as_str().to_owned()],
+                after: None,
                 max_data_silence: std::time::Duration::from_secs(60),
                 keepalive: Keepalive::Frame,
             };

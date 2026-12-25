@@ -44,6 +44,7 @@ pub(super) fn session(token: &str, symbols: &[VenueSymbol]) -> Session {
         port: 443,
         headers: Vec::new(),
         subscribe: vec![wire::subscription(token, &ids)],
+        after: None,
         max_data_silence: MAX_SILENCE,
         keepalive: Keepalive::Frame,
     }

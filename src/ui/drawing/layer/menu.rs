@@ -682,7 +682,7 @@ impl DrawingLayer {
         let mut live = drag_in_progress(ctx, drag_id);
         let mut escape_taken = false;
         if live.is_some()
-            && !egui::Popup::is_any_open(ctx)
+            && !crate::ui::kit::focus::any_menu_open(ctx)
             && crate::ui::kit::focus::take_escape(ctx)
         {
             // Escape cancels the drag: the toolbar goes back to its saved (or automatic) place.
@@ -815,7 +815,7 @@ impl DrawingLayer {
             // enough to be a drag is the same drag attempt, so it still takes the key and
             // starts no drag.
             let grip_drag_attempt = !escape_taken
-                && !egui::Popup::is_any_open(ctx)
+                && !crate::ui::kit::focus::any_menu_open(ctx)
                 && grip_rect.is_some_and(|rect| {
                     let (max_click, max_duration) = ctx.options(|options| {
                         (

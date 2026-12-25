@@ -1,5 +1,6 @@
 use super::*;
 use crate::host::pine::security_cache::SeriesCache;
+use crate::model::pine::script::{LocalScript, ScriptType};
 use crate::service::work_queue::wait_until;
 use std::time::Duration;
 
@@ -1001,4 +1002,38 @@ fn a_library_change_restarts_a_running_chart_script() {
         range_value(&runs, 1) == Some(2.0)
     });
     assert!(runs.logs(1).unwrap().epoch > epoch, "a new run epoch");
+}
+
+#[test]
+fn a_saved_library_runs_its_importers_again() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
+    let bars = hourly(5);
+    let symbol = symbol();
+    let publish = |value: u32| {
+        LibraryRegistry::publish(&[LocalScript {
+            id: "chart-run-lib".into(),
+            name: "ChartRunLib".into(),
+            script_type: ScriptType::Library,
+            source: format!(
+                "//@version=6\nlibrary(\"ChartRunLib\")\nexport value() =>\n    {value}\n"
+            ),
+            latest_revision_id: None,
+            created_at_ms: 0,
+            modified_at_ms: 0,
+            is_favorite: false,
+            compile_record: None,
+        }]);
+    };
+    publish(1);
+    let importer = "//@version=6\nindicator(\"Imports\")\n\
+                    import me/ChartRunLib/1 as lib\nplot(lib.value())\n";
+    let instances = [PineInstance::new(1, None, "Imports", importer)];
+    let mut runs = ChartRuns::default();
+    let chart = frame(&bars, &symbol);
+    wait(&mut runs, &chart, &instances, 1);
+    let epoch = runs.runs[&1].epoch;
+
+    publish(2);
+    runs.update(&egui::Context::default(), &chart, &instances);
+    assert!(runs.runs[&1].epoch > epoch);
 }

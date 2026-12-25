@@ -685,7 +685,7 @@ pub fn sheet(
 }
 
 fn popup_open(ctx: &egui::Context) -> bool {
-    egui::Popup::is_any_open(ctx)
+    crate::ui::kit::focus::any_menu_open(ctx)
         || date_picker::is_open(ctx, from_id())
         || date_picker::is_open(ctx, to_id())
 }

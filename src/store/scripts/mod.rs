@@ -8,12 +8,13 @@
 //! saves drop extended attributes.
 
 pub mod registry;
+pub mod saved;
 
 use crate::clock::now_ms;
 use crate::i18n::tr;
 use crate::model::pine::script::{
-    CompileStatus, LocalScript, ScriptCompileRecord, ScriptDraft, ScriptId, ScriptType,
-    ScriptVersion,
+    CompileStatus, LocalScript, SavedScript, ScriptCompileRecord, ScriptDraft, ScriptId,
+    ScriptType, ScriptVersion,
 };
 use crate::model::pine::script_name::{self, EmptyName, FILE_EXTENSION};
 use degenview_pine::compiler;
@@ -192,7 +193,7 @@ impl ScriptStore {
         self.write_record(&Record::of(&script))?;
         self.metadata.insert(id, script.clone());
         self.save_index()?;
-        self.publish_libraries();
+        self.publish();
         Ok(script)
     }
 
@@ -383,7 +384,7 @@ impl ScriptStore {
         // Publish the catalog with this save first: a saved library is part of the catalog that
         // the record's fingerprint describes, so recording before publishing would make the new
         // record look stale at once.
-        self.publish_libraries_with(Some(&script));
+        self.publish_with(Some(&script));
         let libraries_revision = LibraryRegistry::fingerprint();
         let compiled = if libraries_revision == compiled_revision {
             first
@@ -417,7 +418,15 @@ impl ScriptStore {
         self.metadata.insert(id.to_owned(), script.clone());
         self.save_index()?;
         self.prune_revisions(id, MAX_REVISIONS);
-        self.publish_libraries();
+        self.publish();
+        // A chart goes on running what it has while the saved source cannot run.
+        if status != CompileStatus::Error {
+            saved::note(SavedScript {
+                id: script.id.clone(),
+                name: script.name.clone(),
+                source: script.source.clone(),
+            });
+        }
         Ok(script)
     }
 
@@ -446,7 +455,7 @@ impl ScriptStore {
         self.write_record(&Record::of(&script))?;
         self.metadata.insert(id.to_owned(), script.clone());
         self.save_index()?;
-        self.publish_libraries();
+        self.publish();
         Ok(script)
     }
 
@@ -527,7 +536,8 @@ impl ScriptStore {
         self.metadata.remove(id);
         self.file_names.remove(id);
         self.save_index()?;
-        self.publish_libraries();
+        saved::forget(id);
+        self.publish();
         Ok(())
     }
 
@@ -654,17 +664,17 @@ impl ScriptStore {
         if index_changed {
             self.save_index()?;
         }
-        self.publish_libraries();
+        self.publish();
         Ok(())
     }
 
-    fn publish_libraries(&self) {
-        self.publish_libraries_with(None);
+    fn publish(&self) {
+        self.publish_with(None);
     }
 
     /// Publishes the current metadata, with `replacement` standing in for its same-id script (or
     /// added when it is new), so a save can publish its new source before compiling and recording.
-    fn publish_libraries_with(&self, replacement: Option<&LocalScript>) {
+    fn publish_with(&self, replacement: Option<&LocalScript>) {
         let mut scripts: Vec<LocalScript> = self.metadata.values().cloned().collect();
         if let Some(script) = replacement {
             if let Some(slot) = scripts.iter_mut().find(|known| known.id == script.id) {
@@ -673,7 +683,19 @@ impl ScriptStore {
                 scripts.push(script.clone());
             }
         }
+        // Libraries first: the other scripts may import them. Tests run stores of their own
+        // beside the app's catalog, so an empty one must not clear the process-wide catalog
+        // other tests hold; the production store always publishes, empty or not.
+        #[cfg(not(test))]
         LibraryRegistry::publish(&scripts);
+        #[cfg(test)]
+        if scripts
+            .iter()
+            .any(|script| script.script_type == ScriptType::Library)
+        {
+            LibraryRegistry::publish(&scripts);
+        }
+        saved::publish(&scripts);
     }
 
     // MARK: Files

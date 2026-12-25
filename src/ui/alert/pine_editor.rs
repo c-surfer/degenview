@@ -707,7 +707,7 @@ pub fn show_window(
     let escaped = !picker_open
         && !popover
         && !typing
-        && !egui::Popup::is_any_open(&ctx)
+        && !crate::ui::kit::focus::any_menu_open(&ctx)
         && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if picker_open {
         show_market_picker(&ctx, state).or(outcome)

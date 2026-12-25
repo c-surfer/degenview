@@ -56,6 +56,7 @@ fn session(symbols: &[VenueSymbol]) -> Session {
             record(json!({"protocol": "json", "version": 1})),
             invocation("Subscribe", &ids),
         ],
+        after: None,
         max_data_silence: MAX_SILENCE,
         keepalive: Keepalive::Frame,
     }

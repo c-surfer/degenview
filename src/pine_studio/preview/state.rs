@@ -259,7 +259,12 @@ impl PreviewState {
             theme: crate::host::pine::chart::reads_chart_colors(source)
                 .then(|| self.card.script_theme()),
             inputs: inputs_fingerprint(&self.input_values),
-            libraries: crate::store::scripts::registry::LibraryRegistry::fingerprint(),
+            // Only a script that imports libraries can see the catalog: another one's profile
+            // does not go stale when an unrelated library is saved.
+            libraries: source
+                .contains("import")
+                .then(crate::store::scripts::registry::LibraryRegistry::fingerprint)
+                .unwrap_or(0),
             visible_range: crate::host::pine::chart::reads_visible_range(source)
                 .then(|| self.card.visible_open_range(&self.candles))
                 .flatten(),

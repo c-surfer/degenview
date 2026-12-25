@@ -116,6 +116,7 @@ fn applying_says_which_confirm_inputs_got_no_value() {
 
 #[test]
 fn only_a_compiling_indicator_or_strategy_can_be_applied() {
+    let _restore = crate::store::scripts::registry::CatalogRestore::new();
     let (mut store, root) = temp_store("apply");
     let good = create(&mut store, "Good", ScriptType::Indicator, SHAPED_INPUTS);
     let strategy = create(
