@@ -222,6 +222,11 @@ impl SeriesHold {
         }
     }
 
+    /// Whether the run asked for any series (`request.*`) beyond the chart's own bars.
+    pub fn has_requests(&self) -> bool {
+        !lock(&self.0).asked.is_empty()
+    }
+
     /// Whether a series the run has read was rewritten since: what it computed from the earlier
     /// bars no longer holds.
     pub fn restated(&self) -> bool {

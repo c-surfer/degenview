@@ -525,9 +525,10 @@ impl ChartCard {
     /// What the user can restyle in an instance's output, as the script itself draws it. `None`
     /// until the script has run.
     pub fn pine_style_rows(&self, id: u64) -> Option<Vec<StyleRow>> {
+        let instance = self.instances.iter().find(|instance| instance.id == id)?;
         self.pine
-            .style_rows(id)
-            .or_else(|| self.script_cache.style_rows(id))
+            .style_rows(instance)
+            .or_else(|| self.script_cache.style_rows(instance, self.timeframe))
     }
 
     /// Sets an instance's input overrides; its next run uses them.

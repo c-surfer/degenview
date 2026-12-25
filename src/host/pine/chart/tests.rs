@@ -354,7 +354,7 @@ fn output_of_another_timeframe_is_never_shown_over_the_new_bars() {
         "what stands in for the output is not a result"
     );
     assert_eq!(
-        runs.style_rows(1).map(|rows| rows.len()),
+        runs.style_rows(&instances[0]).map(|rows| rows.len()),
         Some(1),
         "what the script lets one restyle does not depend on the bars"
     );

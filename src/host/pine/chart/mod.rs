@@ -51,6 +51,18 @@ pub(crate) fn imported_libraries(source: &str) -> Option<u64> {
     source.contains("import").then(LibraryRegistry::revision)
 }
 
+/// Whether a script's output may depend on a series other than the chart's own bars: any
+/// `request.*` call in its source. A series an imported library asks for is seen at run time
+/// through [`SeriesHold::has_requests`], so a script whose library only imports it without
+/// requesting anything stays cacheable.
+///
+/// Such an output can change without the chart's bars or the instance's source, inputs and
+/// libraries changing, so it is never kept as fresh without a live run; a run confirms its
+/// `request.*` series are still the ones it was computed from.
+pub(crate) fn reads_external_data(source: &str) -> bool {
+    source.contains("request")
+}
+
 /// A hash of every field of every candle: two series with equal fingerprints run a script the same
 /// way. The chart's run revision and the Pine Studio's profiler both identify their data by it.
 pub(crate) fn candles_fingerprint(candles: &[Kline]) -> u64 {
@@ -209,17 +221,43 @@ struct MapCache {
 
 /// What a script has shown of itself, which holds whatever bars it runs over: where it draws and
 /// what can be restyled. The output these are read from may be of other bars than the run holding
-/// this, so nothing else of it is handed out.
-struct Declared(Arc<VisualOutput>);
+/// this, so nothing else of it is handed out. It remembers the script it came from, so an old
+/// script's rows are not served while a changed source, inputs or library compiles.
+struct Declared {
+    output: Arc<VisualOutput>,
+    source: Arc<str>,
+    inputs: HashMap<String, StoredInput>,
+    libraries: Option<u64>,
+}
 
 impl Declared {
+    fn new(
+        output: Arc<VisualOutput>,
+        source: Arc<str>,
+        inputs: HashMap<String, StoredInput>,
+        libraries: Option<u64>,
+    ) -> Self {
+        Self {
+            output,
+            source,
+            inputs,
+            libraries,
+        }
+    }
+
     /// An output with nothing drawn that says where the script draws.
     fn placement(&self) -> Arc<VisualOutput> {
-        Arc::new(self.0.placement())
+        Arc::new(self.output.placement())
     }
 
     fn style_rows(&self) -> Vec<StyleRow> {
-        style_rows(&self.0)
+        style_rows(&self.output)
+    }
+
+    fn matches_script(&self, instance: &PineInstance) -> bool {
+        (Arc::ptr_eq(&self.source, &instance.source) || self.source == instance.source)
+            && self.inputs == instance.inputs
+            && self.libraries == imported_libraries(&instance.source)
     }
 }
 
@@ -480,6 +518,8 @@ pub(crate) struct CacheCapture {
     pub(crate) output_bars: Arc<Vec<Kline>>,
     pub(crate) error: Option<Diagnostic>,
     pub(crate) own_data: bool,
+    /// See [`reads_external_data`]: the run asked for another series, or the source may.
+    pub(crate) external_data: bool,
 }
 
 impl ChartRuns {
@@ -517,6 +557,7 @@ impl ChartRuns {
             let Some(computed) = run.output.as_ref() else {
                 continue;
             };
+            let own_data = run.held_series.read_own_data();
             captures.push(CacheCapture {
                 id,
                 source: Arc::clone(&run.source),
@@ -528,7 +569,10 @@ impl ChartRuns {
                 output: Arc::clone(&computed.output),
                 output_bars: Arc::clone(&computed.bars),
                 error: run.error.clone(),
-                own_data: run.held_series.read_own_data(),
+                own_data,
+                external_data: own_data
+                    || run.held_series.has_requests()
+                    || reads_external_data(&run.source),
             });
         }
         captures
@@ -555,10 +599,13 @@ impl ChartRuns {
     }
 
     /// What the user can restyle in an instance's output, as the script itself draws it: a matter
-    /// of the script, so it stays known while it runs again over other bars. `None` until the
-    /// script has run.
-    pub fn style_rows(&self, id: u64) -> Option<Vec<StyleRow>> {
-        Some(self.runs.get(&id)?.declared.as_ref()?.style_rows())
+    /// of the script, so it stays known while it runs again over other bars, but not while it
+    /// runs another source, inputs or library catalog. `None` until the script has run.
+    pub fn style_rows(&self, instance: &PineInstance) -> Option<Vec<StyleRow>> {
+        let declared = self.runs.get(&instance.id)?.declared.as_ref()?;
+        declared
+            .matches_script(instance)
+            .then(|| declared.style_rows())
     }
 
     /// The messages an instance's script wrote with `log.*()` in its current run.
@@ -767,7 +814,16 @@ impl ChartRuns {
                                 (Some(_), None) => computed,
                             };
                             let compiled = placement_known || run.last_valid.is_some();
-                            run.declared = compiled.then(|| Declared(Arc::clone(&shown.output)));
+                            if compiled {
+                                run.declared = Some(Declared::new(
+                                    Arc::clone(&shown.output),
+                                    Arc::clone(&run.source),
+                                    run.inputs.clone(),
+                                    run.libraries,
+                                ));
+                            } else {
+                                run.declared = None;
+                            }
                             run.output = Some(shown);
                             run.styled_with = None;
                             run.map_cache = None;
@@ -775,7 +831,12 @@ impl ChartRuns {
                             && run.declared.is_none()
                             && let Some(existing) = run.output.as_ref()
                         {
-                            run.declared = Some(Declared(Arc::clone(&existing.output)));
+                            run.declared = Some(Declared::new(
+                                Arc::clone(&existing.output),
+                                Arc::clone(&run.source),
+                                run.inputs.clone(),
+                                run.libraries,
+                            ));
                             run.styled_with = None;
                         }
                     }

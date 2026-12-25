@@ -801,3 +801,160 @@ fn cached_snapshot_and_status_do_not_leak_across_a_market_or_timeframe() {
     assert_eq!(h.card.pine_generation_for_tests(id), None);
     assert_eq!(h.card.pine_worker_counts_for_tests(id), None);
 }
+
+#[test]
+fn cached_style_rows_follow_the_current_instance_series_and_script() {
+    let script_a = "//@version=6\nindicator(\"StyleA\")\nlen = input.int(1, \"Len\")\nplot(close)\nplot(open)\n";
+    let script_b = "//@version=6\nindicator(\"StyleB\")\nplot(high)\n";
+    let script_c = "//@version=6\nindicator(\"StyleC\")\nplot(low)\nplot(close)\nplot(open)\n";
+    let mut h = Harness::new(ChartCanvas::default());
+    h.card.set_timeframe(Timeframe::HOUR_4);
+    let a = h.card.add_pine_instance(None, "StyleA", script_a);
+    let c = h.card.add_pine_instance(None, "StyleC", script_c);
+    wait_for_run(&mut h, a);
+    wait_for_run(&mut h, c);
+    h.card.stop_scripts();
+    h.frame();
+
+    // The matching cached instance gets its own rows, not another script's.
+    assert_eq!(h.card.pine_style_rows(a).map(|rows| rows.len()), Some(2));
+    assert_eq!(h.card.pine_style_rows(c).map(|rows| rows.len()), Some(3));
+
+    // Inputs are part of the instance identity: old rows are not served for the new inputs.
+    let changed_inputs = HashMap::from([("len".to_owned(), InputValue::Int(20))]);
+    h.card.set_pine_instance_inputs(a, &changed_inputs);
+    assert!(h.card.pine_style_rows(a).is_none());
+    h.card.set_pine_instance_inputs(a, &HashMap::new());
+    assert_eq!(h.card.pine_style_rows(a).map(|rows| rows.len()), Some(2));
+
+    // Another source under the same id is another script: its rows are not the old script's.
+    h.card.update_pine_instances(|instance| {
+        if instance.id == a {
+            instance.source = script_b.into();
+            true
+        } else {
+            false
+        }
+    });
+    assert!(h.card.pine_style_rows(a).is_none());
+    h.frame();
+    assert_eq!(h.card.pine_generation_for_tests(a), Some(1));
+    assert!(
+        h.card.pine_style_rows(a).is_none(),
+        "the old script's rows are dropped while the new script compiles"
+    );
+    wait_until("the edited script's rows never arrived", || {
+        h.frame();
+        h.card.pine_style_rows(a).map(|rows| rows.len()) == Some(1)
+    });
+    assert_eq!(
+        h.card.pine_style_rows(a).map(|rows| rows.len()),
+        Some(1),
+        "the new script's rows are shown once it has run"
+    );
+
+    // Another timeframe has no cached rows for this script, even while the old slot is kept.
+    h.card.set_timeframe(Timeframe::HOUR_1);
+    h.card.stop_scripts();
+    assert!(
+        h.card
+            .script_cache_has_entry_for_tests(&series_of(&h, Timeframe::HOUR_4), c)
+    );
+    assert!(h.card.pine_style_rows(c).is_none());
+    h.frame();
+    assert!(h.card.pine_style_rows(c).is_none());
+    h.card.set_timeframe(Timeframe::HOUR_4);
+    h.card.stop_scripts();
+    h.frame();
+    assert_eq!(h.card.pine_style_rows(c).map(|rows| rows.len()), Some(3));
+
+    // Removing the instance drops its rows; a mixed-up series never keeps them.
+    h.card.remove_pine_instance(a);
+    assert!(h.card.pine_style_rows(a).is_none());
+    h.card.stop_scripts();
+    h.card
+        .set_market(DataSource::Binance, "BTCUSDT", Timeframe::HOUR_4);
+    h.card
+        .set_market(DataSource::Binance, "ETHUSDT", Timeframe::HOUR_4);
+    assert!(h.card.pine_style_rows(c).is_none());
+}
+
+#[test]
+fn a_request_security_script_is_never_fresh_from_the_cache_after_a_restated_series() {
+    use degenview_data_core::{DataKind, Observation, SymbolCode, SymbolDefinition, Values};
+    use degenview_market::ports::series::SeriesLibrary;
+    const HOUR: i64 = 3_600_000;
+
+    let code = SymbolCode::parse("CACHE_EXT_RESTATE").unwrap();
+    crate::service::custom::add_for_test(SymbolDefinition::new(
+        code.clone(),
+        "test",
+        DataKind::Ticks,
+    ));
+    let store = crate::service::custom::library().observations().unwrap();
+    let write_series = |price: f64| {
+        let observations: Vec<_> = (1..300)
+            .map(|hour| Observation::at(hour * HOUR, Values::Tick { price }))
+            .collect();
+        store.write(&code, &observations).unwrap();
+    };
+    let script = format!(
+        "//@version=6\nindicator(\"CacheExternal\")\n\
+         plot(request.security(\"CUSTOM:{}\", \"60\", close))\n",
+        code.as_str()
+    );
+
+    write_series(777.0);
+    let mut h = Harness::new(ChartCanvas::default());
+    let id = h.card.add_pine_instance(None, "CacheExternal", &script);
+    wait_for_plot(&mut h, id, 777.0);
+
+    // A live run restarts when the requested series is rewritten, and shows the new value.
+    write_series(888.0);
+    h.frame();
+    assert_eq!(h.card.pine_generation_for_tests(id), Some(1));
+    assert_eq!(
+        last_plot(&h, id),
+        Some(777.0),
+        "the old output stays up while the restated run computes"
+    );
+    wait_for_plot(&mut h, id, 888.0);
+
+    // Returning to the same series after stopping does not take the cached output as fresh:
+    // the worker runs again, while the cached output stands in until it answers.
+    h.card.stop_scripts();
+    h.frame();
+    assert_eq!(h.card.pine_generation_for_tests(id), Some(1));
+    assert_eq!(
+        last_plot(&h, id),
+        Some(888.0),
+        "the cached output is shown while the external script reruns"
+    );
+    wait_until("the external script worker never finished", || {
+        h.frame();
+        h.card.pine_worker_counts_for_tests(id) == Some((1, 1))
+    });
+
+    // A later rewrite is picked up after a stop/return too, never showing the old value forever.
+    h.card.stop_scripts();
+    write_series(999.0);
+    h.frame();
+    assert_eq!(h.card.pine_generation_for_tests(id), Some(1));
+    assert_eq!(last_plot(&h, id), Some(888.0));
+    wait_for_plot(&mut h, id, 999.0);
+
+    // Waiting shows the cached output and no worker; leaving the wait starts the worker rather
+    // than taking the request.security entry as fresh.
+    h.card.stop_scripts();
+    write_series(1_111.0);
+    h.card.set_scripts_waiting(true);
+    h.frame();
+    assert_eq!(last_plot(&h, id), Some(999.0));
+    assert_eq!(h.card.pine_generation_for_tests(id), None);
+    assert_eq!(h.card.pine_worker_counts_for_tests(id), None);
+    h.card.set_scripts_waiting(false);
+    h.frame();
+    assert_eq!(h.card.pine_generation_for_tests(id), Some(1));
+    assert_eq!(last_plot(&h, id), Some(999.0));
+    wait_for_plot(&mut h, id, 1_111.0);
+}

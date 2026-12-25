@@ -55,6 +55,8 @@ struct Entry {
     output_bars: Arc<Vec<Kline>>,
     error: Option<Diagnostic>,
     own_data: bool,
+    /// The output may depend on another series (`request.*`, own data): never fresh without a run.
+    external_data: bool,
     map: Option<MapMemo>,
     styled: Option<StyledMemo>,
 }
@@ -74,6 +76,13 @@ impl Entry {
         false
     }
 
+    /// Whether the entry was computed for `instance`'s source, inputs and libraries.
+    fn matches_instance(&self, instance: &PineInstance) -> bool {
+        (Arc::ptr_eq(&self.source, &instance.source) || self.source == instance.source)
+            && self.inputs == instance.inputs
+            && self.libraries == imported_libraries(&instance.source)
+    }
+
     fn identity_matches(
         &self,
         instance: &PineInstance,
@@ -81,12 +90,7 @@ impl Entry {
         visible_range: Option<(i64, i64)>,
         last_is_closed: bool,
     ) -> bool {
-        if (!Arc::ptr_eq(&self.source, &instance.source) && self.source != instance.source)
-            || self.inputs != instance.inputs
-        {
-            return false;
-        }
-        if self.libraries != imported_libraries(&instance.source) {
+        if !self.matches_instance(instance) {
             return false;
         }
         if reads_chart_colors(&instance.source) && self.theme != theme {
@@ -109,7 +113,12 @@ impl Entry {
         stamp: BarsStamp,
         window: &Arc<Vec<Kline>>,
     ) -> bool {
-        self.identity_matches(instance, theme, visible_range, last_is_closed)
+        // A script reading another series (`request.*`, own data, an importing library) can have
+        // its output changed by that series being rewritten while the chart's bars and this
+        // entry's identity stay the same. Only a live run, which checks its held series, may
+        // confirm it: never take it as fresh from the cache alone.
+        !self.external_data
+            && self.identity_matches(instance, theme, visible_range, last_is_closed)
             && self.bars_match(stamp)
             && self.ensure_fits(window)
     }
@@ -328,6 +337,7 @@ impl ScriptOutputCache {
                 output_bars: capture.output_bars,
                 error: capture.error,
                 own_data: capture.own_data,
+                external_data: capture.external_data,
                 map: None,
                 styled: None,
             },
@@ -466,10 +476,7 @@ impl ScriptOutputCache {
         }
         let slot = self.slots.iter().find(|slot| slot.series == *series)?;
         let entry = slot.entries.get(&instance.id)?;
-        if entry.source != instance.source
-            || entry.inputs != instance.inputs
-            || entry.libraries != imported_libraries(&instance.source)
-        {
+        if !entry.matches_instance(instance) {
             return None;
         }
         Some(InstanceStatus {
@@ -479,13 +486,26 @@ impl ScriptOutputCache {
     }
 
     /// What can be restyled in an instance's cached output, if the script no longer has a run.
-    pub(crate) fn style_rows(&self, id: u64) -> Option<Vec<StyleRow>> {
-        let entry = self
-            .displayed
-            .as_ref()
-            .and_then(|series| self.slots.iter().find(|slot| slot.series == *series))
-            .and_then(|slot| slot.entries.get(&id))
-            .or_else(|| self.slots.iter().find_map(|slot| slot.entries.get(&id)))?;
+    /// Only the displayed series is considered, and only an entry computed for this instance's
+    /// current source, inputs, libraries and timeframe: another timeframe or an old script must
+    /// not leak its rows.
+    pub(crate) fn style_rows(
+        &self,
+        instance: &PineInstance,
+        timeframe: Option<Timeframe>,
+    ) -> Option<Vec<StyleRow>> {
+        if !instance.visible {
+            return None;
+        }
+        let series = self.displayed.as_ref()?;
+        if series.timeframe != timeframe {
+            return None;
+        }
+        let slot = self.slots.iter().find(|slot| slot.series == *series)?;
+        let entry = slot.entries.get(&instance.id)?;
+        if !entry.matches_instance(instance) {
+            return None;
+        }
         Some(style_rows(&entry.output))
     }
 
