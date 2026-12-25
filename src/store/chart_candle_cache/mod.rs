@@ -209,7 +209,9 @@ fn is_corruption(error: &rusqlite::Error) -> bool {
 /// The URI of a file opened read-only, so reading its layout does not change it. Without a WAL
 /// file the main file is complete, and `immutable=1` keeps SQLite from creating `-shm`/`-wal`
 /// beside it; with a WAL file the frame there may carry the newest layout stamp, so that one is
-/// read too (read-only, without changing the main file or its journal mode).
+/// read too with `readonly_shm=1`, which opens an existing `-shm` read-only and never creates one.
+/// (Without `-shm` SQLite cannot open the WAL safely read-only, and the caller leaves the files
+/// alone instead of creating a sidecar.)
 fn readonly_uri(path: &Path, with_wal: bool) -> String {
     use std::fmt::Write;
     let mut uri = String::from("file:");
@@ -225,27 +227,44 @@ fn readonly_uri(path: &Path, with_wal: bool) -> String {
         }
     }
     if with_wal {
-        uri.push_str("?mode=ro");
+        uri.push_str("?mode=ro&readonly_shm=1");
     } else {
         uri.push_str("?mode=ro&immutable=1");
     }
     uri
 }
 
-/// Reads the layout stamp of an existing file without changing it.
+/// Reads the layout stamp of an existing file without changing it. A WAL that cannot be read
+/// safely (for example without an existing `-shm`) makes the cache unavailable rather than
+/// touching or creating any file beside it.
 fn file_version(path: &Path) -> Result<i64, OpenFailure> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
         | OpenFlags::SQLITE_OPEN_URI
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let with_wal = sidecar(path, "-wal").exists();
+    let classify = |error: rusqlite::Error| {
+        let transient = matches!(
+            &error,
+            rusqlite::Error::SqliteFailure(code, _)
+                if matches!(
+                    code.code,
+                    rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                )
+        );
+        if with_wal && !transient && !is_corruption(&error) {
+            OpenFailure::Unavailable
+        } else {
+            classify_open(error)
+        }
+    };
     let connection =
-        Connection::open_with_flags(readonly_uri(path, with_wal), flags).map_err(classify_open)?;
+        Connection::open_with_flags(readonly_uri(path, with_wal), flags).map_err(classify)?;
     connection
         .busy_timeout(Duration::from_secs(5))
-        .map_err(classify_open)?;
+        .map_err(classify)?;
     connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .map_err(classify_open)
+        .map_err(classify)
 }
 
 fn open_file(path: &Path) -> Result<Connection, OpenFailure> {
@@ -547,6 +566,22 @@ impl ChartCandleCache {
         });
     }
 
+    /// Deletes the series and its bars of `key`, for a refresh whose history restarted and whose
+    /// tail must not join what was stored. The cache file itself stays; the next full load writes
+    /// a fresh series.
+    pub fn remove_series(&self, key: &SeriesKey) {
+        let _ = self.with_connection(false, |connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let Some(id) = Self::series_id(&transaction, key)? else {
+                return Ok(());
+            };
+            transaction.execute("DELETE FROM candle WHERE series = ?1", params![id])?;
+            transaction.execute("DELETE FROM series WHERE id = ?1", params![id])?;
+            transaction.commit()
+        });
+    }
+
     /// Deletes the series and its bars that are no longer allowed. Sessions are kept for any
     /// allowed asset and timeframe.
     pub fn prune_allowed(&self, allowed: &AllowedSeries) {
@@ -800,6 +835,17 @@ impl CandleCache {
             return;
         }
         self.storage.replace_bars(key, bars);
+    }
+
+    /// Drops a series whose history restarted, so a partial refresh tail cannot join the old bars
+    /// and a launch before the full reload completes sees no mixed series.
+    pub fn remove_fetched(&self, key: &SeriesKey, generation: u64) {
+        let _maintenance = degenview_market_core::lock::lock(&self.maintenance);
+        if !self.eligible(key) || self.generation() != generation {
+            return;
+        }
+        degenview_market_core::lock::lock(&self.writes).remove(key);
+        self.storage.remove_series(key);
     }
 
     fn invalidate_prune_jobs(&self) {

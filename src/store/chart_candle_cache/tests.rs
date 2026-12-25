@@ -779,3 +779,186 @@ fn a_newer_wal_file_is_left_untouched_and_its_unavailability_remembered() {
     );
     drop(writer);
 }
+
+type FileSnapshot = Vec<(PathBuf, Vec<u8>, std::time::SystemTime)>;
+
+fn snapshot_files(path: &Path) -> FileSnapshot {
+    [
+        path.to_path_buf(),
+        sidecar(path, "-wal"),
+        sidecar(path, "-shm"),
+    ]
+    .into_iter()
+    .filter_map(|file| {
+        let metadata = fs::metadata(&file).ok()?;
+        let bytes = fs::read(&file).ok()?;
+        Some((file, bytes, metadata.modified().ok()?))
+    })
+    .collect()
+}
+
+/// A database whose main file stamps `SCHEMA_VERSION` and whose WAL carries the newer stamp,
+/// restored after the writer closed without `-shm` when `keep_shm` is false.
+fn write_newer_wal_database(path: &Path, keep_shm: bool) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    {
+        let connection = Connection::open(path).unwrap();
+        connection
+            .pragma_update(None, "journal_mode", "DELETE")
+            .unwrap();
+        connection
+            .execute("CREATE TABLE base_layout (id INTEGER PRIMARY KEY)", [])
+            .unwrap();
+        connection
+            .pragma_update(None, "user_version", SCHEMA_VERSION)
+            .unwrap();
+    }
+    let (db, wal, shm) = {
+        let writer = Connection::open(path).unwrap();
+        writer.pragma_update(None, "journal_mode", "WAL").unwrap();
+        writer
+            .execute("CREATE TABLE future_layout (id INTEGER PRIMARY KEY)", [])
+            .unwrap();
+        writer
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        let wal_path = sidecar(path, "-wal");
+        let shm_path = sidecar(path, "-shm");
+        assert!(
+            wal_path.exists() && shm_path.exists(),
+            "the newer stamp and its sidecars exist while the writer is open"
+        );
+        (
+            fs::read(path).unwrap(),
+            fs::read(&wal_path).unwrap(),
+            fs::read(&shm_path).unwrap(),
+        )
+    };
+    for file in [
+        path.to_path_buf(),
+        sidecar(path, "-wal"),
+        sidecar(path, "-shm"),
+    ] {
+        let _ = fs::remove_file(file);
+    }
+    fs::write(path, db).unwrap();
+    fs::write(sidecar(path, "-wal"), wal).unwrap();
+    if keep_shm {
+        fs::write(sidecar(path, "-shm"), shm).unwrap();
+    }
+}
+
+#[test]
+fn a_newer_wal_file_is_left_untouched_with_and_without_shm_and_its_unavailability_remembered() {
+    for keep_shm in [false, true] {
+        let temp = TempCache::new();
+        let path = cache_file_in(temp.root());
+        write_newer_wal_database(&path, keep_shm);
+        // The main file alone still holds the old stamp; only the WAL update has the newer one.
+        let main = Connection::open_with_flags(
+            readonly_uri(&path, false),
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+                | OpenFlags::SQLITE_OPEN_URI
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        let main_version: i64 = main
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(main_version, SCHEMA_VERSION);
+        drop(main);
+        assert_eq!(sidecar(&path, "-shm").exists(), keep_shm);
+
+        let before = snapshot_files(&path);
+        assert_eq!(before.len(), if keep_shm { 3 } else { 2 });
+        match file_version(&path) {
+            Ok(version) => {
+                assert!(keep_shm, "only an existing -shm can be read safely");
+                assert_eq!(version, SCHEMA_VERSION + 1);
+            }
+            Err(OpenFailure::Unavailable) => {
+                assert!(!keep_shm, "an existing -shm is read without changes");
+            }
+            Err(_) => panic!("unexpected failure reading the newer WAL version"),
+        }
+        assert_eq!(
+            snapshot_files(&path),
+            before,
+            "checking the version must not create or change db/wal/shm (shm={keep_shm})"
+        );
+
+        let key = btc(Timeframe::HOUR_1);
+        let allowed = AllowedSeries::new([key.asset_key()], [Timeframe::HOUR_1.label().to_owned()]);
+        for first in ["load", "store", "prune"] {
+            let storage = ChartCandleCache::at_root(temp.root());
+            match first {
+                "load" => assert!(storage.load(&key, MAX_BARS).is_empty()),
+                "store" => storage.store_bars(&key, &[bar(1_000, 1.0)]),
+                "prune" => storage.prune_allowed(&allowed),
+                _ => unreachable!(),
+            }
+            assert!(
+                storage.unavailable.load(Ordering::Acquire),
+                "{first} remembers the newer WAL as unavailable"
+            );
+            // Later calls on the same handle retain that state without touching anything.
+            assert!(storage.load(&key, MAX_BARS).is_empty());
+            storage.store_bars(&key, &[bar(2_000, 2.0)]);
+            storage.prune_allowed(&allowed);
+            assert_eq!(
+                snapshot_files(&path),
+                before,
+                "{first} and later calls leave db/wal/shm untouched (shm={keep_shm})"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_current_wal_cache_reopens_and_serves_load_store_prune_and_clear() {
+    let temp = TempCache::new();
+    let path = cache_file_in(temp.root());
+    let key = btc(Timeframe::HOUR_1);
+    let bars = [bar(1_000, 1.0), bar(2_000, 2.0)];
+    let mut crashed = Vec::new();
+    {
+        let storage = ChartCandleCache::at_root(temp.root());
+        storage.store_bars(&key, &bars);
+        let files = [path.clone(), sidecar(&path, "-wal"), sidecar(&path, "-shm")];
+        for file in &files {
+            assert!(file.exists(), "a live WAL cache has {}", file.display());
+            crashed.push((file.clone(), fs::read(file).unwrap()));
+        }
+        storage.close();
+        // Put back the files as a crash leaves them: the latest bars live in the WAL.
+        for file in &files {
+            let _ = fs::remove_file(file);
+        }
+        for (file, bytes) in &crashed {
+            fs::write(file, bytes).unwrap();
+        }
+    }
+    assert!(sidecar(&path, "-wal").exists());
+    assert!(sidecar(&path, "-shm").exists());
+
+    let storage = ChartCandleCache::at_root(temp.root());
+    assert_eq!(storage.load(&key, MAX_BARS), bars);
+    storage.store_bars(&key, &[bar(3_000, 3.0)]);
+    assert_eq!(
+        storage
+            .load(&key, MAX_BARS)
+            .iter()
+            .map(|bar| bar.open_time)
+            .collect::<Vec<_>>(),
+        [1_000, 2_000, 3_000]
+    );
+    let allowed = AllowedSeries::new([key.asset_key()], [Timeframe::HOUR_1.label().to_owned()]);
+    storage.prune_allowed(&allowed);
+    assert_eq!(storage.load(&key, MAX_BARS).len(), 3);
+    storage.clear_all();
+    assert!(!path.exists());
+    assert!(!sidecar(&path, "-wal").exists());
+    assert!(!sidecar(&path, "-shm").exists());
+    assert!(storage.load(&key, MAX_BARS).is_empty());
+    assert_eq!(storage.bytes_on_disk(), 0);
+}

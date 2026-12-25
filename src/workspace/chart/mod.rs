@@ -595,6 +595,12 @@ impl Chart {
         self.test_fetch = Some(Ok(bars));
     }
 
+    #[cfg(test)]
+    pub(super) fn answer_next_fetch_with_error(&mut self, error: ProviderError) {
+        self.offline_fetch = false;
+        self.test_fetch = Some(Err(error));
+    }
+
     fn now(&self) -> Instant {
         #[cfg(test)]
         if let Some(now) = self.test_now {
@@ -739,6 +745,18 @@ impl Chart {
         );
         let read_key = (initial && holds_none).then(|| cache_key.clone()).flatten();
         let reload_full = self.full_reload && cache_key.is_some();
+        // A refresh is written to the cache before the chart sees its answer. Its open times at
+        // request time let the worker tell whether that answer leaves a gap from the held series
+        // (which the chart treats as a restart): such a tail must not be upserted into the old
+        // cached series.
+        let refresh_held: Option<Arc<[i64]>> = (cache_key.is_some() && !initial && !reload_full)
+            .then(|| {
+                self.candles
+                    .iter()
+                    .map(|bar| bar.open_time)
+                    .collect::<Vec<_>>()
+                    .into()
+            });
         let newest = if initial {
             let usual =
                 source.opening_candles(service::chart_series::initial_count_of(&market, timeframe));
@@ -857,10 +875,18 @@ impl Chart {
                 && let Ok(fetched) = &result
                 && let Some(key) = &cache_key
             {
+                let gap = refresh_held
+                    .as_deref()
+                    .is_some_and(|held| refresh_leaves_gap(held, &fetched.candles, limit as usize));
                 if reload_full {
-                    // The series restarted: the full-depth answer replaces what the cache held,
-                    // including any refresh tail written while it was still asked for.
+                    // The series restarted: the full-depth answer replaces what the cache held.
                     cache.replace(key, &fetched.candles);
+                } else if gap {
+                    // The refresh answer left a gap from the history held, so the chart is about
+                    // to treat the series as restarted and reload it in full. Writing this partial
+                    // tail into the old series would leave a mix of stale bars and the new tail;
+                    // invalidate the old series instead and let the full reload write the fresh one.
+                    cache.remove(key);
                 } else {
                     cache.store(
                         key,
@@ -1665,6 +1691,22 @@ fn same_bar_bits(a: &Kline, b: &Kline) -> bool {
 
 fn same_bars_bits(a: &[Kline], b: &[Kline]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_bar_bits(a, b))
+}
+
+/// Whether a refresh answer begins after a gap from the open times held when it was requested:
+/// the same test [`market::history::refreshed`] uses for `restarted`. The bars are normalized and
+/// cut to `limit` as the cache store and the chart merge do, so a worker and the chart agree on
+/// the first candle of the answer.
+fn refresh_leaves_gap(held_open: &[i64], fresh: &[Kline], limit: usize) -> bool {
+    let mut fresh = crate::store::chart_candle_cache::normalize_bars(fresh.to_vec());
+    if fresh.len() > limit {
+        fresh.drain(..fresh.len() - limit);
+    }
+    let Some(first) = fresh.first() else {
+        return false;
+    };
+    let older = held_open.partition_point(|&time| time < first.open_time);
+    older > 0 && held_open.get(older) != Some(&first.open_time)
 }
 
 /// Classifies a refresh's answer against the held candles; a refreshed restarted history is
@@ -3485,14 +3527,13 @@ mod tests {
                 "a restarted cached series reloads its full depth straight away"
             );
             let after_tail = temp.cache.storage().load(&key, 5_000);
-            assert_eq!(
-                after_tail.len(),
-                5_000,
-                "the refresh tail does not truncate the cached history"
+            assert!(
+                after_tail.is_empty(),
+                "the old series is invalidated instead of mixing its 4500 old bars with the fresh 500"
             );
-            assert_ne!(
-                after_tail, fresh_tail,
-                "the cache is not replaced by the 500-bar tail"
+            assert!(
+                temp.cache.storage().updated_at_ms(&key).is_none(),
+                "the restarted series is gone from the cache until the full reload writes it"
             );
 
             chart.answer_next_fetch_with(full_fresh.clone());
@@ -3527,6 +3568,83 @@ mod tests {
                 chart.test_submits.len(),
                 3,
                 "cache hit, tail refresh and one full reload: no looping"
+            );
+        });
+    }
+
+    #[test]
+    fn a_gap_refresh_whose_full_reload_fails_or_never_runs_leaves_no_mixed_cache() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = cache_key("BTCUSDT");
+        let stale: Vec<Kline> = (0..5_000i64).map(|i| candle(i * 60_000, 1.0)).collect();
+        let fresh_tail: Vec<Kline> = (100_000..100_500i64)
+            .map(|i| candle(i * 60_000, 20_000.0 + i as f64))
+            .collect();
+        let full_after: Vec<Kline> = (95_500..100_500i64)
+            .map(|i| candle(i * 60_000, 30_000.0 + i as f64))
+            .collect();
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            temp.cache.storage().store_bars(&key, &stale);
+            let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            chart.fetch(Timeframe::MINUTE_1, &ctx);
+            wait_for_fetch(&mut chart, Timeframe::MINUTE_1);
+            assert_eq!(chart.candles, stale);
+
+            chart.answer_next_fetch_with(fresh_tail.clone());
+            chart.fetch(Timeframe::MINUTE_1, &ctx);
+            wait_for_fetch(&mut chart, Timeframe::MINUTE_1);
+            assert_eq!(chart.candles, fresh_tail, "the gapped series restarted");
+            assert!(chart.full_reload, "the restart asks for a full reload");
+            assert!(
+                temp.cache.storage().load(&key, 5_000).is_empty(),
+                "no 4500 stale + 500 fresh series is left behind"
+            );
+            assert!(temp.cache.storage().updated_at_ms(&key).is_none());
+
+            // The full reload fails before replacing anything: the cache stays without the series,
+            // not with a mix.
+            chart.answer_next_fetch_with_error(ProviderError::refused(DataSource::Binance, "busy"));
+            chart.fetch(Timeframe::MINUTE_1, &ctx);
+            assert_eq!(
+                chart.test_submits.last(),
+                Some(&(
+                    "BTCUSDT".to_owned(),
+                    market::history::SCRIPT_DEPTH as u32,
+                    true
+                )),
+                "the failed attempt was the full-depth reload"
+            );
+            wait_for_fetch(&mut chart, Timeframe::MINUTE_1);
+            assert!(chart.error.is_some());
+            assert!(temp.cache.storage().load(&key, 5_000).is_empty());
+            assert!(temp.cache.storage().updated_at_ms(&key).is_none());
+        });
+
+        // The app stops before any full reload completes; the next launch gets a cache miss and
+        // fetches the full fresh series cleanly.
+        with_cache(temp.cache.clone(), || {
+            assert!(temp.cache.storage().load(&key, 5_000).is_empty());
+            let mut chart = Chart::blank(2, "BTCUSDT", DataSource::Binance);
+            chart.answer_next_fetch_with(full_after.clone());
+            chart.fetch(Timeframe::MINUTE_1, &ctx);
+            assert_eq!(
+                chart.test_submits.last(),
+                Some(&(
+                    "BTCUSDT".to_owned(),
+                    market::history::SCRIPT_DEPTH as u32,
+                    true
+                )),
+                "with no cached series the next launch fetches the full history"
+            );
+            wait_for_fetch(&mut chart, Timeframe::MINUTE_1);
+            assert_eq!(chart.candles, full_after);
+            assert_eq!(
+                temp.cache.storage().load(&key, 5_000),
+                full_after,
+                "the next launch writes a full contiguous fresh series"
             );
         });
     }

@@ -111,6 +111,11 @@ impl CacheAccess {
     pub fn replace(&self, key: &SeriesKey, bars: &[Kline]) {
         self.cache.replace_fetched(key, bars, self.generation);
     }
+
+    /// Drops a series whose history restarted, so its old bars cannot mix with a refresh tail.
+    pub fn remove(&self, key: &SeriesKey) {
+        self.cache.remove_fetched(key, self.generation);
+    }
 }
 
 #[cfg(test)]
