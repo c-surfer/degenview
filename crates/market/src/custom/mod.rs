@@ -5,7 +5,9 @@ use super::ports::clock::Clock;
 use super::ports::context::MarketContext;
 use super::ports::series::SeriesLibrary;
 use super::venue::Venue;
-use super::venue::candles::{CandleRequest, CandleSource, Candles, KeptCandles, Span};
+use super::venue::candles::{
+    CandleRequest, CandleSource, Candles, KeptCandles, Span, check_cancel,
+};
 use super::venue::info::{Caching, VenueInfo};
 use super::venue::quotes::{Fetched, Outcome, QuoteRequest, QuoteSource};
 use super::venue::search::{Cut, Found, NAME_SEPARATOR, SearchResult, SymbolSearch};
@@ -121,7 +123,10 @@ impl Custom {
 
 impl CandleSource for Custom {
     fn fetch_candles(&self, request: &CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError> {
+        let cancel = request.cancel;
+        check_cancel(cancel, DataSource::Custom)?;
         let (definition, name) = self.resolve(request.symbol.as_str())?;
+        check_cancel(cancel, DataSource::Custom)?;
         let timeframe = request.timeframe;
         let now = self.now_ends_ms();
         let (from_ms, until_ms) = match request.span {
@@ -142,24 +147,25 @@ impl CandleSource for Custom {
             .series
             .observations()
             .map_err(|failure| error(ErrorKind::Archive(failure.0)))?;
-        let bars = self
-            .read
-            .candles(
-                store.as_ref(),
-                CandleQuery {
-                    definition: &definition,
-                    field: name.field.as_ref(),
-                    timeframe,
-                    until_ms: Some(until_ms),
-                    from_ms,
-                    count: request.span.count(),
-                },
-            )
-            .map_err(|failure| read_failed(failure, timeframe))?;
+        check_cancel(cancel, DataSource::Custom)?;
+        let read = self.read.candles(
+            store.as_ref(),
+            CandleQuery {
+                definition: &definition,
+                field: name.field.as_ref(),
+                timeframe,
+                until_ms: Some(until_ms),
+                from_ms,
+                count: request.span.count(),
+            },
+        );
+        check_cancel(cancel, DataSource::Custom)?;
+        let bars = read.map_err(|failure| read_failed(failure, timeframe))?;
         // An empty page of older history says where the series begins, which is not a failure.
         if bars.is_empty() && matches!(request.span, Span::Latest(count) if count > 0) {
             return Err(error(ErrorKind::NoData));
         }
+        check_cancel(cancel, DataSource::Custom)?;
         Ok(bars)
     }
 

@@ -12,11 +12,9 @@ pub mod lookup;
 
 use crate::service::for_source;
 use degenview_market::error::{ErrorKind, ProviderError};
-use degenview_market::venue::candles::{Refresh, TAIL_LIMIT};
+use degenview_market::venue::candles::{Cancel, Refresh, TAIL_LIMIT, check_cancel};
 use degenview_market::venue::info::Caching;
-#[cfg(test)]
-use degenview_market_core::DataSource;
-use degenview_market_core::{Kline, Listing, Timeframe, VenueSymbol};
+use degenview_market_core::{DataSource, Kline, Listing, Timeframe, VenueSymbol};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -109,6 +107,7 @@ fn patched(candles: &[Kline], tail: &[Kline]) -> Option<Vec<Kline>> {
 /// refresh skips the first: an entry too young to poll is still asked about, and patched as any
 /// older one is, because the caller wants what is true now (a bar just closed). Calls for one
 /// series wait for each other, and the later ones find what the first brought.
+#[allow(dead_code)]
 pub fn fetch(
     symbol: &VenueSymbol,
     timeframe: Timeframe,
@@ -117,7 +116,40 @@ pub fn fetch(
     refresh: Refresh,
     fetch: impl Fn(u32) -> Result<Vec<Kline>, ProviderError>,
 ) -> Result<Vec<Kline>, ProviderError> {
+    fetch_until(symbol, timeframe, limit, policy, refresh, None, fetch)
+}
+
+/// [`Self::fetch`], abandoned as soon as `cancel` says so. A cancelled answer is never kept in
+/// the held series, whether the cancellation arrives before the fetch, during it, or between the
+/// final check and the store.
+#[allow(clippy::too_many_arguments)]
+pub fn fetch_until<'a>(
+    symbol: &VenueSymbol,
+    timeframe: Timeframe,
+    limit: u32,
+    policy: Policy,
+    refresh: Refresh,
+    cancel: Option<Cancel<'a>>,
+    fetch: impl Fn(u32) -> Result<Vec<Kline>, ProviderError>,
+) -> Result<Vec<Kline>, ProviderError> {
+    fetch_with_hook(
+        symbol, timeframe, limit, policy, refresh, cancel, fetch, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fetch_with_hook<'a>(
+    symbol: &VenueSymbol,
+    timeframe: Timeframe,
+    limit: u32,
+    policy: Policy,
+    refresh: Refresh,
+    cancel: Option<Cancel<'a>>,
+    fetch: impl Fn(u32) -> Result<Vec<Kline>, ProviderError>,
+    before_store: Option<&dyn Fn()>,
+) -> Result<Vec<Kline>, ProviderError> {
     let source = symbol.source();
+    check_cancel(cancel, source)?;
     let key = key(symbol, timeframe);
     let flight = {
         let mut held = held()
@@ -133,6 +165,7 @@ pub fn fetch(
     let _turn = flight
         .lock()
         .map_err(|_| ProviderError::interrupted(source))?;
+    check_cancel(cancel, source)?;
 
     let current = {
         let held = held()
@@ -153,13 +186,25 @@ pub fn fetch(
         // A forced refresh is a question about now, not about what was held a moment ago: the
         // entry's age says nothing, and it is patched like any older one.
         if refresh == Refresh::Cached && age < policy.fresh {
+            check_cancel(cancel, source)?;
             return Ok(newest(&candles, limit));
         }
         if age < MAX_PATCH_AGE {
-            match fetch(TAIL_LIMIT) {
+            check_cancel(cancel, source)?;
+            let tail = fetch(TAIL_LIMIT);
+            check_cancel(cancel, source)?;
+            match tail {
                 Ok(tail) => {
                     if let Some(merged) = patched(&candles, &tail) {
-                        return Ok(store(&key, requested, merged, limit));
+                        return store_checked(
+                            &key,
+                            requested,
+                            merged,
+                            limit,
+                            cancel,
+                            source,
+                            before_store,
+                        );
                     }
                 }
                 // Asking again whole would only spend the limit that was just refused. An
@@ -175,8 +220,36 @@ pub fn fetch(
             }
         }
     }
+    check_cancel(cancel, source)?;
     let candles = fetch(limit)?;
-    Ok(store(&key, limit, candles, limit))
+    check_cancel(cancel, source)?;
+    store_checked(&key, limit, candles, limit, cancel, source, before_store)
+}
+
+/// Keeps the held series only while the request is still wanted; a cancellation that arrived
+/// before or during the write rolls the entry back so no later caller is handed it.
+fn store_checked<'a>(
+    key: &str,
+    requested: u32,
+    candles: Vec<Kline>,
+    limit: u32,
+    cancel: Option<Cancel<'a>>,
+    source: DataSource,
+    before_store: Option<&dyn Fn()>,
+) -> Result<Vec<Kline>, ProviderError> {
+    check_cancel(cancel, source)?;
+    if let Some(hook) = before_store {
+        hook();
+    }
+    check_cancel(cancel, source)?;
+    let shown = store(key, requested, candles, limit);
+    if let Err(error) = check_cancel(cancel, source) {
+        if let Ok(mut held) = held().lock() {
+            held.entries.remove(key);
+        }
+        return Err(error);
+    }
+    Ok(shown)
 }
 
 /// How long ago the provider answered the series held: what a request served from it is as old as.
@@ -773,5 +846,82 @@ mod tests {
             key_of(Timeframe::parse("22m").unwrap()),
             key_of(Timeframe::parse("2m").unwrap())
         );
+    }
+
+    #[test]
+    fn a_result_cancelled_between_check_and_store_is_not_kept() {
+        let symbol = VenueSymbol::new(DataSource::Coinbase, "cancel-store-test");
+        let timeframe = Timeframe::HOUR_1;
+        let cancelled = std::sync::atomic::AtomicBool::new(false);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let made = AtomicUsize::new(0);
+        let before_store = || cancelled.store(true, Ordering::Release);
+        let error = fetch_with_hook(
+            &symbol,
+            timeframe,
+            10,
+            STALE,
+            Refresh::Forced,
+            Some(cancel),
+            |_| {
+                made.fetch_add(1, Ordering::SeqCst);
+                Ok(series(0..10))
+            },
+            Some(&before_store),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert_eq!(made.load(Ordering::SeqCst), 1);
+        assert!(
+            age(&symbol, timeframe).is_none(),
+            "the cancelled answer is not held"
+        );
+
+        // The next caller fetches its own answer instead of receiving the cancelled one.
+        let fresh = fetch(&symbol, timeframe, 10, STALE, Refresh::Forced, |_| {
+            made.fetch_add(1, Ordering::SeqCst);
+            Ok(series(20..30))
+        })
+        .expect("fresh answer");
+        assert_eq!(made.load(Ordering::SeqCst), 2);
+        assert_eq!(fresh, series(20..30));
+        assert!(age(&symbol, timeframe).is_some());
+    }
+
+    #[test]
+    fn a_result_cancelled_as_it_is_stored_is_rolled_back() {
+        let symbol = VenueSymbol::new(DataSource::Coinbase, "cancel-rollback-test");
+        let timeframe = Timeframe::HOUR_1;
+        let checks = AtomicUsize::new(0);
+        let check = || checks.fetch_add(1, Ordering::AcqRel) >= 6;
+        let cancel = Cancel::new(&check);
+        let made = AtomicUsize::new(0);
+        let error = fetch_until(
+            &symbol,
+            timeframe,
+            10,
+            STALE,
+            Refresh::Forced,
+            Some(cancel),
+            |_| {
+                made.fetch_add(1, Ordering::SeqCst);
+                Ok(series(0..10))
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert_eq!(made.load(Ordering::SeqCst), 1);
+        assert!(
+            age(&symbol, timeframe).is_none(),
+            "a cancellation during the store removes the entry again"
+        );
+        let fresh = fetch(&symbol, timeframe, 10, STALE, Refresh::Forced, |_| {
+            made.fetch_add(1, Ordering::SeqCst);
+            Ok(series(20..30))
+        })
+        .expect("fresh answer");
+        assert_eq!(made.load(Ordering::SeqCst), 2);
+        assert_eq!(fresh, series(20..30));
     }
 }

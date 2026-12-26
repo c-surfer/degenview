@@ -337,6 +337,12 @@ impl DiskCache {
         });
         let mut outcome = ClearOutcome::default();
         for kind in Kind::ALL.into_iter().filter(|&kind| Some(kind) != owned) {
+            // A candle cache written by a newer build is left untouched, sidecars included.
+            if kind == Kind::ChartCandles
+                && crate::store::chart_candle_cache::directory_has_newer_cache(root)
+            {
+                continue;
+            }
             let directory = root.join(kind.directory());
             // `symlink_metadata`: a link planted at one of our paths is removed, never followed.
             let Ok(metadata) = fs::symlink_metadata(&directory) else {

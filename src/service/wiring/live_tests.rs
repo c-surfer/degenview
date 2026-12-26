@@ -3521,6 +3521,7 @@ fn live_dxfeed_demo_serves_candles_search_quotes_and_a_live_candle() {
     let _ = crate::service::dxfeed::link().converse(
         &sockets.sessions[0],
         std::time::Duration::from_secs(8),
+        None,
         &mut |text| {
             updates.extend((sockets.parse)(
                 degenview_market::venue::socket::Frame::Text(text),

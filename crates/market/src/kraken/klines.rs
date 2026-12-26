@@ -6,7 +6,7 @@ use super::wire::result_of;
 use super::{BASE_URL, Kraken};
 use crate::candles::plan;
 use crate::error::{Asked, ProviderError};
-use crate::venue::candles::{CandleRequest, CandleSource, Span};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource, Span, check_cancel};
 use degenview_market_core::market::bucket::{FoldPlan, bucket_start_ms, next_bucket_start_ms};
 use degenview_market_core::market::natives::KRAKEN_BARS;
 use degenview_market_core::{DataSource, Kline, Timeframe, VenueSymbol};
@@ -26,13 +26,16 @@ impl CandleSource for Kraken {
             symbol,
             timeframe,
             span,
+            cancel,
             ..
         } = *request;
+        check_cancel(cancel, DataSource::Kraken)?;
         let plan = plan(DataSource::Kraken, timeframe)?;
-        match span {
+        let result = match span {
             Span::Latest(count) => {
                 let requested = plan.base_count(count).min(KRAKEN_BARS);
-                let candles = self.fetch_ohlc(symbol, plan.base(), Some(requested))?;
+                let candles = self.fetch_ohlc(symbol, plan.base(), Some(requested), cancel)?;
+                check_cancel(cancel, DataSource::Kraken)?;
                 Ok(plan.shape(newest(candles, requested), requested, count))
             }
             Span::Between {
@@ -40,10 +43,13 @@ impl CandleSource for Kraken {
                 end_ms,
                 max,
             } => {
-                let rows = self.fetch_ohlc(symbol, plan.base(), None)?;
+                let rows = self.fetch_ohlc(symbol, plan.base(), None, cancel)?;
+                check_cancel(cancel, DataSource::Kraken)?;
                 Ok(window(plan, rows, start_ms, end_ms, max))
             }
-        }
+        };
+        check_cancel(cancel, DataSource::Kraken)?;
+        result
     }
 }
 
@@ -88,7 +94,9 @@ impl Kraken {
         symbol: &VenueSymbol,
         base: Timeframe,
         recent: Option<usize>,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, DataSource::Kraken)?;
         let minutes =
             interval(base).ok_or_else(|| ProviderError::unsupported(DataSource::Kraken, base))?;
         let mut url = format!(
@@ -99,7 +107,12 @@ impl Kraken {
             let since = self.clock.now_ms() / 1_000 - (count as i64 + 1) * i64::from(minutes) * 60;
             url.push_str(&format!("&since={since}"));
         }
-        parse_ohlc(&self.get(&url)?, base)
+        let answer = self.get(&url);
+        check_cancel(cancel, DataSource::Kraken)?;
+        let body = answer?;
+        let candles = parse_ohlc(&body, base)?;
+        check_cancel(cancel, DataSource::Kraken)?;
+        Ok(candles)
     }
 }
 
@@ -382,5 +395,35 @@ mod tests {
         inside.retain(|candle| candle.open_time >= 1_700_000_000_000);
         assert_eq!(inside.len(), 1);
         assert_eq!(newest(candles, 1)[0].open_time, 1_700_002_800_000);
+    }
+
+    #[test]
+    fn a_cancelled_request_is_interrupted_without_or_after_the_http_call() {
+        use crate::venue::candles::Cancel;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let rig = Rig::new();
+        rig.http.on("/OHLC?", OHLC);
+        let cancelled = AtomicBool::new(true);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let market = symbol("BTC/USD");
+        let request =
+            CandleRequest::latest(&market, Timeframe::HOUR_1, 5).with_cancel(Some(cancel));
+        let error = venue(&rig).fetch_candles(&request).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert!(rig.http.urls().is_empty());
+
+        // Cancelled while the request was out: the answer is dropped, nothing else is asked.
+        let rig = Rig::new();
+        rig.http.on("/OHLC?", OHLC);
+        let check = || !rig.http.urls().is_empty();
+        let cancel = Cancel::new(&check);
+        let market = symbol("BTC/USD");
+        let request =
+            CandleRequest::latest(&market, Timeframe::HOUR_1, 5).with_cancel(Some(cancel));
+        let error = venue(&rig).fetch_candles(&request).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert_eq!(rig.http.urls().len(), 1);
     }
 }

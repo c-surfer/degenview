@@ -8,6 +8,7 @@ use crate::service::live;
 use crate::service::net::ws;
 use crate::service::webhook::delivery::SecretStoreError;
 use degenview_market::ports::dxlink::{Connection, DxLink, Error};
+use degenview_market::venue::candles::Cancel;
 use degenview_market::venue::socket::Session;
 use degenview_market_core::DataSource;
 use degenview_market_core::lock::lock;
@@ -125,8 +126,12 @@ impl DxLink for Link {
         &self,
         session: &Session,
         deadline: Duration,
+        cancel: Option<Cancel<'_>>,
         hear: &mut dyn FnMut(&str) -> bool,
     ) -> Result<(), Error> {
+        if cancel.is_some_and(|cancel| cancel.cancelled()) {
+            return Err(Error::Silent);
+        }
         let until = Instant::now() + deadline;
         let (mut socket, route) =
             ws::connect(&session.url, &session.host, session.port, &session.headers)
@@ -143,6 +148,9 @@ impl DxLink for Link {
         let mut held = session.after.as_ref();
         let mut health = ws::Health::new(session.max_data_silence, session.keepalive, route);
         let answered = loop {
+            if cancel.is_some_and(|cancel| cancel.cancelled()) {
+                break Err(Error::Silent);
+            }
             if Instant::now() >= until {
                 break Err(Error::Silent);
             }

@@ -195,3 +195,29 @@ fn a_symbol_is_found_by_its_name_or_its_description() {
     assert_eq!(share.base, None);
     assert!(find("  ").is_empty());
 }
+
+#[test]
+fn a_cancelled_terminal_request_returns_interrupted_without_or_after_reading() {
+    use crate::venue::candles::Cancel;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let rig = Rig::new();
+    rig.terminal
+        .holds("EURUSD.r", Timeframe::HOUR_1, bars(Rig::NOON, HOUR, 10));
+    let (venue, market) = (venue(&rig), symbol("EURUSD.r"));
+    let cancelled = AtomicBool::new(true);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let request = CandleRequest::latest(&market, Timeframe::HOUR_1, 5).with_cancel(Some(cancel));
+    let error = venue.fetch_candles(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert!(rig.terminal.asked.lock().unwrap().is_empty());
+
+    // Cancelled while the terminal read was out: one read, then interrupted.
+    let check = || !rig.terminal.asked.lock().unwrap().is_empty();
+    let cancel = Cancel::new(&check);
+    let request = CandleRequest::latest(&market, Timeframe::HOUR_1, 5).with_cancel(Some(cancel));
+    let error = venue.fetch_candles(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(rig.terminal.asked.lock().unwrap().len(), 1);
+}

@@ -135,6 +135,10 @@ pub(super) struct Chart {
     /// Older pages collected for an automatic script backfill, applied in one prepend.
     pub(super) older_batch: Option<OlderBatch>,
     pub(super) fetch_generation: Arc<AtomicU64>,
+    /// Serializes generation bumps with a worker's generation check and cache write: either a
+    /// cancellation lands first and the write is skipped, or the write finishes first and the
+    /// cancellation follows it. Never held across the network.
+    commit_gate: Arc<std::sync::Mutex<()>>,
     /// A market or timeframe switch whose fetch waits out the switch debounce.
     pub(super) pending_fetch: Option<PendingFetch>,
     /// Whether a non-empty answer has been accepted for the market/timeframe now shown. A
@@ -158,8 +162,9 @@ pub(super) struct Chart {
     /// Tests only: when set, the next fetch answers with these bars instead of the network.
     #[cfg(test)]
     test_fetch: Option<Result<Vec<Kline>, ProviderError>>,
-    /// Tests only: runs in a fetch worker after its answer is read and before the generation
-    /// check and cache write, so a test can invalidate the request mid-flight.
+    /// Tests only: runs in a fetch worker after its answer was read and the first generation
+    /// check passed, before the commit gate and cache write, so a test can race a cancellation
+    /// against the write.
     #[cfg(test)]
     test_fetch_after_answer: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Tests only: `end` cursor of each older-page request actually submitted.
@@ -168,8 +173,9 @@ pub(super) struct Chart {
     /// Tests only: replaces the provider page in an older-page worker.
     #[cfg(test)]
     test_older_fetch: Option<TestOlderFetch>,
-    /// Tests only: runs in an older-page worker after the cache or network answer is read and
-    /// before the generation check, so a test can invalidate the request mid-flight.
+    /// Tests only: runs in an older-page worker after the cache or network answer was read and
+    /// the first generation check passed, before the commit gate and cache write, so a test can
+    /// race a cancellation against the write.
     #[cfg(test)]
     test_older_after_read: Option<TestOlderAfterRead>,
     /// Tests only: how many older-page workers fell through to the network.
@@ -368,6 +374,7 @@ impl Chart {
             older_generation: Arc::new(AtomicU64::new(0)),
             older_batch: None,
             fetch_generation: Arc::new(AtomicU64::new(0)),
+            commit_gate: Arc::new(std::sync::Mutex::new(())),
             pending_fetch: None,
             first_load_done: false,
             full_reload: false,
@@ -576,6 +583,32 @@ impl Chart {
         current
     }
 
+    /// Advances the fetch generation under the commit gate, cancelling the previous job and
+    /// returning the new generation.
+    fn advance_fetch_generation(&mut self) -> u64 {
+        let _gate = degenview_market_core::lock::lock(&self.commit_gate);
+        self.fetch_generation.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    /// Advances the older-page generation under the commit gate.
+    fn advance_older_generation(&mut self) -> u64 {
+        let _gate = degenview_market_core::lock::lock(&self.commit_gate);
+        self.older_generation.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    /// Cancels the older-page job in flight under the commit gate.
+    fn cancel_older_generation(&mut self) {
+        let _gate = degenview_market_core::lock::lock(&self.commit_gate);
+        self.older_generation.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Cancels both the candle fetch and the older-page job under the commit gate.
+    fn cancel_generations(&mut self) {
+        let _gate = degenview_market_core::lock::lock(&self.commit_gate);
+        self.fetch_generation.fetch_add(1, Ordering::AcqRel);
+        self.older_generation.fetch_add(1, Ordering::AcqRel);
+    }
+
     /// Drops the candles held and all that came of asking for them: they answer a market or
     /// timeframe the chart is leaving, and so do the error shown and the request still out. The
     /// caller fetches.
@@ -586,7 +619,7 @@ impl Chart {
             self.chart.note_candles_changed();
         }
         // The old market's or timeframe's answer must not reach this one.
-        self.fetch_generation.fetch_add(1, Ordering::AcqRel);
+        self.cancel_generations();
         self.pending_fetch = None;
         self.first_load_done = false;
         self.full_reload = false;
@@ -609,7 +642,7 @@ impl Chart {
 
     /// Drops every request in flight or about to be started (a hidden chart is not watched).
     pub(super) fn cancel_requests(&mut self) {
-        self.fetch_generation.fetch_add(1, Ordering::AcqRel);
+        self.cancel_generations();
         self.pending_fetch = None;
         self.inbox = None;
         self.loading = false;
@@ -618,7 +651,6 @@ impl Chart {
         if self.candles.is_empty() {
             self.first_load_done = false;
         }
-        self.older_generation.fetch_add(1, Ordering::AcqRel);
         self.older_inbox = None;
         self.older_batch = None;
         self.older.abandoned();
@@ -831,8 +863,9 @@ impl Chart {
         #[cfg(test)]
         let test_fetch_after_answer = self.test_fetch_after_answer.clone();
 
-        let generation = self.fetch_generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let generation = self.advance_fetch_generation();
         let current = Arc::downgrade(&self.fetch_generation);
+        let commit_gate = self.commit_gate.clone();
         let limit = count;
         let job = move || {
             if !current
@@ -917,17 +950,11 @@ impl Chart {
                     provided_ms: crate::clock::now_ms() - live.age.as_millis() as i64,
                 })
             } else {
-                Fetched::from_choices(
-                    source,
-                    &job_symbol,
-                    service::fetch_choices(source, &choices, timeframe, count),
-                    limit,
-                )
+                service::fetch_choices_until(source, &choices, timeframe, count, Some(cancel))
+                    .and_then(|histories| {
+                        Fetched::from_choices(source, &job_symbol, histories, limit)
+                    })
             };
-            #[cfg(test)]
-            if let Some(after) = &test_fetch_after_answer {
-                after();
-            }
             if !current
                 .upgrade()
                 .is_some_and(|state| state.load(Ordering::Acquire) == generation)
@@ -935,33 +962,54 @@ impl Chart {
                 crate::perf::count("fetch_stale_result", 1);
                 return;
             }
-            if !cache_hit
-                && let Ok(fetched) = &result
-                && let Some(key) = &cache_key
-            {
-                let gap = refresh_held
-                    .as_deref()
-                    .is_some_and(|held| refresh_leaves_gap(held, &fetched.candles, limit as usize));
-                if reload_full {
-                    // The series restarted: the full-depth answer replaces what the cache held.
-                    cache.replace(key, &fetched.candles);
-                } else if gap {
-                    // The refresh answer left a gap from the history held, so the chart is about
-                    // to treat the series as restarted and reload it in full. Writing this partial
-                    // tail into the old series would leave a mix of stale bars and the new tail;
-                    // invalidate the old series instead and let the full reload write the fresh one.
-                    cache.remove(key);
+            #[cfg(test)]
+            if let Some(after) = &test_fetch_after_answer {
+                after();
+            }
+            let committed = {
+                let _gate = degenview_market_core::lock::lock(&commit_gate);
+                if !current
+                    .upgrade()
+                    .is_some_and(|state| state.load(Ordering::Acquire) == generation)
+                {
+                    false
                 } else {
-                    cache.store(
-                        key,
-                        &fetched.candles,
-                        if initial {
-                            WriteKind::Initial
+                    if !cache_hit
+                        && let Ok(fetched) = &result
+                        && let Some(key) = &cache_key
+                    {
+                        let gap = refresh_held.as_deref().is_some_and(|held| {
+                            refresh_leaves_gap(held, &fetched.candles, limit as usize)
+                        });
+                        if reload_full {
+                            // The series restarted: the full-depth answer replaces what the
+                            // cache held.
+                            cache.replace(key, &fetched.candles);
+                        } else if gap {
+                            // The refresh answer left a gap from the history held, so the chart
+                            // is about to treat the series as restarted and reload it in full.
+                            // Writing this partial tail into the old series would leave a mix of
+                            // stale bars and the new tail; invalidate the old series instead and
+                            // let the full reload write the fresh one.
+                            cache.remove(key);
                         } else {
-                            WriteKind::Refresh
-                        },
-                    );
+                            cache.store(
+                                key,
+                                &fetched.candles,
+                                if initial {
+                                    WriteKind::Initial
+                                } else {
+                                    WriteKind::Refresh
+                                },
+                            );
+                        }
+                    }
+                    true
                 }
+            };
+            if !committed {
+                crate::perf::count("fetch_stale_result", 1);
+                return;
             }
             let _ = sender.send(result);
             repaint.request_repaint();
@@ -1240,7 +1288,7 @@ impl Chart {
     /// timeframe's now, and any older page still on its way is cancelled. What scripts drew over
     /// the old bars is dropped with them.
     pub(super) fn reset_history(&mut self) {
-        self.older_generation.fetch_add(1, Ordering::AcqRel);
+        self.cancel_older_generation();
         self.older = OlderHistory::default();
         self.older_inbox = None;
         self.older_batch = None;
@@ -1486,8 +1534,9 @@ impl Chart {
             self.pm_series.is_empty(),
         );
         let max_page = market::history::page(source);
-        let generation = self.older_generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let generation = self.advance_older_generation();
         let current = Arc::downgrade(&self.older_generation);
+        let commit_gate = self.commit_gate.clone();
         #[cfg(test)]
         let test_older_fetch = self.test_older_fetch.clone();
         #[cfg(test)]
@@ -1524,10 +1573,6 @@ impl Chart {
                 };
                 (page, true)
             };
-            #[cfg(test)]
-            if let Some(after_read) = &test_older_after_read {
-                after_read();
-            }
             if !current
                 .upgrade()
                 .is_some_and(|state| state.load(Ordering::Acquire) == generation)
@@ -1535,8 +1580,27 @@ impl Chart {
                 crate::perf::count("older_stale_result", 1);
                 return;
             }
-            if needs_store && let (Ok(bars), Some(key)) = (&result, &cache_key) {
-                cache.store_older(key, end, max_page, bars);
+            #[cfg(test)]
+            if let Some(after_read) = &test_older_after_read {
+                after_read();
+            }
+            let committed = {
+                let _gate = degenview_market_core::lock::lock(&commit_gate);
+                if !current
+                    .upgrade()
+                    .is_some_and(|state| state.load(Ordering::Acquire) == generation)
+                {
+                    false
+                } else {
+                    if needs_store && let (Ok(bars), Some(key)) = (&result, &cache_key) {
+                        cache.store_older(key, end, max_page, bars);
+                    }
+                    true
+                }
+            };
+            if !committed {
+                crate::perf::count("older_stale_result", 1);
+                return;
             }
             let _ = sender.send(result);
             repaint.request_repaint();
@@ -2904,7 +2968,7 @@ mod tests {
     #[test]
     fn an_older_page_from_a_superseded_generation_is_dropped() {
         let mut chart = chart_awaiting_older(&[10, 11], Ok(vec![candle(7, 1.0)]));
-        chart.older_generation.fetch_add(1, Ordering::AcqRel);
+        chart.cancel_older_generation();
         chart.receive_older(Timeframe::HOUR_1);
         assert_eq!(open_times(&chart), vec![10, 11]);
         assert!(chart.older_inbox.is_none());
@@ -4130,12 +4194,14 @@ mod tests {
             allow_only(&temp.cache, std::slice::from_ref(&key));
             let lower = minute_bars(0, 400, 2.0);
             let upper = minute_bars(800, 700, 3.0);
+            // The short lower page proves [0, 400); the full upper page proves [800, 1500),
+            // leaving a hole between them.
             temp.cache
                 .storage()
                 .store_older(&key, 400 * step, 1_000, &lower);
             temp.cache
                 .storage()
-                .store_older(&key, 1_500 * step, 1_000, &upper);
+                .store_older(&key, 1_500 * step, 700, &upper);
 
             // A short page proven from time 0 is a hit.
             let mut from_zero = Chart::blank(1, "BTCUSDT", DataSource::Binance);
@@ -4207,7 +4273,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fetch_cancelled_by_a_newer_generation_does_not_write_the_cache_or_send() {
+    fn a_fetch_cancelled_between_generation_check_and_cache_write_writes_nothing() {
         use crate::store::chart_candle_cache::{TempCache, with_cache};
         let ctx = egui::Context::default();
         let temp = TempCache::new();
@@ -4217,12 +4283,16 @@ mod tests {
             allow_only(&temp.cache, std::slice::from_ref(&key));
             let mut chart = Chart::blank(1, "CANCELFETCH", DataSource::Binance);
             chart.answer_next_fetch_with(bars.clone());
-            let generation = chart.fetch_generation.clone();
-            chart.test_fetch_after_answer = Some(Arc::new(move || {
-                generation.fetch_add(1, Ordering::AcqRel);
-            }));
+            // The hook blocks after the worker's first generation check and before it takes the
+            // commit gate: cancellation from the UI thread then races the cache write.
+            let gate = OlderReadGate::new();
+            let job_gate = gate.clone();
+            chart.test_fetch_after_answer = Some(Arc::new(move || job_gate.block_in_job()));
             chart.fetch(Timeframe::MINUTE_1, &ctx);
             let receiver = chart.inbox.take().expect("fetch receiver");
+            gate.wait_entered();
+            chart.cancel_requests();
+            gate.release();
             crate::service::work_queue::wait_until("cancelled fetch worker finished", || {
                 match receiver.try_recv() {
                     Err(mpsc::TryRecvError::Disconnected) => true,
@@ -4236,6 +4306,47 @@ mod tests {
                 "a cancelled fetch must not write the cache"
             );
             assert!(chart.candles.is_empty(), "a cancelled fetch is not drawn");
+        });
+    }
+
+    #[test]
+    fn a_short_older_page_with_real_timestamps_is_served_from_the_cache() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = cache_key("BTCUSDT");
+        let step = Timeframe::MINUTE_1.nominal_ms();
+        let end = 5_000 * step;
+        let short_page = minute_bars(4_500, 100, 3.0);
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            let mut first = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            first.candles = minute_bars(5_000, 10, 1.0);
+            let ends = older_network(&mut first, [Ok(short_page.clone())]);
+            first.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut first, Timeframe::MINUTE_1);
+            assert_eq!(*ends.lock().unwrap(), vec![end]);
+            assert_eq!(first.candles.len(), 110);
+            assert_eq!(first.candles[0].open_time, 4_500 * step);
+            assert_eq!(
+                temp.cache.storage().load_older(&key, end, 1_000),
+                Some(short_page.clone())
+            );
+
+            // The same real-timestamp short page is a cache hit: no network, no re-store.
+            let mut second = Chart::blank(2, "BTCUSDT", DataSource::Binance);
+            second.candles = minute_bars(5_000, 10, 1.0);
+            let second_ends = older_network(
+                &mut second,
+                [Err(ProviderError::refused(DataSource::Binance, "busy"))],
+            );
+            second.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut second, Timeframe::MINUTE_1);
+            assert_eq!(second.test_older_network_calls.load(Ordering::Relaxed), 0);
+            assert!(second_ends.lock().unwrap().is_empty());
+            assert_eq!(second.candles.len(), 110);
+            assert_eq!(second.candles[0].open_time, 4_500 * step);
+            assert_eq!(second.candles[0].close, 3.0);
         });
     }
 

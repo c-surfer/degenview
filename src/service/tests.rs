@@ -219,3 +219,97 @@ fn bcs_live_market_data() {
             .all(|quote| quote.price > 0.0)
     );
 }
+
+#[test]
+fn a_cancelled_choice_fetch_makes_no_requests_and_keeps_nothing() {
+    use crate::service::CHOICE_FETCH_PARALLELISM;
+    use crate::service::cache;
+    use degenview_market::venue::candles::Cancel;
+    use degenview_market_core::{Kline, PmSeries};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    let bar = Kline {
+        open_time: 60_000,
+        close_time: 119_999,
+        open: 1.0,
+        high: 1.0,
+        low: 1.0,
+        close: 1.0,
+        volume: 0.0,
+    };
+    let choice = |token: &str| PmSeries {
+        token_id: token.to_owned(),
+        label: token.to_owned(),
+    };
+
+    // Cancelled before start: no choice is fetched at all.
+    let choices = [choice("a"), choice("b")];
+    let cancelled = AtomicBool::new(true);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let calls = AtomicUsize::new(0);
+    let error = crate::service::fetch_choices_with(Coinbase, &choices, Some(cancel), |_, _| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Ok(vec![bar.clone()])
+    })
+    .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    // Cancelled after a choice answered: its answer is interrupted and not returned.
+    let cancelled = AtomicBool::new(false);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let calls = AtomicUsize::new(0);
+    let error =
+        crate::service::fetch_choices_with(Coinbase, &choices[..1], Some(cancel), |_, cancel| {
+            assert!(cancel.is_some());
+            calls.fetch_add(1, Ordering::SeqCst);
+            cancelled.store(true, Ordering::Release);
+            Ok(vec![bar.clone()])
+        })
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // Cancelled during the first batch of six: the seventh choice in the next batch never runs.
+    let choices: Vec<PmSeries> = (0..7).map(|index| choice(&format!("c{index}"))).collect();
+    let cancelled = AtomicBool::new(false);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let calls = AtomicUsize::new(0);
+    let error = crate::service::fetch_choices_with(Coinbase, &choices, Some(cancel), |_, _| {
+        if calls.fetch_add(1, Ordering::SeqCst) + 1 == CHOICE_FETCH_PARALLELISM {
+            cancelled.store(true, Ordering::Release);
+        }
+        Ok(vec![bar.clone()])
+    })
+    .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        CHOICE_FETCH_PARALLELISM,
+        "the next batch of choices is never asked for"
+    );
+
+    // A cancelled multi-choice fetch does not even touch the shared cache in front of a venue.
+    let cancelled = AtomicBool::new(true);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let symbol = VenueSymbol::new(Coinbase, "CANCEL-CHOICE-CACHE");
+    let timeframe = Timeframe::HOUR_1;
+    assert!(
+        cache::policy(symbol.listing(), timeframe).is_some(),
+        "Coinbase caches candles"
+    );
+    let error = crate::service::fetch_choices_until(
+        Coinbase,
+        &[choice("CANCEL-CHOICE-CACHE")],
+        timeframe,
+        10,
+        Some(cancel),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert!(cache::age(&symbol, timeframe).is_none());
+}

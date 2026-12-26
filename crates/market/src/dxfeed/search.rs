@@ -107,18 +107,20 @@ impl DxFeed {
         let mut found = None;
         let mut refusals = wire::Refusals::default();
         let mut refused = None;
-        let answered = self.link.converse(&session, LOOKUP_DEADLINE, &mut |text| {
-            found = wire::events(text)
-                .iter()
-                .find(|event| wire::event_market(event) == Some(symbol))
-                .map(|event| Instrument {
-                    symbol: symbol.to_owned(),
-                    description: event["description"].as_str().unwrap_or_default().to_owned(),
-                    fund: false,
-                });
-            refused = refused.take().or_else(|| refusals.read(text));
-            found.is_some() || refused.is_some()
-        });
+        let answered = self
+            .link
+            .converse(&session, LOOKUP_DEADLINE, None, &mut |text| {
+                found = wire::events(text)
+                    .iter()
+                    .find(|event| wire::event_market(event) == Some(symbol))
+                    .map(|event| Instrument {
+                        symbol: symbol.to_owned(),
+                        description: event["description"].as_str().unwrap_or_default().to_owned(),
+                        fund: false,
+                    });
+                refused = refused.take().or_else(|| refusals.read(text));
+                found.is_some() || refused.is_some()
+            });
         if let Some(error) = refused {
             return Err(failed(error));
         }

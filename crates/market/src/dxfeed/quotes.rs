@@ -81,7 +81,7 @@ impl QuoteSource for DxFeed {
         let mut heard: HashMap<String, Heard> = HashMap::new();
         let mut refused = None;
         let mut refusals = wire::Refusals::default();
-        let answered = self.link.converse(&session, DEADLINE, &mut |text| {
+        let answered = self.link.converse(&session, DEADLINE, None, &mut |text| {
             if let Some(error) = refusals.read(text) {
                 refused = Some(error);
                 return true;

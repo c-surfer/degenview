@@ -322,6 +322,12 @@ pub(super) fn fetch_until<'a>(
         at: Instant::now(),
         result: result.clone(),
     });
+    // The lock was held across the store, so no other worker saw the entry; if cancellation
+    // arrived while writing, drop it again rather than hand an abandoned answer to anyone.
+    if let Err(error) = check_cancel(cancel, source) {
+        *fetched = None;
+        return Err(error);
+    }
     result
 }
 
@@ -384,6 +390,12 @@ fn page_shared<'a>(
         at: Instant::now(),
         result: result.clone(),
     });
+    // As in `fetch_until`: a cancellation that arrived during the write removes the entry before
+    // the lock is released.
+    if let Err(error) = check_cancel(cancel, source) {
+        *fetched = None;
+        return Err(error);
+    }
     result
 }
 
@@ -523,5 +535,57 @@ mod tests {
         .expect("fresh page");
         assert_eq!(made.load(Ordering::Relaxed), 2);
         assert_eq!(third, vec![candle(60_000, 4.0)]);
+    }
+
+    #[test]
+    fn a_fetch_cancelled_after_the_last_check_removes_the_shared_entry() {
+        let market = market("CANCEL-FETCH-STORE");
+        let calls = AtomicUsize::new(0);
+        let check = || calls.fetch_add(1, Ordering::AcqRel) >= 5;
+        let cancel = Cancel::new(&check);
+        let made = AtomicUsize::new(0);
+        let first = fetch_until(&market, Timeframe::MINUTE_1, 10, Some(cancel), || {
+            made.fetch_add(1, Ordering::Relaxed);
+            Ok(LiveCandles::from(vec![candle(60_000, 2.0)]))
+        });
+        assert_eq!(
+            first.unwrap_err(),
+            ProviderError::interrupted(DataSource::Coinbase)
+        );
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+        // The cancelled answer was not left in the shared slot: a fresh call makes its own.
+        let second = fetch(&market, Timeframe::MINUTE_1, 10, || {
+            made.fetch_add(1, Ordering::Relaxed);
+            Ok(LiveCandles::from(vec![candle(120_000, 3.0)]))
+        })
+        .expect("fresh answer");
+        assert_eq!(made.load(Ordering::Relaxed), 2);
+        assert_eq!(second.candles, vec![candle(120_000, 3.0)]);
+    }
+
+    #[test]
+    fn a_page_cancelled_after_the_last_check_removes_the_shared_entry() {
+        let market = market("CANCEL-PAGE-STORE");
+        let end = 600_000;
+        let calls = AtomicUsize::new(0);
+        let check = || calls.fetch_add(1, Ordering::AcqRel) >= 5;
+        let cancel = Cancel::new(&check);
+        let made = AtomicUsize::new(0);
+        let first = page_shared(&market, Timeframe::MINUTE_1, end, Some(cancel), |_| {
+            made.fetch_add(1, Ordering::Relaxed);
+            Ok(vec![candle(60_000, 2.0)])
+        });
+        assert_eq!(
+            first.unwrap_err(),
+            ProviderError::interrupted(DataSource::Coinbase)
+        );
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+        let second = page_shared(&market, Timeframe::MINUTE_1, end, None, |_| {
+            made.fetch_add(1, Ordering::Relaxed);
+            Ok(vec![candle(60_000, 4.0)])
+        })
+        .expect("fresh page");
+        assert_eq!(made.load(Ordering::Relaxed), 2);
+        assert_eq!(second, vec![candle(60_000, 4.0)]);
     }
 }

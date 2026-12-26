@@ -218,3 +218,32 @@ fn a_quote_is_the_newest_known_value_and_the_one_before_its_day() {
     );
     assert!(outcome.rejected.contains("NOPE"));
 }
+
+#[test]
+fn a_cancelled_custom_read_is_interrupted_before_and_after_reading() {
+    use crate::venue::candles::Cancel;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    let (_rig, venue) = rig_with_figures();
+    let symbol = VenueSymbol::new(DataSource::Custom, "NOPE");
+    let cancelled = AtomicBool::new(true);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let request = CandleRequest::latest(&symbol, Timeframe::DAY_1, 10).with_cancel(Some(cancel));
+    let error = venue.fetch_candles(&request).unwrap_err();
+    assert_eq!(
+        error.kind,
+        ErrorKind::Interrupted,
+        "cancellation wins over resolving the symbol"
+    );
+
+    // Cancelled after the series was resolved, before the observation store is read.
+    let symbol = VenueSymbol::new(DataSource::Custom, "CPI");
+    let checks = AtomicUsize::new(0);
+    let check = || checks.fetch_add(1, Ordering::AcqRel) >= 1;
+    let cancel = Cancel::new(&check);
+    let request = CandleRequest::latest(&symbol, Timeframe::DAY_1, 10).with_cancel(Some(cancel));
+    let error = venue.fetch_candles(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(checks.load(Ordering::Acquire), 2);
+}

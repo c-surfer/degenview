@@ -3,7 +3,7 @@ use super::ports::cache::CacheStore;
 use super::ports::clock::Clock;
 use super::ports::context::MarketContext;
 use super::ports::http::{Http, Pace, Request};
-use super::venue::candles::{CandleRequest, Span};
+use super::venue::candles::{Cancel, CandleRequest, Span, check_cancel};
 use crate::error::{ErrorKind, ProviderError};
 use crate::ports::http::{Error, Retry};
 use degenview_market_core::market::bucket::{self, FoldPlan};
@@ -79,14 +79,18 @@ impl GeckoTerminal {
     /// The candles `request` names: of an on-chain DEX pool, whose address is the symbol.
     pub fn fetch_candles(&self, request: &CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError> {
         let pool = request.symbol.as_str();
-        match request.span {
-            Span::Latest(count) => self.newest(pool, request.timeframe, count),
+        let cancel = request.cancel;
+        check_cancel(cancel, DataSource::DexScreener)?;
+        let result = match request.span {
+            Span::Latest(count) => self.newest(pool, request.timeframe, count, cancel),
             Span::Between {
                 start_ms,
                 end_ms,
                 max,
-            } => self.between(pool, request.timeframe, start_ms, end_ms, max),
-        }
+            } => self.between(pool, request.timeframe, start_ms, end_ms, max, cancel),
+        };
+        check_cancel(cancel, DataSource::DexScreener)?;
+        result
     }
 
     /// OHLCV for an on-chain DEX pool. `pair_address` is a contract address; the
@@ -100,11 +104,17 @@ impl GeckoTerminal {
         pair_address: &str,
         timeframe: Timeframe,
         limit: usize,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, DataSource::DexScreener)?;
         let window = Window::new(plan(DataSource::DexScreener, timeframe)?, limit);
-        let network = self.network_for(pair_address)?;
-        let side = self.side_for(&network, pair_address);
-        let raw = self.fetch_ohlcv(&network, pair_address, side, &window, None)?;
+        check_cancel(cancel, DataSource::DexScreener)?;
+        let network = self.network_for(pair_address, cancel)?;
+        check_cancel(cancel, DataSource::DexScreener)?;
+        let side = self.side_for(&network, pair_address, cancel)?;
+        check_cancel(cancel, DataSource::DexScreener)?;
+        let raw = self.fetch_ohlcv(&network, pair_address, side, &window, None, cancel)?;
+        check_cancel(cancel, DataSource::DexScreener)?;
         if raw.is_empty() {
             return Err(failed(ErrorKind::NoData));
         }
@@ -112,6 +122,7 @@ impl GeckoTerminal {
         let mut candles = shape(raw, &window, reach_ms(now), now);
         let skip = candles.len().saturating_sub(limit);
         candles.drain(..skip);
+        check_cancel(cancel, DataSource::DexScreener)?;
         Ok(candles)
     }
 
@@ -126,16 +137,31 @@ impl GeckoTerminal {
         start_ms: i64,
         end_ms: i64,
         max: usize,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, DataSource::DexScreener)?;
         let window = Window::new(plan(DataSource::DexScreener, timeframe)?, max);
-        let network = self.network_for(pair_address)?;
-        let side = self.side_for(&network, pair_address);
-        let raw =
-            match self.fetch_ohlcv(&network, pair_address, side, &window, Some(end_ms / 1_000)) {
-                Ok(raw) => raw,
-                Err(Fetch::BeyondHistory) => return Ok(Vec::new()),
-                Err(Fetch::Failed(error)) => return Err(error),
-            };
+        check_cancel(cancel, DataSource::DexScreener)?;
+        let network = self.network_for(pair_address, cancel)?;
+        check_cancel(cancel, DataSource::DexScreener)?;
+        let side = self.side_for(&network, pair_address, cancel)?;
+        check_cancel(cancel, DataSource::DexScreener)?;
+        let raw = match self.fetch_ohlcv(
+            &network,
+            pair_address,
+            side,
+            &window,
+            Some(end_ms / 1_000),
+            cancel,
+        ) {
+            Ok(raw) => raw,
+            Err(Fetch::BeyondHistory) => {
+                check_cancel(cancel, DataSource::DexScreener)?;
+                return Ok(Vec::new());
+            }
+            Err(Fetch::Failed(error)) => return Err(error),
+        };
+        check_cancel(cancel, DataSource::DexScreener)?;
         // Filled up to the slot before `end_ms`, so no gap opens between this page and what is
         // held, but not past the one forming now: an end still to come has no candles before it
         // yet.
@@ -143,6 +169,7 @@ impl GeckoTerminal {
         let mut candles = shape(raw, &window, reach_ms(now), (end_ms - 1).min(now));
         candles.retain(|candle| candle.open_time >= start_ms && candle.open_time < end_ms);
         let skip = candles.len().saturating_sub(max);
+        check_cancel(cancel, DataSource::DexScreener)?;
         Ok(candles.split_off(skip))
     }
 }
@@ -193,7 +220,9 @@ impl GeckoTerminal {
         side: Side,
         window: &Window,
         before: Option<i64>,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Kline>, Fetch> {
+        check_cancel(cancel, DataSource::DexScreener).map_err(Fetch::Failed)?;
         let mut url = format!(
             "{BASE_URL}/networks/{network}/pools/{pool}/ohlcv/{}?aggregate={}&limit={}&currency=usd",
             window.timeframe, window.aggregate, window.fetch_limit
@@ -204,7 +233,9 @@ impl GeckoTerminal {
         if let Some(before) = before {
             url.push_str(&format!("&before_timestamp={before}"));
         }
-        let body = match self.get(&url) {
+        let answer = self.get(&url);
+        check_cancel(cancel, DataSource::DexScreener).map_err(Fetch::Failed)?;
+        let body = match answer {
             Ok(body) => body,
             Err(Error::Status(401)) if before.is_some() => {
                 return Err(Fetch::BeyondHistory);
@@ -326,33 +357,45 @@ const SIDE_TTL: std::time::Duration = std::time::Duration::from_secs(90 * 86_400
 impl GeckoTerminal {
     /// Which token of `pool` to chart. When the pool's tokens cannot be read the base is used,
     /// as before, and the answer is not remembered, so the next request asks again.
-    fn side_for(&self, network: &str, pool: &str) -> Side {
+    fn side_for(
+        &self,
+        network: &str,
+        pool: &str,
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<Side, ProviderError> {
+        check_cancel(cancel, DataSource::DexScreener)?;
         let key = format!("{network}:{}", pool.to_lowercase());
         if let Some(hit) = self.cache.get::<String>(SIDE_NAMESPACE, &key, SIDE_TTL)
             && hit.fresh
         {
-            return if hit.value == "quote" {
+            return Ok(if hit.value == "quote" {
                 Side::Quote
             } else {
                 Side::Base
-            };
+            });
         }
+        check_cancel(cancel, DataSource::DexScreener)?;
         let url =
             format!("{BASE_URL}/networks/{network}/pools/{pool}?include=base_token,quote_token");
-        let Some((base, quote)) = self
-            .get(&url)
-            .ok()
-            .and_then(|body| parse_pool_symbols(&body))
-        else {
-            return Side::Base;
+        let body = match self.get(&url) {
+            Ok(body) => body,
+            Err(_) => {
+                check_cancel(cancel, DataSource::DexScreener)?;
+                return Ok(Side::Base);
+            }
+        };
+        check_cancel(cancel, DataSource::DexScreener)?;
+        let Some((base, quote)) = parse_pool_symbols(&body) else {
+            return Ok(Side::Base);
         };
         let side = traded_side(&base, &quote);
+        check_cancel(cancel, DataSource::DexScreener)?;
         self.cache.put(
             SIDE_NAMESPACE,
             &key,
             &if side == Side::Quote { "quote" } else { "base" },
         );
-        side
+        Ok(side)
     }
 }
 
@@ -363,7 +406,12 @@ const NETWORK_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 86_
 
 impl GeckoTerminal {
     /// Which chain a pool address sits on, from memory or disk when it was found before.
-    fn network_for(&self, pair_address: &str) -> Result<String, ProviderError> {
+    fn network_for(
+        &self,
+        pair_address: &str,
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<String, ProviderError> {
+        check_cancel(cancel, DataSource::DexScreener)?;
         let key = pair_address.to_lowercase();
         if let Some(hit) = self
             .cache
@@ -372,20 +420,31 @@ impl GeckoTerminal {
         {
             return Ok(hit.value);
         }
-        let network = self.lookup_network(pair_address)?;
+        check_cancel(cancel, DataSource::DexScreener)?;
+        let network = self.lookup_network(pair_address, cancel)?;
+        check_cancel(cancel, DataSource::DexScreener)?;
         self.cache.put(NETWORK_NAMESPACE, &key, &network);
         Ok(network)
     }
 
     /// Asks GeckoTerminal which chain a pool address sits on. The per-pool endpoints are
     /// namespaced by network, and DEXScreener's chain names don't match GeckoTerminal's ids.
-    fn lookup_network(&self, pair_address: &str) -> Result<String, ProviderError> {
+    fn lookup_network(
+        &self,
+        pair_address: &str,
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<String, ProviderError> {
+        check_cancel(cancel, DataSource::DexScreener)?;
         let key = pair_address.to_lowercase();
         let url = format!("{BASE_URL}/search/pools?query={pair_address}");
-        let body = self.get(&url).map_err(|error| {
+        let answer = self.get(&url);
+        check_cancel(cancel, DataSource::DexScreener)?;
+        let body = answer.map_err(|error| {
             ProviderError::http(DataSource::DexScreener, error).through(SERVICE)
         })?;
-        pool_network(&body, &key)
+        let network = pool_network(&body, &key)?;
+        check_cancel(cancel, DataSource::DexScreener)?;
+        Ok(network)
     }
 }
 
@@ -737,6 +796,46 @@ mod tests {
         ];
         for failure in failures {
             assert_eq!(failure.via, Some("GeckoTerminal"), "{failure:?}");
+        }
+    }
+
+    #[test]
+    fn a_cancelled_pool_request_stops_before_and_between_its_http_calls() {
+        use crate::venue::candles::Cancel;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        // Cancelled before it starts: nothing is asked, not even the network lookup.
+        let rig = Rig::new();
+        known_pool(&rig);
+        let cancelled = AtomicBool::new(true);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let market = pool();
+        let request =
+            CandleRequest::latest(&market, Timeframe::HOUR_1, 3).with_cancel(Some(cancel));
+        let error = venue(&rig).fetch_candles(&request).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert!(rig.http.urls().is_empty());
+
+        // Cancelled after each subrequest in turn: the lookup, the side lookup and the candles
+        // each stop the request right after their answer, with no later request made.
+        for (sent_before_cancel, expected_requests) in [(1, 1), (2, 2), (3, 3)] {
+            let rig = Rig::new();
+            known_pool(&rig);
+            let window = Window::new(plan(DataSource::DexScreener, Timeframe::HOUR_1).unwrap(), 3);
+            let ohlcv = format!(
+                "/networks/eth/pools/0xAbC/ohlcv/hour?aggregate=1&limit={}&currency=usd",
+                window.fetch_limit
+            );
+            rig.http.on(&ohlcv, &hour_rows(Rig::NOON - HOUR, 3));
+            let check = || rig.http.urls().len() >= sent_before_cancel;
+            let cancel = Cancel::new(&check);
+            let market = pool();
+            let request =
+                CandleRequest::latest(&market, Timeframe::HOUR_1, 3).with_cancel(Some(cancel));
+            let error = venue(&rig).fetch_candles(&request).unwrap_err();
+            assert_eq!(error.kind, ErrorKind::Interrupted);
+            assert_eq!(rig.http.urls().len(), expected_requests);
         }
     }
 }

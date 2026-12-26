@@ -244,3 +244,35 @@ fn watchlist_prices_stream_as_trades() {
     *rig.dxlink.off.lock().unwrap() = true;
     assert!(!venue.available());
 }
+
+#[test]
+fn a_cancelled_dxfeed_request_asks_nothing_and_leaves_a_silent_wait_at_once() {
+    use crate::venue::candles::Cancel;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    // Pre-cancel: no conversation is opened at all.
+    let (first_rig, first_venue) = rig(&[]);
+    let cancelled = AtomicBool::new(true);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let aapl = symbol("AAPL");
+    let request = CandleRequest::latest(&aapl, Timeframe::DAY_1, 10).with_cancel(Some(cancel));
+    let error = first_venue.fetch_candles(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert!(first_rig.dxlink.sent.lock().unwrap().is_empty());
+
+    // A silent server is waited on in polls: cancellation during the wait ends the conversation
+    // without running the remaining polls or sleeping.
+    let (rig, venue) = rig(&[]);
+    *rig.dxlink.silent_polls.lock().unwrap() = 1_000;
+    let check = || rig.dxlink.polls.load(Ordering::SeqCst) >= 2;
+    let cancel = Cancel::new(&check);
+    let request = CandleRequest::latest(&aapl, Timeframe::DAY_1, 10).with_cancel(Some(cancel));
+    let error = venue.fetch_candles(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(rig.dxlink.sent.lock().unwrap().len(), 1);
+    assert!(
+        rig.dxlink.polls.load(Ordering::SeqCst) <= 3,
+        "the wait stopped at cancellation, not after 1000 polls"
+    );
+}

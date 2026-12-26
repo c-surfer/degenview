@@ -5,7 +5,7 @@
 use super::{DxFeed, failed, wire};
 use crate::error::{ErrorKind, ProviderError};
 use crate::ports::dxlink::Error;
-use crate::venue::candles::{CandleRequest, CandleSource, Span};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource, Span, check_cancel};
 use degenview_market_core::market::bucket::FoldPlan;
 use degenview_market_core::{DataSource, Kline, Timeframe};
 use serde_json::json;
@@ -27,8 +27,11 @@ impl DxFeed {
         symbol: &str,
         base: Timeframe,
         from_ms: i64,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<(Vec<Kline>, bool), ProviderError> {
+        check_cancel(cancel, DataSource::DxFeed)?;
         let connection = self.link.connection().map_err(failed)?;
+        check_cancel(cancel, DataSource::DxFeed)?;
         let ask = json!({
             "type": "Candle",
             "symbol": wire::candle_symbol(symbol, base),
@@ -40,7 +43,10 @@ impl DxFeed {
         let mut refused = None;
         let mut refusals = wire::Refusals::default();
         let mut whole = false;
-        let answered = self.link.converse(&session, DEADLINE, &mut |text| {
+        let answered = self.link.converse(&session, DEADLINE, cancel, &mut |text| {
+            if cancel.is_some_and(|cancel| cancel.cancelled()) {
+                return true;
+            }
             if let Some(error) = refusals.read(text) {
                 refused = Some(error);
                 return true;
@@ -62,6 +68,7 @@ impl DxFeed {
             }
             whole
         });
+        check_cancel(cancel, DataSource::DxFeed)?;
         if let Some(error) = refused {
             return Err(failed(error));
         }
@@ -70,6 +77,7 @@ impl DxFeed {
             Err(Error::Silent) if !rows.is_empty() => {}
             other => other.map_err(failed)?,
         }
+        check_cancel(cancel, DataSource::DxFeed)?;
         Ok((rows.into_values().collect(), whole))
     }
 }
@@ -78,6 +86,8 @@ impl CandleSource for DxFeed {
     fn fetch_candles(&self, request: &CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError> {
         let symbol = request.symbol.as_str();
         let timeframe = request.timeframe;
+        let cancel = request.cancel;
+        check_cancel(cancel, DataSource::DxFeed)?;
         let plan = FoldPlan::in_grid(
             DataSource::DxFeed.market_grid(symbol),
             timeframe,
@@ -92,11 +102,13 @@ impl CandleSource for DxFeed {
                 .saturating_mul(CLOCK_PER_CANDLE)
                 .saturating_add(SPARE_MS)
         };
-        match request.span {
+        let result = match request.span {
             Span::Latest(count) => {
                 let wanted = plan.base_count(count);
                 let from = self.clock.now_ms().saturating_sub(back(wanted));
-                let (mut rows, _) = self.read(symbol, plan.base(), from)?;
+                check_cancel(cancel, DataSource::DxFeed)?;
+                let (mut rows, _) = self.read(symbol, plan.base(), from, cancel)?;
+                check_cancel(cancel, DataSource::DxFeed)?;
                 if rows.is_empty() {
                     return Err(ProviderError::new(DataSource::DxFeed, ErrorKind::NoData));
                 }
@@ -112,7 +124,9 @@ impl CandleSource for DxFeed {
             } => {
                 let wanted = plan.base_count(max);
                 let from = start_ms.max(end_ms.saturating_sub(back(wanted)));
-                let (mut rows, whole) = self.read(symbol, plan.base(), from)?;
+                check_cancel(cancel, DataSource::DxFeed)?;
+                let (mut rows, whole) = self.read(symbol, plan.base(), from, cancel)?;
+                check_cancel(cancel, DataSource::DxFeed)?;
                 rows.retain(|row| row.open_time >= start_ms && row.open_time < end_ms);
                 let full = rows.len() >= wanted;
                 // Short of a page because the rest had not come, not because there is no more.
@@ -127,6 +141,8 @@ impl CandleSource for DxFeed {
                     plan.shape_since(rows, requested, start_ms, max)
                 })
             }
-        }
+        };
+        check_cancel(cancel, DataSource::DxFeed)?;
+        result
     }
 }

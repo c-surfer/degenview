@@ -2,6 +2,7 @@
 //! app's side holds the connection, the proxy and the deadline. The server to talk to, and the
 //! token of an account, are what the user set up.
 
+use crate::venue::candles::Cancel;
 use crate::venue::socket::Session;
 use std::time::Duration;
 
@@ -43,11 +44,14 @@ pub trait DxLink: Send + Sync {
     fn stamp(&self) -> u64;
 
     /// Connects, sends `session`'s messages and hands `hear` every answer until it returns true
-    /// (the answer is complete) or `deadline` passes.
+    /// (the answer is complete), `deadline` passes, or `cancel` says the request was abandoned.
+    /// An abandoned conversation answers [`Error::Silent`] promptly; the caller checks `cancel`
+    /// to tell it from a server that said nothing.
     fn converse(
         &self,
         session: &Session,
         deadline: Duration,
+        cancel: Option<Cancel<'_>>,
         hear: &mut dyn FnMut(&str) -> bool,
     ) -> Result<(), Error>;
 }
@@ -72,6 +76,7 @@ impl DxLink for NoDxLink {
         &self,
         _: &Session,
         _: Duration,
+        _: Option<Cancel<'_>>,
         _: &mut dyn FnMut(&str) -> bool,
     ) -> Result<(), Error> {
         Err(Error::Off)

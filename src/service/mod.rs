@@ -272,9 +272,15 @@ pub fn fetch_candles(request: &CandleRequest<'_>) -> Result<Vec<Kline>, Provider
             let policy = cache::policy(symbol.listing(), timeframe)
                 .filter(|_| !source.restates_history(symbol.as_str()));
             match policy {
-                Some(policy) => {
-                    cache::fetch(symbol, timeframe, limit as u32, policy, refresh, tail)
-                }
+                Some(policy) => cache::fetch_until(
+                    symbol,
+                    timeframe,
+                    limit as u32,
+                    policy,
+                    refresh,
+                    cancel,
+                    tail,
+                ),
                 None => tail(limit as u32),
             }
         }
@@ -292,11 +298,23 @@ pub fn fetch_klines(
     timeframe: Timeframe,
     limit: u32,
 ) -> Result<Vec<Kline>, ProviderError> {
-    fetch_candles(&CandleRequest::latest(
-        &VenueSymbol::new(source, symbol),
-        timeframe,
-        limit as usize,
-    ))
+    fetch_klines_until(source, symbol, timeframe, limit, None)
+}
+
+/// [`fetch_klines`], abandoned as soon as `cancel` says so: the request carries it to the
+/// provider and to every cache in front of it, and an abandoned answer is neither returned nor
+/// kept.
+pub fn fetch_klines_until<'a>(
+    source: DataSource,
+    symbol: &str,
+    timeframe: Timeframe,
+    limit: u32,
+    cancel: Option<Cancel<'a>>,
+) -> Result<Vec<Kline>, ProviderError> {
+    let venue_symbol = VenueSymbol::new(source, symbol);
+    fetch_candles(
+        &CandleRequest::latest(&venue_symbol, timeframe, limit as usize).with_cancel(cancel),
+    )
 }
 
 /// The newest candles of a market for a glance (a watchlist row's sparkline, the symbol picker's
@@ -409,29 +427,85 @@ const CHOICE_FETCH_PARALLELISM: usize = 6;
 
 /// Price history for each of `choices`, in order. A choice that fails to load comes back empty:
 /// the chart draws whatever arrived.
+#[allow(dead_code)]
 pub fn fetch_choices(
     source: DataSource,
     choices: &[PmSeries],
     timeframe: Timeframe,
     limit: u32,
 ) -> Vec<(String, Vec<Kline>)> {
+    fetch_choices_until(source, choices, timeframe, limit, None).unwrap_or_else(|_| {
+        choices
+            .iter()
+            .map(|choice| (choice.token_id.clone(), Vec::new()))
+            .collect()
+    })
+}
+
+/// [`fetch_choices`], abandoned as soon as `cancel` says so. Every choice request carries the
+/// cancel check, and between batches no new choice is started; an interrupted choice makes the
+/// whole answer `ErrorKind::Interrupted` so a cancelled multi-choice fetch is never drawn or
+/// kept.
+pub fn fetch_choices_until<'a>(
+    source: DataSource,
+    choices: &[PmSeries],
+    timeframe: Timeframe,
+    limit: u32,
+    cancel: Option<Cancel<'a>>,
+) -> Result<Vec<(String, Vec<Kline>)>, ProviderError> {
+    fetch_choices_with(source, choices, cancel, |token_id, cancel| {
+        fetch_klines_until(source, token_id, timeframe, limit, cancel)
+    })
+}
+
+fn fetch_choices_with<'a>(
+    source: DataSource,
+    choices: &[PmSeries],
+    cancel: Option<Cancel<'a>>,
+    fetch: impl Fn(&str, Option<Cancel<'a>>) -> Result<Vec<Kline>, ProviderError> + Sync,
+) -> Result<Vec<(String, Vec<Kline>)>, ProviderError> {
+    check_cancel(cancel, source)?;
     let mut histories = Vec::with_capacity(choices.len());
     for batch in choices.chunks(CHOICE_FETCH_PARALLELISM) {
-        std::thread::scope(|scope| {
+        check_cancel(cancel, source)?;
+        let results = std::thread::scope(|scope| {
             let handles: Vec<_> = batch
                 .iter()
                 .map(|choice| {
-                    scope.spawn(|| {
-                        fetch_klines(source, &choice.token_id, timeframe, limit).unwrap_or_default()
+                    let fetch = &fetch;
+                    let token_id = &choice.token_id;
+                    scope.spawn(move || {
+                        check_cancel(cancel, source)?;
+                        let result = fetch(token_id, cancel);
+                        check_cancel(cancel, source)?;
+                        match result {
+                            Ok(bars) => Ok((token_id.clone(), bars)),
+                            Err(error) if matches!(error.kind, ErrorKind::Interrupted) => {
+                                Err(error)
+                            }
+                            // A choice that fails to load comes back empty: the chart draws
+                            // whatever arrived.
+                            Err(_) => Ok((token_id.clone(), Vec::new())),
+                        }
                     })
                 })
                 .collect();
-            for (choice, handle) in batch.iter().zip(handles) {
-                histories.push((choice.token_id.clone(), handle.join().unwrap_or_default()));
-            }
+            handles
+                .into_iter()
+                .map(|handle| {
+                    handle
+                        .join()
+                        .unwrap_or_else(|_| Err(ProviderError::interrupted(source)))
+                })
+                .collect::<Vec<_>>()
         });
+        for result in results {
+            let (token_id, bars) = result?;
+            histories.push((token_id, bars));
+        }
+        check_cancel(cancel, source)?;
     }
-    histories
+    Ok(histories)
 }
 
 /// Search one provider: its hits best first, as many as it keeps. The venue lists its markets and

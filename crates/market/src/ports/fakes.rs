@@ -686,6 +686,11 @@ pub struct FakeDxLink {
     pub answers: Mutex<Vec<String>>,
     /// What each conversation sent, its held messages after the others.
     pub sent: Mutex<Vec<Vec<String>>>,
+    /// How many times a silent conversation polls cancellation before answering
+    /// [`dxlink::Error::Silent`]; zero answers at once, as before.
+    pub silent_polls: Mutex<usize>,
+    /// How many of those polls a conversation made.
+    pub polls: AtomicUsize,
 }
 
 impl DxLink for FakeDxLink {
@@ -713,16 +718,27 @@ impl DxLink for FakeDxLink {
         &self,
         session: &Session,
         _: Duration,
+        cancel: Option<crate::venue::candles::Cancel<'_>>,
         hear: &mut dyn FnMut(&str) -> bool,
     ) -> Result<(), dxlink::Error> {
         let mut sent = session.subscribe.clone();
         sent.extend(session.after.iter().flat_map(|gate| gate.then.clone()));
         lock(&self.sent).push(sent);
-        if lock(&self.answers).iter().any(|answer| hear(answer)) {
-            Ok(())
-        } else {
-            Err(dxlink::Error::Silent)
+        if cancel.is_some_and(|cancel| cancel.cancelled()) {
+            return Err(dxlink::Error::Silent);
         }
+        if lock(&self.answers).iter().any(|answer| hear(answer)) {
+            return Ok(());
+        }
+        // A silent server is waited on in short polls; an abandoned request stops at once.
+        let polls = *lock(&self.silent_polls);
+        for _ in 0..polls {
+            if cancel.is_some_and(|cancel| cancel.cancelled()) {
+                return Err(dxlink::Error::Silent);
+            }
+            self.polls.fetch_add(1, Ordering::SeqCst);
+        }
+        Err(dxlink::Error::Silent)
     }
 }
 

@@ -285,6 +285,16 @@ fn file_version(path: &Path) -> Result<i64, OpenFailure> {
         .map_err(classify)
 }
 
+/// Whether the cache file at `path` belongs to a newer build, or its WAL cannot be read safely:
+/// such a file must be left untouched by clears and removals, including its sidecars.
+fn file_is_unavailable(path: &Path) -> bool {
+    match file_version(path) {
+        Err(OpenFailure::Unavailable) => true,
+        Ok(version) => !(0..=SCHEMA_VERSION).contains(&version),
+        Err(_) => false,
+    }
+}
+
 fn open_file(path: &Path) -> Result<Connection, OpenFailure> {
     if path.exists() {
         let version = file_version(path)?;
@@ -358,6 +368,9 @@ fn sidecar(path: &Path, suffix: &str) -> PathBuf {
 }
 
 fn remove_db_files(path: &Path) {
+    if file_is_unavailable(path) {
+        return;
+    }
     for file in [
         path.to_path_buf(),
         sidecar(path, "-wal"),
@@ -369,6 +382,12 @@ fn remove_db_files(path: &Path) {
     if let Some(parent) = path.parent() {
         let _ = fs::remove_dir(parent);
     }
+}
+
+/// Whether the candle-cache database under `cache_root` belongs to a newer build and must be
+/// kept when the cache folder is swept.
+pub(crate) fn directory_has_newer_cache(cache_root: &Path) -> bool {
+    file_is_unavailable(&cache_file_in(cache_root))
 }
 
 #[derive(Clone)]
@@ -606,6 +625,9 @@ impl ChartCandleCache {
         let Some(oldest) = bars.first().map(|bar| bar.open_time) else {
             return;
         };
+        // A short page is the whole history below `end_ms`, so its coverage starts at time 0;
+        // a full page proves only the range from its oldest bar.
+        let covered_from = if bars.len() < max { 0 } else { oldest };
         let _ = self.with_connection(true, |connection| {
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -641,12 +663,12 @@ impl ChartCandleCache {
                     "SELECT start_ms, end_ms FROM older_span
                      WHERE series = ?1 AND start_ms <= ?2 AND end_ms >= ?3",
                 )?;
-                let rows = statement.query_map(params![id, end_ms, oldest], |row| {
+                let rows = statement.query_map(params![id, end_ms, covered_from], |row| {
                     Ok((row.get(0)?, row.get(1)?))
                 })?;
                 rows.collect::<rusqlite::Result<Vec<_>>>()?
             };
-            let mut start = oldest;
+            let mut start = covered_from;
             let mut end = end_ms;
             for (span_start, span_end) in spans {
                 start = start.min(span_start);
@@ -655,7 +677,7 @@ impl ChartCandleCache {
             transaction.execute(
                 "DELETE FROM older_span
                  WHERE series = ?1 AND start_ms <= ?2 AND end_ms >= ?3",
-                params![id, end_ms, oldest],
+                params![id, end_ms, covered_from],
             )?;
             transaction.execute(
                 "INSERT INTO older_span (series, start_ms, end_ms) VALUES (?1, ?2, ?3)",
@@ -721,7 +743,8 @@ impl ChartCandleCache {
     /// Deletes the series and its bars of `key`, for a refresh whose history restarted and whose
     /// tail must not join what was stored. The cache file itself stays unless this was the last
     /// series, in which case the empty file and directory are removed. Other series are not
-    /// compacted here: a restart can happen often, and the prune and last-series paths reclaim.
+    /// compacted here: a restart can happen often, and the next prune reclaims the freed pages
+    /// through the database freelist.
     pub fn remove_series(&self, key: &SeriesKey) {
         let remaining = self
             .with_connection(false, |connection| {
@@ -743,10 +766,11 @@ impl ChartCandleCache {
     }
 
     /// Deletes the series and its bars that are no longer allowed. Sessions are kept for any
-    /// allowed asset and timeframe. When anything was removed, the file is compacted
-    /// (`VACUUM`, WAL truncation) or removed once no series remain.
+    /// allowed asset and timeframe. When anything was removed, or the database has freelist
+    /// pages left by an earlier `remove_series`, the file is compacted (`VACUUM`, WAL
+    /// truncation); with no series left the file is removed instead.
     pub fn prune_allowed(&self, allowed: &AllowedSeries) -> PruneOutcome {
-        let outcome = self
+        let pruned = self
             .with_connection(false, |connection| {
                 let transaction =
                     connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -772,31 +796,66 @@ impl ChartCandleCache {
                     }
                 }
                 transaction.commit()?;
-                Ok(outcome)
+                // Deleted pages may also have been freed earlier, by `remove_series`; the
+                // freelist count is what tells whether compaction has anything to reclaim.
+                let freelist: i64 =
+                    connection.query_row("PRAGMA freelist_count", [], |row| row.get(0))?;
+                Ok((outcome, freelist))
             })
             .unwrap_or_default();
-        if outcome.removed_any {
-            if outcome.remaining_series == 0 {
-                self.remove_file();
-            } else {
-                // Best-effort: compaction reclaims the deleted pages and shrinks the WAL, but a
-                // failure leaves the cache usable.
-                let _ = self.with_connection(false, |connection| {
-                    let _ = connection.execute_batch("VACUUM;");
-                    let _ = connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
-                    Ok(())
-                });
-            }
+        let (outcome, freelist) = pruned;
+        if outcome.removed_any && outcome.remaining_series == 0 {
+            self.remove_file();
+        } else if outcome.removed_any || freelist > 0 {
+            // Best-effort: compaction reclaims the deleted pages and shrinks the WAL, but a
+            // failure leaves the cache usable.
+            let _ = self.with_connection(false, |connection| {
+                let _ = connection.execute_batch("VACUUM;");
+                let _ = connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+                Ok(())
+            });
         }
         outcome
     }
 
-    /// Closes the handle and deletes the database files; the next write recreates them.
+    /// Whether this cache's file belongs to a newer build (or its WAL cannot be read safely);
+    /// once seen, that state stays for the rest of the run.
+    fn check_unavailable(&self) -> bool {
+        match &self.target {
+            Target::File(path) => {
+                if self.unavailable.load(Ordering::Acquire) {
+                    return true;
+                }
+                if file_is_unavailable(path) {
+                    self.unavailable.store(true, Ordering::Release);
+                    return true;
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Closes the handle, touching nothing on disk.
+    fn prepare_clear(&self) {
+        if self.check_unavailable() {
+            return;
+        }
+        self.close();
+    }
+
+    /// Closes the handle and deletes the database files; the next write recreates them. A file
+    /// of a newer build (and its sidecars) is left untouched.
     fn remove_file(&self) {
+        if self.check_unavailable() {
+            return;
+        }
         self.close();
         if let Target::File(path) = &self.target {
+            if self.check_unavailable() {
+                return;
+            }
             remove_db_files(path);
-            self.unavailable.store(false, Ordering::Release);
         }
     }
 
@@ -1134,7 +1193,7 @@ impl CandleCache {
         self.invalidate_prune_jobs();
         let _maintenance = degenview_market_core::lock::lock(&self.maintenance);
         self.clear_writes();
-        self.storage.close();
+        self.storage.prepare_clear();
     }
 
     /// Closes the handle and removes the database files. Any queued or in-flight prune is
