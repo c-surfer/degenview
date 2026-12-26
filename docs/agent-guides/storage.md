@@ -48,9 +48,10 @@ See [iCloud Sync](../icloud-sync.md) and [Tabs and state](tabs-state.md) for fea
   writes to `candles/` (MetaTrader's shelf) and is not in `lookups`: `CacheStats::candle_cache`
   counts its database and sidecars, `total_bytes()` includes it, `DiskCache::prune` applies no size
   limit to it, and Clear Cache / switching the setting off clear it (closing the SQLite handle
-  first). Only chart initial loads and refreshes read and write it, never `service::fetch_candles`
-  (alerts, portfolios, overlays, Pine `request.security`); Formula, Custom, MetaTrader, line and
-  prediction markets and multi-choice prediction series are excluded. On launch and when the switch
+  first). Only chart initial loads, refreshes and older history pages read and write it, never
+  `service::fetch_candles` (alerts, portfolios, overlays, Pine `request.security`); Formula,
+  Custom, MetaTrader, line and prediction markets and multi-choice prediction series are
+  excluded. On launch and when the switch
   is turned on it is pruned to the current Favorites × favorite timeframes; watchlist edits,
   `WatchlistStore::reload`, `Store::edit_timeframes` and sync changes prune it in the background.
   A prune that removes series compacts the file (`VACUUM`, WAL truncation), or closes the handle

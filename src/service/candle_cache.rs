@@ -104,7 +104,6 @@ impl CacheAccess {
     /// Reads a proven older page below `end_ms`, or `None` when the cache was cleared or switched
     /// off since this handle was taken, the pair is not eligible or the stored spans do not cover
     /// the requested range.
-    #[allow(dead_code)]
     pub fn load_older(&self, key: &SeriesKey, end_ms: i64, max: usize) -> Option<Vec<Kline>> {
         if self.cache.generation() != self.generation {
             return None;
@@ -121,7 +120,6 @@ impl CacheAccess {
 
     /// Writes an older page, dropping it when this handle's generation is stale or the pair is
     /// no longer eligible.
-    #[allow(dead_code)]
     pub fn store_older(&self, key: &SeriesKey, end_ms: i64, max: usize, bars: &[Kline]) {
         self.cache
             .store_older(key, end_ms, max, bars, self.generation);

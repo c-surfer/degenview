@@ -534,7 +534,6 @@ impl ChartCandleCache {
     /// The older bars of `key` below `end_ms` (at most `max`, oldest first), returned only when
     /// the stored spans prove that no bar is missing. Older pages live outside the 5,000-bar
     /// `candle` window and never leak into [`Self::load`].
-    #[allow(dead_code)]
     pub fn load_older(&self, key: &SeriesKey, end_ms: i64, max: usize) -> Option<Vec<Kline>> {
         if max == 0 {
             return None;
@@ -595,7 +594,6 @@ impl ChartCandleCache {
 
     /// Stores one older page of `key` below `end_ms` (at most the newest `max` bars) and merges
     /// its covered range into the stored spans. The 5,000-bar `candle` window is untouched.
-    #[allow(dead_code)]
     pub fn store_older(&self, key: &SeriesKey, end_ms: i64, max: usize, bars: &[Kline]) {
         if max == 0 {
             return;
@@ -938,12 +936,11 @@ fn write_series(
     Ok(id)
 }
 
-/// What a network answer is writing: an initial full load, a refresh tail or an older page.
+/// What a network answer is writing: an initial full load or a refresh tail.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WriteKind {
     Initial,
     Refresh,
-    Older,
 }
 
 struct WriteMemory {
@@ -1030,7 +1027,6 @@ impl CandleCache {
     }
 
     /// Reads a proven older page below `end_ms` if `key` is eligible; `None` otherwise.
-    #[allow(dead_code)]
     pub fn load_older(&self, key: &SeriesKey, end_ms: i64, max: usize) -> Option<Vec<Kline>> {
         if !self.eligible(key) {
             return None;
@@ -1042,7 +1038,6 @@ impl CandleCache {
     /// Writes an older page for an eligible series, dropping it if the cache was cleared or
     /// switched off since `generation` was read. It never touches the newest window or the
     /// refresh write throttle.
-    #[allow(dead_code)]
     pub fn store_older(
         &self,
         key: &SeriesKey,

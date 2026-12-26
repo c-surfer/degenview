@@ -90,6 +90,12 @@ pub(super) fn rationed_poll(
 /// A replay that leaves a chart fewer bars than this has it fetch older ones.
 const REPLAY_CONTEXT: usize = 200;
 
+#[cfg(test)]
+type TestOlderFetch =
+    Arc<dyn Fn(i64, Timeframe) -> Result<Vec<Kline>, ProviderError> + Send + Sync>;
+#[cfg(test)]
+type TestOlderAfterRead = Arc<dyn Fn() + Send + Sync>;
+
 /// One chart's runtime state: market data, fetch result, and view.
 pub(super) struct Chart {
     pub(super) id: u64,
@@ -143,6 +149,16 @@ pub(super) struct Chart {
     /// Tests only: `end` cursor of each older-page request actually submitted.
     #[cfg(test)]
     test_older_ends: Vec<i64>,
+    /// Tests only: replaces the provider page in an older-page worker.
+    #[cfg(test)]
+    test_older_fetch: Option<TestOlderFetch>,
+    /// Tests only: runs in an older-page worker after the cache or network answer is read and
+    /// before the generation check, so a test can invalidate the request mid-flight.
+    #[cfg(test)]
+    test_older_after_read: Option<TestOlderAfterRead>,
+    /// Tests only: how many older-page workers fell through to the network.
+    #[cfg(test)]
+    test_older_network_calls: Arc<AtomicU64>,
     pub(super) chart: ChartCard,
     pub(super) scale_mode: PriceScaleMode,
     /// Whether the price scale grows downward ("Invert scale"), set apart from the mode: the
@@ -350,6 +366,12 @@ impl Chart {
             test_fetch: None,
             #[cfg(test)]
             test_older_ends: Vec::new(),
+            #[cfg(test)]
+            test_older_fetch: None,
+            #[cfg(test)]
+            test_older_after_read: None,
+            #[cfg(test)]
+            test_older_network_calls: Arc::new(AtomicU64::new(0)),
             chart: ChartCard::default(),
             scale_mode: PriceScaleMode::default(),
             scale_inverted: false,
@@ -1429,8 +1451,15 @@ impl Chart {
             timeframe,
             self.pm_series.is_empty(),
         );
+        let max_page = market::history::page(source);
         let generation = self.older_generation.fetch_add(1, Ordering::AcqRel) + 1;
         let current = Arc::downgrade(&self.older_generation);
+        #[cfg(test)]
+        let test_older_fetch = self.test_older_fetch.clone();
+        #[cfg(test)]
+        let test_older_after_read = self.test_older_after_read.clone();
+        #[cfg(test)]
+        let test_older_network_calls = self.test_older_network_calls.clone();
         let job = move || {
             if !current
                 .upgrade()
@@ -1439,7 +1468,30 @@ impl Chart {
                 crate::perf::count("older_stale_start", 1);
                 return;
             }
-            let page = service::chart_series::page(&asked, timeframe, end);
+            let loaded = cache_key
+                .as_ref()
+                .and_then(|key| cache.load_older(key, end, max_page));
+            let (result, needs_store) = if let Some(bars) = loaded {
+                crate::perf::count("older_cache_hit", 1);
+                (Ok(bars), false)
+            } else {
+                crate::perf::count("older_cache_miss", 1);
+                #[cfg(test)]
+                test_older_network_calls.fetch_add(1, Ordering::Relaxed);
+                #[cfg(test)]
+                let injected = test_older_fetch.as_ref().map(|fetch| fetch(end, timeframe));
+                #[cfg(not(test))]
+                let injected: Option<Result<Vec<Kline>, ProviderError>> = None;
+                let page = match injected {
+                    Some(page) => page,
+                    None => service::chart_series::page(&asked, timeframe, end),
+                };
+                (page, true)
+            };
+            #[cfg(test)]
+            if let Some(after_read) = &test_older_after_read {
+                after_read();
+            }
             if !current
                 .upgrade()
                 .is_some_and(|state| state.load(Ordering::Acquire) == generation)
@@ -1447,14 +1499,14 @@ impl Chart {
                 crate::perf::count("older_stale_result", 1);
                 return;
             }
-            if let (Ok(bars), Some(key)) = (&page, &cache_key) {
-                cache.store(key, bars, WriteKind::Older);
+            if needs_store && let (Ok(bars), Some(key)) = (&result, &cache_key) {
+                cache.store_older(key, end, max_page, bars);
             }
-            let _ = sender.send(page);
+            let _ = sender.send(result);
             repaint.request_repaint();
         };
         #[cfg(test)]
-        if self.offline_fetch {
+        if self.offline_fetch && self.test_older_fetch.is_none() {
             self.test_older_ends.push(end);
             let _ = job;
             return;
@@ -1838,6 +1890,8 @@ mod tests {
     use crate::workspace::test_support::{candle, empty_workspace};
     use degenview_pine::compiler::NoLibraries;
     use degenview_pine::runtime::execution::ExecutionController;
+    use std::collections::VecDeque;
+    use std::sync::{Condvar, Mutex};
 
     /// A chart holding `times`, with a request for older candles outstanding that answers `page`.
     fn chart_awaiting_older(times: &[i64], page: Result<Vec<Kline>, ProviderError>) -> Chart {
@@ -3732,6 +3786,592 @@ mod tests {
                 full_after,
                 "the next launch writes a full contiguous fresh series"
             );
+        });
+    }
+
+    // MARK: Older candle cache in the request job
+
+    fn minute_bars(first: i64, count: usize, close: f64) -> Vec<Kline> {
+        (0..count as i64)
+            .map(|index| candle((first + index) * 60_000, close))
+            .collect()
+    }
+
+    fn wait_for_older(chart: &mut Chart, timeframe: Timeframe) {
+        crate::service::work_queue::wait_until("chart older page completes", || {
+            chart.receive_older(timeframe);
+            chart.older_inbox.is_none()
+        });
+    }
+
+    /// Replaces the older-page network fallback with `pages`, returning the `end` cursors asked.
+    fn older_network(
+        chart: &mut Chart,
+        pages: impl IntoIterator<Item = Result<Vec<Kline>, ProviderError>>,
+    ) -> Arc<Mutex<Vec<i64>>> {
+        let queue = Arc::new(Mutex::new(VecDeque::from_iter(pages)));
+        let ends = Arc::new(Mutex::new(Vec::new()));
+        let hook_queue = queue.clone();
+        let hook_ends = ends.clone();
+        chart.test_older_fetch = Some(Arc::new(move |end, _timeframe| {
+            hook_ends.lock().unwrap().push(end);
+            hook_queue.lock().unwrap().pop_front().unwrap_or_else(|| {
+                Err(ProviderError::refused(
+                    DataSource::Binance,
+                    "unexpected older request",
+                ))
+            })
+        }));
+        ends
+    }
+
+    struct OlderReadGate {
+        state: Mutex<(bool, bool)>,
+        cond: Condvar,
+    }
+
+    impl OlderReadGate {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                state: Mutex::new((false, false)),
+                cond: Condvar::new(),
+            })
+        }
+
+        fn block_in_job(&self) {
+            let mut state = self.state.lock().unwrap();
+            state.0 = true;
+            self.cond.notify_all();
+            while !state.1 {
+                state = self.cond.wait(state).unwrap();
+            }
+        }
+
+        fn wait_entered(&self) {
+            let mut state = self.state.lock().unwrap();
+            while !state.0 {
+                state = self.cond.wait(state).unwrap();
+            }
+        }
+
+        fn release(&self) {
+            let mut state = self.state.lock().unwrap();
+            state.1 = true;
+            self.cond.notify_all();
+        }
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum OlderStaleAction {
+        ResetHistory,
+        CancelRequests,
+        SwitchTimeframe,
+        Hide,
+    }
+
+    fn stale_older_case(cached: bool, action: OlderStaleAction) {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = cache_key("BTCUSDT");
+        let step = Timeframe::MINUTE_1.nominal_ms();
+        let end = 1_000 * step;
+        let cached_page = minute_bars(0, 1_000, 2.0);
+        let network_page = minute_bars(0, 1_000, 7.0);
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            if cached {
+                temp.cache
+                    .storage()
+                    .store_older(&key, end, 1_000, &cached_page);
+            }
+            let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            chart.candles = minute_bars(1_000, 10, 1.0);
+            let ends = older_network(&mut chart, [Ok(network_page)]);
+            let gate = OlderReadGate::new();
+            let job_gate = gate.clone();
+            chart.test_older_after_read = Some(Arc::new(move || job_gate.block_in_job()));
+            chart.request_older(Timeframe::MINUTE_1, None, &ctx);
+            assert!(chart.older_inbox.is_some());
+            gate.wait_entered();
+            // Keep the receiver so the test can observe the worker dropping its sender.
+            let receiver = chart.older_inbox.take().expect("older request").receiver;
+            match action {
+                OlderStaleAction::ResetHistory => chart.reset_history(),
+                OlderStaleAction::CancelRequests => chart.cancel_requests(),
+                OlderStaleAction::SwitchTimeframe => chart.forget_candles(),
+                OlderStaleAction::Hide => {
+                    chart.hidden = true;
+                    chart.cancel_requests();
+                }
+            }
+            gate.release();
+            let mut sent = None;
+            crate::service::work_queue::wait_until(
+                "stale older worker finished",
+                || match receiver.try_recv() {
+                    Ok(result) => {
+                        sent = Some(result);
+                        true
+                    }
+                    Err(mpsc::TryRecvError::Disconnected) => true,
+                    Err(mpsc::TryRecvError::Empty) => false,
+                },
+            );
+            assert!(
+                sent.is_none(),
+                "{action:?}, cached={cached}: a stale older result must not be sent"
+            );
+            assert_eq!(
+                temp.cache.storage().load_older(&key, end, 1_000),
+                cached.then(|| cached_page.clone()),
+                "{action:?}, cached={cached}: the cache must not change"
+            );
+            let expected = if matches!(action, OlderStaleAction::SwitchTimeframe) {
+                Vec::new()
+            } else {
+                minute_bars(1_000, 10, 1.0)
+            };
+            assert_eq!(
+                chart.candles, expected,
+                "{action:?}, cached={cached}: no stale prepend"
+            );
+            if cached {
+                assert_eq!(chart.test_older_network_calls.load(Ordering::Relaxed), 0);
+                assert!(ends.lock().unwrap().is_empty());
+            } else {
+                assert_eq!(chart.test_older_network_calls.load(Ordering::Relaxed), 1);
+                assert_eq!(*ends.lock().unwrap(), vec![end]);
+            }
+        });
+    }
+
+    #[test]
+    fn an_older_cache_hit_prepends_without_network_and_keeps_freshness() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = cache_key("BTCUSDT");
+        let step = Timeframe::MINUTE_1.nominal_ms();
+        let end = 1_000 * step;
+        let cached_older = minute_bars(0, 1_000, 2.0);
+        let network = minute_bars(0, 1_000, 9.0);
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            temp.cache
+                .storage()
+                .store_older(&key, end, 1_000, &cached_older);
+            let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            chart.candles = minute_bars(1_000, 10, 1.0);
+            chart.data_as_of_ms = Some(111);
+            chart.provided_ms = Some(222);
+            chart.partial = false;
+            let ends = older_network(&mut chart, [Ok(network)]);
+            chart.request_older(Timeframe::MINUTE_1, None, &ctx);
+            assert!(chart.older_inbox.is_some());
+            wait_for_older(&mut chart, Timeframe::MINUTE_1);
+            assert_eq!(chart.candles.len(), 1_010);
+            assert_eq!(chart.candles[0].open_time, 0);
+            assert_eq!(chart.candles[0].close, 2.0, "the cached older page is used");
+            assert_eq!(chart.candles[1_009].open_time, 1_009 * step);
+            assert_eq!(chart.test_older_network_calls.load(Ordering::Relaxed), 0);
+            assert!(ends.lock().unwrap().is_empty());
+            assert!(chart.older_inbox.is_none());
+            assert!(!chart.older.is_loading());
+            assert!(!chart.older.is_exhausted());
+            assert_eq!(chart.data_as_of_ms, Some(111));
+            assert_eq!(chart.provided_ms, Some(222));
+            assert!(!chart.partial);
+            assert!(temp.cache.storage().load(&key, 5_000).is_empty());
+        });
+    }
+
+    #[test]
+    fn an_older_network_miss_stores_outside_the_newest_window_and_the_next_chart_hits() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = cache_key("BTCUSDT");
+        let step = Timeframe::MINUTE_1.nominal_ms();
+        let end = 1_000 * step;
+        let page = minute_bars(0, 1_000, 3.0);
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            chart.candles = minute_bars(1_000, 10, 1.0);
+            let ends = older_network(&mut chart, [Ok(page.clone())]);
+            chart.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut chart, Timeframe::MINUTE_1);
+            assert_eq!(chart.test_older_network_calls.load(Ordering::Relaxed), 1);
+            assert_eq!(*ends.lock().unwrap(), vec![end]);
+            assert_eq!(chart.candles.len(), 1_010);
+            assert_eq!(chart.candles[0].close, 3.0);
+            assert_eq!(
+                temp.cache.storage().load_older(&key, end, 1_000),
+                Some(page.clone())
+            );
+            assert!(
+                temp.cache.storage().load(&key, 5_000).is_empty(),
+                "an older page never enters the 5,000-bar window"
+            );
+
+            let mut next = Chart::blank(2, "BTCUSDT", DataSource::Binance);
+            next.candles = minute_bars(1_000, 10, 1.0);
+            let next_ends = older_network(
+                &mut next,
+                [Err(ProviderError::refused(DataSource::Binance, "busy"))],
+            );
+            next.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut next, Timeframe::MINUTE_1);
+            assert_eq!(next.test_older_network_calls.load(Ordering::Relaxed), 0);
+            assert!(next_ends.lock().unwrap().is_empty());
+            let mut expected = page.clone();
+            expected.extend(minute_bars(1_000, 10, 1.0));
+            assert_eq!(next.candles, expected);
+            assert!(temp.cache.storage().load(&key, 5_000).is_empty());
+        });
+    }
+
+    #[test]
+    fn an_older_page_hits_inside_a_merged_span_and_misses_beyond_coverage() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = cache_key("BTCUSDT");
+        let step = Timeframe::MINUTE_1.nominal_ms();
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            let lower = minute_bars(0, 1_000, 2.0);
+            let upper = minute_bars(1_000, 1_000, 3.0);
+            temp.cache
+                .storage()
+                .store_older(&key, 2_000 * step, 1_000, &upper);
+            temp.cache
+                .storage()
+                .store_older(&key, 1_000 * step, 1_000, &lower);
+
+            // A shifted end inside the merged [0, 2000] span is a cache hit.
+            let mut inside = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            inside.candles = minute_bars(1_200, 10, 1.0);
+            let inside_ends = older_network(
+                &mut inside,
+                [Err(ProviderError::refused(DataSource::Binance, "busy"))],
+            );
+            inside.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut inside, Timeframe::MINUTE_1);
+            assert_eq!(inside.test_older_network_calls.load(Ordering::Relaxed), 0);
+            assert!(inside_ends.lock().unwrap().is_empty());
+            assert_eq!(inside.candles.len(), 1_010);
+            assert_eq!(inside.candles[0].open_time, 200 * step);
+            assert_eq!(inside.candles[1_009].open_time, 1_209 * step);
+
+            // An end past the stored span's end is a miss and fetches one network page.
+            let mut beyond = Chart::blank(2, "BTCUSDT", DataSource::Binance);
+            beyond.candles = minute_bars(2_100, 10, 1.0);
+            let network_page = minute_bars(1_100, 1_000, 4.0);
+            let beyond_ends = older_network(&mut beyond, [Ok(network_page.clone())]);
+            beyond.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut beyond, Timeframe::MINUTE_1);
+            assert_eq!(beyond.test_older_network_calls.load(Ordering::Relaxed), 1);
+            assert_eq!(*beyond_ends.lock().unwrap(), vec![2_100 * step]);
+            assert_eq!(beyond.candles.len(), 1_010);
+            assert_eq!(beyond.candles[0].open_time, 1_100 * step);
+            assert_eq!(
+                temp.cache.storage().load_older(&key, 2_100 * step, 1_000),
+                Some(network_page)
+            );
+        });
+    }
+
+    #[test]
+    fn an_older_page_needs_a_span_from_zero_for_short_history_and_no_holes() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = cache_key("BTCUSDT");
+        let step = Timeframe::MINUTE_1.nominal_ms();
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            let lower = minute_bars(0, 400, 2.0);
+            let upper = minute_bars(800, 700, 3.0);
+            temp.cache
+                .storage()
+                .store_older(&key, 400 * step, 1_000, &lower);
+            temp.cache
+                .storage()
+                .store_older(&key, 1_500 * step, 1_000, &upper);
+
+            // A short page proven from time 0 is a hit.
+            let mut from_zero = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            from_zero.candles = minute_bars(300, 10, 1.0);
+            let zero_ends = older_network(
+                &mut from_zero,
+                [Err(ProviderError::refused(DataSource::Binance, "busy"))],
+            );
+            from_zero.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut from_zero, Timeframe::MINUTE_1);
+            assert_eq!(
+                from_zero.test_older_network_calls.load(Ordering::Relaxed),
+                0
+            );
+            assert!(zero_ends.lock().unwrap().is_empty());
+            assert_eq!(from_zero.candles.len(), 310);
+            assert_eq!(from_zero.candles[0].open_time, 0);
+
+            // The same spans do not cover an end after a hole: the network is asked.
+            let mut holey = Chart::blank(2, "BTCUSDT", DataSource::Binance);
+            holey.candles = minute_bars(1_500, 10, 1.0);
+            let network_page = minute_bars(500, 1_000, 5.0);
+            let holey_ends = older_network(&mut holey, [Ok(network_page)]);
+            holey.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut holey, Timeframe::MINUTE_1);
+            assert_eq!(holey.test_older_network_calls.load(Ordering::Relaxed), 1);
+            assert_eq!(*holey_ends.lock().unwrap(), vec![1_500 * step]);
+            assert_eq!(holey.candles.len(), 1_010);
+            assert_eq!(holey.candles[0].close, 5.0);
+        });
+    }
+
+    #[test]
+    fn an_empty_older_network_answer_is_not_cached() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = cache_key("BTCUSDT");
+        let step = Timeframe::MINUTE_1.nominal_ms();
+        let end = 1_000 * step;
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            let mut empty = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            empty.candles = minute_bars(1_000, 10, 1.0);
+            let empty_ends = older_network(&mut empty, [Ok(Vec::new())]);
+            empty.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut empty, Timeframe::MINUTE_1);
+            assert_eq!(empty.test_older_network_calls.load(Ordering::Relaxed), 1);
+            assert_eq!(*empty_ends.lock().unwrap(), vec![end]);
+            assert_eq!(empty.candles.len(), 10);
+            assert!(empty.older.is_exhausted());
+            assert!(temp.cache.storage().load_older(&key, end, 1_000).is_none());
+            assert!(temp.cache.storage().load(&key, 5_000).is_empty());
+
+            let mut next = Chart::blank(2, "BTCUSDT", DataSource::Binance);
+            next.candles = minute_bars(1_000, 10, 1.0);
+            let page = minute_bars(0, 1_000, 3.0);
+            let next_ends = older_network(&mut next, [Ok(page.clone())]);
+            next.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut next, Timeframe::MINUTE_1);
+            assert_eq!(next.test_older_network_calls.load(Ordering::Relaxed), 1);
+            assert_eq!(*next_ends.lock().unwrap(), vec![end]);
+            assert_eq!(next.candles.len(), 1_010);
+            assert_eq!(
+                temp.cache.storage().load_older(&key, end, 1_000),
+                Some(page)
+            );
+        });
+    }
+
+    #[test]
+    fn a_stale_generation_drops_an_older_cache_hit() {
+        for action in [
+            OlderStaleAction::ResetHistory,
+            OlderStaleAction::CancelRequests,
+            OlderStaleAction::SwitchTimeframe,
+            OlderStaleAction::Hide,
+        ] {
+            stale_older_case(true, action);
+        }
+    }
+
+    #[test]
+    fn a_stale_generation_drops_an_older_network_result_without_storing() {
+        for action in [
+            OlderStaleAction::ResetHistory,
+            OlderStaleAction::CancelRequests,
+            OlderStaleAction::SwitchTimeframe,
+            OlderStaleAction::Hide,
+        ] {
+            stale_older_case(false, action);
+        }
+    }
+
+    #[test]
+    fn partial_and_full_reload_block_older_cache_requests() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = cache_key("BTCUSDT");
+        let step = Timeframe::MINUTE_1.nominal_ms();
+        let end = 1_000 * step;
+        let cached = minute_bars(0, 1_000, 2.0);
+        let network = minute_bars(0, 1_000, 9.0);
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            temp.cache.storage().store_older(&key, end, 1_000, &cached);
+            let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            chart.candles = minute_bars(1_000, 10, 1.0);
+            let ends = older_network(&mut chart, [Ok(network.clone())]);
+            for (partial, full_reload) in [(true, false), (false, true)] {
+                chart.partial = partial;
+                chart.full_reload = full_reload;
+                chart.request_older(Timeframe::MINUTE_1, None, &ctx);
+                assert!(chart.older_inbox.is_none());
+                assert_eq!(chart.test_older_network_calls.load(Ordering::Relaxed), 0);
+                assert!(ends.lock().unwrap().is_empty());
+                assert!(chart.older.untouched());
+                assert_eq!(chart.candles.len(), 10);
+                assert_eq!(
+                    temp.cache.storage().load_older(&key, end, 1_000),
+                    Some(cached.clone())
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn disabled_and_ineligible_older_pairs_do_not_read_or_write_the_cache() {
+        use crate::store::chart_candle_cache::{
+            AllowedSeries, SeriesKey, TempCache, apply_enabled_on, wait_for_background, with_cache,
+        };
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let step = Timeframe::MINUTE_1.nominal_ms();
+        let end = 1_000 * step;
+        let btc = cache_key("BTCUSDT");
+        let eth = cache_key("ETHUSDT");
+        let cached = minute_bars(0, 10, 2.0);
+        let network = minute_bars(0, 10, 9.0);
+        with_cache(temp.cache.clone(), || {
+            // Off: even a preseeded older page is neither read nor written.
+            let allowed = AllowedSeries::new(
+                [btc.asset_key(), eth.asset_key()],
+                [Timeframe::MINUTE_1.label().to_owned()],
+            );
+            apply_enabled_on(&temp.cache, false, allowed);
+            wait_for_background();
+            temp.cache.storage().store_older(&btc, end, 1_000, &cached);
+            let mut off = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            off.candles = minute_bars(1_000, 10, 1.0);
+            let _ = older_network(&mut off, [Ok(network.clone())]);
+            off.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut off, Timeframe::MINUTE_1);
+            assert_eq!(off.test_older_network_calls.load(Ordering::Relaxed), 1);
+            assert_eq!(off.candles[0].close, 9.0, "the cached page was not read");
+            assert_eq!(
+                temp.cache.storage().load_older(&btc, end, 1_000),
+                Some(cached.clone()),
+                "the network page was not written while the cache is off"
+            );
+
+            // On but not a favorite: same.
+            let allowed_eth =
+                AllowedSeries::new([eth.asset_key()], [Timeframe::MINUTE_1.label().to_owned()]);
+            apply_enabled_on(&temp.cache, true, allowed_eth);
+            wait_for_background();
+            temp.cache.storage().store_older(&btc, end, 1_000, &cached);
+            let mut non_favorite = Chart::blank(2, "BTCUSDT", DataSource::Binance);
+            non_favorite.candles = minute_bars(1_000, 10, 1.0);
+            let _ = older_network(&mut non_favorite, [Ok(network.clone())]);
+            non_favorite.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut non_favorite, Timeframe::MINUTE_1);
+            assert_eq!(
+                non_favorite
+                    .test_older_network_calls
+                    .load(Ordering::Relaxed),
+                1
+            );
+            assert_eq!(non_favorite.candles[0].close, 9.0);
+            assert_eq!(
+                temp.cache.storage().load_older(&btc, end, 1_000),
+                Some(cached.clone())
+            );
+
+            // Formula, Custom, MetaTrader and a rewritten formula are never eligible.
+            let excluded = [
+                (DataSource::Formula, "BTCUSDT/ETHUSDT"),
+                (DataSource::Formula, "BTCUSDT/CUSTOM:VX_CPI"),
+                (DataSource::Custom, "MYDATA"),
+                (DataSource::MetaTrader, "EURUSD"),
+            ];
+            let allowed_excluded = AllowedSeries::new(
+                excluded.iter().map(|(source, symbol)| {
+                    SeriesKey::new(*source, symbol, SessionMode::Regular, Timeframe::MINUTE_1)
+                        .asset_key()
+                }),
+                [Timeframe::MINUTE_1.label().to_owned()],
+            );
+            apply_enabled_on(&temp.cache, true, allowed_excluded);
+            wait_for_background();
+            for (index, (source, symbol)) in excluded.iter().enumerate() {
+                let key =
+                    SeriesKey::new(*source, symbol, SessionMode::Regular, Timeframe::MINUTE_1);
+                let max_page = market::history::page(*source);
+                temp.cache
+                    .storage()
+                    .store_older(&key, end, max_page, &cached);
+                let mut chart = Chart::blank(10 + index as u64, *symbol, *source);
+                chart.candles = minute_bars(1_000, 10, 1.0);
+                chart.chart.set_near_oldest_for_test(true);
+                let _ = older_network(&mut chart, [Ok(network.clone())]);
+                chart.request_older(Timeframe::MINUTE_1, None, &ctx);
+                if chart.older_inbox.is_some() {
+                    wait_for_older(&mut chart, Timeframe::MINUTE_1);
+                }
+                assert_ne!(
+                    chart.candles[0].close, 2.0,
+                    "{source:?} {symbol} must not read an older cached page"
+                );
+                assert_eq!(
+                    temp.cache.storage().load_older(&key, end, max_page),
+                    Some(cached.clone()),
+                    "{source:?} {symbol} must not write the older cache"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn cached_older_pages_feed_the_script_batch_and_apply_once() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = cache_key("BTCUSDT");
+        let step = Timeframe::MINUTE_1.nominal_ms();
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            let mut end = 5_000 * step;
+            for page_index in 0..5_i64 {
+                let first = 5_000 - (page_index + 1) * 1_000;
+                let bars = minute_bars(first, 1_000, 2.0);
+                temp.cache.storage().store_older(&key, end, 1_000, &bars);
+                end = first * step;
+            }
+            let mut chart = Chart::blank(1, "BTCUSDT", DataSource::Binance);
+            chart.candles = minute_bars(5_000, 500, 1.0);
+            chart.chart.add_pine_instance(None, "S", "indicator(\"S\")");
+            let ends = older_network(
+                &mut chart,
+                [Err(ProviderError::refused(DataSource::Binance, "busy"))],
+            );
+            for request in 1..=5 {
+                chart.request_older(Timeframe::MINUTE_1, None, &ctx);
+                assert!(chart.older_inbox.is_some(), "request {request} started");
+                wait_for_older(&mut chart, Timeframe::MINUTE_1);
+                if request < 5 {
+                    assert_eq!(chart.candles.len(), 500, "pages stay buffered");
+                    assert!(chart.older_batch.is_some());
+                    assert_eq!(
+                        chart.older_batch.as_ref().map(|batch| batch.pages),
+                        Some(request)
+                    );
+                    assert!(request <= OLDER_BATCH_PAGES);
+                }
+            }
+            assert!(chart.older_batch.is_none(), "the batch applied once");
+            assert_eq!(chart.candles.len(), 5_500);
+            assert_eq!(chart.candles[0].open_time, 0);
+            assert_eq!(chart.test_older_network_calls.load(Ordering::Relaxed), 0);
+            assert!(ends.lock().unwrap().is_empty());
+            assert!(temp.cache.storage().load(&key, 5_000).is_empty());
         });
     }
 
