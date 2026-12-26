@@ -8,13 +8,14 @@ use crate::ports::clock::Clock;
 use crate::ports::fakes::Rig;
 use crate::ports::http::{Answer, Http, Request};
 use crate::ports::ledger::RequestLedger;
-use crate::venue::candles::{CandleRequest, CandleSource};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource};
 use crate::venue::quotes::{QuoteRequest, QuoteSource};
 use crate::venue::search::SymbolSearch;
 use crate::venue::streams::QuoteStream;
 use degenview_market_core::calendar::days_from_civil;
 use degenview_market_core::exchange::Market;
 use degenview_market_core::{DataSource, Kline, Timeframe, VenueSymbol};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const DAY_MS: i64 = 86_400_000;
 const HOUR_MS: i64 = 3_600_000;
@@ -190,6 +191,56 @@ fn half_hours_tiingo_quotes_while_the_market_is_closed_are_not_kept() {
     assert_eq!(
         kept.len() as i64,
         (Rig::NOON - at(2026, 11, 15, 22)) / HALF_HOUR_MS
+    );
+}
+
+#[test]
+fn a_cancelled_fetch_downloads_nothing_and_stops_between_windows() {
+    // Cancelled before start: nothing is asked.
+    let rig = Rig::new();
+    let tiingo = venue(&rig);
+    let cancelled = AtomicBool::new(true);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let pair = eurusd();
+    let request = CandleRequest::latest(&pair, Timeframe::MINUTE_30, 4).with_cancel(Some(cancel));
+    let error = tiingo.fetch_candles(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert!(rig.http.urls().is_empty());
+
+    // A newest window is downloaded; the older history asks one window and stops.
+    let rig = Rig::new();
+    let tiingo = venue(&rig);
+    rig.http
+        .on("/eurusd/prices", &rows(Rig::NOON - 2 * HOUR_MS, 4));
+    tiingo
+        .fetch_candles(&CandleRequest::latest(&eurusd(), Timeframe::MINUTE_30, 4))
+        .unwrap();
+    let first_kept = rig
+        .archive
+        .coverage(&series("eurusd"))
+        .unwrap()
+        .unwrap()
+        .start_ms;
+    rig.http
+        .on("/eurusd/prices", &rows(first_kept - 10 * HALF_HOUR_MS, 10));
+    let http = rig.http.clone();
+    let check = move || http.urls().len() >= 2;
+    let cancel = Cancel::new(&check);
+    let request = CandleRequest::between(
+        &pair,
+        Timeframe::MINUTE_30,
+        HISTORY_START_MS + DAY_MS,
+        Rig::NOON - 2 * HOUR_MS,
+        6,
+    )
+    .with_cancel(Some(cancel));
+    let error = tiingo.fetch_candles(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(
+        rig.http.sent().len(),
+        2,
+        "only the newest window and one older window were asked"
     );
 }
 

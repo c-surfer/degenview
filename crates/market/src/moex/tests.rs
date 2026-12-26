@@ -14,7 +14,7 @@ use crate::ports::context::MarketContext;
 use crate::ports::fakes::Rig;
 use crate::ports::http::{self, Request};
 use crate::url::encode_component;
-use crate::venue::candles::{CandleRequest, CandleSource};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource};
 use crate::venue::quotes::{QuoteRequest, QuoteSource};
 use crate::venue::search::SymbolSearch;
 use degenview_market_core::calendar::{days_from_civil, parse_timestamp};
@@ -24,6 +24,7 @@ use degenview_market_core::market::index::MOEX_INDICES;
 use degenview_market_core::market::quote::VolumeKind;
 use degenview_market_core::{DataSource, Timeframe, VenueSymbol};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -1092,6 +1093,56 @@ fn a_page_asks_for_the_six_columns_it_reads() {
             ))
             .collect::<Vec<_>>(),
         "the projection drops two columns the parse never reads"
+    );
+}
+
+#[test]
+fn a_cancelled_fetch_asks_no_page_and_stops_between_pages() {
+    let last = NOON - MINUTE;
+    let imoex = symbol("IMOEX");
+
+    // Cancelled before start: no page is asked.
+    let rig = Rig::new();
+    let iss = Arc::new(Iss::default().book("IMOEX", "1", minute_history(last, 100)));
+    let cancelled = AtomicBool::new(true);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let request = CandleRequest::latest(&imoex, Timeframe::MINUTE_1, 100).with_cancel(Some(cancel));
+    let error = venue_with(&rig, iss.clone())
+        .fetch_candles(&request)
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert!(iss.tills().is_empty());
+
+    // A single page answered: abandonment after it returns interrupted, not a series.
+    let rig = Rig::new();
+    let iss = Arc::new(Iss::default().book("IMOEX", "1", minute_history(last, 100)));
+    let is = iss.clone();
+    let check = move || !is.tills().is_empty();
+    let cancel = Cancel::new(&check);
+    let request = CandleRequest::latest(&imoex, Timeframe::MINUTE_1, 100).with_cancel(Some(cancel));
+    let error = venue_with(&rig, iss.clone())
+        .fetch_candles(&request)
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(iss.tills().len(), 1);
+
+    // A ten-page request: once the first page has been answered the rest are not asked.
+    let rig = Rig::new();
+    let iss = Arc::new(Iss::default().book("IMOEX", "1", minute_history(last, 5_000)));
+    let is = iss.clone();
+    let check = move || !is.tills().is_empty();
+    let cancel = Cancel::new(&check);
+    let request =
+        CandleRequest::latest(&imoex, Timeframe::MINUTE_1, 5_000).with_cancel(Some(cancel));
+    let error = venue_with(&rig, iss.clone())
+        .fetch_candles(&request)
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    let asked = iss.tills().len();
+    assert!(
+        (1..10).contains(&asked),
+        "only the pages already in flight were asked: {asked}"
     );
 }
 

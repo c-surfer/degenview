@@ -10,6 +10,7 @@ use crate::venue::search::{Cut, SearchResult, SymbolSearch};
 use degenview_market_core::exchange::Market;
 use degenview_market_core::{DataSource, Listing, Timeframe, VenueSymbol};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const HOUR_MS: i64 = 3_600_000;
 
@@ -67,6 +68,30 @@ fn a_chart_is_one_window_named_by_the_listed_name() {
 
 /// Old candles are answered only once `endTime` is past their close, newer ones as soon as it
 /// reaches their open: the window reaches past the close and drops what opens at the cursor.
+#[test]
+fn a_cancelled_fetch_asks_no_window_and_stops_before_the_second() {
+    let rig = Rig::new();
+    let cancelled = AtomicBool::new(true);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = crate::venue::candles::Cancel::new(&check);
+    let name = symbol("BTC");
+    let request = CandleRequest::latest(&name, Timeframe::HOUR_1, 10).with_cancel(Some(cancel));
+    let error = venue(&rig).fetch_candles(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert!(rig.http.urls().is_empty());
+
+    // A window that comes up short asks for everything; once abandoned it does not.
+    let rig = Rig::new();
+    rig.http.on("/info", &rows(3));
+    let http = rig.http.clone();
+    let check = move || !http.urls().is_empty();
+    let cancel = crate::venue::candles::Cancel::new(&check);
+    let request = CandleRequest::latest(&name, Timeframe::HOUR_1, 100).with_cancel(Some(cancel));
+    let error = venue(&rig).fetch_candles(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(rig.http.urls().len(), 1);
+}
+
 #[test]
 fn an_older_page_reaches_past_the_close_of_the_candle_before_its_cursor() {
     let rig = Rig::new();

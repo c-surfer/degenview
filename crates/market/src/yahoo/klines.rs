@@ -43,7 +43,7 @@ use super::wire::{
 };
 use crate::candles::market_plan;
 use crate::error::{ErrorKind, ProviderError};
-use crate::venue::candles::{CandleRequest, CandleSource, Span};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource, Span, check_cancel};
 use degenview_market_core::market::bucket::{FoldPlan, Grid};
 use degenview_market_core::market::contract::ContractKind;
 use degenview_market_core::market::schedule::Schedule;
@@ -170,8 +170,10 @@ impl CandleSource for Yahoo {
             symbol,
             timeframe,
             span,
+            cancel,
             ..
         } = *request;
+        check_cancel(cancel, DataSource::Yahoo)?;
         let plan = market_plan(symbol, timeframe)?;
         let requested = plan.base_count(span.count()).min(MAX_BARS);
         let now = self.clock.now_ms();
@@ -181,13 +183,24 @@ impl CandleSource for Yahoo {
             Span::Latest(_) => {
                 let since =
                     lookback_start_ms(base, plan.grid(), requested as i64, now).max(earliest);
-                let fetched =
-                    self.fetch_bars(symbol.as_str(), plan, since..now, i64::MAX, requested, now)?;
+                let fetched = self.fetch_bars(
+                    symbol.as_str(),
+                    plan,
+                    since..now,
+                    i64::MAX,
+                    requested,
+                    now,
+                    cancel,
+                )?;
+                check_cancel(cancel, DataSource::Yahoo)?;
                 // A market with no bar in the newest window has nothing to chart.
                 if fetched.bars.is_empty() {
                     return Err(ProviderError::new(DataSource::Yahoo, ErrorKind::NoData));
                 }
-                Ok(plan.shape_since(fetched.bars, requested, fetched.whole_from, span.count()))
+                let shaped =
+                    plan.shape_since(fetched.bars, requested, fetched.whole_from, span.count());
+                check_cancel(cancel, DataSource::Yahoo)?;
+                Ok(shaped)
             }
             Span::Between {
                 start_ms,
@@ -202,11 +215,22 @@ impl CandleSource for Yahoo {
                     start_ms.max(earliest)
                 };
                 if start >= end_ms {
+                    check_cancel(cancel, DataSource::Yahoo)?;
                     return Ok(Vec::new());
                 }
-                let fetched =
-                    self.fetch_bars(symbol.as_str(), plan, start..end_ms, end_ms, requested, now)?;
-                Ok(plan.shape_since(fetched.bars, requested, fetched.whole_from, max))
+                let fetched = self.fetch_bars(
+                    symbol.as_str(),
+                    plan,
+                    start..end_ms,
+                    end_ms,
+                    requested,
+                    now,
+                    cancel,
+                )?;
+                check_cancel(cancel, DataSource::Yahoo)?;
+                let shaped = plan.shape_since(fetched.bars, requested, fetched.whole_from, max);
+                check_cancel(cancel, DataSource::Yahoo)?;
+                Ok(shaped)
             }
         }
     }
@@ -217,6 +241,7 @@ impl Yahoo {
     /// oldest first, asked for in windows Yahoo serves over `asked`, newest window first. Only
     /// bars its grid takes are counted: Yahoo sends rows no candle is made of (`^VIX`'s on a
     /// holiday), which would otherwise leave the chart short of what it asked for.
+    #[allow(clippy::too_many_arguments)]
     fn fetch_bars(
         &self,
         symbol: &str,
@@ -225,7 +250,9 @@ impl Yahoo {
         until: i64,
         limit: usize,
         now: i64,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Bars, ProviderError> {
+        check_cancel(cancel, DataSource::Yahoo)?;
         if !is_symbol(symbol) {
             return Err(ProviderError::new(
                 DataSource::Yahoo,
@@ -240,6 +267,7 @@ impl Yahoo {
         let mut dropped_to = None;
         let mut hi = asked.end;
         while hi > asked.start && bars.len() < limit {
+            check_cancel(cancel, DataSource::Yahoo)?;
             // Between two bars: `period2` cuts off the bar it falls in.
             let cut = hi - window;
             let mut lo = (cut - cut.rem_euclid(bar.nominal_ms())).max(asked.start);
@@ -252,23 +280,26 @@ impl Yahoo {
             // An older window ends where the newer one starts.
             let before = if hi == asked.end { until } else { hi };
             let (page, dropped) =
-                self.fetch_window(symbol, bar, plan.grid(), lo..hi, before, now)?;
+                self.fetch_window(symbol, bar, plan.grid(), lo..hi, before, now, cancel)?;
+            check_cancel(cancel, DataSource::Yahoo)?;
             bars.extend(plan.grid().retain_traded(page, bar));
             dropped_to = dropped_to.max(dropped);
             hi = lo;
         }
+        check_cancel(cancel, DataSource::Yahoo)?;
         bars.sort_by_key(|candle| candle.open_time);
         bars.dedup_by_key(|candle| candle.open_time);
         // Before the cut, which may take the day a copy was made of.
         if bar == Timeframe::DAY_1 {
-            self.replace_copied_volume(symbol, &mut bars, now);
+            self.replace_copied_volume(symbol, &mut bars, now, cancel)?;
         }
         let excess = bars.len().saturating_sub(limit);
         bars.drain(..excess);
         if bar == Timeframe::HOUR_1 {
-            self.rebuild_early_close_hours(symbol, plan.grid(), &mut bars, now);
-            self.replace_missing_volume(symbol, plan.grid(), &mut bars, now);
+            self.rebuild_early_close_hours(symbol, plan.grid(), &mut bars, now, cancel)?;
+            self.replace_missing_volume(symbol, plan.grid(), &mut bars, now, cancel)?;
         }
+        check_cancel(cancel, DataSource::Yahoo)?;
         // Whole from where it was asked, not from where a window of it was.
         let whole_from = dropped_to.map_or(asked.start, |end: i64| end.max(asked.start));
         Ok(Bars { bars, whole_from })
@@ -279,15 +310,23 @@ impl Yahoo {
     /// `CL=F`; a holiday's can stay). Two days do not trade the same number of contracts, so such
     /// a day's volume is added up from its half hours, which fall a few per cent short of a day's.
     /// Where Yahoo no longer serves them, or the request fails, the day stays as it came.
-    fn replace_copied_volume(&self, symbol: &str, days: &mut [Kline], now: i64) {
+    fn replace_copied_volume(
+        &self,
+        symbol: &str,
+        days: &mut [Kline],
+        now: i64,
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<(), ProviderError> {
+        check_cancel(cancel, DataSource::Yahoo)?;
         if DataSource::Yahoo.contract(symbol).is_none() {
-            return;
+            return Ok(());
         }
         let half_hour = Timeframe::MINUTE_30;
         let copies: Vec<usize> = (1..days.len())
             .filter(|&i| days[i].volume > 0.0 && days[i].volume == days[i - 1].volume)
             .collect();
         for i in copies {
+            check_cancel(cancel, DataSource::Yahoo)?;
             // The trading day opens at 17:00 New York the evening before its date.
             let date = days[i].open_time.div_euclid(DAY_MS);
             let (open, close) = (forex::day_open_ms(date), forex::day_open_ms(date + 1));
@@ -296,7 +335,9 @@ impl Yahoo {
                 continue;
             }
             let grid = DataSource::Yahoo.market_grid(symbol);
-            let Ok(halves) = self.ask(symbol, half_hour, grid, from..close, close - 1) else {
+            let halves = self.ask(symbol, half_hour, grid, from..close, close - 1);
+            check_cancel(cancel, DataSource::Yahoo)?;
+            let Ok(halves) = halves else {
                 continue;
             };
             let traded: f64 = halves
@@ -308,6 +349,7 @@ impl Yahoo {
                 days[i].volume = traded;
             }
         }
+        check_cancel(cancel, DataSource::Yahoo)
     }
 
     /// A half day's last hour is Yahoo's hour from 12:30 to 13:30 stamped at the close, and holds
@@ -320,9 +362,17 @@ impl Yahoo {
     /// after the close (`SPY` close +2.3, high +1.5; `MSFT` +1.1), so a 2h, 3h or 4h candle that
     /// holds it does too. Nothing in Yahoo's answers separates the two, and an hour left out
     /// would leave a longer candle short of its last half hour with nothing to say so.
-    fn rebuild_early_close_hours(&self, symbol: &str, grid: Grid, hours: &mut [Kline], now: i64) {
+    fn rebuild_early_close_hours(
+        &self,
+        symbol: &str,
+        grid: Grid,
+        hours: &mut [Kline],
+        now: i64,
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<(), ProviderError> {
+        check_cancel(cancel, DataSource::Yahoo)?;
         if !is_session_share(symbol, grid) {
-            return;
+            return Ok(());
         }
         let half_hour = Timeframe::MINUTE_30;
         let reach = earliest_start_ms(half_hour, now) + lead_ms(half_hour);
@@ -335,14 +385,17 @@ impl Yahoo {
             hours.iter().position(cut_at_close),
             hours.iter().rposition(cut_at_close),
         ) else {
-            return;
+            return Ok(());
         };
         let (from, to) = (
             hours[first].open_time - lead_ms(half_hour),
             hours[last].close_time + 1,
         );
-        let Ok(halves) = self.ask(symbol, half_hour, grid, from..to, to) else {
-            return;
+        check_cancel(cancel, DataSource::Yahoo)?;
+        let halves = self.ask(symbol, half_hour, grid, from..to, to);
+        check_cancel(cancel, DataSource::Yahoo)?;
+        let Ok(halves) = halves else {
+            return Ok(());
         };
         for hour in hours.iter_mut().filter(|hour| cut_at_close(hour)) {
             let parts: Vec<&Kline> = halves
@@ -362,6 +415,7 @@ impl Yahoo {
             hour.low = parts.iter().map(|half| half.low).fold(f64::MAX, f64::min);
             hour.volume = parts.iter().map(|half| half.volume).sum();
         }
+        check_cancel(cancel, DataSource::Yahoo)
     }
 
     /// Yahoo's hour can say less volume than its half hours hold, or none. A future's hour after
@@ -380,12 +434,20 @@ impl Yahoo {
     /// An older hour stays as it came, so a longer candle there is short of volume; a share whose
     /// hours all have volume costs no second request. Where the request fails they all stay. A
     /// pair has no volume to put back.
-    fn replace_missing_volume(&self, symbol: &str, grid: Grid, hours: &mut [Kline], now: i64) {
+    fn replace_missing_volume(
+        &self,
+        symbol: &str,
+        grid: Grid,
+        hours: &mut [Kline],
+        now: i64,
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<(), ProviderError> {
+        check_cancel(cancel, DataSource::Yahoo)?;
         let is_future = DataSource::Yahoo
             .contract(symbol)
             .is_some_and(|contract| contract.kind == ContractKind::Future);
         if !is_future && !is_session_share(symbol, grid) {
-            return;
+            return Ok(());
         }
         let half_hour = Timeframe::MINUTE_30;
         // The answer's first half hour is not to be trusted, so the request starts a lead before.
@@ -395,14 +457,17 @@ impl Yahoo {
             hours.iter().position(missing),
             hours.iter().rposition(missing),
         ) else {
-            return;
+            return Ok(());
         };
         let (from, to) = (
             hours[first].open_time - lead_ms(half_hour),
             hours[last].close_time + 1,
         );
-        let Ok(halves) = self.ask(symbol, half_hour, grid, from..to, to) else {
-            return;
+        check_cancel(cancel, DataSource::Yahoo)?;
+        let halves = self.ask(symbol, half_hour, grid, from..to, to);
+        check_cancel(cancel, DataSource::Yahoo)?;
+        let Ok(halves) = halves else {
+            return Ok(());
         };
         for hour in &mut hours[first..=last] {
             // What the grid keeps of them: the close's own print (a half day's 13:00) is none.
@@ -419,11 +484,13 @@ impl Yahoo {
                 hour.volume = traded;
             }
         }
+        check_cancel(cancel, DataSource::Yahoo)
     }
 
     /// The bars of `bar` that open from `asked.start` and before `before`, as one request over
     /// `asked` answers them (what an answer holds beyond that is not counted by whoever pages),
     /// and where the bar ends that was left out for coming first, if one was.
+    #[allow(clippy::too_many_arguments)]
     fn fetch_window(
         &self,
         symbol: &str,
@@ -432,19 +499,24 @@ impl Yahoo {
         asked: Range<i64>,
         before: i64,
         now: i64,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<(Vec<Kline>, Option<i64>), ProviderError> {
+        check_cancel(cancel, DataSource::Yahoo)?;
         let Range {
             start: start_ms,
             end: end_ms,
         } = asked;
         // Nothing but a weekend: no bar to ask for.
         if skip_weekend(grid, start_ms) >= end_ms {
+            check_cancel(cancel, DataSource::Yahoo)?;
             return Ok((Vec::new(), None));
         }
         let lead = lead_ms(bar);
         let wanted_from = start_ms - lead;
         let from = wanted_from.max(earliest_start_ms(bar, self.clock.now_ms()));
+        check_cancel(cancel, DataSource::Yahoo)?;
         let mut bars = self.ask(symbol, bar, grid, from..end_ms, before)?;
+        check_cancel(cancel, DataSource::Yahoo)?;
         let mut dropped_to = None;
         // A day opens here at its date's midnight, before the moment Yahoo stamps and picks it by,
         // so a day's answer is kept as it is.
@@ -456,15 +528,16 @@ impl Yahoo {
                 dropped_to = Some(dropped.open_time + bar.nominal_ms());
             } else if let Some(first) = bars.first_mut().filter(|bar| bar.open_time >= start_ms) {
                 // No bar traded in the lead, so a wanted one came first.
-                self.ask_again(symbol, bar, grid, first);
+                self.ask_again(symbol, bar, grid, first, cancel)?;
             }
             bars.retain(|candle| candle.open_time >= start_ms);
         }
         // Yahoo ends an answer with the price now, past `period2` too.
         bars.retain(|candle| candle.open_time < before);
         if lead > 0 {
-            self.confirm_end(symbol, bar, grid, &mut bars, end_ms, now);
+            self.confirm_end(symbol, bar, grid, &mut bars, end_ms, now, cancel)?;
         }
+        check_cancel(cancel, DataSource::Yahoo)?;
         Ok((bars, dropped_to))
     }
 
@@ -472,6 +545,7 @@ impl Yahoo {
     /// with no volume, and missing from a longer answer that holds a later trade. A real one is in
     /// both. `now` is when the fetch began: a range that reaches it has nothing later to ask for.
     /// Without a longer answer to judge by, a refused or failed request included, they stay.
+    #[allow(clippy::too_many_arguments)]
     fn confirm_end(
         &self,
         symbol: &str,
@@ -480,10 +554,12 @@ impl Yahoo {
         bars: &mut Vec<Kline>,
         asked_to: i64,
         now: i64,
-    ) {
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<(), ProviderError> {
+        check_cancel(cancel, DataSource::Yahoo)?;
         let quiet = bars.iter().rev().take_while(|bar| is_quiet(bar)).count();
         let Some(newest) = bars.last().filter(|_| quiet > 0).map(|bar| bar.open_time) else {
-            return;
+            return Ok(());
         };
         // One request reaches `long_lead_ms`, of which `lead_ms` is kept for what follows the
         // newest of them. A quiet bar further back than the rest of it stays.
@@ -494,15 +570,18 @@ impl Yahoo {
         let to = (open + long_lead_ms(bar)).min(now);
         // Less than a bar further holds nothing the first answer did not.
         if to < asked_to + bar.nominal_ms() {
-            return;
+            return Ok(());
         }
         let from = (open - bar.nominal_ms()).max(earliest_start_ms(bar, now));
-        let Ok(longer) = self.ask(symbol, bar, grid, from..to, to) else {
-            return;
+        check_cancel(cancel, DataSource::Yahoo)?;
+        let longer = self.ask(symbol, bar, grid, from..to, to);
+        check_cancel(cancel, DataSource::Yahoo)?;
+        let Ok(longer) = longer else {
+            return Ok(());
         };
         // Only a trade shows what Yahoo made up: the price it appends is quiet too.
         let Some(traded) = longer.iter().rfind(|bar| !is_quiet(bar)) else {
-            return;
+            return Ok(());
         };
         let mut at = 0;
         bars.retain(|bar| {
@@ -513,21 +592,33 @@ impl Yahoo {
                     .binary_search_by_key(&bar.open_time, |held| held.open_time)
                     .is_ok()
         });
+        Ok(())
     }
 
     /// Replaces `first` by the same bar from a request that starts long before it, if that answer
     /// holds a bar before it. With none (a market that did not trade, or was not yet listed) the
     /// bar stays as it came, and so it does when the request is refused or fails.
-    fn ask_again(&self, symbol: &str, bar: Timeframe, grid: Grid, first: &mut Kline) {
+    fn ask_again(
+        &self,
+        symbol: &str,
+        bar: Timeframe,
+        grid: Grid,
+        first: &mut Kline,
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<(), ProviderError> {
+        check_cancel(cancel, DataSource::Yahoo)?;
         let open = first.open_time;
         let from = (open - long_lead_ms(bar)).max(earliest_start_ms(bar, self.clock.now_ms()));
-        let Ok(answer) = self.ask(symbol, bar, grid, from..open + bar.nominal_ms(), open) else {
-            return;
+        let answer = self.ask(symbol, bar, grid, from..open + bar.nominal_ms(), open);
+        check_cancel(cancel, DataSource::Yahoo)?;
+        let Ok(answer) = answer else {
+            return Ok(());
         };
         let at = answer.iter().position(|candle| candle.open_time == open);
         if let Some(at) = at.filter(|&at| at > 0) {
             *first = answer[at].clone();
         }
+        Ok(())
     }
 
     /// One request: Yahoo's bars from `asked.start` (a weekend's moved to its Monday) to
@@ -781,9 +872,33 @@ mod tests {
     use crate::venue::candles::CandleRequest;
     use crate::yahoo::tests::{DAYS, MINUTES, venue};
     use degenview_market_core::VenueSymbol;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     fn symbol(text: &str) -> VenueSymbol {
         VenueSymbol::new(DataSource::Yahoo, text)
+    }
+
+    #[test]
+    fn a_cancelled_fetch_asks_no_window_and_stops_after_the_first() {
+        let cancelled = AtomicBool::new(true);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let aapl = symbol("AAPL");
+        let request = CandleRequest::latest(&aapl, Timeframe::DAY_1, 3).with_cancel(Some(cancel));
+        let rig = Rig::new();
+        let error = venue(&rig).fetch_candles(&request).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert!(rig.http.urls().is_empty());
+
+        let rig = Rig::new();
+        rig.http.on("/v8/finance/chart/", DAYS);
+        let http = rig.http.clone();
+        let check = move || !http.urls().is_empty();
+        let cancel = Cancel::new(&check);
+        let request = CandleRequest::latest(&aapl, Timeframe::DAY_1, 3).with_cancel(Some(cancel));
+        let error = venue(&rig).fetch_candles(&request).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert_eq!(rig.http.urls().len(), 1);
     }
 
     #[test]
@@ -1343,7 +1458,9 @@ mod tests {
             close: 1.5,
             volume: 0.0,
         }];
-        venue(&rig).replace_missing_volume("NQ=F", Grid::Globex, &mut hours, now);
+        venue(&rig)
+            .replace_missing_volume("NQ=F", Grid::Globex, &mut hours, now, None)
+            .unwrap();
         assert!(rig.http.urls().is_empty());
         assert_eq!(hours[0].volume, 0.0);
 
@@ -1360,7 +1477,9 @@ mod tests {
         }];
         rig.http
             .fail("interval=30m", crate::ports::http::Error::Status(500));
-        venue(&rig).replace_missing_volume("NQ=F", Grid::Globex, &mut hours, now);
+        venue(&rig)
+            .replace_missing_volume("NQ=F", Grid::Globex, &mut hours, now, None)
+            .unwrap();
         assert_eq!(hours[0].volume, 0.0);
     }
 

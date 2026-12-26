@@ -10,7 +10,7 @@ pub(crate) use cache::SampleCache;
 
 use crate::error::{ErrorKind, ProviderError, Scope};
 use crate::ports::archive::{CandleArchive, Series};
-use crate::venue::candles::{CandleRequest, Span};
+use crate::venue::candles::{Cancel, CandleRequest, Span, check_cancel};
 use crate::venue::quotes::{Outcome, QuoteRequest};
 use crate::venue::search::Found;
 use degenview_market_core::exchange::Market;
@@ -42,6 +42,7 @@ pub(crate) trait Samples {
         period: Timeframe,
         from_ms: i64,
         to_ms: i64,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Sample>, ProviderError>;
 
     fn cache(&self) -> &SampleCache;
@@ -98,16 +99,23 @@ fn kept(venue: &impl Samples, series: &Series, (from_ms, to_ms): (i64, i64)) -> 
 /// [`Samples::samples`], asking the venue only for what it has not answered before.
 fn read(
     venue: &impl Samples,
+    source: DataSource,
     perpetual: &str,
     period: Timeframe,
     span: (i64, i64),
     now_ms: i64,
+    cancel: Option<Cancel<'_>>,
 ) -> Result<Vec<Sample>, ProviderError> {
-    venue
+    let samples = venue
         .cache()
         .read(perpetual, period, span, now_ms, |from, to| {
-            venue.samples(perpetual, period, from, to)
-        })
+            check_cancel(cancel, source)?;
+            let samples = venue.samples(perpetual, period, from, to, cancel)?;
+            check_cancel(cancel, source)?;
+            Ok(samples)
+        })?;
+    check_cancel(cancel, source)?;
+    Ok(samples)
 }
 
 /// How far apart the samples are that a candle of `length` is made from: fine enough that its
@@ -170,12 +178,12 @@ pub(crate) fn candles(
         timeframe,
         span,
         refresh: _,
+        cancel,
     } = *request;
+    let source = symbol.source();
+    check_cancel(cancel, source)?;
     let Some(perpetual) = split_open_interest(symbol.as_str()) else {
-        return Err(ProviderError::new(
-            symbol.source(),
-            ErrorKind::UnknownSymbol,
-        ));
+        return Err(ProviderError::new(source, ErrorKind::UnknownSymbol));
     };
     let plan = crate::candles::market_plan(symbol, timeframe)?;
     let base = plan.base();
@@ -199,8 +207,9 @@ pub(crate) fn candles(
         return Ok(Vec::new());
     }
     let period = sample_period(base);
-    let series = kept_series(symbol.source(), symbol.as_str());
-    let mut samples = read(venue, perpetual, period, (from, to), now_ms)?;
+    let series = kept_series(source, symbol.as_str());
+    let mut samples = read(venue, source, perpetual, period, (from, to), now_ms, cancel)?;
+    check_cancel(cancel, source)?;
     if period == Timeframe::MINUTE_5 {
         keep(venue, &series, &samples);
     } else {
@@ -208,9 +217,19 @@ pub(crate) fn candles(
         // before have what was kept of them when they formed. A longer candle (a week of days)
         // is fine from its open.
         if to == now_ms {
+            check_cancel(cancel, source)?;
             let span = step.max(timeframe.nominal_ms().min(MOST_FINE_MS));
             let since = (now_ms - now_ms.rem_euclid(step) - span).max(from);
-            let fine = read(venue, perpetual, Timeframe::MINUTE_5, (since, to), now_ms)?;
+            let fine = read(
+                venue,
+                source,
+                perpetual,
+                Timeframe::MINUTE_5,
+                (since, to),
+                now_ms,
+                cancel,
+            )?;
+            check_cancel(cancel, source)?;
             keep(venue, &series, &fine);
             samples.extend(fine);
         }
@@ -223,6 +242,7 @@ pub(crate) fn candles(
     if candles.len() > requested {
         candles.drain(..candles.len() - requested);
     }
+    check_cancel(cancel, source)?;
     Ok(plan.shape(candles, requested, max))
 }
 
@@ -242,10 +262,12 @@ pub(crate) fn quotes(venue: &impl Samples, now_ms: i64, requests: &[QuoteRequest
         let from = now_ms - DAY_MS - 2 * 3_600_000;
         match read(
             venue,
+            request.symbol.source(),
             perpetual,
             Timeframe::MINUTE_5,
             (from, now_ms),
             now_ms,
+            None,
         ) {
             Ok(samples) => match quote_of(&samples) {
                 Some(quote) => {

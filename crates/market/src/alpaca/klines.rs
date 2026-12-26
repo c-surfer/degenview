@@ -13,7 +13,7 @@ use crate::candles::market_plan;
 use crate::error::{ErrorKind, ProviderError, Statuses};
 use crate::ports::http::{Pace, Request};
 use crate::url::encode_component;
-use crate::venue::candles::{CandleRequest, CandleSource, Span};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource, Span, check_cancel};
 use degenview_market_core::calendar::parse_iso8601;
 use degenview_market_core::market::bucket;
 use degenview_market_core::market::feed::AlpacaFeed;
@@ -170,8 +170,10 @@ impl CandleSource for Alpaca {
             symbol,
             timeframe,
             span,
+            cancel,
             ..
         } = *request;
+        check_cancel(cancel, DataSource::Alpaca)?;
         let plan = market_plan(symbol, timeframe)?;
         let requested = plan.base_count(span.count()).min(MAX_BARS);
         match span {
@@ -179,8 +181,12 @@ impl CandleSource for Alpaca {
                 let series = Series::of(symbol.as_str(), plan.base(), symbol.session());
                 let now = self.clock.now_ms();
                 let since = lookback_start_ms(series, plan.base(), requested as i64, now);
-                let bars = self.fetch_series(symbol, plan.base(), since, None, requested)?;
-                Ok(plan.shape_since(bars, requested, since, span.count()))
+                let bars =
+                    self.fetch_series(symbol, plan.base(), since, None, requested, cancel)?;
+                check_cancel(cancel, DataSource::Alpaca)?;
+                let shaped = plan.shape_since(bars, requested, since, span.count());
+                check_cancel(cancel, DataSource::Alpaca)?;
+                Ok(shaped)
             }
             Span::Between {
                 start_ms,
@@ -191,11 +197,14 @@ impl CandleSource for Alpaca {
                 let series = Series::of(symbol.as_str(), plan.base(), symbol.session());
                 let start = start_ms.max(series.earliest_ms());
                 let bars: Vec<Kline> = self
-                    .fetch_series(symbol, plan.base(), start, Some(end_ms), requested)?
+                    .fetch_series(symbol, plan.base(), start, Some(end_ms), requested, cancel)?
                     .into_iter()
                     .filter(|bar| bar.open_time < end_ms)
                     .collect();
-                Ok(plan.shape_since(bars, requested, start, max))
+                check_cancel(cancel, DataSource::Alpaca)?;
+                let shaped = plan.shape_since(bars, requested, start, max);
+                check_cancel(cancel, DataSource::Alpaca)?;
+                Ok(shaped)
             }
         }
     }
@@ -243,10 +252,13 @@ impl Alpaca {
         start_ms: i64,
         end_ms: Option<i64>,
         limit: usize,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, DataSource::Alpaca)?;
         let name = symbol.as_str();
         let series = Series::of(name, bar, symbol.session());
-        let mut bars = self.fetch_bars(name, bar, series, start_ms, end_ms, limit)?;
+        let mut bars = self.fetch_bars(name, bar, series, start_ms, end_ms, limit, cancel)?;
+        check_cancel(cancel, DataSource::Alpaca)?;
         // Only a share has a night, and a day is the same whatever hours the chart shows.
         if matches!(series, Series::Share(_))
             && bar.is_intraday()
@@ -254,11 +266,13 @@ impl Alpaca {
         {
             // A plan without Blue Ocean's feed still has the exchanges' bars, night included.
             // Any other failure is the request's: a series with a hole must not be kept.
+            check_cancel(cancel, DataSource::Alpaca)?;
             let boats = Series::Share(AlpacaFeed::Boats);
-            let night = match self.fetch_bars(name, bar, boats, start_ms, end_ms, limit) {
+            let night = match self.fetch_bars(name, bar, boats, start_ms, end_ms, limit, cancel) {
                 Err(error) if error.kind == ErrorKind::NotInPlan => Vec::new(),
                 answer => answer?,
             };
+            check_cancel(cancel, DataSource::Alpaca)?;
             bars = merged(bars, night);
             // Both answers are their newest bars, so the newest of the two together are whole.
             bars.drain(..bars.len().saturating_sub(limit));
@@ -276,10 +290,12 @@ impl Alpaca {
             };
             return Err(ProviderError::new(DataSource::Alpaca, kind));
         }
+        check_cancel(cancel, DataSource::Alpaca)?;
         Ok(bars)
     }
 
     /// The newest `limit` bars of `series`, oldest first.
+    #[allow(clippy::too_many_arguments)]
     fn fetch_bars(
         &self,
         symbol: &str,
@@ -288,8 +304,11 @@ impl Alpaca {
         start_ms: i64,
         end_ms: Option<i64>,
         limit: usize,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, DataSource::Alpaca)?;
         let auth = self.auth()?;
+        check_cancel(cancel, DataSource::Alpaca)?;
         let Some((start, end)) = bars_window(series, start_ms, end_ms, self.clock.now_ms()) else {
             return Ok(Vec::new());
         };
@@ -311,6 +330,7 @@ impl Alpaca {
         let mut bars = Vec::new();
         let mut next: Option<String> = None;
         loop {
+            check_cancel(cancel, DataSource::Alpaca)?;
             let page_url = match &next {
                 Some(token) => format!("{url}&page_token={}", encode_component(token)),
                 None => url.clone(),
@@ -324,6 +344,7 @@ impl Alpaca {
                         waits: next.is_some(),
                     }),
             )?;
+            check_cancel(cancel, DataSource::Alpaca)?;
             let page = parse_bars(&body, series, symbol, bar)?;
             bars.extend(page.bars);
             next = page.next_page_token;
@@ -331,8 +352,10 @@ impl Alpaca {
                 break;
             }
         }
+        check_cancel(cancel, DataSource::Alpaca)?;
         bars.truncate(limit);
         bars.sort_by_key(|candle| candle.open_time);
+        check_cancel(cancel, DataSource::Alpaca)?;
         Ok(bars)
     }
 }
@@ -418,6 +441,7 @@ mod tests {
     use crate::ports::http;
     use crate::venue::candles::{CandleRequest, CandleSource};
     use degenview_market_core::{Timeframe, VenueSymbol};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     fn symbol(text: &str) -> VenueSymbol {
         VenueSymbol::new(DataSource::Alpaca, text)
@@ -468,6 +492,33 @@ mod tests {
         bars.iter()
             .map(|bar| (bar.open_time - day_ms(2026, 11, 1)) / DAY_MS + 1)
             .collect()
+    }
+
+    #[test]
+    fn a_cancelled_fetch_asks_no_page_and_stops_after_the_first() {
+        // Cancelled before start: no request.
+        let rig = Rig::new();
+        let cancelled = AtomicBool::new(true);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let aapl = symbol("AAPL");
+        let request = CandleRequest::latest(&aapl, Timeframe::DAY_1, 3).with_cancel(Some(cancel));
+        let error = venue(&rig).fetch_candles(&request).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert!(rig.http.urls().is_empty());
+
+        // First page answered with a token for the next: the abandoned fetch asks no next page.
+        let rig = Rig::new();
+        rig.http
+            .on("/AAPL/bars?", &page_of(&[13, 12], Some("second=")));
+        let http = rig.http.clone();
+        let check = move || !http.urls().is_empty();
+        let cancel = Cancel::new(&check);
+        let aapl = symbol("AAPL");
+        let request = CandleRequest::latest(&aapl, Timeframe::DAY_1, 3).with_cancel(Some(cancel));
+        let error = venue(&rig).fetch_candles(&request).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert_eq!(rig.http.urls().len(), 1);
     }
 
     #[test]

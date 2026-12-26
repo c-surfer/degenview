@@ -3,8 +3,8 @@
 
 use crate::service::LiveCandles;
 use crate::service::custom::changes;
-use degenview_market::error::ProviderError;
-use degenview_market::venue::candles::CandleRequest;
+use degenview_market::error::{ErrorKind, ProviderError};
+use degenview_market::venue::candles::{Cancel, CandleRequest, check_cancel};
 use degenview_market_core::lock::lock;
 use degenview_market_core::market::history;
 use degenview_market_core::{Kline, Timeframe, VenueSymbol};
@@ -275,23 +275,47 @@ impl Drop for Reader {
 
 /// The latest chart/alert fetch, shared if another worker asked for the same depth and data
 /// revision. The short window covers ownership handoff as well as requests dispatched together.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn fetch(
     market: &VenueSymbol,
     timeframe: Timeframe,
     limit: u32,
     make: impl FnOnce() -> FetchResult,
 ) -> FetchResult {
+    fetch_until(market, timeframe, limit, None, make)
+}
+
+/// [`Self::fetch`], abandoned as soon as `cancel` says so. Checked before and after the shared
+/// lock and around `make`; a cancelled answer (or an interrupted error) is never stored in the
+/// shared entry, so another chart or alert is never handed an abandoned fetch.
+pub(super) fn fetch_until<'a>(
+    market: &'a VenueSymbol,
+    timeframe: Timeframe,
+    limit: u32,
+    cancel: Option<Cancel<'a>>,
+    make: impl FnOnce() -> FetchResult,
+) -> FetchResult {
+    let source = market.source();
+    check_cancel(cancel, source)?;
     let shared = find(market, timeframe);
+    check_cancel(cancel, source)?;
     let mut fetched = lock(&shared.fetch);
+    check_cancel(cancel, source)?;
     let version = changes::version_of(market.source(), market.as_str());
     if let Some(answer) = &*fetched
         && answer.limit == limit
         && answer.version == version
         && answer.at.elapsed() < SHARED_FETCH
     {
+        check_cancel(cancel, source)?;
         return answer.result.clone();
     }
+    check_cancel(cancel, source)?;
     let result = make();
+    check_cancel(cancel, source)?;
+    if matches!(&result, Err(error) if error.kind == ErrorKind::Interrupted) {
+        return result;
+    }
     *fetched = Some(Fetched {
         limit,
         version,
@@ -307,23 +331,53 @@ pub(crate) fn page(
     timeframe: Timeframe,
     end: i64,
 ) -> Result<Vec<Kline>, ProviderError> {
+    page_until(market, timeframe, end, None)
+}
+
+/// [`Self::page`], abandoned as soon as `cancel` says so. As [`Self::fetch_until`], a cancelled
+/// or interrupted page is never stored in the shared entry.
+pub(crate) fn page_until<'a>(
+    market: &'a VenueSymbol,
+    timeframe: Timeframe,
+    end: i64,
+    cancel: Option<Cancel<'a>>,
+) -> Result<Vec<Kline>, ProviderError> {
+    page_shared(market, timeframe, end, cancel, |request| {
+        super::fetch_candles(request)
+    })
+}
+
+fn page_shared<'a>(
+    market: &'a VenueSymbol,
+    timeframe: Timeframe,
+    end: i64,
+    cancel: Option<Cancel<'a>>,
+    fetch: impl FnOnce(&CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError>,
+) -> Result<Vec<Kline>, ProviderError> {
+    let source = market.source();
+    check_cancel(cancel, source)?;
     let shared = find(market, timeframe);
+    check_cancel(cancel, source)?;
     let mut fetched = lock(&shared.page);
-    let version = changes::version_of(market.source(), market.as_str());
+    check_cancel(cancel, source)?;
+    let version = changes::version_of(source, market.as_str());
     if let Some(answer) = &*fetched
         && answer.end == end
         && answer.version == version
         && answer.at.elapsed() < SHARED_FETCH
     {
+        check_cancel(cancel, source)?;
         return answer.result.clone();
     }
-    let result = super::fetch_candles(&CandleRequest::between(
-        market,
-        timeframe,
-        0,
-        end,
-        history::page(market.source()),
-    ));
+    check_cancel(cancel, source)?;
+    let result = fetch(
+        &CandleRequest::between(market, timeframe, 0, end, history::page(source))
+            .with_cancel(cancel),
+    );
+    check_cancel(cancel, source)?;
+    if matches!(&result, Err(error) if error.kind == ErrorKind::Interrupted) {
+        return result;
+    }
     *fetched = Some(FetchedPage {
         end,
         version,
@@ -331,4 +385,143 @@ pub(crate) fn page(
         result: result.clone(),
     });
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use degenview_market_core::DataSource;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    fn candle(open_time: i64, close: f64) -> Kline {
+        Kline {
+            open_time,
+            close_time: open_time + 59_999,
+            open: close,
+            high: close,
+            low: close,
+            close,
+            volume: 0.0,
+        }
+    }
+
+    fn market(text: &str) -> VenueSymbol {
+        VenueSymbol::new(DataSource::Coinbase, text)
+    }
+
+    #[test]
+    fn a_cancelled_fetch_makes_nothing_and_shares_nothing() {
+        let market = market("CANCEL-FETCH-PRE");
+        let cancelled = AtomicBool::new(true);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let made = AtomicUsize::new(0);
+        let error = fetch_until(&market, Timeframe::MINUTE_1, 10, Some(cancel), || {
+            made.fetch_add(1, Ordering::Relaxed);
+            Ok(LiveCandles::from(vec![candle(0, 1.0)]))
+        })
+        .unwrap_err();
+        assert_eq!(error, ProviderError::interrupted(DataSource::Coinbase));
+        assert_eq!(made.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_fetch_cancelled_while_making_is_interrupted_and_not_shared() {
+        let market = market("CANCEL-FETCH-MID");
+        let cancelled = AtomicBool::new(false);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let made = AtomicUsize::new(0);
+        let first = fetch_until(&market, Timeframe::MINUTE_1, 10, Some(cancel), || {
+            made.fetch_add(1, Ordering::Relaxed);
+            cancelled.store(true, Ordering::Release);
+            Ok(LiveCandles::from(vec![candle(60_000, 2.0)]))
+        });
+        assert_eq!(
+            first.unwrap_err(),
+            ProviderError::interrupted(DataSource::Coinbase)
+        );
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+        // The abandoned answer was not kept: a fresh call runs its own make and returns it.
+        let second = fetch(&market, Timeframe::MINUTE_1, 10, || {
+            made.fetch_add(1, Ordering::Relaxed);
+            Ok(LiveCandles::from(vec![candle(120_000, 3.0)]))
+        })
+        .expect("fresh answer");
+        assert_eq!(made.load(Ordering::Relaxed), 2);
+        assert_eq!(second.candles, vec![candle(120_000, 3.0)]);
+    }
+
+    #[test]
+    fn an_interrupted_fetch_result_is_not_shared() {
+        let market = market("CANCEL-FETCH-ERR");
+        let made = AtomicUsize::new(0);
+        let first = fetch_until(&market, Timeframe::MINUTE_1, 10, None, || {
+            made.fetch_add(1, Ordering::Relaxed);
+            Err(ProviderError::interrupted(DataSource::Coinbase))
+        });
+        assert_eq!(
+            first.unwrap_err(),
+            ProviderError::interrupted(DataSource::Coinbase)
+        );
+        let second = fetch_until(&market, Timeframe::MINUTE_1, 10, None, || {
+            made.fetch_add(1, Ordering::Relaxed);
+            Ok(LiveCandles::from(vec![candle(120_000, 4.0)]))
+        })
+        .expect("fresh answer");
+        assert_eq!(made.load(Ordering::Relaxed), 2);
+        assert_eq!(second.candles, vec![candle(120_000, 4.0)]);
+    }
+
+    #[test]
+    fn a_cancelled_or_interrupted_page_is_not_shared() {
+        let market = market("CANCEL-PAGE-MID");
+        let end = 600_000;
+        let cancelled = AtomicBool::new(false);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let made = AtomicUsize::new(0);
+        let first = page_shared(&market, Timeframe::MINUTE_1, end, Some(cancel), |request| {
+            assert!(request.cancel.is_some());
+            assert!(!request.is_cancelled());
+            made.fetch_add(1, Ordering::Relaxed);
+            cancelled.store(true, Ordering::Release);
+            Ok(vec![candle(60_000, 2.0)])
+        });
+        assert_eq!(
+            first.unwrap_err(),
+            ProviderError::interrupted(DataSource::Coinbase)
+        );
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+
+        // Cancelled before start: no fetch and no answer.
+        let always = AtomicBool::new(true);
+        let always_check = || always.load(Ordering::Acquire);
+        let always_cancel = Cancel::new(&always_check);
+        let second = page_shared(
+            &market,
+            Timeframe::MINUTE_1,
+            end,
+            Some(always_cancel),
+            |_| {
+                made.fetch_add(1, Ordering::Relaxed);
+                Ok(vec![])
+            },
+        );
+        assert_eq!(
+            second.unwrap_err(),
+            ProviderError::interrupted(DataSource::Coinbase)
+        );
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+
+        // The next call after the abandoned ones makes and shares its own page.
+        let third = page_shared(&market, Timeframe::MINUTE_1, end, None, |request| {
+            assert!(request.cancel.is_none());
+            made.fetch_add(1, Ordering::Relaxed);
+            Ok(vec![candle(60_000, 4.0)])
+        })
+        .expect("fresh page");
+        assert_eq!(made.load(Ordering::Relaxed), 2);
+        assert_eq!(third, vec![candle(60_000, 4.0)]);
+    }
 }

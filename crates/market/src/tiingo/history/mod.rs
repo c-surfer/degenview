@@ -37,11 +37,12 @@ use self::budget::Budget;
 use self::retries::{Retries, is_the_pairs_own};
 use super::ticks::Ticks;
 use super::wire::Api;
-use crate::error::ProviderError;
+use crate::error::{ErrorKind, ProviderError};
 use crate::ports::archive::{CandleArchive, Coverage, Series};
 use crate::ports::clock::Clock;
 use crate::ports::diagnostics::Diagnostics;
 use crate::ports::ledger::RequestLedger;
+use crate::venue::candles::{Cancel, check_cancel};
 use degenview_market_core::lock::lock;
 use degenview_market_core::market::session::forex;
 use degenview_market_core::{DataSource, Kline, Timeframe};
@@ -220,7 +221,9 @@ impl History {
         token: &str,
         series: &Series,
         tolerated: Duration,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<(), ProviderError> {
+        check_cancel(cancel, DataSource::Tiingo)?;
         if self.due(series, self.clock.now_ms(), tolerated)?.is_none() {
             return Ok(());
         }
@@ -237,10 +240,15 @@ impl History {
         if let Some(attempt) = self.retries.recent(&series.symbol, now, retry) {
             return attempt.failure.map_or(Ok(()), Err);
         }
+        check_cancel(cancel, DataSource::Tiingo)?;
         self.retries.began(&series.symbol, now);
-        let result = self.download_since(token, series, now);
+        let result = self.download_since(token, series, now, cancel);
         if let Err(failure) = &result {
-            self.retries.failed(&series.symbol, failure);
+            if failure.kind == ErrorKind::Interrupted {
+                self.retries.abandoned(&series.symbol);
+            } else {
+                self.retries.failed(&series.symbol, failure);
+            }
         }
         result
     }
@@ -254,19 +262,23 @@ impl History {
         series: &Series,
         end_ms: i64,
         wanted: usize,
+        cancel: Option<Cancel<'_>>,
         enough: impl Fn(Vec<Kline>, i64) -> bool,
     ) -> Result<(), ProviderError> {
         let turn = self.retries.turn(&series.symbol);
         let _turn = lock(&turn);
         loop {
+            check_cancel(cancel, DataSource::Tiingo)?;
             let Some(coverage) = self.coverage(series)? else {
                 return Ok(());
             };
             if coverage.start_ms <= HISTORY_START_MS {
                 return Ok(());
             }
+            check_cancel(cancel, DataSource::Tiingo)?;
             let held = self.stored(series, HISTORY_START_MS, end_ms, wanted)?;
             if held.len() >= wanted || enough(held, coverage.start_ms) {
+                check_cancel(cancel, DataSource::Tiingo)?;
                 return Ok(());
             }
             let now = self.clock.now_ms();
@@ -276,12 +288,17 @@ impl History {
             {
                 return Err(failure);
             }
+            check_cancel(cancel, DataSource::Tiingo)?;
             if let Err(failure) = self.download_older(token, series, coverage) {
+                if failure.kind == ErrorKind::Interrupted {
+                    return Err(failure);
+                }
                 if is_the_pairs_own(&failure) {
                     self.retries.older_failed(&series.symbol, now, &failure);
                 }
                 return Err(failure);
             }
+            check_cancel(cancel, DataSource::Tiingo)?;
         }
     }
 }

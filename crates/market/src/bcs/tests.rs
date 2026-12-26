@@ -13,7 +13,7 @@ use crate::error::{ErrorKind, ProviderError};
 use crate::ports::fakes::Rig;
 use crate::ports::http::{Error as HttpError, Pace, Retry};
 use crate::venue::Venue;
-use crate::venue::candles::{CandleRequest, CandleSource, Refresh};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource, Refresh};
 use crate::venue::quotes::{QuoteRequest, QuoteSource};
 use crate::venue::search::SymbolSearch;
 use degenview_market_core::calendar::{iso8601, parse_iso8601};
@@ -21,6 +21,7 @@ use degenview_market_core::exchange::Market;
 use degenview_market_core::market::quote::VolumeKind;
 use degenview_market_core::{DataSource, Timeframe, VenueSymbol};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const TOKEN: &str = "t0k3n";
 
@@ -553,6 +554,34 @@ fn a_month_of_thirty_one_days_keeps_its_bar() {
         candles[0].close_time,
         parse_iso8601("2027-01-01T00:00:00Z").unwrap() - 1
     );
+}
+
+#[test]
+fn a_cancelled_fetch_asks_no_window_and_stops_between_windows() {
+    // Cancelled before start: no window is asked.
+    let rig = Rig::new();
+    let cancelled = AtomicBool::new(true);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let sber = symbol("SBER");
+    let request =
+        CandleRequest::latest(&sber, Timeframe::MINUTE_1, 1_500).with_cancel(Some(cancel));
+    let error = venue(&rig).fetch_candles(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert!(rig.http.sent().is_empty());
+
+    // One window is answered; the next is not asked once the request is abandoned.
+    let rig = Rig::new();
+    let body = bars_json(Timeframe::MINUTE_1, 10, Rig::NOON);
+    rig.http.on("candles-chart", &body);
+    let http = rig.http.clone();
+    let check = move || !http.urls().is_empty();
+    let cancel = Cancel::new(&check);
+    let request =
+        CandleRequest::latest(&sber, Timeframe::MINUTE_1, 1_500).with_cancel(Some(cancel));
+    let error = venue(&rig).fetch_candles(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(rig.http.sent().len(), 1);
 }
 
 #[test]

@@ -130,6 +130,12 @@ impl Retries {
         });
     }
 
+    /// Forgets an attempt that was abandoned before it ended: it neither succeeded nor failed, so
+    /// it does not hold off the next attempt.
+    pub(super) fn abandoned(&self, symbol: &str) {
+        self.pair(symbol, |pair| pair.newest = None);
+    }
+
     /// The failure of its own that `symbol`'s older history ended in within `wait` of `now_ms`.
     pub(super) fn older_failure(
         &self,

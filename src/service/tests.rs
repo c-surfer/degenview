@@ -35,6 +35,52 @@ fn the_service_gives_the_same_answer_to_a_time_range() {
 }
 
 #[test]
+fn a_cancelled_fetch_is_interrupted_before_and_after_the_cache_answers() {
+    use crate::service::cache;
+    use degenview_market::venue::candles::{Cancel, Refresh};
+    use degenview_market_core::Kline;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    let symbol = VenueSymbol::new(Coinbase, "CANCEL-SERVICE");
+    let timeframe = Timeframe::HOUR_1;
+    let policy = cache::policy(symbol.listing(), timeframe).expect("Coinbase caches candles");
+
+    // Cancelled before anything is read: no answer, no provider request.
+    let cancelled = AtomicBool::new(true);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let request = CandleRequest::latest(&symbol, timeframe, 10).with_cancel(Some(cancel));
+    let error = fetch_candles(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert!(cache::age(&symbol, timeframe).is_none());
+
+    // A held series: cancelled once the cache was read, the refresh asks nothing and answers
+    // interrupted rather than serving the held bars as current.
+    let bars: Vec<Kline> = (0..10)
+        .map(|index| Kline {
+            open_time: index * 3_600_000,
+            close_time: index * 3_600_000 + 3_599_999,
+            open: 1.0,
+            high: 1.0,
+            low: 1.0,
+            close: 1.0,
+            volume: 0.0,
+        })
+        .collect();
+    cache::fetch(&symbol, timeframe, 10, policy, Refresh::Cached, |_| {
+        Ok(bars.clone())
+    })
+    .expect("held");
+    let checks = AtomicUsize::new(0);
+    let check = || checks.fetch_add(1, Ordering::AcqRel) >= 1;
+    let cancel = Cancel::new(&check);
+    let request = CandleRequest::latest(&symbol, timeframe, 10).with_cancel(Some(cancel));
+    let error = fetch_candles(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert!(checks.load(Ordering::Acquire) >= 2);
+}
+
+#[test]
 fn a_listing_streams_its_candles_only_where_its_venue_follows_that_market() {
     for listing in candle_stream_listings() {
         assert!(streams_candles(listing), "{listing:?}");

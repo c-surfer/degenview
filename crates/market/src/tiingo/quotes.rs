@@ -81,7 +81,7 @@ impl QuoteSource for Tiingo {
             Background::new(move || {
                 for symbol in &claim.symbols {
                     // A failure is remembered with the attempt: the next round reports it.
-                    let _ = history.bring_up_to_date(&token, &series(symbol), QUOTE_GAP);
+                    let _ = history.bring_up_to_date(&token, &series(symbol), QUOTE_GAP, None);
                 }
             })
         });

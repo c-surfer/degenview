@@ -144,6 +144,7 @@ mod tests {
             timeframe: Timeframe::HOUR_1,
             span: crate::venue::candles::Span::Latest(count),
             refresh: crate::venue::candles::Refresh::Cached,
+            cancel: None,
         }
     }
 

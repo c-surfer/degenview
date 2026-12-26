@@ -19,7 +19,7 @@ use crate::error::{ErrorKind, ProviderError, Statuses};
 use crate::kline_endpoint::{self, KlineEndpoint};
 use crate::paging::{HistoryStart, Paging};
 use crate::ports::http::{Request, Retry};
-use crate::venue::candles::{CandleRequest, CandleSource};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource, check_cancel};
 use degenview_market_core::calendar::{iso8601, parse_iso8601};
 use degenview_market_core::lock::lock;
 use degenview_market_core::market::bucket::{FoldPlan, next_bucket_start_ms};
@@ -193,6 +193,18 @@ impl KlineEndpoint for Robinhood {
         limit: usize,
         before: Option<i64>,
     ) -> Result<Vec<Kline>, ProviderError> {
+        self.page_until(id, base, limit, before, None)
+    }
+
+    fn page_until(
+        &self,
+        id: &str,
+        base: Timeframe,
+        limit: usize,
+        before: Option<i64>,
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, DataSource::Robinhood)?;
         let windows = Windows::of(base)
             .ok_or_else(|| ProviderError::unsupported(DataSource::Robinhood, base))?;
         let code = code(id)?;
@@ -200,7 +212,9 @@ impl KlineEndpoint for Robinhood {
         let now = self.clock.now_ms();
         let reaches = before.is_none_or(|before| before > now - tail.covers_ms);
         let fresh = if reaches {
+            check_cancel(cancel, DataSource::Robinhood)?;
             let rows = self.window(&code, tail.interval, tail.span, tail.length)?;
+            check_cancel(cancel, DataSource::Robinhood)?;
             let mut folded = FoldPlan::new(base, &[tail.length])
                 .ok_or_else(|| ProviderError::unsupported(DataSource::Robinhood, base))?
                 .fold(rows, false);
@@ -214,6 +228,7 @@ impl KlineEndpoint for Robinhood {
         let mut candles = if newest && limit <= tail.holds {
             fresh
         } else {
+            check_cancel(cancel, DataSource::Robinhood)?;
             // The finished candles before the cursor: a window of exactly as many as are wanted.
             let step = next_bucket_start_ms(base, 0);
             let end = before.map_or(now, |before| before.min(now));
@@ -221,6 +236,7 @@ impl KlineEndpoint for Robinhood {
             let count = limit.min(PAGING.page);
             let mut start = end - i64::try_from(count).unwrap_or(1) * step;
             let mut history = self.between(&code, windows.interval, base, start, end)?;
+            check_cancel(cancel, DataSource::Robinhood)?;
             // An empty stretch of days is not the start of a coin's history: one Robinhood took
             // off its list for longer than a window holds, and listed again, has its older days
             // behind the hole. They are few, so a page short of them walks back to the first.
@@ -228,10 +244,13 @@ impl KlineEndpoint for Robinhood {
             let floor = first_day.unwrap_or(FIRST_DAY_MS);
             while windows.kept_ms.is_none() && history.len() + fresh.len() < limit && start > floor
             {
+                check_cancel(cancel, DataSource::Robinhood)?;
                 std::thread::sleep(PAGING.pause);
+                check_cancel(cancel, DataSource::Robinhood)?;
                 let end = start;
                 start = end - i64::try_from(PAGING.page).unwrap_or(1) * step;
                 let mut older = self.between(&code, windows.interval, base, start, end)?;
+                check_cancel(cancel, DataSource::Robinhood)?;
                 older.append(&mut history);
                 history = older;
             }
@@ -247,10 +266,12 @@ impl KlineEndpoint for Robinhood {
             history.extend(fresh);
             history
         };
+        check_cancel(cancel, DataSource::Robinhood)?;
         if let Some(before) = before {
             candles.retain(|candle| candle.open_time < before);
         }
         candles.drain(..candles.len().saturating_sub(limit));
+        check_cancel(cancel, DataSource::Robinhood)?;
         Ok(candles)
     }
 }
@@ -298,6 +319,7 @@ mod tests {
     use crate::ports::fakes::Rig;
     use crate::venue::candles::TAIL_LIMIT;
     use degenview_market_core::VenueSymbol;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     const MINUTE: i64 = 60_000;
 
@@ -376,6 +398,38 @@ mod tests {
             (last.open, last.high, last.low, last.close, last.volume),
             (116.0, 119.0, 115.0, 118.0, 0.0)
         );
+    }
+
+    #[test]
+    fn a_cancelled_fetch_asks_no_window_and_stops_after_the_tail() {
+        let cancelled = AtomicBool::new(true);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let symbol = symbol("BTC-USD");
+        let request = CandleRequest::latest(&symbol, Timeframe::DAY_1, 3).with_cancel(Some(cancel));
+        let rig = Rig::new();
+        let error = Robinhood::new(&rig.context())
+            .fetch_candles(&request)
+            .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert!(rig.http.urls().is_empty());
+
+        // The tail window is asked, then the request is abandoned before the history window.
+        let rig = Rig::new();
+        let today = Rig::NOON - Rig::NOON.rem_euclid(DAY_MS);
+        rig.http.on(
+            "interval=minute",
+            &rows(today - MINUTE, MINUTE, &[39.0, 40.0, 41.0]),
+        );
+        let http = rig.http.clone();
+        let check = move || !http.urls().is_empty();
+        let cancel = Cancel::new(&check);
+        let request = CandleRequest::latest(&symbol, Timeframe::DAY_1, 3).with_cancel(Some(cancel));
+        let error = Robinhood::new(&rig.context())
+            .fetch_candles(&request)
+            .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert_eq!(rig.http.urls().len(), 1);
     }
 
     #[test]

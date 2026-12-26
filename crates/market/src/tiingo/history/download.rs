@@ -10,6 +10,8 @@ use super::retries::is_the_pairs_own;
 use super::{DAY_MS, HISTORY_START_MS, History, WINDOW_DAYS};
 use crate::error::ProviderError;
 use crate::ports::archive::{Coverage, Series};
+use crate::venue::candles::{Cancel, check_cancel};
+use degenview_market_core::DataSource;
 use degenview_market_core::calendar::iso8601;
 use degenview_market_core::market::session::forex;
 
@@ -75,17 +77,31 @@ impl History {
         token: &str,
         series: &Series,
         now_ms: i64,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<(), ProviderError> {
+        check_cancel(cancel, DataSource::Tiingo)?;
         let today = now_ms.div_euclid(DAY_MS);
         let Some(coverage) = self.coverage(series)? else {
-            return self.download(token, series, today - WINDOW_DAYS + 1, today, now_ms);
+            check_cancel(cancel, DataSource::Tiingo)?;
+            match self.download(token, series, today - WINDOW_DAYS + 1, today, now_ms) {
+                Ok(()) => {
+                    check_cancel(cancel, DataSource::Tiingo)?;
+                    return Ok(());
+                }
+                Err(error) => return Err(error),
+            }
         };
         let mut first = coverage.end_ms.div_euclid(DAY_MS);
         while first <= today {
+            check_cancel(cancel, DataSource::Tiingo)?;
             let last = (first + WINDOW_DAYS - 1).min(today);
-            self.download(token, series, first, last, now_ms)?;
+            match self.download(token, series, first, last, now_ms) {
+                Ok(()) => check_cancel(cancel, DataSource::Tiingo)?,
+                Err(error) => return Err(error),
+            }
             first = last + 1;
         }
+        check_cancel(cancel, DataSource::Tiingo)?;
         Ok(())
     }
 

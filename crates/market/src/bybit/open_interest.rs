@@ -9,6 +9,7 @@ use crate::error::{ErrorKind, ProviderError};
 use crate::open_interest::{Sample, SampleCache, Samples};
 use crate::ports::archive::CandleArchive;
 use crate::url::encode_component;
+use crate::venue::candles::{Cancel, check_cancel};
 use degenview_market_core::Timeframe;
 use degenview_market_core::exchange::Market;
 use serde_json::Value;
@@ -34,8 +35,11 @@ impl Samples for Bybit {
         period: Timeframe,
         from_ms: i64,
         to_ms: i64,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Sample>, ProviderError> {
         let market = Market::Perpetual;
+        let listing = super::wire::listing(market);
+        check_cancel(cancel, listing)?;
         let pair = perpetual.trim_end_matches(".P");
         let category = Category::of(market, pair).name();
         let pair = encode_component(pair);
@@ -47,10 +51,13 @@ impl Samples for Bybit {
         let mut end = to_ms;
         let mut samples = Vec::new();
         for _ in 0..MAX_PAGES {
+            check_cancel(cancel, listing)?;
             let url = format!(
                 "{BASE_URL}/open-interest?category={category}&symbol={pair}&intervalTime={period_name}&startTime={from_ms}&endTime={end}&limit={PAGE}"
             );
-            let page = parse(&self.get(market, &url)?)?;
+            let body = self.get(market, &url)?;
+            check_cancel(cancel, listing)?;
+            let page = parse(&body)?;
             let Some(oldest) = page.iter().map(|sample| sample.time_ms).min() else {
                 break;
             };
@@ -61,6 +68,7 @@ impl Samples for Bybit {
             }
             end = oldest - 1;
         }
+        check_cancel(cancel, listing)?;
         samples.sort_by_key(|sample| sample.time_ms);
         samples.dedup_by_key(|sample| sample.time_ms);
         Ok(samples)

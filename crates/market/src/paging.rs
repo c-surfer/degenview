@@ -3,8 +3,9 @@
 //! the fold and the pager), which [`super::kline_endpoint`] puts to work.
 
 use crate::error::ProviderError;
+use crate::venue::candles::Cancel;
 use degenview_market_core::market::bucket::{FoldPlan, next_bucket_start_ms};
-use degenview_market_core::{Kline, Timeframe};
+use degenview_market_core::{DataSource, Kline, Timeframe};
 use std::time::Duration;
 
 /// `end_ms`, or where the candle of `base` that is forming at `now_ms` ends if that is sooner.
@@ -61,26 +62,72 @@ impl Paging {
     /// The newest `requested` candles that open in `[start_ms, end_ms)`, oldest first, paged back
     /// from `end_ms`. `fetch(after, wanted)` answers up to `wanted` candles older than `after`,
     /// oldest first; [`Self::history_start`] says which answer ends the market's history.
+    /// [`Self::back_until`] without a cancel.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn back(
         self,
         start_ms: i64,
         end_ms: i64,
         requested: usize,
+        fetch: impl FnMut(i64, usize) -> Result<Vec<Kline>, ProviderError>,
+    ) -> Result<Vec<Kline>, ProviderError> {
+        self.back_pages(None, start_ms, end_ms, requested, fetch)
+    }
+
+    /// [`Self::back`], abandoned as soon as `cancel` says so: checked before a page, before its
+    /// pause and after each answer, so an abandoned fetch makes no next request and returns
+    /// [`ProviderError::interrupted`] rather than a partial answer.
+    pub fn back_until(
+        self,
+        source: DataSource,
+        cancel: Option<Cancel<'_>>,
+        start_ms: i64,
+        end_ms: i64,
+        requested: usize,
+        fetch: impl FnMut(i64, usize) -> Result<Vec<Kline>, ProviderError>,
+    ) -> Result<Vec<Kline>, ProviderError> {
+        self.back_pages(
+            cancel.map(|cancel| (source, cancel)),
+            start_ms,
+            end_ms,
+            requested,
+            fetch,
+        )
+    }
+
+    fn back_pages(
+        self,
+        cancel: Option<(DataSource, Cancel<'_>)>,
+        start_ms: i64,
+        end_ms: i64,
+        requested: usize,
         mut fetch: impl FnMut(i64, usize) -> Result<Vec<Kline>, ProviderError>,
     ) -> Result<Vec<Kline>, ProviderError> {
+        let check = || -> Result<(), ProviderError> {
+            if let Some((source, cancel)) = cancel
+                && cancel.cancelled()
+            {
+                return Err(ProviderError::interrupted(source));
+            }
+            Ok(())
+        };
+        check()?;
         let mut candles: Vec<Kline> = Vec::new();
         let mut after = end_ms;
         let mut pages = 0;
         // Whether pages are now asked at their full size, not at what is still missing.
         let mut full = false;
         while candles.len() < requested && after > start_ms {
+            check()?;
             if pages > 0 && !self.pause.is_zero() {
                 std::thread::sleep(self.pause);
+                check()?;
             }
             pages += 1;
             let missing = (requested - candles.len()).min(self.page);
             let wanted = if full { self.page } else { missing };
             let batch = fetch(after, wanted)?;
+            check()?;
             let short = batch.len() < wanted;
             let past_start = batch.iter().any(|candle| candle.open_time < start_ms);
             let batch: Vec<Kline> = batch
@@ -109,6 +156,7 @@ impl Paging {
                 }
             }
         }
+        check()?;
         if candles.len() > requested {
             candles.drain(..candles.len() - requested);
         }
@@ -121,6 +169,7 @@ mod tests {
     use super::*;
     use crate::candles::plan;
     use degenview_market_core::{DataSource, Timeframe};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     const PAGING: Paging = Paging {
         page: 300,
@@ -166,6 +215,51 @@ mod tests {
                 .windows(2)
                 .all(|pair| pair[0].open_time < pair[1].open_time)
         );
+    }
+
+    #[test]
+    fn a_cancelled_paging_asks_no_page_and_returns_interrupted() {
+        let cancelled = AtomicBool::new(true);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let mut asked = 0;
+        let error = PAGING
+            .back_until(DataSource::Okx, Some(cancel), 0, 700 * 60, 650, |_, _| {
+                asked += 1;
+                Ok(Vec::new())
+            })
+            .unwrap_err();
+        assert_eq!(error, ProviderError::interrupted(DataSource::Okx));
+        assert_eq!(asked, 0);
+        // The wrapper without a cancel still pages as before.
+        let candles = PAGING.back(0, 700 * 60, 650, history(699 * 60)).unwrap();
+        assert_eq!(candles.len(), 650);
+    }
+
+    #[test]
+    fn a_paging_cancelled_between_pages_stops_before_the_next_page() {
+        let cancelled = AtomicBool::new(false);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let mut asked = 0;
+        let mut inner = history(699 * 60);
+        let error = PAGING
+            .back_until(
+                DataSource::Okx,
+                Some(cancel),
+                0,
+                700 * 60,
+                650,
+                |after, wanted| {
+                    asked += 1;
+                    let page = inner(after, wanted)?;
+                    cancelled.store(true, Ordering::Release);
+                    Ok(page)
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error, ProviderError::interrupted(DataSource::Okx));
+        assert_eq!(asked, 1);
     }
 
     #[test]

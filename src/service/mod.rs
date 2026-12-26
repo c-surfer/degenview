@@ -43,7 +43,7 @@ use degenview_market::candles::normalize;
 use degenview_market::error::{ErrorKind, ProviderError};
 use degenview_market::ports::credentials::AlpacaAuth;
 use degenview_market::venue::Venue;
-use degenview_market::venue::candles::{CandleRequest, Refresh, Span};
+use degenview_market::venue::candles::{Cancel, CandleRequest, Refresh, Span, check_cancel};
 use degenview_market::venue::exchange::ExchangeVenue;
 use degenview_market::venue::options::OptionChain;
 use degenview_market::venue::search::{SearchResult, StockListing};
@@ -234,33 +234,54 @@ pub fn month_trends() -> &'static discovery::trend::TrendLoader {
 pub fn fetch_candles(request: &CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError> {
     let source = request.symbol.source();
     let venue = for_source(source);
+    let cancel = request.cancel;
+    check_cancel(cancel, source)?;
     // The user's own series are built whole from checked values, and may reach back before 1970,
     // which in a provider's answer is only ever a time left out.
     let fetch = |request: &CandleRequest<'_>| {
+        check_cancel(cancel, source)?;
         let candles = venue.candles().fetch(request)?;
-        Ok(if source.restates_history(request.symbol.as_str()) {
+        check_cancel(cancel, source)?;
+        let candles = if source.restates_history(request.symbol.as_str()) {
             candles
         } else {
             normalize(candles)
-        })
+        };
+        check_cancel(cancel, source)?;
+        Ok(candles)
     };
-    let Span::Latest(limit) = request.span else {
-        return fetch(request);
+    let result = match request.span {
+        Span::Latest(limit) => {
+            let symbol = request.symbol;
+            let timeframe = request.timeframe;
+            let refresh = request.refresh;
+            // An abandoned request leaves the tail as interrupted: a cancelled refresh must not
+            // fall back to a whole fetch of the series.
+            let tail = |limit: u32| {
+                check_cancel(cancel, source)?;
+                let result = fetch(
+                    &CandleRequest::latest(symbol, timeframe, limit as usize)
+                        .refreshed(refresh)
+                        .with_cancel(cancel),
+                );
+                check_cancel(cancel, source)?;
+                result
+            };
+            // What may be rewritten is never held: a formula made with the user's data, as the
+            // data itself.
+            let policy = cache::policy(symbol.listing(), timeframe)
+                .filter(|_| !source.restates_history(symbol.as_str()));
+            match policy {
+                Some(policy) => {
+                    cache::fetch(symbol, timeframe, limit as u32, policy, refresh, tail)
+                }
+                None => tail(limit as u32),
+            }
+        }
+        _ => fetch(request),
     };
-    let symbol = request.symbol;
-    let timeframe = request.timeframe;
-    let refresh = request.refresh;
-    let tail = |limit: u32| {
-        fetch(&CandleRequest::latest(symbol, timeframe, limit as usize).refreshed(refresh))
-    };
-    // What may be rewritten is never held: a formula made with the user's data, as the data
-    // itself.
-    let policy = cache::policy(symbol.listing(), timeframe)
-        .filter(|_| !source.restates_history(symbol.as_str()));
-    match policy {
-        Some(policy) => cache::fetch(symbol, timeframe, limit as u32, policy, refresh, tail),
-        None => tail(limit as u32),
-    }
+    check_cancel(cancel, source)?;
+    result
 }
 
 /// The newest `limit` candles of the market `symbol` names on `source`: [`fetch_candles`] for a
@@ -340,28 +361,45 @@ pub fn fetch_klines_live(
     limit: u32,
     refresh: Refresh,
 ) -> Result<LiveCandles, ProviderError> {
-    chart_series::fetch(symbol, timeframe, limit, || {
+    fetch_klines_live_until(symbol, timeframe, limit, refresh, None)
+}
+
+/// [`fetch_klines_live`], abandoned as soon as `cancel` says so: both requests carry it, the
+/// second is not made once cancelled, and an abandoned answer is not shared or kept.
+pub fn fetch_klines_live_until<'a>(
+    symbol: &'a VenueSymbol,
+    timeframe: Timeframe,
+    limit: u32,
+    refresh: Refresh,
+    cancel: Option<Cancel<'a>>,
+) -> Result<LiveCandles, ProviderError> {
+    let source = symbol.source();
+    check_cancel(cancel, source)?;
+    chart_series::fetch_until(symbol, timeframe, limit, cancel, || {
         let candles = fetch_candles(
-            &CandleRequest::latest(symbol, timeframe, limit as usize).refreshed(refresh),
+            &CandleRequest::latest(symbol, timeframe, limit as usize)
+                .refreshed(refresh)
+                .with_cancel(cancel),
         )?;
         let age = cache::age(symbol, timeframe).unwrap_or_default();
-        let bars = symbol
-            .plan(timeframe)
-            .filter(|plan| {
-                !plan.is_native()
-                    && streams_candles(symbol.listing())
-                    && symbol.source().streams_symbol(symbol.as_str())
-            })
-            .and_then(|plan| {
-                let base = fetch_candles(&CandleRequest::latest(
-                    symbol,
-                    plan.base(),
-                    plan.per_target(),
-                ))
-                .ok()?;
-                Some(plan.newest_bucket(&base))
-            })
-            .unwrap_or_default();
+        check_cancel(cancel, source)?;
+        let mut bars: Vec<Kline> = Vec::new();
+        if let Some(plan) = symbol.plan(timeframe).filter(|plan| {
+            !plan.is_native()
+                && streams_candles(symbol.listing())
+                && symbol.source().streams_symbol(symbol.as_str())
+        }) {
+            // The second request is the forming bucket's: an abandoned fetch does not make it.
+            check_cancel(cancel, source)?;
+            let base = fetch_candles(
+                &CandleRequest::latest(symbol, plan.base(), plan.per_target()).with_cancel(cancel),
+            );
+            check_cancel(cancel, source)?;
+            if let Ok(base) = base {
+                bars = plan.newest_bucket(&base);
+            }
+        }
+        check_cancel(cancel, source)?;
         Ok(LiveCandles { candles, bars, age })
     })
 }

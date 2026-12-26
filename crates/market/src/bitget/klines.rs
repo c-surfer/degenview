@@ -13,7 +13,7 @@ use crate::error::ProviderError;
 use crate::kline_endpoint::{self, KlineEndpoint};
 use crate::paging::{HistoryStart, Paging};
 use crate::url::encode_component;
-use crate::venue::candles::{CandleRequest, CandleSource};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource, check_cancel};
 use degenview_market_core::exchange::Market;
 use degenview_market_core::market::bucket::next_bucket_start_ms;
 use degenview_market_core::market::grammar::perpetual::split_market;
@@ -74,27 +74,43 @@ impl KlineEndpoint for Bitget {
         limit: usize,
         before: Option<i64>,
     ) -> Result<Vec<Kline>, ProviderError> {
+        self.page_until(id, base, limit, before, None)
+    }
+
+    fn page_until(
+        &self,
+        id: &str,
+        base: Timeframe,
+        limit: usize,
+        before: Option<i64>,
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, DataSource::Bitget)?;
         // The close of the bucket holding the last instant asked for. The history endpoint has
         // that bucket only once it is over.
         let closed_by = before
             .map(|before| next_bucket_start_ms(base, before - 1))
             .filter(|close| *close <= self.clock.now_ms());
         let mut candles = self.fetch_page(id, base, limit, closed_by)?;
+        check_cancel(cancel, DataSource::Bitget)?;
         if let Some(before) = before {
             candles.retain(|candle| candle.open_time < before);
         }
         // A request Bitget cut short (its 90 days) is filled from further back.
         while let Some(oldest) = candles.first().map(|candle| candle.open_time) {
+            check_cancel(cancel, DataSource::Bitget)?;
             if candles.len() >= limit {
                 break;
             }
             let mut older = self.fetch_page(id, base, limit - candles.len(), Some(oldest))?;
+            check_cancel(cancel, DataSource::Bitget)?;
             older.retain(|candle| candle.open_time < oldest);
             if older.is_empty() {
                 break;
             }
             candles.splice(0..0, older);
         }
+        check_cancel(cancel, DataSource::Bitget)?;
         candles.drain(..candles.len().saturating_sub(limit));
         Ok(candles)
     }
@@ -192,6 +208,7 @@ mod tests {
     use crate::ports::fakes::Rig;
     use crate::ports::http;
     use degenview_market_core::VenueSymbol;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     const MINUTE: i64 = 60_000;
     const NOON: i64 = Rig::NOON;
@@ -286,6 +303,33 @@ mod tests {
                 "{API}/mix/market/candles?symbol=BTCUSDT&granularity=1H&limit=1&productType=USDT-FUTURES"
             )]
         );
+    }
+
+    #[test]
+    fn a_cancelled_fetch_asks_nothing_and_stops_between_history_pages() {
+        let cancelled = AtomicBool::new(true);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let symbol = VenueSymbol::new(DataSource::Bitget, "BTCUSDT");
+        let request =
+            CandleRequest::latest(&symbol, Timeframe::MINUTE_1, 5).with_cancel(Some(cancel));
+        let rig = Rig::new();
+        let error = venue(&rig).fetch_candles(&request).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert!(rig.http.urls().is_empty());
+
+        // First page is short, then the request is abandoned: no history page is asked.
+        let rig = Rig::new();
+        rig.http
+            .on("/market/candles?", &answer(&[NOON - MINUTE, NOON]));
+        let http = rig.http.clone();
+        let check = move || !http.urls().is_empty();
+        let cancel = Cancel::new(&check);
+        let request =
+            CandleRequest::latest(&symbol, Timeframe::MINUTE_1, 5).with_cancel(Some(cancel));
+        let error = venue(&rig).fetch_candles(&request).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert_eq!(rig.http.urls().len(), 1);
     }
 
     #[test]

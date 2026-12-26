@@ -6,7 +6,7 @@ use crate::candles::plan;
 use crate::error::ProviderError;
 use crate::paging::no_later_than_forming;
 use crate::url::encode_component;
-use crate::venue::candles::{CandleRequest, CandleSource, Span};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource, Span, check_cancel};
 use degenview_market_core::market::bucket::FoldPlan;
 use degenview_market_core::market::grammar::perpetual::split_market;
 use degenview_market_core::{DataSource, Kline, Listing, VenueSymbol};
@@ -49,8 +49,10 @@ impl CandleSource for Binance {
             symbol,
             timeframe,
             span,
+            cancel,
             ..
         } = *request;
+        check_cancel(cancel, DataSource::Binance)?;
         if symbol.source().open_interest_of(symbol.as_str()).is_some() {
             return crate::open_interest::candles(self, self.clock.now_ms(), request);
         }
@@ -65,13 +67,15 @@ impl CandleSource for Binance {
             Span::Latest(count) => {
                 let requested = plan.base_count(count);
                 if requested <= MAX_PER_REQUEST {
-                    return self.newest(&target, plan, requested, count);
+                    return self.newest(&target, plan, requested, count, cancel);
                 }
                 // More finer candles than one request holds: page back from now.
                 (0, self.clock.now_ms() + 1, count)
             }
         };
-        self.page_back(&target, plan, start_ms, end_ms, max)
+        let candles = self.page_back(&target, plan, start_ms, end_ms, max, cancel)?;
+        check_cancel(cancel, DataSource::Binance)?;
+        Ok(candles)
     }
 }
 
@@ -84,7 +88,9 @@ impl Binance {
         plan: FoldPlan,
         requested: usize,
         limit: usize,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, DataSource::Binance)?;
         let url = format!(
             "{}?symbol={}&interval={}&limit={requested}",
             target.endpoints.klines_url,
@@ -96,10 +102,14 @@ impl Binance {
             &url,
             super::kline_weight(target.listing, requested),
         )?;
-        Ok(plan.shape(parse_klines(target.listing, &body)?, requested, limit))
+        check_cancel(cancel, DataSource::Binance)?;
+        let candles = plan.shape(parse_klines(target.listing, &body)?, requested, limit);
+        check_cancel(cancel, DataSource::Binance)?;
+        Ok(candles)
     }
 
     /// The newest `max` candles of `plan`'s target that open in `[start_ms, end_ms)`.
+    #[allow(clippy::too_many_arguments)]
     fn page_back(
         &self,
         target: &Target,
@@ -107,7 +117,9 @@ impl Binance {
         start_ms: i64,
         end_ms: i64,
         max: usize,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, DataSource::Binance)?;
         const PAGE: usize = MAX_PER_REQUEST;
         // Pages are fetched side by side: their start times follow from the interval alone.
         const PARALLEL: usize = 8;
@@ -126,12 +138,14 @@ impl Binance {
         let inherit = &self.http.inherit();
         let mut candles: Vec<Kline> = Vec::new();
         for batch in starts.chunks(PARALLEL) {
+            check_cancel(cancel, DataSource::Binance)?;
             let pages: Vec<Result<Vec<Kline>, ProviderError>> = std::thread::scope(|scope| {
                 let handles: Vec<_> = batch
                     .iter()
                     .map(|&from| {
                         let (interval, target) = (&interval, target);
                         scope.spawn(move || {
+                            check_cancel(cancel, DataSource::Binance)?;
                             inherit();
                             let to = (from + page_ms).min(end_ms) - 1;
                             let url = format!(
@@ -139,14 +153,16 @@ impl Binance {
                                 target.endpoints.klines_url,
                                 target.pair
                             );
-                            parse_klines(
+                            let answer = parse_klines(
                                 target.listing,
                                 &self.get(
                                     target.listing,
                                     &url,
                                     super::kline_weight(target.listing, PAGE),
                                 )?,
-                            )
+                            )?;
+                            check_cancel(cancel, DataSource::Binance)?;
+                            Ok(answer)
                         })
                     })
                     .collect();
@@ -159,15 +175,18 @@ impl Binance {
                     })
                     .collect()
             });
+            check_cancel(cancel, DataSource::Binance)?;
             for page in pages {
                 candles.extend(page?);
             }
         }
+        check_cancel(cancel, DataSource::Binance)?;
         candles.sort_by_key(|candle| candle.open_time);
         candles.dedup_by_key(|candle| candle.open_time);
         if candles.len() > requested {
             candles.drain(..candles.len() - requested);
         }
+        check_cancel(cancel, DataSource::Binance)?;
         Ok(plan.shape(candles, requested, max))
     }
 }
@@ -223,6 +242,38 @@ mod tests {
 
     fn venue(rig: &Rig) -> Binance {
         Binance::new(&rig.context())
+    }
+
+    #[test]
+    fn a_cancelled_fetch_asks_no_request_and_stops_between_batches() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        // Cancelled before start: no request.
+        let rig = Rig::new();
+        let cancelled = AtomicBool::new(true);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let btc = symbol("BTCUSDT");
+        let request = CandleRequest::latest(&btc, Timeframe::MINUTE_1, 2).with_cancel(Some(cancel));
+        let error = venue(&rig).fetch_candles(&request).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert!(rig.http.urls().is_empty());
+
+        // Nine pages are asked in two batches of eight and one: once abandoned, the second
+        // batch is never started.
+        let rig = Rig::new();
+        let body = minute_rows(NOON - 1_000 * MINUTE, 5);
+        for _ in 0..8 {
+            rig.http.on("startTime=", &body);
+        }
+        let http = rig.http.clone();
+        let check = move || !http.urls().is_empty();
+        let cancel = Cancel::new(&check);
+        let request = CandleRequest::between(&btc, Timeframe::MINUTE_1, 0, NOON, 9_000)
+            .with_cancel(Some(cancel));
+        let error = venue(&rig).fetch_candles(&request).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        let asked = rig.http.urls().len();
+        assert!((1..=8).contains(&asked), "{asked} pages asked");
     }
 
     /// An answer of the `count` one-minute klines that open from `first`, oldest first.

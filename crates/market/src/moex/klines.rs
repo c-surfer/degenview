@@ -42,7 +42,7 @@ use crate::candles::plan;
 use crate::error::ProviderError;
 use crate::paging::{HistoryStart, Paging};
 use crate::url::encode_component;
-use crate::venue::candles::{CandleRequest, CandleSource, Refresh, Span};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource, Refresh, Span, check_cancel};
 use degenview_market_core::lock::lock;
 use degenview_market_core::market::bucket::{bucket_start_ms, next_bucket_start_ms};
 use degenview_market_core::{DataSource, Kline, TimeUnit, Timeframe};
@@ -183,15 +183,17 @@ impl CandleSource for Moex {
     }
 
     fn fetch_candles(&self, request: &CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError> {
-        // A chart of a SECID the lists do not know fails here, before a request that would only
-        // come back empty. The market is looked up once for the whole answer, not once per page.
-        let market = self.board_of(request.symbol.as_str())?;
         let CandleRequest {
             symbol,
             timeframe,
             span,
             refresh,
+            cancel,
         } = *request;
+        check_cancel(cancel, DataSource::Moex)?;
+        // A chart of a SECID the lists do not know fails here, before a request that would only
+        // come back empty. The market is looked up once for the whole answer, not once per page.
+        let market = self.board_of(symbol.as_str())?;
         // A finished "newest" series is read from the disk first: the same count of the same
         // length of the same SECID, answered inside five minutes, is the same answer. A range is
         // no cached series: it is a page of older history, asked for once and rarely again. A
@@ -235,7 +237,8 @@ impl CandleSource for Moex {
             interval,
             till: &till,
         };
-        let mut rows = pages.all(requested, page_count)?;
+        let mut rows = pages.all(requested, page_count, cancel)?;
+        check_cancel(cancel, DataSource::Moex)?;
         // A range keeps only what opens inside it. A request from the newest has `till` as its
         // upper bound already and keeps every row the pages answered.
         if let Span::Between {
@@ -255,6 +258,7 @@ impl CandleSource for Moex {
         // A `Latest` series is kept for the next launch or window. An empty one is not, and a
         // failed request never reaches here: the next chart asks again rather than being told
         // that a market has no candles.
+        check_cancel(cancel, DataSource::Moex)?;
         if let Some(key) = key.as_ref()
             && !candles.is_empty()
         {
@@ -327,12 +331,18 @@ impl Gate {
 impl Pages<'_> {
     /// The base candles of one request, its 500-row pages read six at a time: each worker takes
     /// the next page index and asks for the rows `[index * 500, …)` of ISS's walk back.
-    fn all(&self, requested: usize, pages: usize) -> Result<Vec<Kline>, ProviderError> {
+    fn all(
+        &self,
+        requested: usize,
+        pages: usize,
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, DataSource::Moex)?;
         let gate = Gate::new(PAGE_INTERVAL, SLOW_INTERVAL);
         if pages == 1 {
             // The one page holds the whole request: its address stays what it always was, without
             // a `start` of zero.
-            return self.fetch_page(&gate, None, requested);
+            return self.fetch_page(&gate, None, requested, cancel);
         }
         let next = AtomicUsize::new(0);
         let failed = AtomicBool::new(false);
@@ -346,8 +356,10 @@ impl Pages<'_> {
                         let mut done = Vec::with_capacity(pages.div_ceil(workers));
                         loop {
                             // One page's failure fails the answer: the others stop asking rather
-                            // than spend requests on it.
-                            if failed.load(Ordering::Relaxed) {
+                            // than spend requests on it. An abandoned request asks no further page.
+                            if failed.load(Ordering::Relaxed)
+                                || check_cancel(cancel, DataSource::Moex).is_err()
+                            {
                                 break;
                             }
                             let index = next.fetch_add(1, Ordering::Relaxed);
@@ -356,7 +368,7 @@ impl Pages<'_> {
                             }
                             let start = index * PAGING.page;
                             let limit = requested.saturating_sub(start).min(PAGING.page);
-                            let page = self.fetch_page(gate, Some(start), limit);
+                            let page = self.fetch_page(gate, Some(start), limit, cancel);
                             if page.is_err() {
                                 failed.store(true, Ordering::Relaxed);
                             }
@@ -379,6 +391,7 @@ impl Pages<'_> {
                 Err(_) => return Err(ProviderError::interrupted(DataSource::Moex)),
             }
         }
+        check_cancel(cancel, DataSource::Moex)?;
         // The pages are answered in whatever order the workers took them: laid back out by index,
         // the first failed page is the error, whatever the others did.
         done.sort_by_key(|(index, _)| *index);
@@ -386,6 +399,7 @@ impl Pages<'_> {
         for (_, page) in done {
             rows.extend(page?);
         }
+        check_cancel(cancel, DataSource::Moex)?;
         Ok(rows)
     }
 
@@ -397,18 +411,27 @@ impl Pages<'_> {
         gate: &Gate,
         start: Option<usize>,
         limit: usize,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, DataSource::Moex)?;
         gate.pass();
+        check_cancel(cancel, DataSource::Moex)?;
         let page = self.page(start, limit);
+        check_cancel(cancel, DataSource::Moex)?;
         if page
             .as_ref()
             .err()
             .is_some_and(ProviderError::is_rate_limited)
         {
             gate.slow();
+            check_cancel(cancel, DataSource::Moex)?;
             std::thread::sleep(RATE_LIMIT_PAUSE);
+            check_cancel(cancel, DataSource::Moex)?;
             gate.pass();
-            return self.page(start, limit);
+            check_cancel(cancel, DataSource::Moex)?;
+            let retried = self.page(start, limit);
+            check_cancel(cancel, DataSource::Moex)?;
+            return retried;
         }
         page
     }

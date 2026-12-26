@@ -1,7 +1,47 @@
 //! A venue's candles: one call, for the newest ones or for a span of time.
 
 use crate::error::{ErrorKind, ProviderError};
-use degenview_market_core::{Kline, Timeframe, VenueSymbol};
+use degenview_market_core::{Kline, Listing, Timeframe, VenueSymbol};
+use std::fmt;
+
+/// Whether a request has been abandoned before its answer was whole: the chart's market,
+/// timeframe or visibility moved on, or a newer fetch replaced its job. Providers check it
+/// between requests — HTTP pages, windows and follow-up reads — so an abandoned fetch stops
+/// rather than spending its remaining pages, and its answer is never kept or drawn.
+#[derive(Clone, Copy)]
+pub struct Cancel<'a> {
+    cancelled: &'a (dyn Fn() -> bool + Sync),
+}
+
+impl<'a> Cancel<'a> {
+    /// A cancel check backed by `cancelled`: true once the request is abandoned.
+    pub fn new(cancelled: &'a (dyn Fn() -> bool + Sync)) -> Self {
+        Self { cancelled }
+    }
+
+    /// Whether the request was abandoned.
+    pub fn cancelled(&self) -> bool {
+        (self.cancelled)()
+    }
+}
+
+impl fmt::Debug for Cancel<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Cancel")
+    }
+}
+
+/// `Ok` unless `cancel` says the request was abandoned; then the answer is
+/// [`ProviderError::interrupted`] for `venue`.
+pub fn check_cancel(
+    cancel: Option<Cancel<'_>>,
+    venue: impl Into<Listing>,
+) -> Result<(), ProviderError> {
+    if cancel.is_some_and(|cancel| cancel.cancelled()) {
+        return Err(ProviderError::interrupted(venue));
+    }
+    Ok(())
+}
 
 /// Candles a refresh asks for when it only needs the end of a held series. Four is at least two
 /// whole buckets of a folded interval, so the oldest (cut by the request) can be dropped. A venue
@@ -59,6 +99,8 @@ pub struct CandleRequest<'a> {
     pub span: Span,
     /// Whether a held series may answer it (see [`Refresh`]).
     pub refresh: Refresh,
+    /// Whether the work was abandoned (see [`Cancel`]).
+    pub cancel: Option<Cancel<'a>>,
 }
 
 impl<'a> CandleRequest<'a> {
@@ -69,12 +111,24 @@ impl<'a> CandleRequest<'a> {
             timeframe,
             span: Span::Latest(count),
             refresh: Refresh::Cached,
+            cancel: None,
         }
     }
 
     /// The same request, put to the provider rather than answered from a held series.
     pub fn refreshed(self, refresh: Refresh) -> Self {
         Self { refresh, ..self }
+    }
+
+    /// The same request, abandoned as soon as `cancel` says so.
+    pub fn with_cancel(mut self, cancel: Option<Cancel<'a>>) -> Self {
+        self.cancel = cancel;
+        self
+    }
+
+    /// Whether the request was abandoned.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.is_some_and(|cancel| cancel.cancelled())
     }
 
     /// The newest `max` candles that open in `[start_ms, end_ms)`.
@@ -94,6 +148,7 @@ impl<'a> CandleRequest<'a> {
                 max,
             },
             refresh: Refresh::Cached,
+            cancel: None,
         }
     }
 }
@@ -151,7 +206,9 @@ impl Candles<'_> {
     /// The candles `request` names, oldest first; `ErrorKind::NoTimeRange` for a time range asked
     /// of a venue that serves the newest only.
     pub fn fetch(&self, request: &CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError> {
-        match (self, request.span) {
+        let source = request.symbol.source();
+        check_cancel(request.cancel, source)?;
+        let result = match (self, request.span) {
             (Self::Ranged(source), _) => source.fetch_candles(request),
             (Self::Newest(source), Span::Latest(count)) => {
                 source.fetch_newest(request.symbol, request.timeframe, count)
@@ -160,6 +217,8 @@ impl Candles<'_> {
                 request.symbol.source(),
                 ErrorKind::NoTimeRange,
             )),
-        }
+        };
+        check_cancel(request.cancel, source)?;
+        result
     }
 }

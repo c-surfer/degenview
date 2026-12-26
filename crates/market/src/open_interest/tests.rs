@@ -1,10 +1,12 @@
 use super::*;
+use crate::error::ErrorKind;
 use crate::ports::fakes::Rig;
-use crate::venue::candles::CandleSource;
+use crate::venue::candles::{CandleRequest, CandleSource};
 use crate::venue::quotes::QuoteSource;
 use crate::venue::search::SymbolSearch;
 use degenview_market_core::exchange::Market;
 use degenview_market_core::{DataSource, VenueSymbol};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -236,6 +238,96 @@ fn the_newest_samples_are_read_right_after_an_older_span() {
     };
     read((NOON - 2 * HOUR, NOON - HOUR));
     assert_eq!(read((NOON - 2 * HOUR, NOON)).len(), 2);
+}
+
+#[test]
+fn a_cancelled_open_interest_fetch_asks_no_sample_and_stops_between_pages() {
+    // Binance cancelled before start.
+    let rig = Rig::new();
+    let cancelled = AtomicBool::new(true);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let symbol = VenueSymbol::new(DataSource::Binance, "BTCUSDT.P_OI");
+    let request = CandleRequest::latest(&symbol, Timeframe::HOUR_1, 2).with_cancel(Some(cancel));
+    let error = crate::binance::Binance::new(&rig.context())
+        .fetch_candles(&request)
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert!(rig.http.urls().is_empty());
+
+    // Binance between sample pages.
+    let rig = Rig::new();
+    rig.http
+        .on("period=15m", &binance_rows(&[(NOON - HOUR, "100")]));
+    let http = rig.http.clone();
+    let check = move || !http.urls().is_empty();
+    let cancel = Cancel::new(&check);
+    let request =
+        CandleRequest::latest(&symbol, Timeframe::HOUR_1, 1_000).with_cancel(Some(cancel));
+    let error = crate::binance::Binance::new(&rig.context())
+        .fetch_candles(&request)
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(rig.http.sent().len(), 1);
+
+    // Bybit cancelled before start.
+    let rig = Rig::new();
+    let cancelled = AtomicBool::new(true);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let symbol = VenueSymbol::new(DataSource::Bybit, "BTCUSDT.P_OI");
+    let request = CandleRequest::latest(&symbol, Timeframe::HOUR_1, 2).with_cancel(Some(cancel));
+    let error = crate::bybit::Bybit::new(&rig.context())
+        .fetch_candles(&request)
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert!(rig.http.urls().is_empty());
+
+    // Bybit between sample pages.
+    let rig = Rig::new();
+    let rows: Vec<String> = (0..200)
+        .map(|back| {
+            format!(
+                r#"{{"singleOpenInterest":"5","timestamp":"{}"}}"#,
+                NOON - back * 15 * MINUTE
+            )
+        })
+        .collect();
+    let body = format!(
+        r#"{{"retCode":0,"result":{{"list":[{}]}}}}"#,
+        rows.join(",")
+    );
+    rig.http.on("open-interest", &body);
+    let http = rig.http.clone();
+    let check = move || !http.urls().is_empty();
+    let cancel = Cancel::new(&check);
+    let request =
+        CandleRequest::latest(&symbol, Timeframe::HOUR_1, 1_000).with_cancel(Some(cancel));
+    let error = crate::bybit::Bybit::new(&rig.context())
+        .fetch_candles(&request)
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(rig.http.sent().len(), 1);
+}
+
+#[test]
+fn a_cancelled_open_interest_fetch_does_not_start_the_finest_read() {
+    let rig = Rig::new();
+    let now = rig.context().clock.now_ms();
+    let open = now - now.rem_euclid(24 * HOUR);
+    rig.http.on("period=4h", &binance_rows(&[(open, "100")]));
+    let http = rig.http.clone();
+    let check = move || !http.urls().is_empty();
+    let cancel = Cancel::new(&check);
+    let symbol = VenueSymbol::new(DataSource::Binance, "BTCUSDT.P_OI");
+    let request = CandleRequest::latest(&symbol, Timeframe::DAY_1, 1).with_cancel(Some(cancel));
+    let error = crate::binance::Binance::new(&rig.context())
+        .fetch_candles(&request)
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    let urls = rig.http.urls();
+    assert_eq!(urls.len(), 1);
+    assert!(urls[0].contains("period=4h"), "{urls:?}");
 }
 
 #[test]

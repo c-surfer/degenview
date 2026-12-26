@@ -5,7 +5,7 @@ use super::{BASE_URL, Coinbase, PRODUCT_STATUSES};
 use crate::candles::plan;
 use crate::error::ProviderError;
 use crate::ports::http::Request;
-use crate::venue::candles::{CandleRequest, CandleSource, Span};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource, Span, check_cancel};
 use degenview_market_core::market::bucket::FoldPlan;
 use degenview_market_core::{DataSource, Kline};
 use serde_json::Value;
@@ -39,17 +39,29 @@ impl CandleSource for Coinbase {
             symbol,
             timeframe,
             span,
+            cancel,
             ..
         } = *request;
+        check_cancel(cancel, DataSource::Coinbase)?;
         let plan = plan(DataSource::Coinbase, timeframe)?;
         let (seconds, needed) = Self::request(plan, span.count());
         let (source, window_start) = match span {
-            Span::Latest(_) => self.source_candles(symbol.as_str(), seconds, needed)?,
+            Span::Latest(_) => self.source_candles(symbol.as_str(), seconds, needed, cancel)?,
             Span::Between {
                 start_ms, end_ms, ..
-            } => self.source_candles_before(symbol.as_str(), seconds, start_ms, end_ms, needed)?,
+            } => self.source_candles_before(
+                symbol.as_str(),
+                seconds,
+                start_ms,
+                end_ms,
+                needed,
+                cancel,
+            )?,
         };
-        Ok(shaped(plan, source, needed, window_start, span.count()))
+        check_cancel(cancel, DataSource::Coinbase)?;
+        let shown = shaped(plan, source, needed, window_start, span.count());
+        check_cancel(cancel, DataSource::Coinbase)?;
+        Ok(shown)
     }
 }
 
@@ -76,18 +88,24 @@ impl Coinbase {
         id: &str,
         granularity: i64,
         needed: usize,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<(Vec<Kline>, Option<i64>), ProviderError> {
+        check_cancel(cancel, DataSource::Coinbase)?;
         let mut candles = self.fetch_page(id, granularity, None, None)?;
+        check_cancel(cancel, DataSource::Coinbase)?;
         let mut window_start = None;
         let mut pages = 0;
         while candles.len() < needed && pages < MAX_PAGES {
+            check_cancel(cancel, DataSource::Coinbase)?;
             let Some(oldest) = candles.first().map(|c| c.open_time) else {
                 break;
             };
             std::thread::sleep(Duration::from_millis(120));
+            check_cancel(cancel, DataSource::Coinbase)?;
             let span = granularity * PAGE_BUCKETS * 1_000;
             let lower = oldest - span;
             let older = self.fetch_page(id, granularity, Some(lower), Some(oldest))?;
+            check_cancel(cancel, DataSource::Coinbase)?;
             let older: Vec<Kline> = older.into_iter().filter(|c| c.open_time < oldest).collect();
             if older.is_empty() {
                 window_start = None;
@@ -97,6 +115,7 @@ impl Coinbase {
             window_start = Some(lower);
             pages += 1;
         }
+        check_cancel(cancel, DataSource::Coinbase)?;
         Ok((candles, window_start))
     }
 
@@ -110,20 +129,25 @@ impl Coinbase {
         start_ms: i64,
         end_ms: i64,
         needed: usize,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<(Vec<Kline>, Option<i64>), ProviderError> {
+        check_cancel(cancel, DataSource::Coinbase)?;
         let span = granularity * PAGE_BUCKETS * 1_000;
         let mut candles: Vec<Kline> = Vec::new();
         let mut window_start = None;
         let mut upper = first_upper(end_ms, self.clock.now_ms(), granularity);
         for page in 0..MAX_PAGES {
+            check_cancel(cancel, DataSource::Coinbase)?;
             if candles.len() >= needed || upper <= start_ms {
                 break;
             }
             if page > 0 {
                 std::thread::sleep(Duration::from_millis(120));
+                check_cancel(cancel, DataSource::Coinbase)?;
             }
             let lower = (upper - span).max(start_ms).max(0);
             let mut batch = self.fetch_page(id, granularity, Some(lower), Some(upper))?;
+            check_cancel(cancel, DataSource::Coinbase)?;
             batch.retain(|c| c.open_time >= start_ms && c.open_time < upper);
             window_start = Some(lower);
             let Some(oldest) = batch.first().map(|c| c.open_time) else {
@@ -135,6 +159,7 @@ impl Coinbase {
             upper = oldest;
             candles = batch.into_iter().chain(candles).collect();
         }
+        check_cancel(cancel, DataSource::Coinbase)?;
         Ok((candles, window_start))
     }
 
@@ -234,9 +259,10 @@ mod tests {
     use crate::error::ErrorKind;
     use crate::ports::fakes::Rig;
     use crate::ports::http::{self, Retry};
-    use crate::venue::candles::{CandleRequest, CandleSource};
+    use crate::venue::candles::{Cancel, CandleRequest, CandleSource};
     use degenview_market_core::market::bucket;
     use degenview_market_core::{Timeframe, VenueSymbol};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     fn symbol(text: &str) -> VenueSymbol {
         VenueSymbol::new(DataSource::Coinbase, text)
@@ -282,6 +308,32 @@ mod tests {
         assert_eq!(sent[0].retry, Retry::Transient);
         let opens: Vec<i64> = candles.iter().map(|candle| candle.open_time).collect();
         assert_eq!(opens, [NOON - 2 * HOUR, NOON - HOUR]);
+    }
+
+    #[test]
+    fn a_cancelled_fetch_asks_no_page_and_stops_between_pages() {
+        // Cancelled before start: nothing is asked.
+        let rig = Rig::new();
+        let cancelled = AtomicBool::new(true);
+        let check = || cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let btc = symbol("BTC-USD");
+        let request = CandleRequest::latest(&btc, Timeframe::HOUR_1, 300).with_cancel(Some(cancel));
+        let error = venue(&rig).fetch_candles(&request).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert!(rig.http.urls().is_empty());
+
+        // The first page arrives, then the request is abandoned: the next page is not asked.
+        let rig = Rig::new();
+        rig.http
+            .on("granularity=3600&end=", &hour_rows(NOON - HOUR, 2));
+        let http = rig.http.clone();
+        let check = move || !http.urls().is_empty();
+        let cancel = Cancel::new(&check);
+        let request = CandleRequest::latest(&btc, Timeframe::HOUR_1, 300).with_cancel(Some(cancel));
+        let error = venue(&rig).fetch_candles(&request).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Interrupted);
+        assert_eq!(rig.http.urls().len(), 1);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 
 use super::candles::plan;
 use super::paging::{HistoryStart, Paging};
-use super::venue::candles::{CandleRequest, Span};
+use super::venue::candles::{Cancel, CandleRequest, Span, check_cancel};
 use crate::error::ProviderError;
 use degenview_market_core::market::bucket::FoldPlan;
 use degenview_market_core::{DataSource, Kline, Timeframe, VenueSymbol};
@@ -27,6 +27,21 @@ pub(crate) trait KlineEndpoint {
         limit: usize,
         before: Option<i64>,
     ) -> Result<Vec<Kline>, ProviderError>;
+
+    /// [`Self::page`], abandoned as soon as `cancel` says so. An endpoint whose one page is
+    /// several requests (older windows, finer rows beside a page) overrides this to check between
+    /// them.
+    fn page_until(
+        &self,
+        id: &str,
+        base: Timeframe,
+        limit: usize,
+        before: Option<i64>,
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, Self::SOURCE)?;
+        self.page(id, base, limit, before)
+    }
 
     /// For a rolling window: whether a candle of `base` opening at `first_ms` is the market's
     /// first rather than the window's edge. An endpoint that cannot tell says no.
@@ -54,16 +69,20 @@ pub(crate) fn candles<E: KlineEndpoint>(
         symbol,
         timeframe,
         span,
+        cancel,
         ..
     } = *request;
-    match span {
-        Span::Latest(count) => latest(endpoint, now_ms, symbol, timeframe, count),
+    check_cancel(cancel, E::SOURCE)?;
+    let result = match span {
+        Span::Latest(count) => latest(endpoint, now_ms, symbol, timeframe, count, cancel),
         Span::Between {
             start_ms,
             end_ms,
             max,
-        } => range(endpoint, symbol, timeframe, start_ms, end_ms, max),
-    }
+        } => range(endpoint, symbol, timeframe, start_ms, end_ms, max, cancel),
+    };
+    check_cancel(cancel, E::SOURCE)?;
+    result
 }
 
 /// The newest `limit` candles of `timeframe`, as of `now_ms`: a request for more than one page
@@ -74,7 +93,9 @@ fn latest<E: KlineEndpoint>(
     symbol: &VenueSymbol,
     timeframe: Timeframe,
     limit: usize,
+    cancel: Option<Cancel<'_>>,
 ) -> Result<Vec<Kline>, ProviderError> {
+    check_cancel(cancel, E::SOURCE)?;
     let plan = plan(E::SOURCE, timeframe)?;
     let id = symbol.as_str();
     let requested = E::PAGING.requested(plan, limit);
@@ -85,9 +106,10 @@ fn latest<E: KlineEndpoint>(
     if requested > E::PAGING.page || windowed {
         // More base candles than one request holds, or than it may happen to hold: page back from
         // now.
-        return page_back(endpoint, id, plan, 0, now_ms + 1, limit);
+        return page_back(endpoint, id, plan, 0, now_ms + 1, limit, cancel);
     }
-    let rows = endpoint.page(id, plan.base(), requested, None)?;
+    let rows = endpoint.page_until(id, plan.base(), requested, None, cancel)?;
+    check_cancel(cancel, E::SOURCE)?;
     Ok(match whole_from(endpoint, plan.base(), &rows, 0) {
         Some(since) => plan.shape_since(rows, requested, since, limit),
         None => plan.shape(rows, requested, limit),
@@ -102,9 +124,18 @@ fn range<E: KlineEndpoint>(
     start_ms: i64,
     end_ms: i64,
     max: usize,
+    cancel: Option<Cancel<'_>>,
 ) -> Result<Vec<Kline>, ProviderError> {
     let plan = plan(E::SOURCE, timeframe)?;
-    page_back(endpoint, symbol.as_str(), plan, start_ms, end_ms, max)
+    page_back(
+        endpoint,
+        symbol.as_str(),
+        plan,
+        start_ms,
+        end_ms,
+        max,
+        cancel,
+    )
 }
 
 /// The newest `max` candles of `plan`'s target that open in `[start_ms, end_ms)`, paged back from
@@ -116,7 +147,9 @@ fn page_back<E: KlineEndpoint>(
     start_ms: i64,
     end_ms: i64,
     max: usize,
+    cancel: Option<Cancel<'_>>,
 ) -> Result<Vec<Kline>, ProviderError> {
+    check_cancel(cancel, E::SOURCE)?;
     let base = plan.base();
     // What cannot be reached is not asked for: an answer that fills this is one the reach cut
     // short, so its oldest fold is dropped as a fragment; a shorter one is the market's start.
@@ -124,23 +157,33 @@ fn page_back<E: KlineEndpoint>(
         .requested(plan, max)
         .min(endpoint.reach(base, end_ms));
     if requested == 0 {
+        check_cancel(cancel, E::SOURCE)?;
         return Ok(Vec::new());
     }
     let mut listed = true;
-    let candles = E::PAGING.back(start_ms, end_ms, requested, |after, wanted| {
-        if !listed {
-            return Ok(Vec::new());
-        }
-        // A gap in the candles moves `after` back past what was counted: never ask for more
-        // than the exchange reaches, the end of its history is an empty answer.
-        let wanted = wanted.min(endpoint.reach(base, after));
-        if wanted == 0 {
-            return Ok(Vec::new());
-        }
-        let page = endpoint.page(id, base, wanted, Some(after))?;
-        listed = !starts_history::<E>(&page, base, after, wanted);
-        Ok(page)
-    })?;
+    let candles = E::PAGING.back_until(
+        E::SOURCE,
+        cancel,
+        start_ms,
+        end_ms,
+        requested,
+        |after, wanted| {
+            if !listed {
+                return Ok(Vec::new());
+            }
+            // A gap in the candles moves `after` back past what was counted: never ask for more
+            // than the exchange reaches, the end of its history is an empty answer.
+            let wanted = wanted.min(endpoint.reach(base, after));
+            if wanted == 0 {
+                return Ok(Vec::new());
+            }
+            let page = endpoint.page_until(id, base, wanted, Some(after), cancel)?;
+            check_cancel(cancel, E::SOURCE)?;
+            listed = !starts_history::<E>(&page, base, after, wanted);
+            Ok(page)
+        },
+    )?;
+    check_cancel(cancel, E::SOURCE)?;
     let since = whole_from(endpoint, base, &candles, start_ms).unwrap_or(start_ms);
     Ok(plan.shape_since(candles, requested, since, max))
 }
@@ -188,6 +231,7 @@ fn whole_from<E: KlineEndpoint>(
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;
 
     const MINUTE: i64 = 60_000;
@@ -270,7 +314,61 @@ mod tests {
 
     fn latest_of(venue: &Venue, timeframe: &str, limit: usize) -> Vec<Kline> {
         let timeframe = Timeframe::parse(timeframe).unwrap();
-        latest(venue, NOON, &symbol(), timeframe, limit).expect("candles")
+        latest(venue, NOON, &symbol(), timeframe, limit, None).expect("candles")
+    }
+
+    #[test]
+    fn a_cancelled_endpoint_fetch_asks_no_page_and_stops_after_the_first() {
+        let btc = symbol();
+        /// An endpoint whose page marks the request abandoned once it has answered.
+        struct Cancelling {
+            served: AtomicUsize,
+            cancelled: AtomicBool,
+        }
+        impl KlineEndpoint for Cancelling {
+            const SOURCE: DataSource = DataSource::Okx;
+            const PAGING: Paging = Paging {
+                page: 100,
+                max_candles: 1_000,
+                pause: Duration::ZERO,
+                history_start: HistoryStart::ShortPage,
+            };
+            fn page(
+                &self,
+                _id: &str,
+                _base: Timeframe,
+                _limit: usize,
+                _before: Option<i64>,
+            ) -> Result<Vec<Kline>, ProviderError> {
+                self.served.fetch_add(1, Ordering::AcqRel);
+                self.cancelled.store(true, Ordering::Release);
+                Ok(Vec::new())
+            }
+        }
+        let venue = Cancelling {
+            served: AtomicUsize::new(0),
+            cancelled: AtomicBool::new(true),
+        };
+        let check = || venue.cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let request =
+            CandleRequest::latest(&btc, Timeframe::MINUTE_1, 250).with_cancel(Some(cancel));
+        let error = candles(&venue, NOON, &request).unwrap_err();
+        assert_eq!(error, ProviderError::interrupted(DataSource::Okx));
+        assert_eq!(venue.served.load(Ordering::Acquire), 0);
+
+        // The first page answers, then the request is abandoned: no second page is asked.
+        let venue = Cancelling {
+            served: AtomicUsize::new(0),
+            cancelled: AtomicBool::new(false),
+        };
+        let check = || venue.cancelled.load(Ordering::Acquire);
+        let cancel = Cancel::new(&check);
+        let request =
+            CandleRequest::latest(&btc, Timeframe::MINUTE_1, 250).with_cancel(Some(cancel));
+        let error = candles(&venue, NOON, &request).unwrap_err();
+        assert_eq!(error, ProviderError::interrupted(DataSource::Okx));
+        assert_eq!(venue.served.load(Ordering::Acquire), 1);
     }
 
     #[test]
@@ -311,8 +409,16 @@ mod tests {
     fn a_range_is_paged_back_from_its_end_and_nothing_outside_it_is_kept() {
         let venue = Venue::listed(NOON - 5_000 * MINUTE);
         let (start, end) = (NOON - 600 * MINUTE, NOON - 10 * MINUTE);
-        let shown =
-            range(&venue, &symbol(), Timeframe::MINUTE_1, start, end, 250).expect("candles");
+        let shown = range(
+            &venue,
+            &symbol(),
+            Timeframe::MINUTE_1,
+            start,
+            end,
+            250,
+            None,
+        )
+        .expect("candles");
         assert_eq!(
             venue.asked(),
             [
@@ -330,8 +436,16 @@ mod tests {
         // The start is not asked past: the range has 90 minutes, and the first page holds them.
         let venue = Venue::listed(NOON - 5_000 * MINUTE);
         let start = end - 90 * MINUTE;
-        let shown =
-            range(&venue, &symbol(), Timeframe::MINUTE_1, start, end, 250).expect("candles");
+        let shown = range(
+            &venue,
+            &symbol(),
+            Timeframe::MINUTE_1,
+            start,
+            end,
+            250,
+            None,
+        )
+        .expect("candles");
         assert_eq!(venue.asked(), [(100, Some(end))]);
         assert_eq!(shown.first().map(|candle| candle.open_time), Some(start));
         assert_eq!(shown.len(), 90);
@@ -373,7 +487,8 @@ mod tests {
         // only the last 12 minutes of the 11:00 bucket, which is no candle of 22 minutes.
         let venue = Venue::listed(NOON - 5_000 * MINUTE);
         let fold = Timeframe::parse("22m").unwrap();
-        let shown = range(&venue, &symbol(), fold, NOON - 50 * MINUTE, NOON, 10).expect("candles");
+        let shown =
+            range(&venue, &symbol(), fold, NOON - 50 * MINUTE, NOON, 10, None).expect("candles");
         assert_eq!(
             shown
                 .first()
@@ -389,6 +504,7 @@ mod tests {
             NOON - 55 * MINUTE,
             NOON - 45 * MINUTE,
             10,
+            None,
         );
         assert_eq!(inside, Ok(Vec::new()));
     }
@@ -397,7 +513,8 @@ mod tests {
     fn a_request_is_never_asked_further_back_than_the_endpoint_reaches() {
         let mut venue = Venue::listed(NOON - 5_000 * MINUTE);
         venue.reaches_to = Some(NOON - 150 * MINUTE);
-        let shown = range(&venue, &symbol(), Timeframe::MINUTE_1, 0, NOON, 400).expect("candles");
+        let shown =
+            range(&venue, &symbol(), Timeframe::MINUTE_1, 0, NOON, 400, None).expect("candles");
         // The endpoint reaches 150 candles back: the second page is cut to what is left of it.
         assert_eq!(
             venue.asked(),
@@ -415,6 +532,7 @@ mod tests {
             0,
             NOON - 150 * MINUTE,
             50,
+            None,
         );
         assert_eq!(past, Ok(Vec::new()));
         assert_eq!(venue.asked().len(), asked);

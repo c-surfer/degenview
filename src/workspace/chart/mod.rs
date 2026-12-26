@@ -29,6 +29,7 @@ use crate::store::chart_candle_cache::WriteKind;
 use crate::ui::ReplayGap;
 use crate::ui::{ChartCard, SeriesLine};
 use degenview_market::error::{ErrorKind, ProviderError};
+use degenview_market::venue::candles::Cancel;
 use degenview_market::venue::candles::Refresh;
 use degenview_market_core::market;
 use degenview_market_core::market::feed::SETTLED_POLL;
@@ -52,9 +53,20 @@ const SWITCH_DEBOUNCE: Duration = Duration::from_millis(200);
 /// The most older pages an automatic script backfill collects before applying them in one
 /// prepend, so a folded or slow source that returns few bars per page cannot stall it for minutes.
 const OLDER_BATCH_PAGES: usize = 10;
-/// How often a market read from a terminal on this computer is asked again: the terminal answers
-/// the newest bars in about a millisecond, and has no feed to push them.
+/// How often a chart of a terminal on this computer is asked again: the terminal answers the
+/// newest bars in about a millisecond, and has no feed to push them.
 const TERMINAL_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+
+/// A cancel check for the worker of `generation`: true once its owner moved to another
+/// generation (another fetch or older page was asked, or the history was reset) or is gone.
+fn cancellation(current: &std::sync::Weak<AtomicU64>, generation: u64) -> impl Fn() -> bool + Sync {
+    let current = current.clone();
+    move || {
+        !current
+            .upgrade()
+            .is_some_and(|state| state.load(Ordering::Acquire) == generation)
+    }
+}
 /// How often a rate-limited provider (one request every few seconds) is asked again, and how long
 /// a chart is left alone after an error rather than spending the limiter on retries: the rationed
 /// sources on any failure, and every source when it answered a rate limit.
@@ -146,6 +158,10 @@ pub(super) struct Chart {
     /// Tests only: when set, the next fetch answers with these bars instead of the network.
     #[cfg(test)]
     test_fetch: Option<Result<Vec<Kline>, ProviderError>>,
+    /// Tests only: runs in a fetch worker after its answer is read and before the generation
+    /// check and cache write, so a test can invalidate the request mid-flight.
+    #[cfg(test)]
+    test_fetch_after_answer: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Tests only: `end` cursor of each older-page request actually submitted.
     #[cfg(test)]
     test_older_ends: Vec<i64>,
@@ -364,6 +380,8 @@ impl Chart {
             test_submits: Vec::new(),
             #[cfg(test)]
             test_fetch: None,
+            #[cfg(test)]
+            test_fetch_after_answer: None,
             #[cfg(test)]
             test_older_ends: Vec::new(),
             #[cfg(test)]
@@ -810,6 +828,8 @@ impl Chart {
         let repaint = ctx.clone();
         #[cfg(test)]
         let test_fetch = self.test_fetch.clone();
+        #[cfg(test)]
+        let test_fetch_after_answer = self.test_fetch_after_answer.clone();
 
         let generation = self.fetch_generation.fetch_add(1, Ordering::AcqRel) + 1;
         let current = Arc::downgrade(&self.fetch_generation);
@@ -822,6 +842,8 @@ impl Chart {
                 crate::perf::count("fetch_stale_start", 1);
                 return;
             }
+            let cancel_flag = cancellation(&current, generation);
+            let cancel = Cancel::new(&cancel_flag);
             // Counted here, after the generation check: a replaced debounce or a cancelled job
             // never reaches the provider and is not an initial/refresh request.
             if initial {
@@ -860,7 +882,15 @@ impl Chart {
                     provided_ms: crate::clock::now_ms(),
                 })
             } else if choices.is_empty() {
-                let fetch = |count| service::fetch_klines_live(&market, timeframe, count, refresh);
+                let fetch = |count| {
+                    service::fetch_klines_live_until(
+                        &market,
+                        timeframe,
+                        count,
+                        refresh,
+                        Some(cancel),
+                    )
+                };
                 let answered = {
                     #[cfg(test)]
                     let injected = test_fetch
@@ -894,6 +924,10 @@ impl Chart {
                     limit,
                 )
             };
+            #[cfg(test)]
+            if let Some(after) = &test_fetch_after_answer {
+                after();
+            }
             if !current
                 .upgrade()
                 .is_some_and(|state| state.load(Ordering::Acquire) == generation)
@@ -1468,6 +1502,8 @@ impl Chart {
                 crate::perf::count("older_stale_start", 1);
                 return;
             }
+            let cancel_flag = cancellation(&current, generation);
+            let cancel = Cancel::new(&cancel_flag);
             let loaded = cache_key
                 .as_ref()
                 .and_then(|key| cache.load_older(key, end, max_page));
@@ -1484,7 +1520,7 @@ impl Chart {
                 let injected: Option<Result<Vec<Kline>, ProviderError>> = None;
                 let page = match injected {
                     Some(page) => page,
-                    None => service::chart_series::page(&asked, timeframe, end),
+                    None => service::chart_series::page_until(&asked, timeframe, end, Some(cancel)),
                 };
                 (page, true)
             };
@@ -4167,6 +4203,39 @@ mod tests {
                 temp.cache.storage().load_older(&key, end, 1_000),
                 Some(page)
             );
+        });
+    }
+
+    #[test]
+    fn a_fetch_cancelled_by_a_newer_generation_does_not_write_the_cache_or_send() {
+        use crate::store::chart_candle_cache::{TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let key = cache_key("CANCELFETCH");
+        let bars = minute_bars(0, 10, 7.0);
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            let mut chart = Chart::blank(1, "CANCELFETCH", DataSource::Binance);
+            chart.answer_next_fetch_with(bars.clone());
+            let generation = chart.fetch_generation.clone();
+            chart.test_fetch_after_answer = Some(Arc::new(move || {
+                generation.fetch_add(1, Ordering::AcqRel);
+            }));
+            chart.fetch(Timeframe::MINUTE_1, &ctx);
+            let receiver = chart.inbox.take().expect("fetch receiver");
+            crate::service::work_queue::wait_until("cancelled fetch worker finished", || {
+                match receiver.try_recv() {
+                    Err(mpsc::TryRecvError::Disconnected) => true,
+                    Ok(_) => panic!("a cancelled fetch must not be sent"),
+                    Err(mpsc::TryRecvError::Empty) => false,
+                }
+            });
+            crate::store::chart_candle_cache::wait_for_background();
+            assert!(
+                temp.cache.storage().load(&key, 5_000).is_empty(),
+                "a cancelled fetch must not write the cache"
+            );
+            assert!(chart.candles.is_empty(), "a cancelled fetch is not drawn");
         });
     }
 

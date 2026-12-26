@@ -13,7 +13,7 @@ use super::Hyperliquid;
 use crate::candles::plan;
 use crate::error::ProviderError;
 use crate::paging::{HistoryStart, Paging};
-use crate::venue::candles::{CandleRequest, CandleSource, Span, TAIL_LIMIT};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource, Span, TAIL_LIMIT, check_cancel};
 use crate::venue::ticker::number;
 use degenview_market_core::exchange::Market;
 use degenview_market_core::lock::lock;
@@ -87,8 +87,10 @@ impl CandleSource for Hyperliquid {
             symbol,
             timeframe,
             span,
+            cancel,
             ..
         } = *request;
+        check_cancel(cancel, DataSource::Hyperliquid)?;
         // Hyperliquid refuses a time before 1970, and lists nothing that old.
         let (start_ms, end_ms, max) = match span {
             Span::Latest(count) => (0, self.clock.now_ms() + 1, count),
@@ -100,10 +102,18 @@ impl CandleSource for Hyperliquid {
         };
         let plan = plan(DataSource::Hyperliquid, timeframe)?;
         let requested = PAGING.requested(plan, max);
-        let candles = PAGING.back(start_ms, end_ms, requested, |after, wanted| {
-            self.page_before(symbol, plan.base(), start_ms, after, wanted)
-        })?;
-        Ok(plan.shape_since(candles, requested, start_ms, max))
+        let candles = PAGING.back_until(
+            DataSource::Hyperliquid,
+            cancel,
+            start_ms,
+            end_ms,
+            requested,
+            |after, wanted| self.page_before(symbol, plan.base(), start_ms, after, wanted, cancel),
+        )?;
+        check_cancel(cancel, DataSource::Hyperliquid)?;
+        let shaped = plan.shape_since(candles, requested, start_ms, max);
+        check_cancel(cancel, DataSource::Hyperliquid)?;
+        Ok(shaped)
     }
 }
 
@@ -152,7 +162,9 @@ impl Hyperliquid {
         start_ms: i64,
         after_ms: i64,
         wanted: usize,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, DataSource::Hyperliquid)?;
         let key = format!("{}/{}", symbol.as_str(), base.interval());
         let refresh = wanted <= TAIL_LIMIT as usize;
         let mut window_start = if self.thin.contains(&key) {
@@ -161,18 +173,21 @@ impl Hyperliquid {
             (after_ms - span_ms(base, wanted)).max(start_ms)
         };
         let mut candles = self.window(symbol, base, window_start, after_ms)?;
+        check_cancel(cancel, DataSource::Hyperliquid)?;
         let short = if refresh {
             candles.is_empty()
         } else {
             candles.len() < wanted
         };
         if short && window_start > start_ms {
+            check_cancel(cancel, DataSource::Hyperliquid)?;
             window_start = if refresh {
                 (window_start - GAP_ROOM_MS).max(start_ms)
             } else {
                 start_ms
             };
             candles = self.window(symbol, base, window_start, after_ms)?;
+            check_cancel(cancel, DataSource::Hyperliquid)?;
         }
         if start_ms <= 0 && window_start <= start_ms {
             self.thin.note(key, candles.len() < THIN_BARS);
@@ -180,6 +195,7 @@ impl Hyperliquid {
         if candles.len() > wanted {
             candles.drain(..candles.len() - wanted);
         }
+        check_cancel(cancel, DataSource::Hyperliquid)?;
         Ok(candles)
     }
 }

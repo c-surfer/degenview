@@ -6,6 +6,7 @@ use crate::open_interest::{Sample, SampleCache, Samples};
 use crate::ports::archive::CandleArchive;
 use crate::ports::http::{Pace, Request};
 use crate::url::encode_component;
+use crate::venue::candles::{Cancel, check_cancel};
 use degenview_market_core::{Listing, Timeframe};
 use serde_json::Value;
 
@@ -30,14 +31,17 @@ impl Samples for Binance {
         period: Timeframe,
         from_ms: i64,
         to_ms: i64,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Sample>, ProviderError> {
         let listing = Listing::BINANCE_PERPETUAL;
+        check_cancel(cancel, listing)?;
         let pair = encode_component(perpetual.trim_end_matches(".P"));
         let period_name = period.interval();
         let page_ms = period.nominal_ms() * PAGE;
         let mut from = from_ms.max(self.clock.now_ms() - KEPT_MS);
         let mut samples = Vec::new();
         while from <= to_ms {
+            check_cancel(cancel, listing)?;
             let to = (from + page_ms - 1).min(to_ms);
             let url = format!(
                 "{URL}?symbol={pair}&period={period_name}&limit={PAGE}&startTime={from}&endTime={to}"
@@ -45,9 +49,12 @@ impl Samples for Binance {
             let request = Request::get(&url)
                 .statuses(MARKET_STATUSES)
                 .paced(Pace::BinanceOpenInterest);
-            samples.extend(parse(&self.http.fetch(listing, &request)?)?);
+            let body = self.http.fetch(listing, &request)?;
+            check_cancel(cancel, listing)?;
+            samples.extend(parse(&body)?);
             from = to + 1;
         }
+        check_cancel(cancel, listing)?;
         samples.sort_by_key(|sample| sample.time_ms);
         samples.dedup_by_key(|sample| sample.time_ms);
         Ok(samples)

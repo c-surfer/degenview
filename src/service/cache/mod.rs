@@ -11,7 +11,7 @@ pub mod disk;
 pub mod lookup;
 
 use crate::service::for_source;
-use degenview_market::error::ProviderError;
+use degenview_market::error::{ErrorKind, ProviderError};
 use degenview_market::venue::candles::{Refresh, TAIL_LIMIT};
 use degenview_market::venue::info::Caching;
 #[cfg(test)]
@@ -162,8 +162,13 @@ pub fn fetch(
                         return Ok(store(&key, requested, merged, limit));
                     }
                 }
-                // Asking again whole would only spend the limit that was just refused.
-                Err(error) if error.is_rate_limited() => return Err(error),
+                // Asking again whole would only spend the limit that was just refused. An
+                // abandoned request stays interrupted too: it must not fall back to a whole fetch.
+                Err(error)
+                    if error.is_rate_limited() || matches!(error.kind, ErrorKind::Interrupted) =>
+                {
+                    return Err(error);
+                }
                 // A window that holds no bar (a weekend) or a failed short request says nothing
                 // about the series: the whole fetch decides.
                 Err(_) => {}
@@ -505,6 +510,89 @@ mod tests {
         );
         assert!(refreshed.unwrap_err().is_rate_limited());
         assert_eq!(*asked.lock().unwrap(), [10, TAIL_LIMIT]);
+    }
+
+    #[test]
+    fn an_interrupted_tail_is_an_error_without_a_whole_fetch() {
+        let asked = Mutex::new(Vec::new());
+        let provider = |limit: u32| {
+            asked.lock().unwrap().push(limit);
+            if limit == TAIL_LIMIT {
+                Err(ProviderError::interrupted(DataSource::Coinbase))
+            } else {
+                Ok(series(0..10))
+            }
+        };
+        let symbol = VenueSymbol::new(DataSource::Coinbase, "tail-cancel-test");
+        fetch(
+            &symbol,
+            Timeframe::HOUR_1,
+            10,
+            STALE,
+            Refresh::Cached,
+            provider,
+        )
+        .unwrap();
+        let refreshed = fetch(
+            &symbol,
+            Timeframe::HOUR_1,
+            10,
+            STALE,
+            Refresh::Cached,
+            provider,
+        );
+        assert_eq!(
+            refreshed.unwrap_err(),
+            ProviderError::interrupted(DataSource::Coinbase)
+        );
+        assert_eq!(*asked.lock().unwrap(), [10, TAIL_LIMIT]);
+        // What was held stays as it was, and the interrupted answer was not stored.
+        let fresh = Policy {
+            fresh: Duration::from_secs(60),
+        };
+        let held = fetch(
+            &symbol,
+            Timeframe::HOUR_1,
+            10,
+            fresh,
+            Refresh::Cached,
+            |_| panic!("the held series answers"),
+        )
+        .expect("held series");
+        assert_eq!(held, series(0..10));
+    }
+
+    #[test]
+    fn an_interrupted_full_fetch_is_not_stored() {
+        let asked = Mutex::new(Vec::new());
+        let symbol = VenueSymbol::new(DataSource::Coinbase, "full-cancel-test");
+        let error = fetch(
+            &symbol,
+            Timeframe::HOUR_1,
+            10,
+            STALE,
+            Refresh::Cached,
+            |limit| {
+                asked.lock().unwrap().push(limit);
+                Err(ProviderError::interrupted(DataSource::Coinbase))
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(error.kind, ErrorKind::Interrupted));
+        let held = fetch(
+            &symbol,
+            Timeframe::HOUR_1,
+            10,
+            STALE,
+            Refresh::Cached,
+            |limit| {
+                asked.lock().unwrap().push(limit);
+                Ok(series(0..10))
+            },
+        )
+        .expect("retried whole");
+        assert_eq!(held, series(0..10));
+        assert_eq!(*asked.lock().unwrap(), [10, 10]);
     }
 
     #[test]

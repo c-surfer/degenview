@@ -38,7 +38,7 @@ use super::Bcs;
 use super::wire::{self, Api};
 use crate::candles::{normalize, plan};
 use crate::error::{ErrorKind, ProviderError};
-use crate::venue::candles::{CandleRequest, CandleSource, Refresh, Span};
+use crate::venue::candles::{Cancel, CandleRequest, CandleSource, Refresh, Span, check_cancel};
 use crate::venue::ticker::number;
 use degenview_market_core::calendar::parse_iso8601;
 use degenview_market_core::market::bucket::{FoldPlan, bucket_start_ms, next_bucket_start_ms};
@@ -131,6 +131,8 @@ impl CandleSource for Bcs {
     }
 
     fn fetch_candles(&self, request: &CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError> {
+        let cancel = request.cancel;
+        check_cancel(cancel, DataSource::Bcs)?;
         // A length BCS cannot fold to is refused here, before a token is read or a request made.
         let plan = plan(DataSource::Bcs, request.timeframe)?;
         // A finished "newest" series is read from the disk first: the same count of the same length
@@ -168,11 +170,20 @@ impl CandleSource for Bcs {
             Span::Latest(_) => None,
             Span::Between { start_ms, .. } => Some(start_ms),
         };
-        let rows = self.bars(request.symbol.as_str(), plan, requested, end_ms, floor)?;
+        let rows = self.bars(
+            request.symbol.as_str(),
+            plan,
+            requested,
+            end_ms,
+            floor,
+            cancel,
+        )?;
+        check_cancel(cancel, DataSource::Bcs)?;
         let candles = match request.span {
             Span::Latest(count) => plan.shape(rows, requested, count),
             Span::Between { start_ms, max, .. } => plan.shape_since(rows, requested, start_ms, max),
         };
+        check_cancel(cancel, DataSource::Bcs)?;
         // A chart with no bar to draw says so; a page of history that holds none is a page of
         // history, and the app decides what a series that ends there means. A failed request never
         // reaches here.
@@ -194,6 +205,7 @@ impl Bcs {
     /// The base candles `requested` at most, the newest opening before `end_ms`, oldest first:
     /// windows of slots read back from `end_ms`, no further back than `floor` when the request
     /// names one, nor further than [`lookback_ms`] otherwise.
+    #[allow(clippy::too_many_arguments)]
     fn bars(
         &self,
         ticker: &str,
@@ -201,11 +213,14 @@ impl Bcs {
         requested: usize,
         end_ms: i64,
         floor: Option<i64>,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Kline>, ProviderError> {
+        check_cancel(cancel, DataSource::Bcs)?;
         let base = plan.base();
         let frame_name = wire::time_frame(base)
             .ok_or_else(|| ProviderError::unsupported(DataSource::Bcs, base))?;
         let token = self.token()?;
+        check_cancel(cancel, DataSource::Bcs)?;
         let api = Api::new(self.http.clone());
         let class_code = self.class_code(ticker);
         let frame = base.nominal_ms().max(1);
@@ -220,6 +235,7 @@ impl Bcs {
             TimeUnit::Day | TimeUnit::Week | TimeUnit::Month
         );
         while rows.len() < requested && end > lowest && windows < PAGE_WINDOWS {
+            check_cancel(cancel, DataSource::Bcs)?;
             // The first window is exactly what was asked for; once a night or a weekend leaves it
             // short, the next ones read a whole request, so a shut market costs a handful of
             // requests and not a walk of one-minute windows.
@@ -263,16 +279,19 @@ impl Bcs {
                 asked_end,
                 frame_name,
             )?;
+            check_cancel(cancel, DataSource::Bcs)?;
             let mut batch = parse_candles(&body, base)?;
             batch.retain(|candle| candle.open_time >= start && candle.open_time < end);
             windows += 1;
             end = start;
             rows.extend(batch);
         }
+        check_cancel(cancel, DataSource::Bcs)?;
         // Newest first or in any order: one row per opening, oldest first, and the newest asked for.
         let mut candles = normalize(rows);
         let excess = candles.len().saturating_sub(requested);
         candles.drain(..excess);
+        check_cancel(cancel, DataSource::Bcs)?;
         Ok(candles)
     }
 }

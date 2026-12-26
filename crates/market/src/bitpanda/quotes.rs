@@ -178,6 +178,7 @@ fn day_ago_price(
                 max: 1,
             },
             refresh: Refresh::Cached,
+            cancel: None,
         },
     )?;
     Ok(normalize(candles)

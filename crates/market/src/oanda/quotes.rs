@@ -251,6 +251,7 @@ fn day_ago_price(
                     max: 1,
                 },
                 refresh: Refresh::Cached,
+                cancel: None,
             },
         )
         .map(normalize)

@@ -317,6 +317,7 @@ impl Formula {
             timeframe,
             span,
             refresh: Refresh::Cached,
+            cancel: None,
         });
         match answer {
             Err(error) if error.kind == ErrorKind::NoTimeRange => Ok(None),
