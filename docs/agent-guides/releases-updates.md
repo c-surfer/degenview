@@ -310,8 +310,9 @@ installs the ARM64 installer over it (same `AppId`) or unzips the ARM64 zip. Ass
 
 ### Windows
 
-- **Trust**: signed tag, immutable release, GitHub SHA-256 (macOS's root). The build is Authenticode
-  signed ([Windows signing](#windows-signing)), but the updater does not check the signature yet.
+- **Trust**: signed tag, immutable release, GitHub SHA-256 (macOS's root). Upstream's `release.yml`
+  builds are Authenticode signed ([Windows signing](#windows-signing)), but the updater does not
+  check the signature yet; the fork's `build-all-os.yml` does not sign Windows builds.
   Follow-up: a signer pin like macOS's Team ID.
 - **Unpack**: `zip` crate in-process (inflate only), no `ditto`. `precheck` bounds the directory;
   `extract_exe` takes only root `degenview.exe`, fixed output name, `MAX_UNPACKED_BYTES` cap; all else
@@ -460,7 +461,7 @@ before a panic or window (observed with Intel UHD in rc.33; GL/DX12 worked).
 `DegenView-<tag>-windows-x64-setup.exe` / `-windows-arm64-setup.exe` via
 `tools/windows-installer.sh <tag> <exe> [x64|arm64]` from `packaging/windows/degenview.iss` (`Arch`
 define), Inno Setup pinned in `release.yml` and `windows-installer-check.yml` (change both).
-Signed in releases, uninstaller included. The zip (`-windows-x64.zip` / `-windows-arm64.zip`) stays as the updater asset; `-setup.exe`
+Signed in upstream `release.yml` releases, uninstaller included; the fork's `build-all-os.yml` installer is unsigned. The zip (`-windows-x64.zip` / `-windows-arm64.zip`) stays as the updater asset; `-setup.exe`
 names never match it (test-pinned, both CPUs).
 
 - **Two installers, one product.** x64 is `x64os` (**not** Windows on ARM; `x64compatible` would
@@ -489,6 +490,9 @@ names never match it (test-pinned, both CPUs).
   rc.N+1 in Installed apps, uninstall). CI's silent install/uninstall is the only run.
 
 ## Windows signing
+
+This section describes upstream's `release.yml`; the fork's `build-all-os.yml` does not sign its
+Windows exes or installers yet.
 
 Authenticode with a Certum Open Source cloud certificate: the key stays in Certum's HSM, so there is
 no certificate file in CI. `release.yml`: `build` uploads the unsigned exes, `ssign` compiles the

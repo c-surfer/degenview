@@ -4,11 +4,11 @@ What changed for people who use DegenView, release by release, newest first. `to
 each section from the fragments in `changes/` when it cuts the release, and the app shows the
 sections between your version and the one on offer before it updates.
 
-## 0.6.0-rc.61 (2026-12-25)
+## 0.6.0-rc.61 (2026-12-26)
 
 ### New
 
-- The Windows app and installer are now code-signed.
+- Charts can keep the candles of Favorites assets on favorite timeframes on this computer and open them instantly.
 
 ### Fixed in release candidates
 

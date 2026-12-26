@@ -2,20 +2,20 @@
   "versions": [
     {
       "version": "0.6.0-rc.61",
-      "date": "2026-12-25",
+      "date": "2026-12-26",
       "changes": [
         {
           "kind": "new",
-          "rank": 5,
+          "rank": 6,
           "text": {
-            "en": "The Windows app and installer are now code-signed.",
-            "de": "Die Windows-App und das Installationsprogramm sind jetzt code-signiert.",
-            "es": "La aplicación y el instalador para Windows ahora llevan firma de código.",
-            "hi": "Windows ऐप और इंस्टॉलर अब कोड-साइन किए गए हैं।",
-            "pl": "Aplikacja i instalator dla Windows mają teraz podpis cyfrowy.",
-            "ru": "Приложение и установщик для Windows теперь имеют цифровую подпись.",
-            "zh": "Windows 版应用和安装程序现已进行代码签名。",
-            "zh-Hant": "Windows 版應用程式和安裝程式現在已加上程式碼簽章。"
+            "en": "Charts can keep the candles of Favorites assets on favorite timeframes on this computer and open them instantly.",
+            "de": "Charts können die Kerzen von Werten aus Favoriten auf bevorzugten Zeiteinheiten auf diesem Computer speichern und sofort öffnen.",
+            "es": "Los gráficos pueden guardar en este ordenador las velas de los activos de Favoritos en los marcos temporales favoritos y abrirlas al instante.",
+            "hi": "चार्ट इस कंप्यूटर पर पसंदीदा सूची के एसेट की कैंडल आपके पसंदीदा टाइमफ़्रेम पर रख सकते हैं और उन्हें तुरंत खोल सकते हैं।",
+            "pl": "Wykresy mogą przechowywać na tym komputerze świece aktywów z listy Ulubione na ulubionych interwałach i otwierać je natychmiast.",
+            "ru": "Графики могут хранить на этом компьютере свечи Избранных активов на Избранных таймфреймах и сразу их открывать.",
+            "zh": "图表可以在这台电脑上保存收藏资产在收藏周期上的 K 线，并立即打开它们。",
+            "zh-Hant": "圖表可以在這台電腦上儲存我的最愛資產在我的最愛週期上的 K 線，並立即開啟它們。"
           }
         },
         {
