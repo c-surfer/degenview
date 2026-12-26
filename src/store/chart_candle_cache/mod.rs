@@ -3,10 +3,11 @@
 //!
 //! The cache lives in its own directory of the cache root (`chart-candles/candle-cache.sqlite`,
 //! beside the other regenerable kinds) and never in `candles/`, where MetaTrader's kept candles
-//! live and pruning evicts the oldest. Each series holds at most [`MAX_BARS`] newest bars, keyed by
-//! source, canonical symbol, shown session and timeframe label. The file has a layout version in
-//! `PRAGMA user_version`; a file written by a newer build is left untouched and treated as
-//! unavailable, a damaged one is dropped and recreated lazily.
+//! live and pruning evicts the oldest. Each series holds at most [`MAX_BARS`] newest bars in the
+//! `candle` window, plus older pages fetched for pagination in separate tables with their proven
+//! covered ranges, keyed by source, canonical symbol, shown session and timeframe label. The file
+//! has a layout version in `PRAGMA user_version`; a file written by a newer build is left
+//! untouched and treated as unavailable, a damaged one is dropped and recreated lazily.
 //!
 //! Everything here is a cache: a read that fails is a miss, a write that fails is dropped, and
 //! neither reaches the UI as an error.
@@ -28,7 +29,7 @@ use std::time::{Duration, Instant};
 pub const DIRECTORY: &str = "chart-candles";
 pub const FILE_NAME: &str = "candle-cache.sqlite";
 /// The layout of the database, stamped in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 /// The newest bars a series keeps.
 pub const MAX_BARS: usize = 5_000;
 /// The `setting` key that switches the cache on. Local to this computer, off until switched on.
@@ -186,6 +187,23 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS series (
      close REAL NOT NULL,
      volume REAL NOT NULL,
      PRIMARY KEY (series, open_time)
+ ) WITHOUT ROWID;
+ CREATE TABLE IF NOT EXISTS older_candle (
+     series INTEGER NOT NULL REFERENCES series (id) ON DELETE CASCADE,
+     open_time INTEGER NOT NULL,
+     close_time INTEGER NOT NULL,
+     open REAL NOT NULL,
+     high REAL NOT NULL,
+     low REAL NOT NULL,
+     close REAL NOT NULL,
+     volume REAL NOT NULL,
+     PRIMARY KEY (series, open_time)
+ ) WITHOUT ROWID;
+ CREATE TABLE IF NOT EXISTS older_span (
+     series INTEGER NOT NULL REFERENCES series (id) ON DELETE CASCADE,
+     start_ms INTEGER NOT NULL,
+     end_ms INTEGER NOT NULL,
+     PRIMARY KEY (series, start_ms)
  ) WITHOUT ROWID;";
 
 enum OpenFailure {
@@ -513,6 +531,142 @@ impl ChartCandleCache {
         .unwrap_or_default()
     }
 
+    /// The older bars of `key` below `end_ms` (at most `max`, oldest first), returned only when
+    /// the stored spans prove that no bar is missing. Older pages live outside the 5,000-bar
+    /// `candle` window and never leak into [`Self::load`].
+    #[allow(dead_code)]
+    pub fn load_older(&self, key: &SeriesKey, end_ms: i64, max: usize) -> Option<Vec<Kline>> {
+        if max == 0 {
+            return None;
+        }
+        self.with_connection(false, |connection| {
+            let Some(series) = Self::series_id(connection, key)? else {
+                return Ok(None);
+            };
+            let mut statement = connection.prepare(
+                "SELECT open_time, close_time, open, high, low, close, volume
+                 FROM older_candle
+                 WHERE series = ?1 AND open_time >= 0 AND open_time < ?2
+                 ORDER BY open_time DESC LIMIT ?3",
+            )?;
+            let rows = statement.query_map(params![series, end_ms, max as i64], |row| {
+                Ok(Kline {
+                    open_time: row.get(0)?,
+                    close_time: row.get(1)?,
+                    open: row.get(2)?,
+                    high: row.get(3)?,
+                    low: row.get(4)?,
+                    close: row.get(5)?,
+                    volume: row.get(6)?,
+                })
+            })?;
+            let mut bars = Vec::new();
+            for row in rows {
+                bars.push(row?);
+            }
+            drop(statement);
+            if bars.is_empty() {
+                return Ok(None);
+            }
+            bars.reverse();
+            let bars = normalize_bars(bars);
+            let Some(oldest) = bars.first().map(|bar| bar.open_time) else {
+                return Ok(None);
+            };
+            let covered: bool = if bars.len() == max {
+                connection.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM older_span
+                     WHERE series = ?1 AND start_ms <= ?2 AND end_ms >= ?3)",
+                    params![series, oldest, end_ms],
+                    |row| row.get(0),
+                )?
+            } else {
+                connection.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM older_span
+                     WHERE series = ?1 AND start_ms <= 0 AND end_ms >= ?2)",
+                    params![series, end_ms],
+                    |row| row.get(0),
+                )?
+            };
+            Ok(covered.then_some(bars))
+        })
+        .flatten()
+    }
+
+    /// Stores one older page of `key` below `end_ms` (at most the newest `max` bars) and merges
+    /// its covered range into the stored spans. The 5,000-bar `candle` window is untouched.
+    #[allow(dead_code)]
+    pub fn store_older(&self, key: &SeriesKey, end_ms: i64, max: usize, bars: &[Kline]) {
+        if max == 0 {
+            return;
+        }
+        let mut bars = normalize_bars(bars.to_vec());
+        bars.retain(|bar| bar.open_time >= 0 && bar.open_time < end_ms);
+        if bars.len() > max {
+            bars.drain(..bars.len() - max);
+        }
+        let Some(oldest) = bars.first().map(|bar| bar.open_time) else {
+            return;
+        };
+        let _ = self.with_connection(true, |connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let id = ensure_series(&transaction, key)?;
+            {
+                let mut insert = transaction.prepare(
+                    "INSERT INTO older_candle
+                         (series, open_time, close_time, open, high, low, close, volume)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                     ON CONFLICT (series, open_time) DO UPDATE SET
+                         close_time = excluded.close_time,
+                         open = excluded.open,
+                         high = excluded.high,
+                         low = excluded.low,
+                         close = excluded.close,
+                         volume = excluded.volume",
+                )?;
+                for bar in &bars {
+                    insert.execute(params![
+                        id,
+                        bar.open_time,
+                        bar.close_time,
+                        bar.open,
+                        bar.high,
+                        bar.low,
+                        bar.close,
+                        bar.volume
+                    ])?;
+                }
+            }
+            let spans: Vec<(i64, i64)> = {
+                let mut statement = transaction.prepare(
+                    "SELECT start_ms, end_ms FROM older_span
+                     WHERE series = ?1 AND start_ms <= ?2 AND end_ms >= ?3",
+                )?;
+                let rows = statement.query_map(params![id, end_ms, oldest], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            let mut start = oldest;
+            let mut end = end_ms;
+            for (span_start, span_end) in spans {
+                start = start.min(span_start);
+                end = end.max(span_end);
+            }
+            transaction.execute(
+                "DELETE FROM older_span
+                 WHERE series = ?1 AND start_ms <= ?2 AND end_ms >= ?3",
+                params![id, end_ms, oldest],
+            )?;
+            transaction.execute(
+                "INSERT INTO older_span (series, start_ms, end_ms) VALUES (?1, ?2, ?3)",
+                params![id, start, end],
+            )?;
+            transaction.commit()
+        });
+    }
+
     /// The most recent time a series was written, if it is stored.
     #[cfg(test)]
     pub fn updated_at_ms(&self, key: &SeriesKey) -> Option<i64> {
@@ -567,52 +721,90 @@ impl ChartCandleCache {
     }
 
     /// Deletes the series and its bars of `key`, for a refresh whose history restarted and whose
-    /// tail must not join what was stored. The cache file itself stays; the next full load writes
-    /// a fresh series.
+    /// tail must not join what was stored. The cache file itself stays unless this was the last
+    /// series, in which case the empty file and directory are removed. Other series are not
+    /// compacted here: a restart can happen often, and the prune and last-series paths reclaim.
     pub fn remove_series(&self, key: &SeriesKey) {
-        let _ = self.with_connection(false, |connection| {
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let Some(id) = Self::series_id(&transaction, key)? else {
-                return Ok(());
-            };
-            transaction.execute("DELETE FROM candle WHERE series = ?1", params![id])?;
-            transaction.execute("DELETE FROM series WHERE id = ?1", params![id])?;
-            transaction.commit()
-        });
+        let remaining = self
+            .with_connection(false, |connection| {
+                let transaction =
+                    connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let Some(id) = Self::series_id(&transaction, key)? else {
+                    return Ok(None);
+                };
+                delete_series(&transaction, id)?;
+                let remaining: i64 =
+                    transaction.query_row("SELECT count(*) FROM series", [], |row| row.get(0))?;
+                transaction.commit()?;
+                Ok(Some(remaining))
+            })
+            .flatten();
+        if remaining == Some(0) {
+            self.remove_file();
+        }
     }
 
     /// Deletes the series and its bars that are no longer allowed. Sessions are kept for any
-    /// allowed asset and timeframe.
-    pub fn prune_allowed(&self, allowed: &AllowedSeries) {
-        let _ = self.with_connection(false, |connection| {
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut statement =
-                transaction.prepare("SELECT id, source, symbol, length FROM series")?;
-            let rows: Vec<(i64, String, String, String)> = statement
-                .query_map([], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            drop(statement);
-            for (id, source, symbol, length) in rows {
-                if !allowed.allows_parts(&source, &symbol, &length) {
-                    transaction.execute("DELETE FROM candle WHERE series = ?1", params![id])?;
-                    transaction.execute("DELETE FROM series WHERE id = ?1", params![id])?;
+    /// allowed asset and timeframe. When anything was removed, the file is compacted
+    /// (`VACUUM`, WAL truncation) or removed once no series remain.
+    pub fn prune_allowed(&self, allowed: &AllowedSeries) -> PruneOutcome {
+        let outcome = self
+            .with_connection(false, |connection| {
+                let transaction =
+                    connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let mut statement =
+                    transaction.prepare("SELECT id, source, symbol, length FROM series")?;
+                let rows: Vec<(i64, String, String, String)> = statement
+                    .query_map([], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                drop(statement);
+                let mut outcome = PruneOutcome {
+                    removed_any: false,
+                    removed_series: 0,
+                    remaining_series: rows.len(),
+                };
+                for (id, source, symbol, length) in rows {
+                    if !allowed.allows_parts(&source, &symbol, &length) {
+                        delete_series(&transaction, id)?;
+                        outcome.removed_any = true;
+                        outcome.removed_series += 1;
+                        outcome.remaining_series -= 1;
+                    }
                 }
+                transaction.commit()?;
+                Ok(outcome)
+            })
+            .unwrap_or_default();
+        if outcome.removed_any {
+            if outcome.remaining_series == 0 {
+                self.remove_file();
+            } else {
+                // Best-effort: compaction reclaims the deleted pages and shrinks the WAL, but a
+                // failure leaves the cache usable.
+                let _ = self.with_connection(false, |connection| {
+                    let _ = connection.execute_batch("VACUUM;");
+                    let _ = connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+                    Ok(())
+                });
             }
-            transaction.commit()
-        });
+        }
+        outcome
     }
 
-    /// Closes the connection and deletes the database file and its WAL sidecars.
-    pub fn clear_all(&self) {
+    /// Closes the handle and deletes the database files; the next write recreates them.
+    fn remove_file(&self) {
         self.close();
         if let Target::File(path) = &self.target {
             remove_db_files(path);
             self.unavailable.store(false, Ordering::Release);
         }
+    }
+
+    /// Closes the connection and deletes the database file and its WAL sidecars.
+    pub fn clear_all(&self) {
+        self.remove_file();
     }
 
     /// The bytes on disk of the database and its `-wal` and `-shm` sidecars.
@@ -625,6 +817,54 @@ impl ChartCandleCache {
             .filter_map(|file| fs::metadata(file).ok().map(|metadata| metadata.len()))
             .sum()
     }
+}
+
+/// What [`ChartCandleCache::prune_allowed`] removed and left behind.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PruneOutcome {
+    pub removed_any: bool,
+    pub removed_series: usize,
+    pub remaining_series: usize,
+}
+
+/// Gets the series row of `key`, creating it without touching an existing row's `updated_at_ms`.
+#[allow(dead_code)]
+fn ensure_series(
+    transaction: &rusqlite::Transaction<'_>,
+    key: &SeriesKey,
+) -> rusqlite::Result<i64> {
+    let now_ms = crate::clock::now_ms();
+    transaction.execute(
+        "INSERT INTO series (source, symbol, session, length, updated_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (source, symbol, session, length) DO NOTHING",
+        params![
+            key.source.watchlist_slug(),
+            key.symbol,
+            session_key(key.session),
+            key.length.label(),
+            now_ms
+        ],
+    )?;
+    transaction.query_row(
+        "SELECT id FROM series WHERE source = ?1 AND symbol = ?2 AND session = ?3 AND length = ?4",
+        params![
+            key.source.watchlist_slug(),
+            key.symbol,
+            session_key(key.session),
+            key.length.label()
+        ],
+        |row| row.get(0),
+    )
+}
+
+/// Deletes a series and all of its bars (newest window and older pages) explicitly.
+fn delete_series(transaction: &rusqlite::Transaction<'_>, id: i64) -> rusqlite::Result<()> {
+    transaction.execute("DELETE FROM candle WHERE series = ?1", params![id])?;
+    transaction.execute("DELETE FROM older_candle WHERE series = ?1", params![id])?;
+    transaction.execute("DELETE FROM older_span WHERE series = ?1", params![id])?;
+    transaction.execute("DELETE FROM series WHERE id = ?1", params![id])?;
+    Ok(())
 }
 
 fn write_series(
@@ -787,6 +1027,38 @@ impl CandleCache {
             return Vec::new();
         }
         self.storage.load(key, max)
+    }
+
+    /// Reads a proven older page below `end_ms` if `key` is eligible; `None` otherwise.
+    #[allow(dead_code)]
+    pub fn load_older(&self, key: &SeriesKey, end_ms: i64, max: usize) -> Option<Vec<Kline>> {
+        if !self.eligible(key) {
+            return None;
+        }
+        let bars = self.storage.load_older(key, end_ms, max)?;
+        self.eligible(key).then_some(bars)
+    }
+
+    /// Writes an older page for an eligible series, dropping it if the cache was cleared or
+    /// switched off since `generation` was read. It never touches the newest window or the
+    /// refresh write throttle.
+    #[allow(dead_code)]
+    pub fn store_older(
+        &self,
+        key: &SeriesKey,
+        end_ms: i64,
+        max: usize,
+        bars: &[Kline],
+        generation: u64,
+    ) {
+        if bars.is_empty() || !self.eligible(key) || self.generation() != generation {
+            return;
+        }
+        let _maintenance = degenview_market_core::lock::lock(&self.maintenance);
+        if !self.eligible(key) || self.generation() != generation {
+            return;
+        }
+        self.storage.store_older(key, end_ms, max, bars);
     }
 
     /// Writes network bars for an eligible series, dropping the write if the cache was cleared

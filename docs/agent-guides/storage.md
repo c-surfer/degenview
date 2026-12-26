@@ -43,7 +43,8 @@ See [iCloud Sync](../icloud-sync.md) and [Tabs and state](tabs-state.md) for fea
   off by default) keeps the candles of Favorites assets (cards excluded, matched by
   `InstrumentId::key()`) on the starred favorite timeframes (`favorite_timeframes()`, pins are not
   favorites) in its own SQLite cache, `chart-candles/candle-cache.sqlite` under `paths::cache_dir()`
-  (`store::chart_candle_cache`, WAL, `PRAGMA user_version = 1`, 5,000 bars per series). It never
+  (`store::chart_candle_cache`, WAL, `PRAGMA user_version = 2`, 5,000 newest bars per series plus
+  covered older pages outside that window). It never
   writes to `candles/` (MetaTrader's shelf) and is not in `lookups`: `CacheStats::candle_cache`
   counts its database and sidecars, `total_bytes()` includes it, `DiskCache::prune` applies no size
   limit to it, and Clear Cache / switching the setting off clear it (closing the SQLite handle
@@ -52,5 +53,9 @@ See [iCloud Sync](../icloud-sync.md) and [Tabs and state](tabs-state.md) for fea
   prediction markets and multi-choice prediction series are excluded. On launch and when the switch
   is turned on it is pruned to the current Favorites × favorite timeframes; watchlist edits,
   `WatchlistStore::reload`, `Store::edit_timeframes` and sync changes prune it in the background.
-  A `user_version` newer than 1 is left untouched and treated as unavailable; a damaged file is
-  dropped and rebuilt lazily.
+  A prune that removes series compacts the file (`VACUUM`, WAL truncation), or closes the handle
+  and deletes the database and `chart-candles/` when no series remain; a prune that removes nothing
+  leaves the file untouched. The schema version 2 adds `older_candle` and `older_span` for older
+  pages below the 5,000-bar window; a version 1 file migrates in place keeping its series and
+  candles. A `user_version` newer than 2 is left untouched and treated as unavailable; a damaged
+  file is dropped and rebuilt lazily.

@@ -214,6 +214,8 @@ fn clear_all_removes_the_file_and_data() {
     let storage = temp.cache.storage();
     let key = btc(Timeframe::HOUR_1);
     storage.store_bars(&key, &[bar(1_000, 1.0)]);
+    storage.store_older(&key, 50_000, 1, &[bar(9_000, 9.0)]);
+    assert!(storage.load_older(&key, 50_000, 1).is_some());
     let path = storage.path().expect("file cache").to_path_buf();
     assert!(path.exists());
     assert!(storage.bytes_on_disk() > 0);
@@ -221,9 +223,15 @@ fn clear_all_removes_the_file_and_data() {
     assert!(!path.exists());
     assert_eq!(storage.bytes_on_disk(), 0);
     assert!(storage.load(&key, MAX_BARS).is_empty());
-    // The cache recreates itself lazily after a clear.
+    assert!(storage.load_older(&key, 50_000, 10).is_none());
+    // The cache recreates itself lazily after a clear, including its older pages.
     storage.store_bars(&key, &[bar(2_000, 2.0)]);
     assert_eq!(storage.load(&key, MAX_BARS).len(), 1);
+    storage.store_older(&key, 2_000, 1, &[bar(1_000, 1.5)]);
+    assert_eq!(
+        storage.load_older(&key, 2_000, 1),
+        Some(vec![bar(1_000, 1.5)])
+    );
 }
 
 #[test]
@@ -251,7 +259,13 @@ fn the_file_stamps_its_version_and_a_newer_one_is_left_untouched() {
     let storage = ChartCandleCache::at_root(temp.root());
     for _ in 0..3 {
         storage.store_bars(&btc(Timeframe::HOUR_1), &[bar(1_000, 1.0)]);
+        storage.store_older(&btc(Timeframe::HOUR_1), 10_000, 10, &[bar(2_000, 2.0)]);
         assert!(storage.load(&btc(Timeframe::HOUR_1), MAX_BARS).is_empty());
+        assert!(
+            storage
+                .load_older(&btc(Timeframe::HOUR_1), 10_000, 10)
+                .is_none()
+        );
     }
     assert_eq!(
         fs::read(&path).unwrap(),
@@ -889,12 +903,16 @@ fn a_newer_wal_file_is_left_untouched_with_and_without_shm_and_its_unavailabilit
 
         let key = btc(Timeframe::HOUR_1);
         let allowed = AllowedSeries::new([key.asset_key()], [Timeframe::HOUR_1.label().to_owned()]);
-        for first in ["load", "store", "prune"] {
+        for first in ["load", "store", "prune", "load_older", "store_older"] {
             let storage = ChartCandleCache::at_root(temp.root());
             match first {
                 "load" => assert!(storage.load(&key, MAX_BARS).is_empty()),
                 "store" => storage.store_bars(&key, &[bar(1_000, 1.0)]),
-                "prune" => storage.prune_allowed(&allowed),
+                "prune" => {
+                    storage.prune_allowed(&allowed);
+                }
+                "load_older" => assert!(storage.load_older(&key, 10_000, 10).is_none()),
+                "store_older" => storage.store_older(&key, 10_000, 10, &[bar(2_000, 2.0)]),
                 _ => unreachable!(),
             }
             assert!(
@@ -903,7 +921,9 @@ fn a_newer_wal_file_is_left_untouched_with_and_without_shm_and_its_unavailabilit
             );
             // Later calls on the same handle retain that state without touching anything.
             assert!(storage.load(&key, MAX_BARS).is_empty());
+            assert!(storage.load_older(&key, 10_000, 10).is_none());
             storage.store_bars(&key, &[bar(2_000, 2.0)]);
+            storage.store_older(&key, 10_000, 10, &[bar(3_000, 3.0)]);
             storage.prune_allowed(&allowed);
             assert_eq!(
                 snapshot_files(&path),
@@ -912,6 +932,619 @@ fn a_newer_wal_file_is_left_untouched_with_and_without_shm_and_its_unavailabilit
             );
         }
     }
+}
+
+#[test]
+fn older_pages_round_trip_only_with_proven_coverage_and_stay_out_of_the_newest_window() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::HOUR_1);
+    storage.store_bars(&key, &[bar(10_000, 1.0), bar(11_000, 2.0)]);
+    let updated_before = storage.updated_at_ms(&key).expect("series row");
+    storage.with_connection(false, |connection| {
+        connection.execute("UPDATE series SET updated_at_ms = 123", [])?;
+        Ok(())
+    });
+    storage.store_older(
+        &key,
+        50_000,
+        3,
+        &[bar(10_000, 10.0), bar(20_000, 20.0), bar(30_000, 30.0)],
+    );
+    assert_eq!(storage.updated_at_ms(&key), Some(123));
+    assert_ne!(updated_before, 123);
+    // Older pages never enter the newest 5,000-bar window, and `load` never sees them.
+    assert_eq!(
+        storage.load(&key, MAX_BARS),
+        [bar(10_000, 1.0), bar(11_000, 2.0)]
+    );
+    assert_eq!(
+        storage.load_older(&key, 50_000, 3),
+        Some(vec![
+            bar(10_000, 10.0),
+            bar(20_000, 20.0),
+            bar(30_000, 30.0)
+        ])
+    );
+    // A full page needs a stored span reaching the requested end.
+    assert_eq!(
+        storage.load_older(&key, 50_000, 2),
+        Some(vec![bar(20_000, 20.0), bar(30_000, 30.0)])
+    );
+    assert!(storage.load_older(&key, 50_000, 4).is_none());
+    assert!(storage.load_older(&key, 51_000, 3).is_none());
+    assert!(storage.load_older(&key, 60_000, 3).is_none());
+    assert!(storage.load_older(&key, 10_000, 3).is_none());
+    assert!(storage.load_older(&key, 50_000, 0).is_none());
+    assert!(
+        storage
+            .load_older(&btc(Timeframe::MINUTE_5), 50_000, 3)
+            .is_none()
+    );
+    // Replacing the series leaves the older pages alone.
+    storage.replace_bars(&key, &[bar(90_000, 9.0)]);
+    assert_eq!(storage.load(&key, MAX_BARS), [bar(90_000, 9.0)]);
+    assert_eq!(
+        storage.load_older(&key, 50_000, 3).map(|bars| bars.len()),
+        Some(3)
+    );
+}
+
+#[test]
+fn older_short_history_requires_a_span_from_zero() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::MINUTE_5);
+    storage.store_older(
+        &key,
+        30_000,
+        10,
+        &[bar(0, 1.0), bar(10_000, 2.0), bar(20_000, 3.0)],
+    );
+    assert_eq!(
+        storage.load_older(&key, 30_000, 10),
+        Some(vec![bar(0, 1.0), bar(10_000, 2.0), bar(20_000, 3.0)])
+    );
+    assert_eq!(
+        storage.load_older(&key, 30_000, 2),
+        Some(vec![bar(10_000, 2.0), bar(20_000, 3.0)])
+    );
+    assert_eq!(
+        storage.load_older(&key, 25_000, 10),
+        Some(vec![bar(0, 1.0), bar(10_000, 2.0), bar(20_000, 3.0)])
+    );
+    assert_eq!(
+        storage.load_older(&key, 15_000, 10),
+        Some(vec![bar(0, 1.0), bar(10_000, 2.0)])
+    );
+    assert!(storage.load_older(&key, 31_000, 10).is_none());
+
+    // Without the bar at zero the span starts above zero and a short page is not proven.
+    let other = btc(Timeframe::HOUR_1);
+    storage.store_older(&other, 30_000, 10, &[bar(10_000, 1.0), bar(20_000, 2.0)]);
+    assert!(storage.load_older(&other, 30_000, 10).is_none());
+    assert_eq!(
+        storage.load_older(&other, 30_000, 2),
+        Some(vec![bar(10_000, 1.0), bar(20_000, 2.0)])
+    );
+}
+
+#[test]
+fn adjacent_and_overlapping_older_pages_merge_and_bridge_gaps() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::HOUR_1);
+    storage.store_older(&key, 10_000, 10, &[bar(7_000, 7.0), bar(9_000, 9.0)]);
+    storage.store_older(&key, 7_000, 10, &[bar(4_000, 4.0), bar(6_000, 6.0)]);
+    storage.store_older(&key, 11_000, 10, &[bar(10_000, 10.0)]);
+    assert_eq!(
+        storage
+            .load_older(&key, 11_000, 2)
+            .map(|bars| bars.iter().map(|bar| bar.open_time).collect::<Vec<_>>()),
+        Some(vec![9_000, 10_000])
+    );
+    // An overlapping page updates a bar and keeps the single merged span.
+    storage.store_older(&key, 9_000, 10, &[bar(5_000, 55.0), bar(8_000, 8.0)]);
+    storage.store_older(&key, 4_000, 10, &[bar(0, 0.0)]);
+    let all = storage.load_older(&key, 9_000, 10).expect("covered from 0");
+    assert_eq!(
+        all.iter().map(|bar| bar.open_time).collect::<Vec<_>>(),
+        [0, 4_000, 5_000, 6_000, 7_000, 8_000]
+    );
+    assert_eq!(
+        all.iter().find(|bar| bar.open_time == 5_000).unwrap().close,
+        55.0
+    );
+    // Shifted ends inside the merged span read; ends beyond it miss.
+    assert_eq!(
+        storage
+            .load_older(&key, 6_500, 10)
+            .map(|bars| bars.iter().map(|bar| bar.open_time).collect::<Vec<_>>()),
+        Some(vec![0, 4_000, 5_000, 6_000])
+    );
+    assert_eq!(
+        storage
+            .load_older(&key, 6_500, 2)
+            .map(|bars| bars.iter().map(|bar| bar.open_time).collect::<Vec<_>>()),
+        Some(vec![5_000, 6_000])
+    );
+    assert!(storage.load_older(&key, 12_000, 10).is_none());
+    assert!(storage.load_older(&key, 12_000, 2).is_none());
+
+    // Two separated spans do not cover the gap between them until a bridging page arrives.
+    let gapped = key_binance("ETHUSDT", Timeframe::HOUR_1);
+    storage.store_older(&gapped, 20_000, 10, &[bar(10_000, 10.0), bar(15_000, 15.0)]);
+    storage.store_older(&gapped, 5_000, 10, &[bar(0, 0.0), bar(2_000, 2.0)]);
+    assert!(storage.load_older(&gapped, 20_000, 10).is_none());
+    assert!(storage.load_older(&gapped, 10_000, 10).is_none());
+    assert_eq!(
+        storage
+            .load_older(&gapped, 5_000, 1)
+            .map(|bars| bars.iter().map(|bar| bar.open_time).collect::<Vec<_>>()),
+        Some(vec![2_000])
+    );
+    storage.store_older(&gapped, 10_000, 10, &[bar(5_000, 5.0), bar(8_000, 8.0)]);
+    assert_eq!(
+        storage
+            .load_older(&gapped, 20_000, 10)
+            .map(|bars| bars.iter().map(|bar| bar.open_time).collect::<Vec<_>>()),
+        Some(vec![0, 2_000, 5_000, 8_000, 10_000, 15_000])
+    );
+}
+
+fn key_binance(symbol: &str, length: Timeframe) -> SeriesKey {
+    key(DataSource::Binance, symbol, SessionMode::Regular, length)
+}
+
+#[test]
+fn empty_older_stores_are_no_ops_and_bad_bars_are_filtered_and_normalized() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::HOUR_1);
+    let path = cache_file_in(temp.root());
+    storage.store_older(&key, 50_000, 10, &[]);
+    storage.store_older(&key, 50_000, 10, &[bar(60_000, 1.0), bar(-5, 2.0)]);
+    assert_eq!(storage.bytes_on_disk(), 0);
+    assert!(
+        !path.exists(),
+        "an empty older page does not open or create the file"
+    );
+
+    storage.store_older(&key, 10_000, 10, &[bar(0, 1.0), bar(5_000, 2.0)]);
+    assert_eq!(
+        storage.load_older(&key, 10_000, 10).map(|bars| bars.len()),
+        Some(2)
+    );
+    // Bars at or past the requested end, negative times and non-finite prices are dropped.
+    let mut nan = bar(3_000, 3.0);
+    nan.low = f64::NAN;
+    let mut widened = bar(1_000, 5.0);
+    widened.high = 1.0;
+    widened.low = 9.0;
+    widened.volume = f64::NAN;
+    storage.store_older(
+        &key,
+        11_000,
+        10,
+        &[
+            widened,
+            bar(11_000, 7.0),
+            bar(12_000, 8.0),
+            bar(-10, 9.0),
+            nan,
+        ],
+    );
+    let loaded = storage.load_older(&key, 11_000, 10).expect("covered");
+    assert_eq!(
+        loaded.iter().map(|bar| bar.open_time).collect::<Vec<_>>(),
+        [0, 1_000, 5_000]
+    );
+    let widened = loaded
+        .iter()
+        .find(|bar| bar.open_time == 1_000)
+        .expect("valid bar kept");
+    assert_eq!((widened.high, widened.low, widened.volume), (5.0, 5.0, 0.0));
+
+    // Upserting an older bar replaces it.
+    storage.store_older(&key, 6_000, 10, &[bar(5_000, 55.0)]);
+    let loaded = storage.load_older(&key, 10_000, 10).expect("still covered");
+    assert_eq!(
+        loaded
+            .iter()
+            .find(|bar| bar.open_time == 5_000)
+            .unwrap()
+            .close,
+        55.0
+    );
+    // At most `max` newest older bars are stored and the span starts at the oldest kept bar.
+    let limited = btc(Timeframe::MINUTE_5);
+    storage.store_older(
+        &limited,
+        3_000,
+        2,
+        &[bar(500, 0.5), bar(1_000, 1.0), bar(2_000, 2.0)],
+    );
+    assert_eq!(
+        storage
+            .load_older(&limited, 3_000, 2)
+            .map(|bars| bars.iter().map(|bar| bar.open_time).collect::<Vec<_>>()),
+        Some(vec![1_000, 2_000])
+    );
+    assert!(storage.load_older(&limited, 3_000, 10).is_none());
+}
+
+#[test]
+fn older_pages_survive_the_newest_window_trim() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::MINUTE_1);
+    let bars: Vec<Kline> = (0..MAX_BARS as i64 + 5)
+        .map(|index| bar(index * 60_000, index as f64))
+        .collect();
+    storage.store_bars(&key, &bars);
+    let old: Vec<Kline> = (0..4)
+        .map(|index| bar(index * 60_000, 900.0 + index as f64))
+        .collect();
+    storage.store_older(&key, 5 * 60_000, 10, &old);
+    let mut inside_window = bar(10 * 60_000, 9_999.0);
+    inside_window.close = 9_999.0;
+    storage.store_older(&key, 11 * 60_000, 10, &[inside_window]);
+    assert_eq!(storage.load_older(&key, 5 * 60_000, 10), Some(old.clone()));
+    let loaded = storage.load(&key, MAX_BARS);
+    assert_eq!(loaded.len(), MAX_BARS);
+    assert_eq!(
+        loaded
+            .iter()
+            .find(|bar| bar.open_time == 10 * 60_000)
+            .unwrap()
+            .close,
+        10.0,
+        "an older page never overwrites the newest window"
+    );
+    // More newest-window stores trim the window but leave older pages alone.
+    let more: Vec<Kline> = (0..100)
+        .map(|index| bar((MAX_BARS as i64 + 100 + index) * 60_000, index as f64))
+        .collect();
+    storage.store_bars(&key, &more);
+    assert_eq!(storage.load(&key, MAX_BARS).len(), MAX_BARS);
+    assert_eq!(storage.load_older(&key, 5 * 60_000, 10), Some(old));
+}
+
+#[test]
+fn prune_allowed_deletes_older_pages_and_reports_the_outcome() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let kept = btc(Timeframe::HOUR_1);
+    let removed = btc(Timeframe::MINUTE_5);
+    for key in [&kept, &removed] {
+        storage.store_bars(key, &[bar(100_000, 1.0)]);
+        storage.store_older(key, 50_000, 10, &[bar(0, 2.0), bar(10_000, 3.0)]);
+    }
+    assert!(storage.load_older(&kept, 50_000, 10).is_some());
+    assert!(storage.load_older(&removed, 50_000, 10).is_some());
+    let allowed = AllowedSeries::new([kept.asset_key()], [Timeframe::HOUR_1.label().to_owned()]);
+    let outcome = storage.prune_allowed(&allowed);
+    assert_eq!(
+        outcome,
+        PruneOutcome {
+            removed_any: true,
+            removed_series: 1,
+            remaining_series: 1,
+        }
+    );
+    assert_eq!(
+        storage.load_older(&kept, 50_000, 10).map(|bars| bars.len()),
+        Some(2)
+    );
+    assert!(storage.load_older(&removed, 50_000, 10).is_none());
+    assert!(storage.load(&removed, MAX_BARS).is_empty());
+    let older_rows: i64 = storage
+        .with_connection(false, |connection| {
+            connection.query_row("SELECT count(*) FROM older_candle", [], |row| row.get(0))
+        })
+        .expect("count");
+    assert_eq!(older_rows, 2, "only the kept series' older bars remain");
+    let spans: i64 = storage
+        .with_connection(false, |connection| {
+            connection.query_row("SELECT count(*) FROM older_span", [], |row| row.get(0))
+        })
+        .expect("count");
+    assert_eq!(spans, 1);
+
+    let path = storage.path().expect("file").to_path_buf();
+    assert!(path.exists());
+    let empty = storage.prune_allowed(&AllowedSeries::default());
+    assert_eq!(
+        empty,
+        PruneOutcome {
+            removed_any: true,
+            removed_series: 1,
+            remaining_series: 0,
+        }
+    );
+    assert_eq!(storage.bytes_on_disk(), 0);
+    assert!(!path.exists());
+    assert!(!path.parent().unwrap().exists());
+    assert!(storage.load_older(&kept, 50_000, 10).is_none());
+}
+
+#[test]
+fn remove_series_deletes_older_pages_and_the_file_on_the_last_series() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let first = btc(Timeframe::HOUR_1);
+    let second = btc(Timeframe::MINUTE_5);
+    for key in [&first, &second] {
+        storage.store_bars(key, &[bar(100_000, 1.0)]);
+        storage.store_older(key, 50_000, 10, &[bar(0, 2.0), bar(10_000, 3.0)]);
+    }
+    let path = storage.path().expect("file").to_path_buf();
+    storage.remove_series(&first);
+    assert!(storage.load(&first, MAX_BARS).is_empty());
+    assert!(storage.load_older(&first, 50_000, 10).is_none());
+    assert_eq!(storage.load(&second, MAX_BARS).len(), 1);
+    assert_eq!(
+        storage
+            .load_older(&second, 50_000, 10)
+            .map(|bars| bars.len()),
+        Some(2)
+    );
+    assert!(path.exists());
+
+    storage.remove_series(&second);
+    assert_eq!(storage.bytes_on_disk(), 0);
+    assert!(!path.exists());
+    assert!(!path.parent().unwrap().exists());
+    assert!(storage.load(&second, MAX_BARS).is_empty());
+    assert!(storage.load_older(&second, 50_000, 10).is_none());
+    // A fresh older page recreates the file and its series lazily.
+    storage.store_older(&second, 20_000, 10, &[bar(0, 4.0), bar(10_000, 5.0)]);
+    assert_eq!(
+        storage.load_older(&second, 20_000, 10),
+        Some(vec![bar(0, 4.0), bar(10_000, 5.0)])
+    );
+    assert!(storage.load(&second, MAX_BARS).is_empty());
+}
+
+fn big_bars(base: i64, count: usize) -> Vec<Kline> {
+    (0..count as i64)
+        .map(|index| bar(base + index * 60_000, (index % 100) as f64 + 1.0))
+        .collect()
+}
+
+#[test]
+fn pruning_compacts_the_database_and_shrinks_the_wal() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let kept = btc(Timeframe::HOUR_1);
+    let removed_tf = btc(Timeframe::MINUTE_5);
+    let removed_asset = key_binance("ETHUSDT", Timeframe::HOUR_1);
+    let base = 500_000_000;
+    let newest = big_bars(base, MAX_BARS);
+    let older_base = base - 2_000 * 60_000;
+    let older = big_bars(older_base, 2_000);
+    for key in [&kept, &removed_tf, &removed_asset] {
+        storage.store_bars(key, &newest);
+        storage.store_older(key, base, 2_000, &older);
+    }
+    assert!(
+        storage.load_older(&kept, base, 2_000).is_some(),
+        "kept older page is stored"
+    );
+    let path = storage.path().expect("file").to_path_buf();
+    let wal = sidecar(&path, "-wal");
+    let main_before = fs::metadata(&path).unwrap().len();
+    let bytes_before = storage.bytes_on_disk();
+    assert!(bytes_before > main_before, "writes live in the WAL");
+
+    let allowed = AllowedSeries::new([kept.asset_key()], [Timeframe::HOUR_1.label().to_owned()]);
+    let outcome = storage.prune_allowed(&allowed);
+    assert_eq!(
+        outcome,
+        PruneOutcome {
+            removed_any: true,
+            removed_series: 2,
+            remaining_series: 1,
+        }
+    );
+    let bytes_after = storage.bytes_on_disk();
+    let main_after = fs::metadata(&path).unwrap().len();
+    let wal_after = fs::metadata(&wal).map_or(0, |metadata| metadata.len());
+    assert!(
+        bytes_after * 2 < bytes_before,
+        "prune left {bytes_after} bytes of {bytes_before}"
+    );
+    assert!(
+        main_after < bytes_before / 2,
+        "VACUUM shrank the compacted database to {main_after} of {bytes_before} bytes"
+    );
+    assert!(
+        wal_after <= 64 * 1024,
+        "WAL was truncated, {wal_after} bytes"
+    );
+
+    assert_eq!(storage.load(&kept, MAX_BARS).len(), MAX_BARS);
+    assert_eq!(
+        storage
+            .load_older(&kept, base, 2_000)
+            .map(|bars| bars.len()),
+        Some(2_000)
+    );
+    assert!(storage.load(&removed_tf, MAX_BARS).is_empty());
+    assert!(storage.load(&removed_asset, MAX_BARS).is_empty());
+    assert!(storage.load_older(&removed_asset, base, 2_000).is_none());
+
+    // Reopening the compacted file keeps its schema stamp, bars and older pages.
+    let reopened = ChartCandleCache::at_root(temp.root());
+    let version: i64 = reopened
+        .with_connection(false, |connection| {
+            connection.query_row("PRAGMA user_version", [], |row| row.get(0))
+        })
+        .expect("version");
+    assert_eq!(version, SCHEMA_VERSION);
+    assert_eq!(reopened.load(&kept, MAX_BARS).len(), MAX_BARS);
+    assert_eq!(
+        reopened
+            .load_older(&kept, base, 2_000)
+            .map(|bars| bars.len()),
+        Some(2_000)
+    );
+    let mode: String = reopened
+        .with_connection(false, |connection| {
+            connection.query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        })
+        .expect("journal mode");
+    assert_eq!(mode.to_lowercase(), "wal");
+    let foreign_keys: i64 = reopened
+        .with_connection(false, |connection| {
+            connection.query_row("PRAGMA foreign_keys", [], |row| row.get(0))
+        })
+        .expect("foreign keys");
+    assert_eq!(foreign_keys, 1);
+}
+
+#[test]
+fn pruning_without_removals_leaves_the_file_untouched() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::HOUR_1);
+    storage.store_bars(&key, &big_bars(10_000_000, 200));
+    storage.store_older(&key, 10_000_000, 100, &big_bars(9_000_000, 100));
+    let path = storage.path().expect("file").to_path_buf();
+    let wal = sidecar(&path, "-wal");
+    let db_before = fs::read(&path).unwrap();
+    let wal_before = fs::read(&wal).ok();
+    let bytes_before = storage.bytes_on_disk();
+    let allowed = AllowedSeries::new([key.asset_key()], [Timeframe::HOUR_1.label().to_owned()]);
+    let outcome = storage.prune_allowed(&allowed);
+    assert_eq!(
+        outcome,
+        PruneOutcome {
+            removed_any: false,
+            removed_series: 0,
+            remaining_series: 1,
+        }
+    );
+    assert_eq!(storage.bytes_on_disk(), bytes_before);
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        db_before,
+        "nothing was removed, so the database was not compacted or rewritten"
+    );
+    assert_eq!(
+        fs::read(&wal).ok(),
+        wal_before,
+        "nothing was removed, so the WAL was not rewritten"
+    );
+}
+
+#[test]
+fn pruning_everything_removes_the_file_and_a_later_write_recreates_it() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::HOUR_1);
+    storage.store_bars(&key, &[bar(100_000, 1.0)]);
+    storage.store_older(&key, 50_000, 10, &[bar(0, 2.0)]);
+    let path = storage.path().expect("file").to_path_buf();
+    let outcome = storage.prune_allowed(&AllowedSeries::default());
+    assert_eq!(
+        outcome,
+        PruneOutcome {
+            removed_any: true,
+            removed_series: 1,
+            remaining_series: 0,
+        }
+    );
+    assert_eq!(storage.bytes_on_disk(), 0);
+    assert!(!path.exists());
+    assert!(!path.parent().unwrap().exists());
+    assert!(storage.load(&key, MAX_BARS).is_empty());
+    assert!(storage.load_older(&key, 50_000, 10).is_none());
+    storage.store_older(&key, 20_000, 10, &[bar(0, 3.0), bar(10_000, 4.0)]);
+    assert!(path.exists());
+    assert_eq!(
+        storage.load_older(&key, 20_000, 10),
+        Some(vec![bar(0, 3.0), bar(10_000, 4.0)])
+    );
+}
+
+#[test]
+fn a_version_one_file_migrates_to_version_two_and_keeps_its_series_and_candles() {
+    let temp = TempCache::new();
+    let path = cache_file_in(temp.root());
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    {
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE series (
+                     id INTEGER PRIMARY KEY,
+                     source TEXT NOT NULL,
+                     symbol TEXT NOT NULL,
+                     session TEXT NOT NULL,
+                     length TEXT NOT NULL,
+                     updated_at_ms INTEGER NOT NULL,
+                     UNIQUE (source, symbol, session, length)
+                 );
+                 CREATE TABLE candle (
+                     series INTEGER NOT NULL REFERENCES series (id) ON DELETE CASCADE,
+                     open_time INTEGER NOT NULL,
+                     close_time INTEGER NOT NULL,
+                     open REAL NOT NULL,
+                     high REAL NOT NULL,
+                     low REAL NOT NULL,
+                     close REAL NOT NULL,
+                     volume REAL NOT NULL,
+                     PRIMARY KEY (series, open_time)
+                 ) WITHOUT ROWID;",
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO series (source, symbol, session, length, updated_at_ms)
+                 VALUES ('BINANCE', 'BTCUSDT', 'regular', '1h', 1234)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO candle (series, open_time, close_time, open, high, low, close, volume)
+                 VALUES (1, 1000, 60999, 1.5, 2.5, 0.5, 1.5, 10.0)",
+                [],
+            )
+            .unwrap();
+        connection.pragma_update(None, "user_version", 1).unwrap();
+    }
+    let key = btc(Timeframe::HOUR_1);
+    let storage = ChartCandleCache::at_root(temp.root());
+    assert_eq!(storage.load(&key, MAX_BARS), [bar(1_000, 1.5)]);
+    assert!(storage.load_older(&key, 10_000, 10).is_none());
+    storage.store_older(&key, 5_000, 10, &[bar(0, 3.0)]);
+    assert_eq!(storage.load_older(&key, 5_000, 10), Some(vec![bar(0, 3.0)]));
+    let connection = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 2);
+    let tables: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM sqlite_master
+             WHERE type = 'table' AND name IN ('series', 'candle', 'older_candle', 'older_span')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(tables, 4);
+    let candles: i64 = connection
+        .query_row("SELECT count(*) FROM candle", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(candles, 1, "the old candle row survived the migration");
+    let updated: i64 = connection
+        .query_row("SELECT updated_at_ms FROM series WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(updated, 1234);
 }
 
 #[test]

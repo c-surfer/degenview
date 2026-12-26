@@ -101,10 +101,30 @@ impl CacheAccess {
         self.cache.load(key, max)
     }
 
+    /// Reads a proven older page below `end_ms`, or `None` when the cache was cleared or switched
+    /// off since this handle was taken, the pair is not eligible or the stored spans do not cover
+    /// the requested range.
+    #[allow(dead_code)]
+    pub fn load_older(&self, key: &SeriesKey, end_ms: i64, max: usize) -> Option<Vec<Kline>> {
+        if self.cache.generation() != self.generation {
+            return None;
+        }
+        let bars = self.cache.load_older(key, end_ms, max)?;
+        (self.cache.generation() == self.generation).then_some(bars)
+    }
+
     /// Writes bars from a network answer, dropping the write if the cache was cleared or switched
     /// off since this handle was taken, or if the pair stopped being allowed.
     pub fn store(&self, key: &SeriesKey, bars: &[Kline], kind: WriteKind) {
         self.cache.store_fetched(key, bars, kind, self.generation);
+    }
+
+    /// Writes an older page, dropping it when this handle's generation is stale or the pair is
+    /// no longer eligible.
+    #[allow(dead_code)]
+    pub fn store_older(&self, key: &SeriesKey, end_ms: i64, max: usize, bars: &[Kline]) {
+        self.cache
+            .store_older(key, end_ms, max, bars, self.generation);
     }
 
     /// Replaces a series after a restart.
@@ -395,6 +415,184 @@ mod tests {
         wait_for_background();
         assert_eq!(temp.cache.storage().load(&btc_hour(), 5_000).len(), 1);
         assert!(temp.cache.storage().load(&eth_hour(), 5_000).is_empty());
+    }
+
+    #[test]
+    fn older_pages_work_for_eligible_favorites_and_stale_generations_drop() {
+        let temp = TempCache::new();
+        let _active = use_cache(temp.cache.clone());
+        let shared = favorite_store();
+        let store = shared.lock().unwrap();
+        set_enabled(&store, true).expect("save");
+        wait_for_background();
+        let access = CacheAccess::for_current();
+        let key = access
+            .key_if_eligible(
+                DataSource::Binance,
+                "BTCUSDT",
+                SessionMode::Regular,
+                Timeframe::HOUR_1,
+                true,
+            )
+            .expect("eligible favorite");
+        let older = vec![bar(10_000, 1.0), bar(20_000, 2.0), bar(30_000, 3.0)];
+        access.store_older(&key, 50_000, 3, &older);
+        assert_eq!(access.load_older(&key, 50_000, 3), Some(older.clone()));
+        assert_eq!(
+            access.load_older(&key, 50_000, 2),
+            Some(vec![bar(20_000, 2.0), bar(30_000, 3.0)])
+        );
+        assert!(access.load_older(&key, 50_000, 10).is_none());
+        assert!(access.load(&key, 5_000).is_empty());
+
+        // Non-favorite, uneligible sources and stale/disallowed keys never read or write older.
+        assert!(
+            access
+                .key_if_eligible(
+                    DataSource::Binance,
+                    "ETHUSDT",
+                    SessionMode::Regular,
+                    Timeframe::HOUR_1,
+                    true,
+                )
+                .is_none()
+        );
+        for (source, symbol) in [
+            (DataSource::Formula, "BTCUSDT/ETHUSDT"),
+            (DataSource::Custom, "MYDATA"),
+            (DataSource::MetaTrader, "EURUSD"),
+            (DataSource::Formula, "MYDATA*2"),
+        ] {
+            assert!(
+                access
+                    .key_if_eligible(
+                        source,
+                        symbol,
+                        SessionMode::Regular,
+                        Timeframe::HOUR_1,
+                        true
+                    )
+                    .is_none(),
+                "{source:?} {symbol} must be excluded"
+            );
+        }
+        let eth = eth_hour();
+        let generation = temp.cache.generation();
+        temp.cache
+            .store_older(&eth, 50_000, 3, &[bar(40_000, 4.0)], generation);
+        assert!(temp.cache.load_older(&eth, 50_000, 3).is_none());
+        access.store_older(&eth, 50_000, 3, &[bar(40_000, 4.0)]);
+        assert!(access.load_older(&eth, 50_000, 3).is_none());
+
+        // Storing older pages does not touch the newest window or its refresh stamp.
+        temp.cache.storage().store_bars(&key, &[bar(100_000, 9.0)]);
+        let updated = temp.cache.storage().updated_at_ms(&key);
+        access.store_older(&key, 90_000, 1, &[bar(80_000, 8.0)]);
+        assert_eq!(temp.cache.storage().updated_at_ms(&key), updated);
+        assert_eq!(
+            temp.cache.storage().load(&key, 5_000),
+            vec![bar(100_000, 9.0)]
+        );
+        assert_eq!(
+            access.load_older(&key, 90_000, 1),
+            Some(vec![bar(80_000, 8.0)])
+        );
+
+        // A clear invalidates an older handle: reads miss and writes are dropped.
+        let stale = CacheAccess::for_current();
+        stale.store_older(&key, 60_000, 3, &[bar(40_000, 4.0)]);
+        assert!(stale.load_older(&key, 60_000, 3).is_some());
+        temp.cache.clear_now();
+        assert!(stale.load_older(&key, 50_000, 3).is_none());
+        stale.store_older(&key, 70_000, 3, &[bar(60_000, 5.0)]);
+        assert!(temp.cache.storage().load_older(&key, 70_000, 3).is_none());
+        assert_eq!(temp.cache.bytes_on_disk(), 0);
+
+        // After the clear a fresh handle writes again; switching off invalidates it and clears.
+        let fresh = CacheAccess::for_current();
+        fresh.store_older(&key, 50_000, 3, &older);
+        assert_eq!(fresh.load_older(&key, 50_000, 3), Some(older.clone()));
+        let before_off = CacheAccess::for_current();
+        set_enabled(&store, false).expect("save");
+        wait_for_background();
+        assert_eq!(temp.cache.bytes_on_disk(), 0);
+        assert!(before_off.load_older(&key, 50_000, 3).is_none());
+        before_off.store_older(&key, 50_000, 3, &older);
+        assert_eq!(temp.cache.bytes_on_disk(), 0);
+        let disabled = CacheAccess::for_current();
+        disabled.store_older(&key, 50_000, 3, &older);
+        assert!(disabled.load_older(&key, 50_000, 3).is_none());
+        assert_eq!(temp.cache.bytes_on_disk(), 0);
+    }
+
+    #[test]
+    fn background_prune_compacts_older_pages_and_stats_follow() {
+        use crate::service::cache::disk::DiskCache;
+        use crate::store::chart_candle_cache::{MAX_BARS, apply_allowed, apply_enabled_on};
+
+        let temp = TempCache::new();
+        let _active = use_cache(temp.cache.clone());
+        let btc_key = btc_hour();
+        let eth_key = eth_hour();
+        let allowed_both = AllowedSeries::new(
+            [btc_key.asset_key(), eth_key.asset_key()],
+            [Timeframe::HOUR_1.label().to_owned()],
+        );
+        apply_enabled_on(&temp.cache, true, allowed_both);
+        wait_for_background();
+
+        let base = 500_000_000_i64;
+        let newest: Vec<Kline> = (0..MAX_BARS as i64)
+            .map(|index| bar(base + index * 60_000, (index % 100) as f64 + 1.0))
+            .collect();
+        let older_base = base - 2_000 * 60_000;
+        let older: Vec<Kline> = (0..2_000_i64)
+            .map(|index| bar(older_base + index * 60_000, (index % 100) as f64 + 1.0))
+            .collect();
+        for key in [&btc_key, &eth_key] {
+            temp.cache.storage().store_bars(key, &newest);
+            temp.cache.storage().store_older(key, base, 2_000, &older);
+        }
+        let disk = DiskCache::at(temp.root());
+        let stats_before = disk.stats();
+        assert!(stats_before.candle_cache.bytes > 0);
+        assert_eq!(stats_before.candle_cache.bytes, temp.cache.bytes_on_disk());
+        assert_eq!(stats_before.total_bytes(), stats_before.candle_cache.bytes);
+        assert!(temp.cache.load_older(&btc_key, base, 2_000).is_some());
+
+        let old_access = CacheAccess::for_current();
+        let allowed_btc = AllowedSeries::new(
+            [btc_key.asset_key()],
+            [Timeframe::HOUR_1.label().to_owned()],
+        );
+        apply_allowed(allowed_btc);
+        assert!(
+            old_access.load_older(&eth_key, base, 2_000).is_none(),
+            "prune drops reads for a pair that became disallowed"
+        );
+        old_access.store_older(&eth_key, base, 2_000, &[bar(base - 60_000, 5.0)]);
+        wait_for_background();
+
+        let stats_after = disk.stats();
+        assert!(
+            stats_after.candle_cache.bytes * 2 < stats_before.candle_cache.bytes,
+            "background prune shrank the candle cache from {} to {} bytes",
+            stats_before.candle_cache.bytes,
+            stats_after.candle_cache.bytes
+        );
+        assert_eq!(stats_after.candle_cache.bytes, temp.cache.bytes_on_disk());
+        assert_eq!(stats_after.total_bytes(), stats_after.candle_cache.bytes);
+        assert!(temp.cache.load_older(&btc_key, base, 2_000).is_some());
+        assert!(
+            temp.cache
+                .storage()
+                .load_older(&eth_key, base, 2_000)
+                .is_none()
+        );
+        assert!(temp.cache.storage().load(&eth_key, MAX_BARS).is_empty());
+        let access = CacheAccess::for_current();
+        assert!(access.load_older(&btc_key, base, 2_000).is_some());
+        assert!(access.load_older(&eth_key, base, 2_000).is_none());
     }
 
     #[test]
