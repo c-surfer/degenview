@@ -274,8 +274,12 @@ jobs:
     name: Publish GitHub Release
     needs: [windows, linux, macos, macos-x64, flatpak]
     runs-on: ubuntu-latest
+    # The only job that can write to the repository. `id-token` and `attestations` are for the
+    # build provenance below.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -298,6 +302,35 @@ jobs:
           echo "=== Release Assets to Upload ==="
           ls -la release-assets/
 
+      # The release is immutable: a missing or empty asset could not be fixed under the same tag.
+      # Check the whole set while it is still only files, before SHA256SUMS, the attestation and
+      # the release are built from it.
+      - name: Check the asset set
+        run: |
+          set -euo pipefail
+          expected=$(for suffix in \
+            macos-arm64.dmg macos-arm64.zip macos-x64.dmg macos-x64.zip \
+            windows-x64-setup.exe windows-x64.zip linux-x64.tar.gz linux-x64.flatpak; do
+            echo "DegenView-${TAG}-${suffix}"
+          done | sort)
+          actual=$(ls release-assets | sort)
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::release-assets/ does not hold exactly the expected assets."
+            diff <(echo "$expected") <(echo "$actual") || true
+            exit 1
+          fi
+          for asset in release-assets/*; do
+            [ -s "$asset" ] || { echo "::error::$asset is empty."; exit 1; }
+          done
+
+      - name: Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum DegenView-* > SHA256SUMS
+          echo "=== SHA256SUMS ==="
+          cat SHA256SUMS
+
       # The updater reads `DegenView-<tag>-notes.json` (`service::update::check`) and shows what
       # changed between the running build and the release. It is cut by the project's own generator
       # from release-notes.json, the same file upstream's release.yml publishes, so the fork's entry
@@ -308,10 +341,19 @@ jobs:
           tools/changelog.sh asset "${TAG%%+ru}" > "release-assets/DegenView-${TAG}-notes.json"
           ls -la "release-assets/DegenView-${TAG}-notes.json"
 
+      # Provenance for every published asset: a signed statement from GitHub that this workflow,
+      # at this commit, produced these exact bytes. Recorded before the release is published, so
+      # the release never exists without it.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release-assets/*
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           cat << 'EOF' > release-notes.md
           ## Что нового и исправлено / Custom Improvements
           * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.61`.
@@ -330,6 +372,8 @@ jobs:
           | Windows (portable) | x64 | [DegenView-v0.6.0-rc.61+ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.61+ru/DegenView-v0.6.0-rc.61+ru-windows-x64.zip) |
           | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.61+ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.61+ru/DegenView-v0.6.0-rc.61+ru-linux-x64.tar.gz) |
           | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.61+ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.61+ru/DegenView-v0.6.0-rc.61+ru-linux-x64.flatpak) |
+
+          **Windows:** сборки форка не подписаны, поэтому SmartScreen может предупредить при запуске — нажмите «Подробнее → Выполнить в любом случае» (More info → Run anyway). При ложном срабатывании Microsoft Defender сообщите о файле в Microsoft: https://www.microsoft.com/en-us/wdsi/filesubmission
           EOF
 
           # The repository page must show this release as "Latest": GitHub gives that badge only
@@ -350,3 +394,30 @@ jobs:
           gh release create "$TAG" release-assets/* \
             --title "DegenView $TAG (Multi-Chart)" \
             --notes-file release-notes.md --latest
+
+      # Fail loudly if the release is not immutable or an asset does not match the release
+      # attestation. This can only run after publishing (a draft has no attestation), so it is an
+      # alarm, not a gate: a client can see the release while this runs. GitHub creates the
+      # attestation asynchronously, so right after publishing it can be missing ("no attestations
+      # for tag"); retry before failing.
+      - name: Verify the published release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          verify_release() {
+            gh release verify "$TAG" || return 1
+            for asset in release-assets/*; do
+              gh release verify-asset "$TAG" "$asset" || return 1
+            done
+          }
+          for attempt in 1 2 3 4 5 6; do
+            if verify_release; then
+              exit 0
+            fi
+            [ "$attempt" -lt 6 ] || break
+            echo "Attempt ${attempt} failed; retrying in $((attempt * 10))s"
+            sleep $((attempt * 10))
+          done
+          echo "::error::${TAG} did not verify as an immutable, attested release."
+          exit 1

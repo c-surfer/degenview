@@ -56,10 +56,10 @@ v0.6.0-rc.51+ru
   signature and is refused (`Unsigned`); a signed tag by another identity is refused
   (`NotTrusted`).
 * The tag signature vouches for “this tag names this commit”, not for the files attached to the
-  release. The bytes are bound to the release by nothing but GitHub's digest and the immutable flag,
-  which is why both are required and why a release is never left published-but-tagless in the other
-  direction: a signed tag without its release lets a token that can create releases publish its own
-  assets for it.
+  release. The bytes are bound to the workflow run by build provenance attestations and to the
+  release by GitHub's digest and the immutable flag, which is why all of them are required and why a
+  release is never left published-but-tagless in the other direction: a signed tag without its
+  release lets a token that can create releases publish its own assets for it.
 
 Since `+ru` is build metadata, the release's `tag_name` is the whole string as written, including the
 `+`. Everything that names an asset must interpolate the tag verbatim.
@@ -92,7 +92,34 @@ the `sha256:` digest GitHub computes for the upload, and rejects an asset whose 
 under `DOWNLOAD_PREFIX` or whose size is above 256 MiB. A file that merely ends in the right suffix is
 not offered.
 
-## 4. The notes file
+## 4. Checksums and provenance
+
+* `SHA256SUMS` is generated from the release assets and lists the SHA-256 checksum of every
+  `DegenView-*` file (`.dmg`, `.zip`, `.exe`, `.tar.gz`, `.flatpak`). It does not list itself or
+  `DegenView-<tag>-notes.json`. Users check a downloaded file in the folder holding it with:
+
+      sha256sum -c --ignore-missing SHA256SUMS          # present files only
+      shasum -a 256 -c --ignore-missing SHA256SUMS      # macOS
+
+  `--ignore-missing` checks only the files in the folder and ignores the rest of the list.
+
+* In releases built by the updated workflow, every file in `release-assets/` — platform assets,
+  `SHA256SUMS` and `-notes.json` — is attested by GitHub Actions build provenance
+  (`actions/attest-build-provenance`, with `id-token` and `attestations` write permissions on the
+  publish job) **before** the release is published. Check a download with:
+
+      gh attestation verify <file> --repo c-surfer/degenview
+
+* These attestations and `SHA256SUMS` are not code signatures. Fork Windows builds and Linux
+  binaries are unsigned, the Linux Flatpak bundle is published as built, and macOS builds are ad-hoc
+  signed only. The updater's own checks (signed tag, immutable release, GitHub asset digest) are
+  still what it enforces.
+
+Windows users see the SmartScreen warning on first launch because of that: `More info → Run anyway`
+(«Подробнее → Выполнить в любом случае»). If Microsoft Defender reports a false positive, the user
+can submit the file to Microsoft at <https://www.microsoft.com/en-us/wdsi/filesubmission>.
+
+## 5. The notes file
 
 `DegenView-<tag>-notes.json`, produced by `tools/changelog.sh` into `release-notes.json` and uploaded
 under that name. Requirements:
@@ -107,20 +134,22 @@ under that name. Requirements:
 The file is a convenience, not a gate: a release without it is still offered, with the notes sheet
 empty.
 
-## 5. Order of operations
+## 6. Order of operations
 
 1. Tag is created (annotated, signed, pushed) — `tools/release.sh` does it.
 2. The release workflow builds every platform and the Flatpak bundle, from the commit the signed tag
    names.
-3. All assets plus the notes file are uploaded.
-4. The release is published, immutable, by `github-actions[bot]`.
+3. `SHA256SUMS` is generated from the assets, the notes file is written, and build provenance
+   attestations are recorded for `release-assets/*`.
+4. All assets, `SHA256SUMS` and the notes file are uploaded and the release is published, immutable,
+   by `github-actions[bot]`.
 5. **Then** the Flatpak repository is published: `flatpak-repo.yml` runs on the `workflow_run`
    completion, refuses a release that is not the bot's or not immutable, and imports the bundle.
 
 Step 5 can be re-run at any time for any published tag; it is idempotent and is how a repository that
 missed a release is repaired.
 
-## 6. Flatpak users are separate
+## 7. Flatpak users are separate
 
 > [!IMPORTANT]
 > The in-app updater **only self-replaces non-Flatpak builds**. Under Flatpak it shows a note and
@@ -144,6 +173,10 @@ final released to `stable` does not reach them (see “Graduating to a final rel
 - [ ] Tag is `v<core>+ru`, bumped, annotated and SSH-signed by the maintainer's identity.
 - [ ] `Cargo.toml`'s version matches the tag's core version.
 - [ ] Assets are named `DegenView-<tag><suffix>` for every platform shipped, plus `-notes.json`.
+- [ ] `SHA256SUMS` covers every shipped `DegenView-*` asset (not itself or `-notes.json`).
+- [ ] Every release asset, including `SHA256SUMS` and `-notes.json`, has a build provenance
+      attestation recorded before publication; `gh attestation verify <file> --repo c-surfer/degenview`
+      passes.
 - [ ] The release is published (`not draft`), **immutable**, authored by `github-actions[bot]`.
 - [ ] The Flatpak bundle exists before publication and carries the branch users are on.
 - [ ] `flatpak-repo.yml` succeeded; `flatpak remote-info --log csurfer es.nico.degenview` shows the

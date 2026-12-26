@@ -148,8 +148,10 @@ Linux needs glibc 2.35 or newer. On an older distro, use the Flatpak.
 <summary>Windows notes</summary>
 
 The installer needs no admin rights and keeps your data when you remove it. This fork's builds are
-not code-signed yet (upstream's `release.yml` signs its Windows builds), so SmartScreen may still ask
-you to approve the first launch.
+not code-signed (upstream's `release.yml` signs its Windows builds), so SmartScreen may warn on the
+first launch: click **More info → Run anyway** («Подробнее → Выполнить в любом случае» in Russian).
+If Microsoft Defender flags the file wrongly, report it to Microsoft:
+<https://www.microsoft.com/en-us/wdsi/filesubmission>.
 
 </details>
 

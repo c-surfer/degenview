@@ -184,7 +184,13 @@ Keeps a hostile change out of a signed release; each rule's reason is in `releas
   Python.
 - **Provenance.** `release` attests every asset (`actions/attest-build-provenance`); verify with
   `gh attestation verify <file> --repo degenview/degenview`. Not a substitute for an app-checked
-  signature (follow-up in "Trust and packaging").
+  signature (follow-up in "Trust and packaging"). The fork's `build-all-os.yml` attests every asset
+  of its immutable releases built by the updated workflow (from the next release after this change)
+  the same way and adds `SHA256SUMS`; verify with
+  `gh attestation verify <file> --repo c-surfer/degenview` and
+  `sha256sum -c --ignore-missing SHA256SUMS` (on macOS
+  `shasum -a 256 -c --ignore-missing SHA256SUMS`; only present files are checked).
+  `v0.6.0-rc.61+ru` and earlier releases predate these files.
 - **Dependencies.** `supply-chain.yml` runs `cargo deny` (`deny.toml`: RustSec advisories, yanked
   crates, crates.io only, license allow list, banned TLS stacks) on every PR and weekly. An `ignore`
   needs a reason. Locally: `cargo install cargo-deny --locked && cargo deny check`.
@@ -312,7 +318,11 @@ installs the ARM64 installer over it (same `AppId`) or unzips the ARM64 zip. Ass
 
 - **Trust**: signed tag, immutable release, GitHub SHA-256 (macOS's root). Upstream's `release.yml`
   builds are Authenticode signed ([Windows signing](#windows-signing)), but the updater does not
-  check the signature yet; the fork's `build-all-os.yml` does not sign Windows builds.
+  check the signature yet; the fork's `build-all-os.yml` does not sign Windows builds (its unsigned
+  assets are bound to the workflow run by build provenance attestations and `SHA256SUMS`, in releases
+  built by the updated workflow). SmartScreen may warn on the first launch of a fork build: click
+  **More info → Run anyway** («Подробнее → Выполнить в любом случае» in Russian); if Microsoft
+  Defender flags it wrongly, report the file at <https://www.microsoft.com/en-us/wdsi/filesubmission>.
   Follow-up: a signer pin like macOS's Team ID.
 - **Unpack**: `zip` crate in-process (inflate only), no `ditto`. `precheck` bounds the directory;
   `extract_exe` takes only root `degenview.exe`, fixed output name, `MAX_UNPACKED_BYTES` cap; all else
