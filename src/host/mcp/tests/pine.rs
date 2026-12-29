@@ -272,7 +272,7 @@ fn a_stocks_daily_trades_are_reported_at_the_open_of_their_sessions() {
     assert!(update.error.is_none(), "{:?}", update.error);
     let result = report_of(
         1,
-        &view(Some(run(update.output.strategy, None))),
+        &view(Some(run(update.output.strategy.clone(), None))),
         0,
         50,
         false,

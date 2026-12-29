@@ -796,6 +796,7 @@ impl ChartCard {
         crate::perf::timing("extent.ns", || {
             self.refresh_script_extent(&outputs, line, (bars, chart_type));
         });
+        let held_panes = self.held_pane_scales(&outputs);
         let data = frame::FrameData {
             symbol,
             source,
@@ -807,6 +808,7 @@ impl ChartCard {
             bars,
             constructed: constructed.as_deref(),
             outputs: &outputs,
+            held_panes: &held_panes,
             indicators,
             scripts: None,
             frozen_declared: None,

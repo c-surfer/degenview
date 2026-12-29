@@ -57,6 +57,9 @@ pub(super) struct FrameData<'a> {
     pub bars: &'a [Kline],
     pub constructed: Option<&'a ConstructedSeries>,
     pub outputs: &'a [Placed],
+    /// What the panes that have no output drew while their scripts had one, by instance id: a
+    /// hidden or failed script has none, and its pane's drawings are laid on the scale of this.
+    pub held_panes: &'a HashMap<u64, Arc<VisualOutput>>,
     pub indicators: &'a IndicatorConfig,
     /// The scripts the legend names when not the card's own: a picture's, frozen or left out.
     /// A picture has none still being set up.
@@ -93,9 +96,6 @@ pub(super) struct FrameLayout<'a> {
     pub heights: PaneHeights,
     pub pane_specs: Vec<PaneSpec>,
     pub pane_rects: Vec<Rect>,
-    /// What the panes that have no output drew while their scripts had one, by instance id: a
-    /// hidden or failed script has none, and its pane's drawings are laid on the scale of this.
-    pub held_panes: HashMap<u64, Arc<VisualOutput>>,
     pub pane_outputs: Vec<(u64, &'a Arc<VisualOutput>)>,
     pub overlay_outputs: Vec<(&'a Arc<VisualOutput>, VisualOrder, u64)>,
     pub bar_color_outputs: Vec<&'a Arc<VisualOutput>>,
@@ -291,7 +291,12 @@ impl ChartCard {
         let shown = &layout.bars[view.start..view.end];
         let instances = data.scripts.unwrap_or(&self.instances);
         let mut surfaces = Vec::new();
-        for (pane_rect, (id, pine)) in layout.pane_rects.iter().zip(&layout.pane_outputs) {
+        for (index, (pane_rect, (id, pine))) in layout
+            .pane_rects
+            .iter()
+            .zip(&layout.pane_outputs)
+            .enumerate()
+        {
             if !shows_values(*pane_rect) {
                 continue;
             }
@@ -299,7 +304,7 @@ impl ChartCard {
                 .iter()
                 .any(|script| script.id == *id && !script.visible);
             let waiting = data.scripts.is_none() && self.pending_script(*id).is_some();
-            let held = layout.held_panes.contains_key(id);
+            let held = data.held_panes.contains_key(id);
             if (hidden || waiting) && !held {
                 continue;
             }
@@ -311,7 +316,7 @@ impl ChartCard {
                 layout.plot,
                 *pane_rect,
                 view.slot_width,
-                self.pane_zoom(*id),
+                layout.pane_specs.get(index).map_or(1.0, |spec| spec.zoom),
             ) {
                 surfaces.push(DrawingPaneSurface {
                     id: *id,
@@ -352,12 +357,11 @@ impl ChartCard {
         );
         // A pane without an output keeps the one it drew last, for the scale its drawings stand
         // on.
-        let held_panes = self.held_pane_scales(data.outputs);
         let pane_outputs: Vec<(u64, &Arc<VisualOutput>)> = data
             .outputs
             .iter()
             .filter(|(output, _, _)| !output.overlay && !line)
-            .map(|(output, _, id)| (*id, held_panes.get(id).unwrap_or(output)))
+            .map(|(output, _, id)| (*id, data.held_panes.get(id).unwrap_or(output)))
             .collect();
         let overlay_outputs: Vec<(&Arc<VisualOutput>, VisualOrder, u64)> = data
             .outputs
@@ -470,11 +474,11 @@ impl ChartCard {
                 for text in self.overlay_tag_texts(bars, &view, chart_type) {
                     widest = widest.max(measure(&text));
                 }
-                for ((pane_rect, _spec), (id, pine)) in
+                for ((pane_rect, spec), (id, pine)) in
                     pane_rects.iter().zip(&pane_specs).zip(&pane_outputs)
                 {
                     // A pane without an output writes no axis labels.
-                    if held_panes.contains_key(id) || pine.bar_count == 0 {
+                    if data.held_panes.contains_key(id) || pine.bar_count == 0 {
                         continue;
                     }
                     let pane_plot = scripts::pane_plot(provisional, *pane_rect);
@@ -485,6 +489,7 @@ impl ChartCard {
                         &bars[view.start..view.end],
                         pane_plot,
                         view.slot_width,
+                        spec.zoom,
                     );
                     for (_, label, bold) in pane_labels(pine, &scale, style) {
                         widest = widest.max(measure_as(&label, bold));
@@ -525,7 +530,6 @@ impl ChartCard {
             heights,
             pane_specs,
             pane_rects,
-            held_panes,
             pane_outputs,
             overlay_outputs,
             bar_color_outputs,
@@ -956,6 +960,7 @@ impl ChartCard {
             .enumerate()
         {
             let collapsed = layout.pane_specs[index].collapsed;
+            let zoom = layout.pane_specs[index].zoom;
             let maximized = layout.maximized == Some(*id);
             if index > 0 || !layout.heights.main_collapsed || pane_rect.top() > rect.bottom() {
                 // The line between this pane and what lies above it.
@@ -981,7 +986,7 @@ impl ChartCard {
             let waiting = data.scripts.is_none() && self.pending_script(*id).is_some();
             // Shown but with no output (it failed, or has not answered since it was edited): the
             // pane stands on the scale it last had.
-            let held = layout.held_panes.contains_key(id);
+            let held = data.held_panes.contains_key(id);
             // The pane's drawings, which a script shown or not keeps: they are the user's.
             let mut pane_drawings =
                 |pass: Pass, painter: &egui::Painter, area: Rect, scale: &PriceScale| {
@@ -1014,7 +1019,7 @@ impl ChartCard {
                     plot,
                     *pane_rect,
                     slot_width,
-                    layout.pane_specs[index].zoom,
+                    zoom,
                 )
             {
                 let area = super::scripts::pane_plot(plot, *pane_rect);
@@ -1031,6 +1036,7 @@ impl ChartCard {
                     shown,
                     view.visible,
                     slot_width,
+                    zoom,
                     &x_for_index,
                     &width_for_index,
                     style,

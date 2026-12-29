@@ -253,7 +253,7 @@ fn ignoring_the_indicator_scale_keeps_the_room_its_marks_ask_for() {
 fn ignoring_the_indicator_scale_fits_the_price_alone() {
     use crate::ui::pine::geometry::{VisibleBars, overlay_extent};
     use degenview_pine::compiler::program::VisualOutput;
-    use degenview_pine::outputs::{DISPLAY_PANE, PlotOutput, PlotStyle};
+    use degenview_pine::outputs::{DISPLAY_PANE, PlotLineStyle, PlotOutput, PlotStyle};
 
     let mut card = ChartCard::default();
     card.set_visible_candles(50);
@@ -280,6 +280,7 @@ fn ignoring_the_indicator_scale_fits_the_price_alone() {
         color: 0,
         line_width: 1,
         style: PlotStyle::Line,
+        line_style: PlotLineStyle::default(),
         colors: Vec::new(),
         display: DISPLAY_PANE,
         hist_base: 0.0,

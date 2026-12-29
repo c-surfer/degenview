@@ -550,7 +550,7 @@ fn trades_and_messages_are_dated_as_the_script_reads_their_bars() {
         let update = chart.update(&bars, None, bars[2].close_time + 12 * HOUR);
         assert!(update.error.is_none(), "{:?}", update.error);
 
-        let trades = update.output.strategy.expect("a strategy").trades;
+        let trades = &update.output.strategy.as_ref().expect("a strategy").trades;
         assert_eq!(trades.len(), 1);
         assert_eq!([trades[0].entry_time, trades[0].exit_time], times[1..]);
         let events = &update.logs.events;

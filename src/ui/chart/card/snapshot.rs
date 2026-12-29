@@ -99,6 +99,8 @@ pub struct FrozenOutputs {
     /// What each of them declared, by instance id: the card's own cache follows its scripts as
     /// they are now.
     declared: HashMap<u64, Arc<ScriptDeclaration>>,
+    /// The scales the panes without an output stood on (a hidden script's), by instance id.
+    held: HashMap<u64, Arc<VisualOutput>>,
 }
 
 impl FrozenOutputs {
@@ -282,14 +284,17 @@ impl ChartCard {
         let bars = constructed
             .as_ref()
             .map_or(input.candles, |built| built.klines.as_slice());
+        let outputs = self.last_pine_outputs(input, bars);
+        let held = self.held_pane_scales(&outputs);
         FrozenOutputs {
-            outputs: self.last_pine_outputs(input, bars),
+            outputs,
             instances: self.instances.clone(),
             declared: self
                 .instances
                 .iter()
                 .map(|instance| (instance.id, self.declaration(instance)))
                 .collect(),
+            held,
         }
     }
 
@@ -341,6 +346,20 @@ impl ChartCard {
             eased: None,
             ignore_indicators: self.ignore_indicator_scale,
         };
+        // The panes without an output (a hidden script's) keep the scale they last had: a picture
+        // of frozen scripts, the one they were frozen with.
+        let (none, live);
+        let held_panes = match (frame.include_indicators, frame.outputs) {
+            (false, _) => {
+                none = HashMap::new();
+                &none
+            }
+            (true, Some(frozen)) => &frozen.held,
+            (true, None) => {
+                live = self.held_pane_scales(&outputs);
+                &live
+            }
+        };
         let data = FrameData {
             symbol: input.symbol,
             source,
@@ -352,6 +371,7 @@ impl ChartCard {
             bars,
             constructed: constructed.as_deref(),
             outputs: &outputs,
+            held_panes,
             indicators: &indicators,
             scripts: Some(match (frame.include_indicators, frame.outputs) {
                 (false, _) => &[],

@@ -307,7 +307,8 @@ fn a_cancelled_open_interest_fetch_asks_no_sample_and_stops_between_pages() {
     assert_eq!(error.kind, ErrorKind::Interrupted);
     assert!(rig.http.urls().is_empty());
 
-    // Binance between sample pages.
+    // Binance between sample pages: the pages of a batch (up to 8) are asked side by side, so the
+    // cancellation stops the fetch after the first batch and before the finest read.
     let rig = Rig::new();
     rig.http
         .on("period=15m", &binance_rows(&[(NOON - HOUR, "100")]));
@@ -315,12 +316,20 @@ fn a_cancelled_open_interest_fetch_asks_no_sample_and_stops_between_pages() {
     let check = move || !http.urls().is_empty();
     let cancel = Cancel::new(&check);
     let request =
-        CandleRequest::latest(&symbol, Timeframe::HOUR_1, 1_000).with_cancel(Some(cancel));
+        CandleRequest::latest(&symbol, Timeframe::HOUR_1, 3_000).with_cancel(Some(cancel));
     let error = crate::binance::Binance::new(&rig.context())
         .fetch_candles(&request)
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Interrupted);
-    assert_eq!(rig.http.sent().len(), 1);
+    let urls = rig.http.urls();
+    assert!(
+        (1..=8).contains(&urls.len()),
+        "one batch of older pages at most: {urls:?}"
+    );
+    assert!(
+        urls.iter().all(|url| url.contains("period=15m")),
+        "no finest 5m read is started: {urls:?}"
+    );
 
     // Bybit cancelled before start.
     let rig = Rig::new();
@@ -335,12 +344,12 @@ fn a_cancelled_open_interest_fetch_asks_no_sample_and_stops_between_pages() {
     assert_eq!(error.kind, ErrorKind::Interrupted);
     assert!(rig.http.urls().is_empty());
 
-    // Bybit between sample pages.
+    // Bybit between sample pages: one parallel batch at most, then no finest 5m read.
     let rig = Rig::new();
     let rows: Vec<String> = (0..200)
         .map(|back| {
             format!(
-                r#"{{"singleOpenInterest":"5","timestamp":"{}"}}"#,
+                r#"{{"openInterest":"10","timestamp":"{}"}}"#,
                 NOON - back * 15 * MINUTE
             )
         })
@@ -354,12 +363,20 @@ fn a_cancelled_open_interest_fetch_asks_no_sample_and_stops_between_pages() {
     let check = move || !http.urls().is_empty();
     let cancel = Cancel::new(&check);
     let request =
-        CandleRequest::latest(&symbol, Timeframe::HOUR_1, 1_000).with_cancel(Some(cancel));
+        CandleRequest::latest(&symbol, Timeframe::HOUR_1, 2_000).with_cancel(Some(cancel));
     let error = crate::bybit::Bybit::new(&rig.context())
         .fetch_candles(&request)
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Interrupted);
-    assert_eq!(rig.http.sent().len(), 1);
+    let urls = rig.http.urls();
+    assert!(
+        (1..=8).contains(&urls.len()),
+        "one batch of older pages at most: {urls:?}"
+    );
+    assert!(
+        urls.iter().all(|url| url.contains("intervalTime=15min")),
+        "no finest 5min read is started: {urls:?}"
+    );
 }
 
 #[test]
@@ -372,7 +389,9 @@ fn a_cancelled_open_interest_fetch_does_not_start_the_finest_read() {
     let check = move || !http.urls().is_empty();
     let cancel = Cancel::new(&check);
     let symbol = VenueSymbol::new(DataSource::Binance, "BTCUSDT.P_OI");
-    let request = CandleRequest::latest(&symbol, Timeframe::DAY_1, 1).with_cancel(Some(cancel));
+    // More than a day of daily candles, so the coarse (4h) read comes first and the finest (5m)
+    // read would follow it.
+    let request = CandleRequest::latest(&symbol, Timeframe::DAY_1, 40).with_cancel(Some(cancel));
     let error = crate::binance::Binance::new(&rig.context())
         .fetch_candles(&request)
         .unwrap_err();

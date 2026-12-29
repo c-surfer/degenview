@@ -78,7 +78,7 @@ const SUPPORTED_VERSION: &str = "6";
 
 /// Identifies the compiler's diagnostics and compiled output for stored compile records and the
 /// compile cache. Bump it when a compiler change can change what a script produces.
-pub const COMPILER_VERSION: &str = "pine-local-13";
+pub const COMPILER_VERSION: &str = "pine-local-15";
 
 pub fn compile(source: &str, limits: Limits, libraries: &dyn LibraryResolver) -> CompiledProgram {
     let normalized = normalize_source(source);

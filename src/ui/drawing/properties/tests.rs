@@ -211,8 +211,9 @@ fn a_press_outside_the_dialog_applies_whatever_is_open_and_one_in_it_does_not() 
                 }
             }
         };
-        screen.frame(Vec::new(), &mut body);
-        screen.frame(Vec::new(), &mut body);
+        for _ in 0..4 {
+            screen.frame(Vec::new(), &mut body);
+        }
         open(&mut screen, &mut body);
         assert!(
             outcomes.borrow().is_empty(),
@@ -250,7 +251,9 @@ fn a_press_outside_the_dialog_applies_whatever_is_open_and_one_in_it_does_not() 
             .into_iter()
             .find(|word| word.contains("2023"))
             .expect("a date field");
-        screen.click_text(&date, &mut body);
+        // The field edits its text when clicked; the calendar glyph on its right opens the popup.
+        let calendar = tr!("Date and time, {label}", label = date);
+        screen.click(&calendar, &mut body);
         screen.click_text("15", &mut body);
     });
 
@@ -697,10 +700,9 @@ fn a_press_outside_the_dialog_closes_it_and_the_chart_does_not_get_it() {
     // The dialog is gone, so the chart under it answers the next click again: no ghost layer
     // left over the chart by the one that took the dismissing press.
     screen.click_at(outside, &mut body);
-    assert_eq!(
-        ended,
-        Some(Outcome::Cancel),
-        "a press outside dismisses the dialog"
+    assert!(
+        matches!(ended, Some(Outcome::Apply(_))),
+        "a press outside commits and dismisses the dialog: {ended:?}"
     );
     assert_eq!(
         chart_clicks, 1,
@@ -710,7 +712,7 @@ fn a_press_outside_the_dialog_closes_it_and_the_chart_does_not_get_it() {
 
 /// The click that opens the dialog can arrive as a press and a release in the same frame, as it
 /// does with touch, tap-to-click, or a slow frame. That first frame must not read the press as one
-/// outside the window and cancel the dialog it has just opened.
+/// outside the window and dismiss the dialog it has just opened.
 #[test]
 fn the_click_that_opens_the_dialog_does_not_cancel_it() {
     let ctx = egui::Context::default();
@@ -738,9 +740,12 @@ fn the_click_that_opens_the_dialog_does_not_cancel_it() {
         .expect("the dialog is shown");
     assert!(!window.contains(outside), "the press is outside the window");
 
-    // A press outside on a later frame is the dismissal it looks like.
+    // A press outside on a later frame is the dismissal it looks like (it commits, as OK does).
     let press = vec![egui::Event::PointerMoved(outside), button(true)];
-    assert_eq!(frame(&ctx, &mut dialog, &mut store, press), Outcome::Cancel);
+    assert!(matches!(
+        frame(&ctx, &mut dialog, &mut store, press),
+        Outcome::Apply(_)
+    ));
 }
 
 /// A press inside the dialog is the dialog's, as OK, Cancel and the pages need.

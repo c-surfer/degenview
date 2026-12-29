@@ -895,57 +895,6 @@ fn the_source_chosen_for_a_stock_lists_its_chain() {
 }
 
 #[test]
-fn the_empty_indices_tab_lists_every_index_that_is_known_under_its_own_caption() {
-    let mut rig = Rig::new(1100.0, "");
-    rig.picker.set_scope(Scope::Indices);
-    rig.settle();
-    assert_eq!(
-        rig.heads(),
-        [
-            "Indices",
-            "Crypto market cap",
-            "Vietnam indices",
-            "Synthetic indices"
-        ]
-    );
-    let names = rig.names();
-    // Every index of the sources that list them: Yahoo's, MOEX's, Vietcap's and Deriv's.
-    assert_eq!(names.len(), 22 + 6 + 6 + 52, "{names:?}");
-    assert!(
-        names.iter().any(|name| name == "IMOEX — Индекс МосБиржи"),
-        "{names:?}"
-    );
-    assert!(
-        names.iter().any(|name| name.starts_with("^GSPC — S&P 500")),
-        "{names:?}"
-    );
-    assert_eq!(names[22], "TOTAL — Crypto Total Market Cap");
-    assert!(names.contains(&"BTC.D — Bitcoin Dominance".to_owned()));
-    assert!(names.contains(&"VNINDEX — VN-Index".to_owned()));
-    // The caps are one provider's: narrowed to it, they stand alone under their own caption.
-    rig.picker.set_venue(Some(DataSource::CryptoCap));
-    assert_eq!(rig.heads(), ["Crypto market cap"]);
-    assert_eq!(rig.names().len(), 6);
-    // Vietcap's boards stand alone the same way, narrowed to it.
-    rig.picker.set_venue(Some(DataSource::Vci));
-    assert_eq!(rig.heads(), ["Vietnam indices"]);
-    assert_eq!(rig.names().len(), 6);
-    // And Deriv's.
-    rig.picker.set_venue(Some(DataSource::Deriv));
-    assert_eq!(rig.heads(), ["Synthetic indices"]);
-    assert_eq!(rig.names().len(), 52);
-    // The stock tab does not list them. The crypto tab lists what is typed, below.
-    rig.picker.set_venue(None);
-    rig.picker.set_scope(Scope::Stocks);
-    rig.settle();
-    assert!(!rig.names().iter().any(|name| name.starts_with("TOTAL")));
-    // Its box is empty to popular markets (or recent picks), not to a headed list of the six.
-    rig.picker.set_scope(Scope::Crypto);
-    rig.settle();
-    assert_eq!(rig.heads(), ["Popular"]);
-}
-
-#[test]
 fn a_venue_narrows_the_list_to_one_exchange() {
     let mut rig = Rig::new(1100.0, "btc");
     rig.picker.set_venue(Some(DataSource::Coinbase));

@@ -145,7 +145,6 @@ pub static KOLKATA_ZONE: ZoneRules = ZoneRules {
     intraday_from_ms: 33_300_000,
 };
 
-
 #[cfg(test)]
 mod tests {
     use super::super::Grid;

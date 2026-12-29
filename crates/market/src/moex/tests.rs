@@ -348,6 +348,10 @@ impl http::Http for Iss {
         self.answer(request.url)
     }
 
+    fn get_bytes(&self, request: &Request<'_>) -> Result<Vec<u8>, http::Error> {
+        Ok(self.answer(request.url)?.into_bytes())
+    }
+
     fn get_raw(&self, request: &Request<'_>) -> Result<http::Answer, http::Error> {
         Ok(http::Answer {
             status: 200,

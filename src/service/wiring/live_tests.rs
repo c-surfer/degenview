@@ -3570,9 +3570,14 @@ fn page_back(
     fresh: bool,
 ) -> (Vec<Kline>, usize) {
     use degenview_market_core::market::history;
-    let mut held = crate::service::fetch_klines_live(market, timeframe, 500)
-        .expect("newest window")
-        .candles;
+    let mut held = crate::service::fetch_klines_live(
+        market,
+        timeframe,
+        500,
+        degenview_market::venue::candles::Refresh::Cached,
+    )
+    .expect("newest window")
+    .candles;
     let mut rounds = 0;
     while let Some(end) = history::page_end(&held)
         && end >= until_ms

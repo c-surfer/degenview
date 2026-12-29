@@ -398,9 +398,9 @@ impl ChartCard {
         shown: &[Kline],
         plot: Rect,
         slot: f32,
+        zoom: f64,
     ) -> PriceScale {
         let viewport = self.pane_viewport(id);
-        let zoom = self.pane_zoom(id);
         let room = pane_room(pine, visible, slot);
         let key = PaneScaleKey {
             id,
@@ -468,10 +468,20 @@ impl ChartCard {
         price_plot: Rect,
         pane: Rect,
         slot: f32,
-        _zoom: f64,
+        zoom: f64,
     ) -> Option<PriceScale> {
         (shows_values(pane) && crate::ui::pine::geometry::pane_has_scale(pine, visible, shown))
-            .then(|| self.pane_scale(id, pine, visible, shown, pane_plot(price_plot, pane), slot))
+            .then(|| {
+                self.pane_scale(
+                    id,
+                    pine,
+                    visible,
+                    shown,
+                    pane_plot(price_plot, pane),
+                    slot,
+                    zoom,
+                )
+            })
     }
 
     /// Keeps what each script pane drew this frame, for its drawings to stay on while the script
@@ -1714,6 +1724,7 @@ impl ChartCard {
         shown: &[Kline],
         visible: VisibleBars,
         slot_width: f32,
+        zoom: f64,
         x_for_index: &dyn Fn(i64) -> f32,
         width_for: &dyn Fn(i64) -> f32,
         style: &CanvasStyle,
@@ -1726,7 +1737,7 @@ impl ChartCard {
         if plot.height() <= 1.0 {
             return DrawnPane::default();
         }
-        let scale = self.pane_scale(id, pine, visible, shown, plot, slot_width);
+        let scale = self.pane_scale(id, pine, visible, shown, plot, slot_width, zoom);
         let labels = pane_labels(pine, &scale, style);
         paint_script_pane(
             painter,
@@ -1766,8 +1777,8 @@ mod tests {
     use crate::service::work_queue::wait_until;
     use degenview_market_core::{DataSource, Timeframe};
     use degenview_pine::outputs::{
-        BoxOutput, DISPLAY_PANE, FontFamily, LineExtend, LineOutput, LineStyle, PlotOutput,
-        PlotStyle, PolylineOutput, PolylinePoint, Size, TextAlign,
+        BoxOutput, DISPLAY_PANE, FontFamily, LineExtend, LineOutput, LineStyle, PlotLineStyle,
+        PlotOutput, PlotStyle, PolylineOutput, PolylinePoint, Size, TextAlign,
     };
 
     fn bars(count: usize) -> Vec<Kline> {
@@ -1865,6 +1876,7 @@ mod tests {
                 color: 0,
                 line_width: 1,
                 style: PlotStyle::Line,
+                line_style: PlotLineStyle::default(),
                 colors: Vec::new(),
                 display: DISPLAY_PANE,
                 hist_base: 0.0,

@@ -185,7 +185,11 @@ mod tests {
         let urls = rig.http.urls();
         assert_eq!(urls.len(), 3, "{urls:?}");
         assert!(urls[1].contains("feed=sip"), "{urls:?}");
-        let (session, _) = alpaca.open(&[VenueSymbol::new(DataSource::Alpaca, "AAPL")]);
+        let sockets = alpaca.open(
+            Market::Spot,
+            &[VenueSymbol::new(DataSource::Alpaca, "AAPL")],
+        );
+        let session = &sockets.sessions[0];
         assert_eq!(session.url, "wss://stream.data.alpaca.markets/v2/sip");
         assert_ne!(alpaca.login_stamp(), before, "the socket is opened again");
         assert_eq!(alpaca.symbol_allowance(), None);
@@ -203,7 +207,8 @@ mod tests {
             assert_eq!(alpaca.symbol_allowance(), None);
 
             change(&rig);
-            let (session, _) = alpaca.open(&[]);
+            let sockets = alpaca.open(Market::Spot, &[]);
+            let session = &sockets.sessions[0];
             assert_eq!(session.url, "wss://stream.data.alpaca.markets/v2/iex");
             assert_eq!(alpaca.symbol_allowance(), Some(30));
         }
@@ -281,7 +286,8 @@ mod tests {
         // SIP's history, then IEX's newest bars.
         assert!(urls[1].contains("feed=sip"), "{urls:?}");
         assert!(urls[2].contains("feed=iex"), "{urls:?}");
-        let (session, _) = alpaca.open(&[]);
+        let sockets = alpaca.open(Market::Spot, &[]);
+        let session = &sockets.sessions[0];
         assert_eq!(session.url, "wss://stream.data.alpaca.markets/v2/iex");
         assert_eq!(alpaca.symbol_allowance(), Some(30));
     }

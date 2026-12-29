@@ -28,7 +28,7 @@ use super::ports::credentials::Credentials;
 use super::ports::http::{Http, Pace};
 use super::venue::Venue;
 use super::venue::candles::Candles;
-use super::venue::info::{Caching, VenueInfo};
+use super::venue::info::{Caching, OlderPages, VenueInfo};
 use super::venue::quotes::QuoteSource;
 use super::venue::search::SymbolSearch;
 use super::venue::streams::{CandleStream, QuoteStream};
@@ -91,6 +91,8 @@ static INFO: VenueInfo = VenueInfo {
     // second chart of the market costs no request at all. Only closed history redraws slower: the
     // bar forming now still arrives over the socket.
     caching: Caching::Always(Duration::from_secs(20)),
+    // The past is settled on BCS, as on MOEX ISS: an older page may be served again.
+    older_pages: OlderPages::Reuse,
     pace: Some(Pace::Bcs),
 };
 
