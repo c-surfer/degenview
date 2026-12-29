@@ -209,6 +209,9 @@ pub trait Http: Send + Sync {
         self.get(request)
     }
 
+    /// The body of a successful answer as it came, for a file that is no text.
+    fn get_bytes(&self, request: &Request<'_>) -> Result<Vec<u8>, Error>;
+
     /// The answer, whatever its status, for a host whose refusal carries what the caller needs
     /// (Yahoo hands out its cookie on a 404). Only a request that got no answer is an `Err`;
     /// reading the status is the caller's, and `request.retry` and `request.statuses` do not apply.

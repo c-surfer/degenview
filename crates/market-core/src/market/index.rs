@@ -4,9 +4,10 @@
 //!
 //! Two exchanges have one: Yahoo Finance ([`STOCK_INDICES`]) and the Moscow Exchange
 //! ([`MOEX_INDICES`], [`find_moex`]). Yahoo's all but `^VIX` are calculated over the regular US
-//! stock session (09:30 to 16:00 New York) and share a stock's time grid; `^VIX` has its own
-//! ([`IndexHours`]). Yahoo lists many more under a `^`, among them ones with other hours
-//! (`^TNX`, `^VXN`): those need hours of their own and are not here.
+//! stock session (09:30 to 16:00 New York) and share a stock's time grid; `^VIX` has its own,
+//! and the Indian ones keep the National Stock Exchange's ([`IndexHours`]). Yahoo lists many
+//! more under a `^`, among them ones with other hours (`^TNX`, `^VXN`): those need hours of
+//! their own and are not here.
 //!
 //! MOEX's indices are here because its gateway (ISS) says what a SECID is only in the board lists
 //! the search downloads anyway: an `IMOEX` is otherwise read as a share of the exchange, and the
@@ -45,6 +46,8 @@ pub enum IndexHours {
     /// are ([`Grid::Utc`](crate::market::bucket::Grid::Utc)); Moscow's sessions are not modelled
     /// yet, so they need no grid of their own.
     Moex,
+    /// The National Stock Exchange of India's session, 09:15 to 15:30 on India's clock.
+    Nse,
 }
 
 /// One index, as its exchange names it: Yahoo's `^GSPC`, MOEX's `IMOEX`.
@@ -97,9 +100,22 @@ const fn late(
     }
 }
 
+/// An index of the National Stock Exchange of India. Its intraday bars carry no volume, and its
+/// daily figure is not taken for one.
+const fn indian(
+    symbol: &'static str,
+    name: &'static str,
+    aliases: &'static [&'static str],
+) -> StockIndex {
+    StockIndex {
+        hours: IndexHours::Nse,
+        ..index(symbol, name, aliases, Never)
+    }
+}
+
 use IndexVolume::{Always, Intraday, Never};
 
-pub const STOCK_INDICES: [StockIndex; 11] = [
+pub const STOCK_INDICES: [StockIndex; 13] = [
     index("^GSPC", "S&P 500", &["SPX", "US500"], Always),
     index("^NDX", "Nasdaq 100", &["NDX", "NAS100", "US100"], Intraday),
     index("^IXIC", "Nasdaq Composite", &["IXIC"], Always),
@@ -119,6 +135,8 @@ pub const STOCK_INDICES: [StockIndex; 11] = [
         hours: IndexHours::CboeFull,
         ..late("^VIX", "Cboe Volatility Index", &["VIX"], Never)
     },
+    indian("^NSEI", "Nifty 50", &["NIFTY", "NIFTY50"]),
+    indian("^NSEBANK", "Nifty Bank", &["BANKNIFTY", "NIFTYBANK"]),
 ];
 
 /// The Yahoo index called `symbol`, in any case.
@@ -172,7 +190,32 @@ pub fn find_moex(symbol: &str) -> Option<&'static StockIndex> {
         .find(|index| index.symbol.eq_ignore_ascii_case(symbol))
 }
 
+/// The index the National Stock Exchange's `ticker` names (`NIFTY`), as TradingView writes it
+/// after `NSE:`.
+pub fn nse_index(ticker: &str) -> Option<&'static StockIndex> {
+    let needle = normalize(ticker);
+    STOCK_INDICES
+        .iter()
+        .find(|index| index.hours == IndexHours::Nse && index.is_ticker(&needle))
+}
+
 impl StockIndex {
+    /// The currency its level is in.
+    pub fn currency(&self) -> &'static str {
+        match self.hours {
+            IndexHours::Stocks | IndexHours::CboeFull => "USD",
+            IndexHours::Nse => "INR",
+            // MOEX's indices are quoted in roubles, but the RTS Index in dollars.
+            IndexHours::Moex => {
+                if self.symbol == DOLLAR_MOEX_INDEX {
+                    "USD"
+                } else {
+                    "RUB"
+                }
+            }
+        }
+    }
+
     /// Whether bars shorter than a day (`intraday`), or of days, carry this index's turnover.
     pub fn has_volume(&self, intraday: bool) -> bool {
         match self.volume {
@@ -228,6 +271,8 @@ mod tests {
         assert!(found("").is_empty());
         assert!(found("AAPL").is_empty());
         assert_eq!(found("vix"), ["^VIX"]);
+        assert_eq!(found("banknifty"), ["^NSEBANK"]);
+        assert_eq!(found("nifty"), ["^NSEI", "^NSEBANK"]);
     }
 
     #[test]

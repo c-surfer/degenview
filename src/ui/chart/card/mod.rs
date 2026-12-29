@@ -22,7 +22,7 @@ use crate::model::chart::sync::BarPeriod;
 use crate::model::chart::synthetic::{BarShape, Construction, SyntheticBar, SyntheticSeries};
 use crate::model::chart::viewport::{
     BarAxis, BarWidths, ChartViewport, MAX_RESTORED_VISIBLE, MIN_VISIBLE, PaneViewport, PriceRange,
-    SavedViewport, ZOOM_LIMITS,
+    SavedViewport, VerticalViewport, ZOOM_LIMITS,
 };
 use crate::model::paper::PaperOrderSide;
 use crate::model::pine::instance::{PineInstance, VisualOrder};
@@ -39,7 +39,7 @@ use crate::ui::chart::price_text;
 use crate::ui::chart::scale_menu;
 use crate::ui::chart::series::{self, SeriesFrame};
 use crate::ui::chart::session_menu;
-use crate::ui::drawing::layer::{DrawingFrame, DrawingLayer, Projection, TextMeasure};
+use crate::ui::drawing::layer::{DrawingFrame, DrawingLayer, Pass, Projection, TextMeasure};
 use crate::ui::drawing::render::TimeIndex;
 use crate::ui::paper::chart_trading::{self, PaperCardState};
 use crate::ui::pine::chart_render::{self, HoverTarget, PineLayer};
@@ -492,6 +492,10 @@ pub struct ChartCard {
     /// this while a standard older-page backfill or full reload is under way, so the script runs
     /// once on the full window instead of replaying an incomplete first fetch.
     scripts_waiting: bool,
+    /// The last output each script pane drew while its script was shown, by instance id. A hidden
+    /// script does not run, but its pane keeps the scale its drawings are laid on, so they stay
+    /// where they were drawn.
+    pane_scales: HashMap<u64, Arc<VisualOutput>>,
     /// What a click on a candle is for while the chart is in "click a candle" mode.
     pick_kind: overlay::PickKind,
     /// The bars a price-based chart type constructed from the candles, kept until the candles or
@@ -784,6 +788,7 @@ impl Default for ChartCard {
             pine: ChartRuns::default(),
             script_cache: script_cache::ScriptOutputCache::default(),
             scripts_waiting: false,
+            pane_scales: HashMap::new(),
             pick_kind: overlay::PickKind::default(),
             constructed: None,
             constructed_key: None,
@@ -946,6 +951,13 @@ impl ChartCard {
     /// Where the candles drawn are cut.
     pub(super) fn grid(&self, symbol: &str, source: DataSource) -> Grid {
         source.session_grid(symbol, self.session)
+    }
+
+    /// The grid of bars that are days or longer, which are named by trading date.
+    pub fn daily_grid(&self, symbol: &str, source: DataSource) -> Option<Grid> {
+        self.timeframe
+            .filter(|timeframe| !timeframe.is_intraday())
+            .map(|_| self.grid(symbol, source))
     }
 
     /// The corner's session button: only on an intraday chart of a market with a choice of hours.

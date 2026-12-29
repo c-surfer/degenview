@@ -140,6 +140,7 @@ impl ChartCard {
                     &layout.bars[view.start..view.end],
                     plot,
                     view.slot_width,
+                    layout.pane_specs.get(index)?.zoom,
                 );
                 Surface { rect: plot, scale }
             }

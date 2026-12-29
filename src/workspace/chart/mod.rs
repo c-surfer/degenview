@@ -126,6 +126,10 @@ pub(super) struct Chart {
     data_version: crate::service::custom::changes::Version,
     /// The `restated` of the version `candles` were read at.
     candles_restated: u64,
+    /// The [`feed revision`](DataSource::feed_revision) of the candles held, and the one noted
+    /// when the latest fetch was asked. Candles of another are no part of these.
+    candles_feed: Option<u64>,
+    fetch_feed: u64,
     pub(super) inbox: Option<Receiver<Result<Fetched, ProviderError>>>,
     /// What is known of the history behind the oldest candle, and the request for it, if any.
     pub(super) older: OlderHistory,
@@ -368,6 +372,8 @@ impl Chart {
             last_fetch: Instant::now(),
             data_version: Default::default(),
             candles_restated: 0,
+            candles_feed: None,
+            fetch_feed: 0,
             inbox: None,
             older: OlderHistory::default(),
             older_inbox: None,
@@ -625,6 +631,7 @@ impl Chart {
         self.full_reload = false;
         self.chart.forget_script_outputs_cache();
         self.chart.set_scripts_waiting(false);
+        self.candles_feed = None;
         self.series_publisher = None;
         self.series_gap_since_ms = None;
         self.data_as_of_ms = None;
@@ -854,6 +861,7 @@ impl Chart {
         };
         let count = market::history::refresh_count(source, &symbol, self.candles.len(), newest);
         crate::perf::count("fetch_requested_bars", count as u64);
+        self.fetch_feed = source.feed_revision(&symbol);
         // Noted before the read, so that what arrives during it is read again.
         self.data_version = crate::service::custom::changes::version_of(source, &symbol);
         self.chart.set_market(source, &symbol, timeframe);
@@ -1129,6 +1137,7 @@ impl Chart {
                 &bars[start..],
                 revision,
                 self.candles_restated,
+                self.candles_feed.unwrap_or_default(),
                 self.error.as_ref().or(stream_gap.as_ref()),
                 service::chart_series::Freshness {
                     as_of_ms: self.data_as_of_ms,
@@ -1284,6 +1293,12 @@ impl Chart {
                 != self.data_version.any
     }
 
+    /// The candles held are of a feed no longer served: only a refresh may touch them.
+    pub(in crate::workspace) fn of_another_feed(&self) -> bool {
+        self.candles_feed
+            .is_some_and(|held| held != self.source.feed_revision(&self.symbol))
+    }
+
     /// Forgets what was learnt of the history behind the candles: they are another market's or
     /// timeframe's now, and any older page still on its way is cancelled. What scripts drew over
     /// the old bars is dropped with them.
@@ -1428,6 +1443,10 @@ impl Chart {
         if self.older_inbox.is_some() {
             return;
         }
+        // Candles of a feed that is no longer served wait for the refresh that replaces them.
+        if self.of_another_feed() {
+            return;
+        }
         let now = self.now();
         let continuing = self.older_batch.is_some();
         let near_oldest = self.chart.near_oldest_bar();
@@ -1516,6 +1535,7 @@ impl Chart {
         let Some(end) = end else {
             return;
         };
+        let feed = self.source.feed_revision(&self.symbol);
         if batching && continuing {
             crate::perf::count("older_submit", 1);
             crate::perf::count("older_short_scripts", 1);
@@ -1525,6 +1545,7 @@ impl Chart {
         let session = self.shown_session;
         let repaint = ctx.clone();
         let asked = self.venue_symbol();
+        let room = market::history::FULL_CANDLES.saturating_sub(self.candles.len());
         let cache = crate::service::candle_cache::CacheAccess::for_current();
         let cache_key = cache.key_if_eligible(
             self.source,
@@ -1555,7 +1576,14 @@ impl Chart {
             let cancel = Cancel::new(&cancel_flag);
             let loaded = cache_key
                 .as_ref()
-                .and_then(|key| cache.load_older(key, end, max_page));
+                .and_then(|key| cache.load_older(key, end, max_page))
+                .map(|mut bars| {
+                    // As the shared store's hit, hand back no more than the chart has room for.
+                    if bars.len() > room {
+                        bars.drain(..bars.len() - room);
+                    }
+                    bars
+                });
             let (result, needs_store) = if let Some(bars) = loaded {
                 crate::perf::count("older_cache_hit", 1);
                 (Ok(bars), false)
@@ -1592,7 +1620,13 @@ impl Chart {
                 {
                     false
                 } else {
-                    if needs_store && let (Ok(bars), Some(key)) = (&result, &cache_key) {
+                    // A page cut to `room` below a full provider page is not proof of the start
+                    // of history, so only a whole provider page is allowed to teach coverage.
+                    let storeable = |bars: &[Kline]| bars.len() == max_page || room >= max_page;
+                    if needs_store
+                        && let (Ok(bars), Some(key)) = (&result, &cache_key)
+                        && storeable(bars)
+                    {
                         cache.store_older(key, end, max_page, bars);
                     }
                     true
@@ -1602,6 +1636,14 @@ impl Chart {
                 crate::perf::count("older_stale_result", 1);
                 return;
             }
+            // Keep the chart within `FULL_CANDLES`: hand back at most the room it has, keeping
+            // the bars closest to the oldest one held.
+            let result = result.map(|mut bars| {
+                if bars.len() > room {
+                    bars.drain(..bars.len() - room);
+                }
+                bars
+            });
             let _ = sender.send(result);
             repaint.request_repaint();
         };
@@ -1620,6 +1662,7 @@ impl Chart {
             timeframe,
             generation,
             batching,
+            feed,
         });
     }
 
@@ -1712,7 +1755,8 @@ impl Chart {
                 && request.source == self.source
                 && request.symbol == self.symbol
                 && request.session == self.shown_session
-                && request.timeframe == timeframe;
+                && request.timeframe == timeframe
+                && request.feed == self.source.feed_revision(&self.symbol);
             let batching = request.batching;
             self.older_inbox = None;
             if !current {
@@ -1777,22 +1821,37 @@ impl Chart {
                             self.source.opening_candles(CANDLE_LIMIT),
                         ) as usize
                     };
-                    let live_open = self.live.and_then(|mark| mark.guard_for(self.last_fetch));
+                    // Candles of another feed, or of a fetch a change of feed overtook, take nothing
+                    // from what is held.
+                    let feed = self.fetch_feed;
+                    let another_feed = self.candles_feed.replace(feed).is_some_and(|held| {
+                        held != feed || feed != self.source.feed_revision(&self.symbol)
+                    });
+                    let held: &[Kline] = if another_feed { &[] } else { &self.candles };
+                    let live_open = self
+                        .live
+                        .and_then(|mark| mark.guard_for(self.last_fetch))
+                        .filter(|_| !another_feed);
                     let grid = self.grid();
                     let fresh = self.live_fold.merge_fetched(
                         grid,
                         timeframe,
                         fetched.candles,
                         fetched.bars,
-                        &self.candles,
+                        held,
                         live_open,
                         limit,
                     );
                     let rewritten = self.data_version.restated != self.candles_restated;
                     let refreshed = crate::perf::timing("history_refreshed.ns", || {
-                        market::history::refreshed(self.source, &self.candles, fresh, rewritten)
+                        market::history::refreshed(
+                            self.source,
+                            &self.candles,
+                            fresh,
+                            rewritten || another_feed,
+                        )
                     });
-                    if refreshed.restarted || rewritten {
+                    if refreshed.restarted || rewritten || another_feed {
                         if refreshed.restarted {
                             crate::perf::count("fetch_restarted", 1);
                         }
@@ -1807,7 +1866,7 @@ impl Chart {
                         self.candles = refreshed.candles;
                     }
                     let was_full_reload = self.full_reload;
-                    let reload_needed = if refreshed.restarted || rewritten {
+                    let reload_needed = if refreshed.restarted || rewritten || another_feed {
                         !self.candles.is_empty()
                             && crate::service::candle_cache::CacheAccess::for_current()
                                 .key_if_eligible(
@@ -1904,6 +1963,8 @@ pub(super) struct OlderRequest {
     generation: u64,
     /// Whether the page belongs to an automatic script backfill (`older_batch`).
     batching: bool,
+    /// The feed revision the page was asked on.
+    feed: u64,
 }
 
 /// What a refresh did to the chart's candles, as far as scripts and readers care.
@@ -2008,6 +2069,7 @@ mod tests {
             timeframe: Timeframe::HOUR_1,
             generation: 0,
             batching: false,
+            feed: 0,
         });
         chart
     }
@@ -2283,6 +2345,34 @@ mod tests {
             .unwrap();
         chart.inbox = Some(receiver);
         chart.receive_fetch(Timeframe::HOUR_1);
+    }
+
+    #[test]
+    fn candles_of_another_feed_keep_nothing_of_the_one_held() {
+        let mut chart = Chart::blank(1, "AAPL", DataSource::Alpaca);
+        refresh(&mut chart, vec![candle(10, 1.0), candle(20, 2.0)]);
+        refresh(&mut chart, vec![candle(20, 2.0)]);
+        assert_eq!(chart.candles.len(), 2, "one feed's refresh keeps the older");
+        chart.candles_feed = Some(u64::MAX);
+        refresh(&mut chart, vec![candle(20, 2.0)]);
+        assert_eq!(chart.candles.len(), 1);
+    }
+
+    #[test]
+    fn a_page_out_when_the_series_is_rewritten_is_not_put_before_it() {
+        let mut chart = chart_awaiting_older(&[20], Ok(vec![candle(10, 1.0)]));
+        chart.data_version.restated += 1;
+        refresh(&mut chart, vec![candle(20, 2.0)]);
+        chart.receive_older(Timeframe::HOUR_1);
+        assert_eq!(chart.candles.len(), 1);
+    }
+
+    #[test]
+    fn an_older_page_asked_on_another_feed_is_dropped() {
+        let mut chart = chart_awaiting_older(&[20], Ok(vec![candle(10, 1.0)]));
+        chart.older_inbox.as_mut().expect("asked").feed = u64::MAX;
+        chart.receive_older(Timeframe::HOUR_1);
+        assert_eq!(chart.candles.len(), 1);
     }
 
     /// A refresh asked for before the live stream broke can be answered after it, with candles
@@ -2896,6 +2986,7 @@ mod tests {
                 timeframe: Timeframe::HOUR_1,
                 generation: chart.older_generation.load(Ordering::Acquire),
                 batching: true,
+                feed: 0,
             });
             chart.receive_older(Timeframe::HOUR_1);
             if page < 4 {
@@ -2949,6 +3040,7 @@ mod tests {
                 timeframe: Timeframe::HOUR_1,
                 generation: chart.older_generation.load(Ordering::Acquire),
                 batching: true,
+                feed: 0,
             });
             chart.receive_older(Timeframe::HOUR_1);
         };
@@ -3098,6 +3190,7 @@ mod tests {
             timeframe: Timeframe::HOUR_1,
             generation: chart.older_generation.load(Ordering::Acquire),
             batching: true,
+            feed: 0,
         });
         chart.receive_older(Timeframe::HOUR_1);
     }
@@ -3323,6 +3416,7 @@ mod tests {
                 timeframe: Timeframe::HOUR_1,
                 generation: 0,
                 batching: false,
+                feed: 0,
             });
             chart.receive_older(Timeframe::HOUR_1);
         }
@@ -3402,6 +3496,7 @@ mod tests {
                 timeframe: Timeframe::HOUR_1,
                 generation: chart.older_generation.load(Ordering::Acquire),
                 batching: true,
+                feed: 0,
             });
             chart.receive_older(Timeframe::HOUR_1);
             if page + 1 < pages {
@@ -4674,6 +4769,7 @@ mod tests {
             timeframe,
             generation: chart.older_generation.load(Ordering::Acquire),
             batching,
+            feed: 0,
         });
     }
 

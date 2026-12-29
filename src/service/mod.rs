@@ -24,6 +24,7 @@ pub mod metatrader;
 pub mod net;
 pub mod notify;
 pub mod portfolio;
+mod price_steps;
 pub mod provider_message;
 pub mod rate_wait;
 pub mod snapshot;
@@ -32,6 +33,7 @@ pub mod stream;
 pub mod surfer;
 pub mod system;
 pub mod taker_flow;
+pub mod tastytrade;
 pub mod tradingview;
 pub mod update;
 pub mod watchlist_quotes;
@@ -236,6 +238,10 @@ pub fn fetch_candles(request: &CandleRequest<'_>) -> Result<Vec<Kline>, Provider
     let venue = for_source(source);
     let cancel = request.cancel;
     check_cancel(cancel, source)?;
+    // Not in unit tests: they share the published steps, and some ask for real markets' candles.
+    if !cfg!(test) {
+        price_steps::load(venue, request.symbol);
+    }
     // The user's own series are built whole from checked values, and may reach back before 1970,
     // which in a provider's answer is only ever a time left out.
     let fetch = |request: &CandleRequest<'_>| {
@@ -394,12 +400,14 @@ pub fn fetch_klines_live_until<'a>(
     let source = symbol.source();
     check_cancel(cancel, source)?;
     chart_series::fetch_until(symbol, timeframe, limit, cancel, || {
+        let asked = std::time::Instant::now();
         let candles = fetch_candles(
             &CandleRequest::latest(symbol, timeframe, limit as usize)
                 .refreshed(refresh)
                 .with_cancel(cancel),
         )?;
-        let age = cache::age(symbol, timeframe).unwrap_or_default();
+        // A series that is not held was answered by this request.
+        let age = cache::age(symbol, timeframe).unwrap_or_else(|| asked.elapsed());
         check_cancel(cancel, source)?;
         let mut bars: Vec<Kline> = Vec::new();
         if let Some(plan) = symbol.plan(timeframe).filter(|plan| {

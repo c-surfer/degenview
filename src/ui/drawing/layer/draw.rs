@@ -1339,8 +1339,36 @@ pub(super) fn paint_price_tag(
         Align2::CENTER_CENTER,
         label,
         style.price_font(),
-        Color32::WHITE,
+        price_text::on_color(fill),
     );
+}
+
+/// Tints the stretches of the axes between a selected drawing's points. `area` is the pane's
+/// plot, whose height the price axis' stretch keeps to.
+pub(super) fn paint_axis_band(
+    painter: &Painter,
+    band: super::shape::AxisBand,
+    rect: Rect,
+    plot: Rect,
+    area: Rect,
+    style: &CanvasStyle,
+) {
+    let fill = theme::with_alpha_byte(series::color(band.color), 48);
+    if let Some((top, bottom)) = band.prices {
+        let stretch = Rect::from_min_max(pos2(plot.right(), top), pos2(rect.right(), bottom));
+        let column = Rect::from_x_y_ranges(plot.right()..=rect.right(), area.y_range());
+        if stretch.intersects(column) {
+            painter.rect_filled(stretch.intersect(column), 0.0, fill);
+        }
+    }
+    if let Some((left, right)) = band.times {
+        let axis_top = rect.bottom() - style.time_axis_height();
+        let stretch = Rect::from_min_max(pos2(left, axis_top), pos2(right, rect.bottom()));
+        let row = Rect::from_x_y_ranges(plot.x_range(), axis_top..=rect.bottom());
+        if stretch.intersects(row) {
+            painter.rect_filled(stretch.intersect(row), 0.0, fill);
+        }
+    }
 }
 
 /// What marks a selected or hovered freehand stroke: it has no handles, so its bounds are

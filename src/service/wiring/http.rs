@@ -46,6 +46,17 @@ impl Http for NetHttp {
         send(request, wait, http::get_text_slow)
     }
 
+    fn get_bytes(&self, request: &Request<'_>) -> Result<Vec<u8>, Error> {
+        if let Some(pace) = request.pace {
+            wait(pace);
+        }
+        http::get_bytes(
+            request.url,
+            request.max_body_bytes.unwrap_or(MAX_BODY_BYTES),
+        )
+        .map_err(Error::from)
+    }
+
     fn get_raw(&self, request: &Request<'_>) -> Result<Answer, Error> {
         if let Some(pace) = request.pace {
             wait(pace);

@@ -12,6 +12,7 @@ mod endpoints;
 mod klines;
 mod liquidations;
 mod open_interest;
+mod open_interest_files;
 mod quote_stream;
 mod quotes;
 mod taker_flow;
@@ -26,12 +27,13 @@ use super::venue::candles::Candles;
 use super::venue::depth::DepthSource;
 use super::venue::exchange::ExchangeVenue;
 use super::venue::flows::{LiquidationStream, TakerFlowStream};
-use super::venue::info::{Caching, VenueInfo};
+use super::venue::info::{Caching, OlderPages, VenueInfo};
 use super::venue::quotes::QuoteSource;
 use super::venue::search::{Found, SymbolSearch, TraditionalListings};
 use super::venue::streams::{CandleStream, QuoteStream};
 use crate::error::{ErrorKind, ProviderError, Statuses};
 use crate::ports::archive::CandleArchive;
+use crate::venue::price_steps::PriceSteps;
 use catalog::Pair;
 use degenview_market_core::exchange::Market;
 use degenview_market_core::{DataSource, Listing};
@@ -133,6 +135,7 @@ impl SymbolSearch for Binance {
 static INFO: VenueInfo = VenueInfo {
     id: DataSource::Binance,
     caching: Caching::WhenFolded,
+    older_pages: OlderPages::Reuse,
     // The workers' lane; each request says its own host and weight.
     pace: Some(Pace::Binance {
         futures: false,
@@ -146,6 +149,10 @@ impl Venue for Binance {
     }
 
     fn traditional(&self) -> Option<&dyn TraditionalListings> {
+        Some(self)
+    }
+
+    fn price_steps(&self) -> Option<&dyn PriceSteps> {
         Some(self)
     }
 

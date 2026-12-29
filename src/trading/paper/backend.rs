@@ -278,6 +278,7 @@ impl TradingBackend for PaperBackend {
             .or_else(|| snapshot.accounts.first())?;
         let metrics = host.metrics(account.id);
         Some(AccountStrip {
+            id: "paper".to_owned(),
             label: account.name.clone(),
             equity: Some(Amount::new(
                 dec(metrics.equity),

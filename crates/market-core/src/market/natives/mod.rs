@@ -5,12 +5,13 @@
 //! source folds the coarsest finer native candle for a timeframe it lacks and never substitutes a
 //! nearby length (`Grid::fold_base` says what nests).
 
-use super::bucket::{FoldPlan, Grid};
+use super::bucket::{FoldPlan, Grid, KOLKATA_ZONE};
 use super::crypto_cap;
 use super::custom;
 use super::grammar::biquote::Class;
 use super::samples;
 use super::source::DataSource;
+use crate::market::feed::AlpacaPlan;
 use crate::market::formula;
 use crate::market::index::IndexHours;
 use crate::market::metatrader;
@@ -422,7 +423,8 @@ const YAHOO: [Timeframe; 5] = [
 
 /// What Yahoo has of a future on the Globex grid, of a currency pair and of a share on the regular
 /// session: [`YAHOO`]'s and its `1h`, which reaches back about two years where its 30 minute
-/// candles reach 59 days. Yahoo stamps a future's and a pair's hours on the whole hour, which
+/// candles reach 59 days; and of an Indian index, whose hours it stamps from the 09:15 open.
+/// Yahoo stamps a future's and a pair's hours on the whole hour, which
 /// nests in the hours of both grids, and a share's from 09:30, where the session grid cuts them
 /// ([`YAHOO_SESSION_CUT`]). The grains' shut at quarter hours: they stay on [`YAHOO`].
 const YAHOO_HOURLY: [Timeframe; 6] = [
@@ -500,10 +502,13 @@ const YAHOO_OPTION: [Timeframe; 2] = [minutes(1), Timeframe::DAY_1];
 const VCI: [Timeframe; 3] = [minutes(1), hours(1), Timeframe::DAY_1];
 
 /// Oanda's granularities: S5, S10, S15, S30, M1, M2, M4, M5, M10, M15, M30, H1, H2, H4, H6, H8,
-/// H12, D and W. Every request asks Oanda for UTC alignment (`alignmentTimezone=UTC`,
-/// `dailyAlignment=0`, `weeklyAlignment=Monday`), so these bars open on the UTC grid like every
-/// bucket here. The monthly candle is left out: even at UTC midnight Oanda stamps it on the
-/// last day of the previous month, off the grid, so months fold from days.
+/// H12, D and W. Every request asks Oanda for its own alignment (5pm New York), the forex trading
+/// day TradingView cuts these markets on, so these bars are [`Grid::Forex`]'s. Its weekly candle
+/// is not one of the grid's and the monthly one is stamped on the month before, so weeks and
+/// months fold from days.
+const OANDA_SESSION_CUT: [Timeframe; 6] =
+    [hours(2), hours(3), hours(4), hours(6), hours(8), hours(12)];
+
 const OANDA: [Timeframe; 19] = [
     seconds(5),
     seconds(10),
@@ -647,7 +652,11 @@ impl DataSource {
         if self.option(symbol).is_some() {
             return Some(YAHOO_OPTION.as_slice());
         }
-        if self.has_session_cut_hours(symbol, grid) {
+        // Yahoo's hours of an Indian index run from its 09:15 open, as the grid's do. A share's
+        // there carry no volume in the opening hour (measured 2026-12-25), so they are folded from
+        // half hours, which do.
+        let indian_index = grid == Grid::Zoned(&KOLKATA_ZONE) && self.index(symbol).is_some();
+        if self.has_session_cut_hours(symbol, grid) || indian_index {
             return Some(YAHOO_HOURLY.as_slice());
         }
         self.contract(symbol)
@@ -658,7 +667,10 @@ impl DataSource {
     /// The natives of the market `symbol` names on `grid` that the source cuts from the session's
     /// open, as the grid does ([`Grid::fold_base_cut`]).
     pub(crate) fn session_cut_natives(self, symbol: &str, grid: Grid) -> &'static [Timeframe] {
-        if self.has_session_cut_hours(symbol, grid) {
+        if self == Self::Oanda && grid == Grid::Forex {
+            // Counted from 17:00 New York, as the grid's own.
+            &OANDA_SESSION_CUT
+        } else if self.has_session_cut_hours(symbol, grid) {
             &YAHOO_SESSION_CUT
         } else {
             &[]
@@ -745,7 +757,7 @@ impl DataSource {
     }
 
     /// The markets a formula is made of; none for any other market.
-    pub(crate) fn legs(self, symbol: &str) -> Vec<InstrumentId> {
+    pub fn legs(self, symbol: &str) -> Vec<InstrumentId> {
         if self != Self::Formula {
             return Vec::new();
         }
@@ -795,6 +807,7 @@ impl DataSource {
             // Moscow's sessions are not modelled: an index and a share both sit on the UTC grid
             // until they are, which is where the vendor puts their stamps too.
             Some(IndexHours::Moex) => Grid::Utc,
+            Some(IndexHours::Nse) => Grid::Zoned(&KOLKATA_ZONE),
             Some(IndexHours::Stocks) | None => self.grid(),
         }
     }
@@ -806,9 +819,12 @@ impl DataSource {
             return held.schedule(&name);
         }
         match self {
-            Self::Yahoo => {
-                crate::market::yahoo_listing::find(symbol).and_then(|listing| listing.schedule)
-            }
+            Self::Yahoo => match self.index(symbol).map(|index| index.hours) {
+                Some(IndexHours::Nse) => Some(&schedule::NSE),
+                _ => {
+                    crate::market::yahoo_listing::find(symbol).and_then(|listing| listing.schedule)
+                }
+            },
             Self::Vci => Some(&schedule::VIETNAM),
             // MOEX's sessions, holidays and lunch break are not modelled in this fork (the
             // upstream Moscow Exchange schedule belongs to its own implementation; see
@@ -884,11 +900,15 @@ impl DataSource {
 
     /// How far behind the clock the candles of `symbol` over `session` may arrive: the market's own
     /// delay, and for Alpaca's hours outside the regular session, which come from SIP and Blue
-    /// Ocean, the quarter hour a Basic account gets them late. The plan is not known here, and
-    /// whatever asks "has this bar closed?" must not call a bar finished before it has arrived.
+    /// Ocean, the quarter hour a Basic account gets them late. A paid plan has SIP in real time;
+    /// Blue Ocean, the 24 hour session's night, counts as late on every plan. Whatever asks "has
+    /// this bar closed?" must not call a bar finished before it has arrived.
     /// Nothing on screen marks it as [`Self::data_delay`] is marked.
     pub fn bars_delay(self, symbol: &str, session: SessionMode) -> Option<Duration> {
-        if self == Self::Alpaca && !session.is_regular() {
+        if self == Self::Alpaca
+            && !session.is_regular()
+            && (!AlpacaPlan::current().is_paid() || session == SessionMode::Hours24)
+        {
             return Some(Duration::from_secs(15 * 60));
         }
         self.data_delay(symbol)
@@ -953,7 +973,9 @@ impl DataSource {
         match self {
             Self::Alpaca | Self::Yahoo | Self::Ibkr => Grid::UsEquities,
             Self::Vci => Grid::Zoned(&crate::market::bucket::VIETNAM_ZONE),
-            Self::Tiingo => Grid::Forex,
+            // MOEX's sessions are not modelled in this fork (FORK_RULES.md §2.20): its shares and
+            // indices stay on the UTC grid, where the vendor puts their stamps.
+            Self::Oanda | Self::Tiingo => Grid::Forex,
             _ => Grid::Utc,
         }
     }
@@ -1076,7 +1098,9 @@ impl DataSource {
         // modelled here, so a countdown would run through a closed market. As a stock's does.
         // BCS's intraday bars are on the UTC grid; its daily and longer ones are stamped at
         // Moscow midnight, which [`Self::counts_down_bars_at`] keeps off the countdown.
-        !matches!(self, Self::Moex) && !self.natives().is_empty() && self.grid() == Grid::Utc
+        !matches!(self, Self::Moex)
+            && !self.natives().is_empty()
+            && (self.grid() == Grid::Utc || self == Self::Oanda)
     }
 
     /// [`Self::counts_down_bars`] for a chart of `timeframe`: BCS's daily, weekly and monthly
@@ -1122,6 +1146,21 @@ impl DataSource {
             && !self.is_twelvedata_share(symbol))
             || self.trading_day_contract(symbol).is_some()
             || self.keeps_session(symbol)
+            || self.counted_schedule(symbol).is_some()
+    }
+
+    /// The hours a countdown follows on an exchange of its own clock: India's National Stock
+    /// Exchange. Its holidays are not kept, so such a market also waits for a candle of the day
+    /// ([`Self::counts_down_from_todays_candle`]).
+    fn counted_schedule(self, symbol: &str) -> Option<&'static Schedule> {
+        self.schedule(symbol)
+            .filter(|hours| **hours == schedule::NSE)
+    }
+
+    /// Whether a countdown to a bar of a day or shorter needs a candle of the current trading
+    /// day: the provider sends none on a holiday, which nothing else here tells.
+    pub fn counts_down_from_todays_candle(self, symbol: &str) -> bool {
+        self.counted_schedule(symbol).is_some()
     }
 
     /// Whether `symbol` is a share or fund of Twelve Data, whose other markets are cut on the UTC
@@ -1146,6 +1185,9 @@ impl DataSource {
         if let Some(contract) = self.trading_day_contract(symbol) {
             return contract.trades_at(t_ms);
         }
+        if let Some(hours) = self.counted_schedule(symbol) {
+            return hours.is_open(t_ms);
+        }
         let grid = self.session_grid(symbol, session);
         !grid.is_us_session() || grid.is_trading(t_ms)
     }
@@ -1165,6 +1207,11 @@ impl DataSource {
     ) -> i64 {
         if let Some(contract) = self.trading_day_contract(symbol) {
             return contract.bar_end_ms(opened_ms, next_ms);
+        }
+        if let Some(hours) = self.counted_schedule(symbol) {
+            return hours
+                .last_close_ms(opened_ms, next_ms)
+                .map_or(next_ms, |close| close.min(next_ms));
         }
         let grid = self.session_grid(symbol, session);
         if grid.is_us_session() {
@@ -1189,7 +1236,12 @@ impl DataSource {
     /// How `timeframe` is made from the source's own candles; `None` for a source that has none
     /// or whose candles no fold of reaches it.
     pub fn plan(self, timeframe: Timeframe) -> Option<FoldPlan> {
-        FoldPlan::in_grid(self.grid(), timeframe, self.natives())
+        FoldPlan::in_grid_cut(
+            self.grid(),
+            timeframe,
+            self.natives(),
+            self.session_cut_natives("", self.grid()),
+        )
     }
 
     /// Whether the source can chart `timeframe`: its candles fold to it, CoinGecko's price

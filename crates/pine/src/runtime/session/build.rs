@@ -121,7 +121,9 @@ impl Session {
             .collect();
         let history_builtins =
             history_builtin_names(&program.statements, &linkage, &declared_builtins);
-        let security_slices = security_slice::build(&program.statements);
+        let security_slices = security_slice::build(&program.statements, &program.imports);
+        let changing_requests =
+            security_slice::changing_requests(&program.statements, &program.imports);
         let reclaim = Reclaimer::new(&program);
         // A call a script skips is replayed from the log (`request.security`), and a stock's periods
         // are named by the first bar the series has in them (`timeframe.change`).
@@ -216,6 +218,9 @@ impl Session {
             last_open_time: None,
             security_globals: None,
             security_slices,
+            call_path: Vec::new(),
+            request_scope: Default::default(),
+            changing_requests,
             theme: crate::compiler::program::ChartTheme::DARK,
             security_depth: 0,
             history_builtins,
@@ -312,15 +317,21 @@ fn prepare_program(program: Arc<CompiledProgram>) -> Arc<CompiledProgram> {
 
 fn prepare_in_place(program: &mut CompiledProgram) {
     // First, so every pass after it judges variables, not the names the script wrote.
-    rename_locals(program, rename::Program::Script, &mut 0);
+    rename_locals(program, rename::Program::Script, &mut HashMap::new());
     crate::runtime::call_binding::hoist::lazy_history(program);
     crate::runtime::call_binding::bind(program);
 }
 
 /// Gives the locals and parameters of the program and of each library it imports that share a name
 /// with anything else a name of their own (`syntax::rename`), so the variable table, keyed by name,
-/// never holds two variables of one name at once. `libraries` numbers the libraries depth first.
-fn rename_locals(program: &mut CompiledProgram, kind: rename::Program, libraries: &mut usize) {
+/// never holds two variables of one name at once. `libraries` numbers the libraries by path: one
+/// imported twice is renamed the same both times, so whichever copy runs reads the names the other
+/// declares.
+fn rename_locals(
+    program: &mut CompiledProgram,
+    kind: rename::Program,
+    libraries: &mut HashMap<String, usize>,
+) {
     rename::plan(
         &program.statements,
         &crate::compiler::symbol_catalog::is_variable,
@@ -330,8 +341,9 @@ fn rename_locals(program: &mut CompiledProgram, kind: rename::Program, libraries
     .apply(&mut program.statements);
     for import in &mut program.imports {
         if let Some(library) = &mut import.library {
-            *libraries += 1;
-            rename_locals(library, rename::Program::Library(*libraries), libraries);
+            let next = libraries.len() + 1;
+            let number = *libraries.entry(import.path.clone()).or_insert(next);
+            rename_locals(library, rename::Program::Library(number), libraries);
         }
     }
 }

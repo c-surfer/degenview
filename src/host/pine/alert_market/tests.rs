@@ -41,7 +41,8 @@ impl Backend for Fake {
         Ok(vec![candle(0, 3.0)].into())
     }
 
-    fn page(&self, _: &MarketKey, end: i64) -> Result<Vec<Kline>, ProviderError> {
+    fn page(&self, _: &MarketKey, end: i64, room: usize) -> Result<Vec<Kline>, ProviderError> {
+        assert!((history::PAGE..=history::SCRIPT_DEPTH).contains(&room));
         lock(&self.pages).push(end);
         let count = history::PAGE as i64;
         Ok((-count..0)
@@ -163,6 +164,7 @@ fn an_open_chart_owns_the_fetch_and_the_last_chart_snapshot_survives_closing() {
         now,
         &[candle(0, 3.0), candle(3_600_000, 4.0)],
         0,
+        0,
         None,
         Default::default(),
         true,
@@ -178,6 +180,36 @@ fn an_open_chart_owns_the_fetch_and_the_last_chart_snapshot_survives_closing() {
     assert!(Arc::ptr_eq(&before.bars, &while_loading.bars));
     assert_eq!(lock(&backend.jobs).len(), 1);
     assert_eq!(lock(&backend.subscriptions).len(), 1);
+}
+
+#[test]
+fn a_chart_that_changes_feed_starts_the_alerts_history_over() {
+    let key = MarketKey::new("BINANCE:FEEDCHARTUSDT", Timeframe::HOUR_1).unwrap();
+    let mut market = AlertMarket::with_backend(Arc::new(Fake::default()));
+    let now = Instant::now();
+    let chart = ChartPublisher::new(key.market.clone(), key.timeframe, now);
+    let bars = [candle(0, 3.0), candle(3_600_000, 4.0)];
+    market.sync([key.clone()], now, None);
+    chart.publish(now, &bars, 0, 1, None, Default::default(), true);
+    market.sync([key.clone()], now, None);
+    assert_eq!(market.snapshot(&key).unwrap().bars.len(), 2);
+
+    // The same feed's newest bar alone keeps the older one; another feed's does not.
+    chart.publish(now, &bars[1..], 0, 1, None, Default::default(), true);
+    market.sync([key.clone()], now, None);
+    assert_eq!(market.snapshot(&key).unwrap().bars.len(), 2);
+    chart.publish(
+        now,
+        &[candle(3_600_000, 5.0)],
+        0,
+        2,
+        None,
+        Default::default(),
+        true,
+    );
+    market.sync([key.clone()], now, None);
+    let held = market.snapshot(&key).unwrap();
+    assert_eq!((held.bars.len(), held.feed), (1, 2));
 }
 
 #[test]
@@ -417,4 +449,25 @@ fn a_failed_first_alert_load_retries_with_the_initial_count() {
         Some(history::REFRESH_CANDLES),
         "after a non-empty answer a refresh asks for 500"
     );
+}
+
+#[test]
+fn a_page_of_another_feed_is_not_put_before_the_alerts_candles() {
+    let key = bitcoin();
+    let backend = Arc::new(Fake {
+        can_page: true,
+        ..Default::default()
+    });
+    let mut market = AlertMarket::with_backend(backend.clone());
+    let now = Instant::now();
+    market.sync([key.clone()], now, None);
+    backend.complete();
+    market.sync([key.clone()], now, None);
+    let series = market.series.get_mut(&key).unwrap();
+    series.pending.as_mut().expect("a page is out").feed = u64::MAX;
+    backend.complete();
+    market.sync([key.clone()], now, None);
+    let series = &market.series[&key];
+    assert_eq!(series.snapshot.bars.len(), 1, "the page is dropped");
+    assert!(series.pending.is_some(), "and asked for again");
 }

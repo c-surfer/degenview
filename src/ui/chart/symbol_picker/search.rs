@@ -403,15 +403,10 @@ impl Scope {
     }
 }
 
-/// Every index the Indices tab lists before anything is typed: Yahoo's and MOEX's.
+/// Every index the Indices tab lists before anything is typed: Yahoo's US indices and MOEX's.
+/// The Indian indices follow under their own caption (see [`indian_indices`]).
 pub fn indices() -> Vec<SearchResult> {
-    let yahoo = index::STOCK_INDICES.iter().map(|index| {
-        SearchResult::new(
-            DataSource::Yahoo,
-            format!("{}{NAME_SEPARATOR}{}", index.symbol, index.name),
-            index.symbol,
-        )
-    });
+    let yahoo = us_indices();
     let moex = index::MOEX_INDICES.iter().map(|index| {
         SearchResult::new(
             DataSource::Moex,
@@ -420,7 +415,32 @@ pub fn indices() -> Vec<SearchResult> {
         )
         .named(Some(index.name), None)
     });
-    yahoo.chain(moex).collect()
+    yahoo.into_iter().chain(moex).collect()
+}
+
+/// The US indices Yahoo charts here: what the Indices tab lists first before anything is typed.
+pub fn us_indices() -> Vec<SearchResult> {
+    yahoo_indices("USD")
+}
+
+/// The Indian indices Yahoo charts here: what the Indices tab lists after the US ones.
+pub fn indian_indices() -> Vec<SearchResult> {
+    yahoo_indices("INR")
+}
+
+/// Yahoo's listed indices whose level is in `currency`.
+fn yahoo_indices(currency: &str) -> Vec<SearchResult> {
+    index::STOCK_INDICES
+        .iter()
+        .filter(|index| index.currency() == currency)
+        .map(|index| {
+            SearchResult::new(
+                DataSource::Yahoo,
+                format!("{}{NAME_SEPARATOR}{}", index.symbol, index.name),
+                index.symbol,
+            )
+        })
+        .collect()
 }
 
 /// Every crypto market cap and dominance: what the Indices tab lists after the stock indices
@@ -1200,6 +1220,10 @@ mod tests {
         }
         // The Forex tab keeps the CFDs it always listed.
         assert!(Scope::Forex.shows(&cfd) && Scope::Forex.shows(&pair));
+        assert_eq!(us_indices().len(), 11);
+        assert_eq!(indian_indices().len(), 2);
+        let mut listed = us_indices().into_iter().chain(indian_indices());
+        assert!(listed.all(|hit| Scope::Indices.shows(&hit)));
         // A MOEX row is no fund: only the tab that classifies MOEX as stocks lists it.
         assert!(
             Scope::Stocks.shows_with(&moex_share, DataSource::Moex)

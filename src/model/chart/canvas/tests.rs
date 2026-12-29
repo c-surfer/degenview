@@ -485,6 +485,7 @@ const AXIS: f32 = 24.0;
 
 fn spec(id: u64, collapsed: bool) -> PaneSpec {
     PaneSpec {
+        zoom: 1.0,
         id,
         collapsed,
         share: None,
@@ -558,6 +559,7 @@ fn a_short_chart_keeps_its_main_area_before_its_panes() {
 
 fn sized(id: u64, share: f32) -> PaneSpec {
     PaneSpec {
+        zoom: 1.0,
         id,
         collapsed: false,
         share: Some(share),
@@ -709,6 +711,7 @@ fn with_shares(panes: &[PaneSpec], shares: &[(u64, f32)]) -> Vec<PaneSpec> {
     panes
         .iter()
         .map(|pane| PaneSpec {
+            zoom: 1.0,
             share: shares
                 .iter()
                 .find(|(id, _)| *id == pane.id)

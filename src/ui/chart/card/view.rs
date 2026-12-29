@@ -463,6 +463,11 @@ impl ChartCard {
             .then_some(Calendar { grid, timeframe })
     }
 
+    /// The calendar the bars this card draws of `market` follow, if one does.
+    pub fn calendar(&self, market: (&str, DataSource)) -> Option<Calendar> {
+        self.bar_calendar(self.plotted_type(market.1), market)
+    }
+
     /// Whether the header has a cross that asks to remove the chart.
     pub fn set_closable(&mut self, closable: bool) {
         self.closable = closable;
@@ -758,6 +763,7 @@ impl ChartCard {
         self.pane_vertical.clear();
         self.pin_panes_on_draw.clear();
         self.pane_auto_ranges.clear();
+        self.reset_pane_scales();
         self.gesture = None;
         self.newest_bar = None;
         self.forget_zoom_history();
@@ -844,8 +850,14 @@ impl ChartCard {
                 continue;
             }
             let plot = scripts::pane_plot(layout.plot, *pane_rect);
-            let range =
-                scripts::pane_auto_range(pine, view.visible, shown, plot.height(), view.slot_width);
+            let range = scripts::pane_auto_range(
+                pine,
+                view.visible,
+                shown,
+                plot.height(),
+                view.slot_width,
+                self.pane_zoom(*id),
+            );
             if range.is_valid(false) {
                 self.pane_vertical.insert(
                     *id,

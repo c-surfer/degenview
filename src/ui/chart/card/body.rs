@@ -288,6 +288,7 @@ impl ChartCard {
                         shown,
                         plot.height(),
                         view.slot_width,
+                        self.pane_zoom(*id),
                     );
                     self.pane_auto_ranges.insert(*id, auto);
                     let shown = self.pane_viewport(*id).resolve(auto);
@@ -438,6 +439,7 @@ impl ChartCard {
         }
         let navigation = navigation::Navigation {
             regions: &regions,
+            panes: scripts::pane_axes(layout),
             shown: view
                 .as_ref()
                 .map(|view| PriceRange::new(view.scale.minimum, view.scale.maximum)),
@@ -459,7 +461,7 @@ impl ChartCard {
         };
         drawing.escape_consumed |= self.handle_input(ui, &navigation);
         self.set_marker_cursor(ui.ctx());
-        self.handle_axis_double_click(response, &regions);
+        self.handle_axis_double_click(response, &navigation);
         // A drawing owns the double click when the layer's hover found one under the pointer
         // (mouse), when its hit test found one on this click (touch, whose release takes the
         // pointer away; a locked one; a note or cell written in place), or when it asked to open
@@ -612,8 +614,9 @@ pub(super) fn report_hover(
     let on_pane = layout
         .pane_rects
         .iter()
+        .zip(&layout.pane_specs)
         .zip(&layout.pane_outputs)
-        .find(|(pane, _)| plot.x_range().contains(position.x) && pane.contains(position));
+        .find(|((pane, _), _)| plot.x_range().contains(position.x) && pane.contains(position));
     if !on_plot && on_pane.is_none() {
         return;
     }
@@ -631,10 +634,19 @@ pub(super) fn report_hover(
         };
         pointer.hover_level = Some(HoverLevel::Price(price));
         pointer.hover_anchor = Some(anchor);
-    } else if let Some((pane, (id, pine))) = on_pane {
+    } else if let Some(((pane, spec), (id, pine))) = on_pane {
         let shown = &layout.bars[view.start..view.end];
         pointer.hover_level = card
-            .readable_pane_scale(*id, pine, view.visible, shown, plot, *pane, view.slot_width)
+            .readable_pane_scale(
+                *id,
+                pine,
+                view.visible,
+                shown,
+                plot,
+                *pane,
+                view.slot_width,
+                spec.zoom,
+            )
             .map(|scale| HoverLevel::Pane {
                 id: *id,
                 value: scale.price(position.y),

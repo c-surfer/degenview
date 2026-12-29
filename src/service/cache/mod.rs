@@ -17,7 +17,7 @@ use degenview_market::venue::info::Caching;
 use degenview_market_core::{DataSource, Kline, Listing, Timeframe, VenueSymbol};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 /// Series kept at once; the least recently fetched goes first.
 const MAX_ENTRIES: usize = 64;
@@ -47,9 +47,13 @@ pub fn policy(listing: impl Into<Listing>, timeframe: Timeframe) -> Option<Polic
 }
 
 struct Entry {
-    fetched: Instant,
+    /// When the request for it was sent, on the wall clock: the provider knew nothing later, and a
+    /// monotonic clock stands still while the computer sleeps.
+    asked: SystemTime,
     /// The `limit` the series was fetched for: a request for more cannot be answered from it.
     requested: u32,
+    /// The [`feed revision`](degenview_market_core::DataSource::feed_revision) it was fetched at.
+    feed: u64,
     candles: Vec<Kline>,
 }
 
@@ -149,8 +153,59 @@ fn fetch_with_hook<'a>(
     before_store: Option<&dyn Fn()>,
 ) -> Result<Vec<Kline>, ProviderError> {
     let source = symbol.source();
+    let feed = || source.feed_revision(symbol.as_str());
+    fetch_on_feed_checked(
+        source,
+        key(symbol, timeframe),
+        feed,
+        limit,
+        policy,
+        refresh,
+        cancel,
+        fetch,
+        before_store,
+    )
+}
+
+/// [`fetch`] with the series' feed revision asked for before and after `fetch`: which feed serves
+/// it can be found out, or change, while a request is out. What such a request brought may be
+/// either feed's, so it is given to the caller and not held; and a series of another revision
+/// than the present one is neither served nor patched.
+fn fetch_on_feed(
+    source: DataSource,
+    key: String,
+    feed: impl Fn() -> u64,
+    limit: u32,
+    policy: Policy,
+    fetch: impl Fn(u32) -> Result<Vec<Kline>, ProviderError>,
+) -> Result<Vec<Kline>, ProviderError> {
+    fetch_on_feed_checked(
+        source,
+        key,
+        feed,
+        limit,
+        policy,
+        Refresh::Cached,
+        None,
+        fetch,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fetch_on_feed_checked<'a>(
+    source: DataSource,
+    key: String,
+    feed: impl Fn() -> u64,
+    limit: u32,
+    policy: Policy,
+    refresh: Refresh,
+    cancel: Option<Cancel<'a>>,
+    fetch: impl Fn(u32) -> Result<Vec<Kline>, ProviderError>,
+    before_store: Option<&dyn Fn()>,
+) -> Result<Vec<Kline>, ProviderError> {
     check_cancel(cancel, source)?;
-    let key = key(symbol, timeframe);
+    let asked_on = feed();
     let flight = {
         let mut held = held()
             .lock()
@@ -173,14 +228,8 @@ fn fetch_with_hook<'a>(
             .map_err(|_| ProviderError::interrupted(source))?;
         held.entries
             .get(&key)
-            .filter(|entry| entry.requested >= limit)
-            .map(|entry| {
-                (
-                    entry.fetched.elapsed(),
-                    entry.requested,
-                    entry.candles.clone(),
-                )
-            })
+            .filter(|entry| entry.requested >= limit && entry.feed == asked_on)
+            .map(|entry| (since(entry.asked), entry.requested, entry.candles.clone()))
     };
     if let Some((age, requested, candles)) = current {
         // A forced refresh is a question about now, not about what was held a moment ago: the
@@ -191,14 +240,18 @@ fn fetch_with_hook<'a>(
         }
         if age < MAX_PATCH_AGE {
             check_cancel(cancel, source)?;
+            let asked = SystemTime::now();
             let tail = fetch(TAIL_LIMIT);
             check_cancel(cancel, source)?;
             match tail {
                 Ok(tail) => {
-                    if let Some(merged) = patched(&candles, &tail) {
+                    let merged = patched(&candles, &tail).filter(|_| feed() == asked_on);
+                    if let Some(merged) = merged {
                         return store_checked(
                             &key,
+                            asked,
                             requested,
+                            asked_on,
                             merged,
                             limit,
                             cancel,
@@ -221,16 +274,33 @@ fn fetch_with_hook<'a>(
         }
     }
     check_cancel(cancel, source)?;
+    let asked = SystemTime::now();
     let candles = fetch(limit)?;
     check_cancel(cancel, source)?;
-    store_checked(&key, limit, candles, limit, cancel, source, before_store)
+    if feed() != asked_on {
+        return Ok(newest(&candles, limit));
+    }
+    store_checked(
+        &key,
+        asked,
+        limit,
+        asked_on,
+        candles,
+        limit,
+        cancel,
+        source,
+        before_store,
+    )
 }
 
 /// Keeps the held series only while the request is still wanted; a cancellation that arrived
 /// before or during the write rolls the entry back so no later caller is handed it.
+#[allow(clippy::too_many_arguments)]
 fn store_checked<'a>(
     key: &str,
+    asked: SystemTime,
     requested: u32,
+    feed: u64,
     candles: Vec<Kline>,
     limit: u32,
     cancel: Option<Cancel<'a>>,
@@ -242,7 +312,7 @@ fn store_checked<'a>(
         hook();
     }
     check_cancel(cancel, source)?;
-    let shown = store(key, requested, candles, limit);
+    let shown = store(key, asked, requested, feed, candles, limit);
     if let Err(error) = check_cancel(cancel, source) {
         if let Ok(mut held) = held().lock() {
             held.entries.remove(key);
@@ -252,15 +322,29 @@ fn store_checked<'a>(
     Ok(shown)
 }
 
-/// How long ago the provider answered the series held: what a request served from it is as old as.
+/// How long ago the provider was asked for the series held: what a request served from it is as old as.
 pub fn age(symbol: &VenueSymbol, timeframe: Timeframe) -> Option<Duration> {
+    let feed = symbol.source().feed_revision(symbol.as_str());
     let held = held().lock().ok()?;
     let entry = held.entries.get(&key(symbol, timeframe))?;
-    Some(entry.fetched.elapsed())
+    // An answer the feed moved under was not held: what is held is not its age.
+    (entry.feed == feed).then(|| since(entry.asked))
+}
+
+/// The time since `asked`; a clock set back since then leaves nothing to trust.
+fn since(asked: SystemTime) -> Duration {
+    asked.elapsed().unwrap_or(Duration::MAX)
 }
 
 /// Keeps `candles` and returns the newest `limit` of them.
-fn store(key: &str, requested: u32, mut candles: Vec<Kline>, limit: u32) -> Vec<Kline> {
+fn store(
+    key: &str,
+    asked: SystemTime,
+    requested: u32,
+    feed: u64,
+    mut candles: Vec<Kline>,
+    limit: u32,
+) -> Vec<Kline> {
     // A series stays as long as it was asked for, however many buckets arrived since.
     if candles.len() > requested as usize {
         candles.drain(..candles.len() - requested as usize);
@@ -272,7 +356,7 @@ fn store(key: &str, requested: u32, mut candles: Vec<Kline>, limit: u32) -> Vec<
             && let Some(oldest) = held
                 .entries
                 .iter()
-                .min_by_key(|(_, entry)| entry.fetched)
+                .min_by_key(|(_, entry)| entry.asked)
                 .map(|(key, _)| key.clone())
         {
             held.entries.remove(&oldest);
@@ -280,8 +364,9 @@ fn store(key: &str, requested: u32, mut candles: Vec<Kline>, limit: u32) -> Vec<
         held.entries.insert(
             key.to_owned(),
             Entry {
-                fetched: Instant::now(),
+                asked,
                 requested,
+                feed,
                 candles,
             },
         );
@@ -358,6 +443,42 @@ mod tests {
         );
         assert!(patched(&[], &tail).is_none());
         assert!(patched(&held, &[]).is_none());
+    }
+
+    #[test]
+    fn candles_of_another_feed_are_neither_patched_nor_held() {
+        let feed = std::cell::Cell::new(1);
+        let asked = Mutex::new(Vec::new());
+        // `during`: the feed revision the request ends on.
+        let ask = |during: u64| {
+            let key = "feed-change-test".to_owned();
+            fetch_on_feed(
+                DataSource::Alpaca,
+                key,
+                || feed.get(),
+                10,
+                STALE,
+                |count| {
+                    asked.lock().unwrap().push(count);
+                    feed.set(during);
+                    Ok(series(0..10))
+                },
+            )
+            .unwrap()
+        };
+        ask(1);
+        ask(1);
+        // The feed changes between requests: the whole series is asked for again.
+        feed.set(2);
+        ask(2);
+        // It changes while the tail is fetched: nothing is patched, and nothing is held of what
+        // that round brought.
+        ask(3);
+        ask(3);
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [10, TAIL_LIMIT, 10, TAIL_LIMIT, 10, 10]
+        );
     }
 
     #[test]
@@ -481,6 +602,25 @@ mod tests {
         )
         .unwrap();
         assert_eq!(asked.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_series_is_as_old_as_the_request_for_it() {
+        const SLOW: Duration = Duration::from_millis(30);
+        let symbol = VenueSymbol::new(DataSource::Coinbase, "slow-test");
+        fetch(
+            &symbol,
+            Timeframe::HOUR_1,
+            10,
+            LONG,
+            Refresh::Cached,
+            |_| {
+                std::thread::sleep(SLOW);
+                Ok(series(0..10))
+            },
+        )
+        .unwrap();
+        assert!(age(&symbol, Timeframe::HOUR_1).unwrap() >= SLOW);
     }
 
     #[test]

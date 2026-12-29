@@ -5,20 +5,23 @@ use crate::service::LiveCandles;
 use crate::service::custom::changes;
 use degenview_market::error::{ErrorKind, ProviderError};
 use degenview_market::venue::candles::{Cancel, CandleRequest, check_cancel};
+use degenview_market::venue::info::OlderPages;
 use degenview_market_core::lock::lock;
 use degenview_market_core::market::history;
-use degenview_market_core::{Kline, Timeframe, VenueSymbol};
+use degenview_market_core::{DataSource, Kline, Timeframe, VenueSymbol};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, Instant};
+use store::{Key, STORE, Served};
+
+mod store;
 
 // A chart's workspace requests a frame every 250 ms. A tab that is no longer serviced retains
 // its view, but it no longer owns acquisition for alert readers.
 const CHART_LEASE: Duration = Duration::from_secs(2);
 const SHARED_FETCH: Duration = Duration::from_secs(2);
 
-type Key = (VenueSymbol, Timeframe);
 type FetchResult = Result<LiveCandles, ProviderError>;
 type Publication = Mutex<Published>;
 
@@ -63,6 +66,8 @@ pub(crate) struct ChartSnapshot {
 pub(crate) struct Snapshot {
     pub bars: Arc<Vec<Kline>>,
     pub restated: u64,
+    /// The [`feed revision`](degenview_market_core::DataSource::feed_revision) of `bars`.
+    pub feed: u64,
     pub error: Option<ProviderError>,
     pub freshness: Freshness,
 }
@@ -153,16 +158,18 @@ impl ChartPublisher {
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn publish(
         &self,
         now: Instant,
         bars: &[Kline],
         restated: u64,
+        feed: u64,
         error: Option<&ProviderError>,
         freshness: Freshness,
         warmed: bool,
     ) {
-        self.write_snapshot(now, bars, None, restated, error, freshness, warmed);
+        self.write_snapshot(now, bars, None, restated, feed, error, freshness, warmed);
     }
 
     /// [`Self::publish`] for a chart that numbers its candles: the snapshot is copied only when
@@ -174,6 +181,7 @@ impl ChartPublisher {
         bars: &[Kline],
         revision: u64,
         restated: u64,
+        feed: u64,
         error: Option<&ProviderError>,
         freshness: Freshness,
         warmed: bool,
@@ -183,6 +191,7 @@ impl ChartPublisher {
             bars,
             Some(revision),
             restated,
+            feed,
             error,
             freshness,
             warmed,
@@ -196,6 +205,7 @@ impl ChartPublisher {
         bars: &[Kline],
         revision: Option<u64>,
         restated: u64,
+        feed: u64,
         error: Option<&ProviderError>,
         freshness: Freshness,
         warmed: bool,
@@ -228,6 +238,7 @@ impl ChartPublisher {
             }
             let snapshot = &mut publication.chart.snapshot;
             snapshot.restated = restated;
+            snapshot.feed = feed;
             snapshot.error = error.cloned();
             snapshot.freshness = freshness;
         });
@@ -245,7 +256,8 @@ impl Reader {
         Self { shared }
     }
 
-    /// Among charts of the same dataset, prefer an available answer, then the longest history.
+    /// Among charts of the same dataset, prefer an available answer, the newest feed, then the
+    /// longest history.
     pub(crate) fn chart(&mut self, now: Instant) -> Option<ChartSnapshot> {
         lock(&self.shared.charts)
             .iter()
@@ -259,6 +271,7 @@ impl Reader {
                 let snapshot = &chart.snapshot;
                 (
                     !snapshot.bars.is_empty(),
+                    snapshot.feed,
                     snapshot.error.is_none(),
                     snapshot.bars.last().map(|bar| bar.open_time),
                     snapshot.bars.len(),
@@ -287,9 +300,10 @@ pub(super) fn fetch(
 
 /// [`Self::fetch`], abandoned as soon as `cancel` says so. Checked before and after the shared
 /// lock and around `make`; a cancelled answer (or an interrupted error) is never stored in the
-/// shared entry, so another chart or alert is never handed an abandoned fetch.
+/// shared entry or the kept older pages, so another chart or alert is never handed an abandoned
+/// fetch.
 pub(super) fn fetch_until<'a>(
-    market: &'a VenueSymbol,
+    market: &VenueSymbol,
     timeframe: Timeframe,
     limit: u32,
     cancel: Option<Cancel<'a>>,
@@ -301,7 +315,7 @@ pub(super) fn fetch_until<'a>(
     check_cancel(cancel, source)?;
     let mut fetched = lock(&shared.fetch);
     check_cancel(cancel, source)?;
-    let version = changes::version_of(market.source(), market.as_str());
+    let version = data_version(market);
     if let Some(answer) = &*fetched
         && answer.limit == limit
         && answer.version == version
@@ -311,7 +325,24 @@ pub(super) fn fetch_until<'a>(
         return answer.result.clone();
     }
     check_cancel(cancel, source)?;
-    let result = make();
+    let result = store::fetch_and_keep(
+        &STORE,
+        store_key(market, timeframe).as_ref(),
+        || data_version(market),
+        || {
+            check_cancel(cancel, source)?;
+            let answer = make();
+            check_cancel(cancel, source)?;
+            answer
+        },
+        |store, key, version, answer| {
+            if check_cancel(cancel, source).is_err() {
+                return;
+            }
+            let known = known_as_of_ms(market, answer.age, crate::clock::now_ms());
+            store.record_newest(key, version, answer.candles.clone(), known);
+        },
+    );
     check_cancel(cancel, source)?;
     if matches!(&result, Err(error) if error.kind == ErrorKind::Interrupted) {
         return result;
@@ -331,24 +362,77 @@ pub(super) fn fetch_until<'a>(
     result
 }
 
-/// A page shared by charts and alerts that already have the same earliest candle.
+/// The version of `market`'s data: it moves when what had been read of it no longer belongs to
+/// the series a new answer would, because the data changed or another feed serves it.
+fn data_version(market: &VenueSymbol) -> changes::Version {
+    let (source, symbol) = (market.source(), market.as_str());
+    on_feed(
+        changes::version_of(source, symbol),
+        source.feed_revision(symbol),
+    )
+}
+
+fn on_feed(data: changes::Version, feed: u64) -> changes::Version {
+    changes::Version {
+        any: data.any.wrapping_add(feed),
+        restated: data.restated.wrapping_add(feed),
+    }
+}
+
+/// The time an answer `age` old vouches for: a held or late answer says nothing of what has
+/// closed since the provider gave it, so a candle that was still forming then must not be kept as
+/// closed now.
+fn known_as_of_ms(market: &VenueSymbol, age: Duration, now_ms: i64) -> i64 {
+    let given = now_ms - i64::try_from(age.as_millis()).unwrap_or(i64::MAX);
+    market
+        .source()
+        .market_time_ms(market.as_str(), market.session(), given)
+}
+
+/// Where what a venue answers for `market` is kept, `None` when it is not to be served again.
+/// Only what can be paged back is worth keeping (a line chart's points move with each request),
+/// and every series a formula is made of has to allow it.
+fn store_key(market: &VenueSymbol, timeframe: Timeframe) -> Option<Key> {
+    let (source, symbol) = (market.source(), market.as_str());
+    let reusable =
+        |source: DataSource| super::for_source(source).info().older_pages == OlderPages::Reuse;
+    let keep = super::pages_back(source, timeframe)
+        && reusable(source)
+        && source.legs(symbol).iter().all(|leg| reusable(leg.source));
+    keep.then(|| (market.clone(), timeframe))
+}
+
+/// Forgets every kept page (the user cleared the cache).
+pub(crate) fn clear_stored() {
+    store::clear();
+}
+
+/// A page shared by charts and alerts that already have the same earliest candle. The candles of
+/// earlier answers are served while they are known to be complete: the newest at most `cap`
+/// opening before `end`, which is more than a page when more are kept. The caller keeps within
+/// what it holds.
 pub(crate) fn page(
     market: &VenueSymbol,
     timeframe: Timeframe,
     end: i64,
+    cap: usize,
 ) -> Result<Vec<Kline>, ProviderError> {
-    page_until(market, timeframe, end, None)
+    page_shared(market, timeframe, end, cap, None, |request| {
+        super::fetch_candles(request)
+    })
 }
 
 /// [`Self::page`], abandoned as soon as `cancel` says so. As [`Self::fetch_until`], a cancelled
-/// or interrupted page is never stored in the shared entry.
+/// or interrupted page is never stored in the shared entry or the kept older pages. A page is
+/// asked for one page of the source's candles; the caller keeps within what it holds.
 pub(crate) fn page_until<'a>(
     market: &'a VenueSymbol,
     timeframe: Timeframe,
     end: i64,
     cancel: Option<Cancel<'a>>,
 ) -> Result<Vec<Kline>, ProviderError> {
-    page_shared(market, timeframe, end, cancel, |request| {
+    let cap = history::page(market.source());
+    page_shared(market, timeframe, end, cap, cancel, |request| {
         super::fetch_candles(request)
     })
 }
@@ -357,6 +441,7 @@ fn page_shared<'a>(
     market: &'a VenueSymbol,
     timeframe: Timeframe,
     end: i64,
+    cap: usize,
     cancel: Option<Cancel<'a>>,
     fetch: impl FnOnce(&CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError>,
 ) -> Result<Vec<Kline>, ProviderError> {
@@ -364,9 +449,10 @@ fn page_shared<'a>(
     check_cancel(cancel, source)?;
     let shared = find(market, timeframe);
     check_cancel(cancel, source)?;
+    let version = data_version(market);
+    let key = store_key(market, timeframe);
     let mut fetched = lock(&shared.page);
     check_cancel(cancel, source)?;
-    let version = changes::version_of(source, market.as_str());
     if let Some(answer) = &*fetched
         && answer.end == end
         && answer.version == version
@@ -376,31 +462,50 @@ fn page_shared<'a>(
         return answer.result.clone();
     }
     check_cancel(cancel, source)?;
-    let result = fetch(
-        &CandleRequest::between(market, timeframe, 0, end, history::page(source))
-            .with_cancel(cancel),
-    );
-    check_cancel(cancel, source)?;
-    if matches!(&result, Err(error) if error.kind == ErrorKind::Interrupted) {
-        return result;
-    }
-    *fetched = Some(FetchedPage {
-        end,
-        version,
-        at: Instant::now(),
-        result: result.clone(),
+    let current = || data_version(market);
+    let now_ms = known_as_of_ms(market, Duration::ZERO, crate::clock::now_ms());
+    let served = store::serve(&STORE, key.as_ref(), current, end, cap, now_ms, || {
+        check_cancel(cancel, source)?;
+        let result = fetch(
+            &CandleRequest::between(market, timeframe, 0, end, history::page(source))
+                .with_cancel(cancel),
+        );
+        check_cancel(cancel, source)?;
+        result
     });
-    // As in `fetch_until`: a cancellation that arrived during the write removes the entry before
-    // the lock is released.
-    if let Err(error) = check_cancel(cancel, source) {
-        *fetched = None;
-        return Err(error);
+    match served {
+        // What the store held is cut to this caller's size, so it is not shared.
+        Served::Held(candles) => {
+            check_cancel(cancel, source)?;
+            Ok(candles)
+        }
+        Served::Asked(result) => {
+            check_cancel(cancel, source)?;
+            if matches!(&result, Err(error) if error.kind == ErrorKind::Interrupted) {
+                return result;
+            }
+            *fetched = Some(FetchedPage {
+                end,
+                version,
+                at: Instant::now(),
+                result: result.clone(),
+            });
+            // As in `fetch_until`: a cancellation that arrived during the write removes the entry
+            // before the lock is released.
+            if let Err(error) = check_cancel(cancel, source) {
+                *fetched = None;
+                return Err(error);
+            }
+            result
+        }
     }
-    result
 }
 
 #[cfg(test)]
-mod tests {
+mod tests;
+
+#[cfg(test)]
+mod guard_tests {
     use super::*;
     use degenview_market_core::DataSource;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -493,13 +598,20 @@ mod tests {
         let check = || cancelled.load(Ordering::Acquire);
         let cancel = Cancel::new(&check);
         let made = AtomicUsize::new(0);
-        let first = page_shared(&market, Timeframe::MINUTE_1, end, Some(cancel), |request| {
-            assert!(request.cancel.is_some());
-            assert!(!request.is_cancelled());
-            made.fetch_add(1, Ordering::Relaxed);
-            cancelled.store(true, Ordering::Release);
-            Ok(vec![candle(60_000, 2.0)])
-        });
+        let first = page_shared(
+            &market,
+            Timeframe::MINUTE_1,
+            end,
+            history::PAGE,
+            Some(cancel),
+            |request| {
+                assert!(request.cancel.is_some());
+                assert!(!request.is_cancelled());
+                made.fetch_add(1, Ordering::Relaxed);
+                cancelled.store(true, Ordering::Release);
+                Ok(vec![candle(60_000, 2.0)])
+            },
+        );
         assert_eq!(
             first.unwrap_err(),
             ProviderError::interrupted(DataSource::Coinbase)
@@ -514,6 +626,7 @@ mod tests {
             &market,
             Timeframe::MINUTE_1,
             end,
+            history::PAGE,
             Some(always_cancel),
             |_| {
                 made.fetch_add(1, Ordering::Relaxed);
@@ -527,11 +640,18 @@ mod tests {
         assert_eq!(made.load(Ordering::Relaxed), 1);
 
         // The next call after the abandoned ones makes and shares its own page.
-        let third = page_shared(&market, Timeframe::MINUTE_1, end, None, |request| {
-            assert!(request.cancel.is_none());
-            made.fetch_add(1, Ordering::Relaxed);
-            Ok(vec![candle(60_000, 4.0)])
-        })
+        let third = page_shared(
+            &market,
+            Timeframe::MINUTE_1,
+            end,
+            history::PAGE,
+            None,
+            |request| {
+                assert!(request.cancel.is_none());
+                made.fetch_add(1, Ordering::Relaxed);
+                Ok(vec![candle(60_000, 4.0)])
+            },
+        )
         .expect("fresh page");
         assert_eq!(made.load(Ordering::Relaxed), 2);
         assert_eq!(third, vec![candle(60_000, 4.0)]);
@@ -571,19 +691,33 @@ mod tests {
         let check = || calls.fetch_add(1, Ordering::AcqRel) >= 5;
         let cancel = Cancel::new(&check);
         let made = AtomicUsize::new(0);
-        let first = page_shared(&market, Timeframe::MINUTE_1, end, Some(cancel), |_| {
-            made.fetch_add(1, Ordering::Relaxed);
-            Ok(vec![candle(60_000, 2.0)])
-        });
+        let first = page_shared(
+            &market,
+            Timeframe::MINUTE_1,
+            end,
+            history::PAGE,
+            Some(cancel),
+            |_| {
+                made.fetch_add(1, Ordering::Relaxed);
+                Ok(vec![candle(60_000, 2.0)])
+            },
+        );
         assert_eq!(
             first.unwrap_err(),
             ProviderError::interrupted(DataSource::Coinbase)
         );
         assert_eq!(made.load(Ordering::Relaxed), 1);
-        let second = page_shared(&market, Timeframe::MINUTE_1, end, None, |_| {
-            made.fetch_add(1, Ordering::Relaxed);
-            Ok(vec![candle(60_000, 4.0)])
-        })
+        let second = page_shared(
+            &market,
+            Timeframe::MINUTE_1,
+            end,
+            history::PAGE,
+            None,
+            |_| {
+                made.fetch_add(1, Ordering::Relaxed);
+                Ok(vec![candle(60_000, 4.0)])
+            },
+        )
         .expect("fresh page");
         assert_eq!(made.load(Ordering::Relaxed), 2);
         assert_eq!(second, vec![candle(60_000, 4.0)]);

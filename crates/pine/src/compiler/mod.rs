@@ -4,6 +4,7 @@
 
 pub mod program;
 pub mod registry;
+pub mod signature_forms;
 pub mod signatures;
 pub mod symbol_catalog;
 
@@ -189,6 +190,11 @@ pub(super) fn compile_normalized(
             &statements,
             &checked.resolutions,
             &checked.builtin_methods,
+        ));
+        diagnostics.extend(super::check::argument_rules::validate(
+            &statements,
+            &checked.builtin_methods,
+            &import_aliases,
         ));
         diagnostics.extend(super::check::ignored_features::validate(
             &statements,
@@ -533,6 +539,11 @@ fn apply_strategy_setting(name: &str, value: RuntimeValue, metadata: &mut Declar
         ("commission_value", _) => {
             if let Some(n) = value.number().filter(|n| *n >= 0.0) {
                 settings.commission_value = n;
+            }
+        }
+        ("risk_free_rate", _) => {
+            if let Some(n) = value.number().filter(|n| n.is_finite()) {
+                settings.risk_free_rate = n;
             }
         }
         ("slippage", _) => {

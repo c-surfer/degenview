@@ -980,6 +980,9 @@ impl Engine {
         if source == DataSource::Formula {
             self.schedule_formulas(planned, &failed, now);
         }
+        if outcome.provisional {
+            state.last_poll_ms = i64::MIN / 2;
+        }
         match outcome.worst_failure() {
             // One formula's failing market says nothing of the others', which ask other hosts:
             // it waits by its own turn.
@@ -1524,6 +1527,8 @@ mod tests {
         chains: Mutex<HashMap<String, String>>,
         /// Answers carry no price a day ago, as Kraken's REST ticker does not.
         without_reference: Mutex<bool>,
+        /// The next answer is of prices the venue kept, not asked for.
+        provisional: Mutex<bool>,
         /// How many markets one call carries; the real venue's own when not set.
         batch: Mutex<Option<usize>>,
         /// The time a price is of, for a provider whose answers say (a kept reading's).
@@ -1570,6 +1575,7 @@ mod tests {
                 calls: Mutex::default(),
                 chains: Mutex::default(),
                 without_reference: Mutex::default(),
+                provisional: Mutex::default(),
                 batch: Mutex::default(),
                 stamps: Mutex::default(),
                 references: Mutex::default(),
@@ -1682,6 +1688,7 @@ mod tests {
                     .failed
                     .push((failing, ProviderError::refused(listing, "no answer")));
             }
+            outcome.provisional = std::mem::take(&mut *self.provisional.lock().unwrap());
             Ok(outcome)
         }
 
@@ -1801,6 +1808,21 @@ mod tests {
                 .stream_products(Listing::spot(DataSource::Bcs))
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_price_the_venue_only_kept_is_asked_for_again_at_the_next_round() {
+        let (engine, _book, provider) = setup();
+        let total = id(DataSource::CryptoCap, "TOTAL");
+        provider.price("TOTAL", 1.68e12);
+        *lock(&provider.provisional) = true;
+        lock(&engine).update(1, vec![total], true, T0);
+        round(&engine, &provider, T0);
+        // Seconds later, well inside the venue's interval; then the interval holds again.
+        round(&engine, &provider, T0 + 5_000);
+        assert_eq!(provider.calls().len(), 2);
+        round(&engine, &provider, T0 + 10_000);
+        assert_eq!(provider.calls().len(), 2);
     }
 
     #[test]

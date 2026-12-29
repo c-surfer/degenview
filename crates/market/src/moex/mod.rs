@@ -29,7 +29,7 @@ use super::ports::context::MarketContext;
 use super::ports::http::Http;
 use super::venue::Venue;
 use super::venue::candles::Candles;
-use super::venue::info::{Caching, VenueInfo};
+use super::venue::info::{Caching, OlderPages, VenueInfo};
 use super::venue::quotes::QuoteSource;
 use super::venue::search::{NamedAssets, SymbolSearch};
 use degenview_market_core::{DataSource, Listing};
@@ -69,6 +69,8 @@ static INFO: VenueInfo = VenueInfo {
     // picker's preview or a switch of timeframe must not each cost a two-second request, and a
     // series that is fifteen minutes behind loses nothing by being at most five minutes older.
     caching: Caching::Always(Duration::from_secs(300)),
+    // The past is settled on ISS: an older page may be served again.
+    older_pages: OlderPages::Reuse,
     // ISS documents a limit of one to five requests a second per address: the pages of each
     // request are spaced by `klines::Gate`, so no lane of its own is needed here.
     pace: None,

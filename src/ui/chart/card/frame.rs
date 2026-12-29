@@ -93,6 +93,9 @@ pub(super) struct FrameLayout<'a> {
     pub heights: PaneHeights,
     pub pane_specs: Vec<PaneSpec>,
     pub pane_rects: Vec<Rect>,
+    /// What the panes that have no output drew while their scripts had one, by instance id: a
+    /// hidden or failed script has none, and its pane's drawings are laid on the scale of this.
+    pub held_panes: HashMap<u64, Arc<VisualOutput>>,
     pub pane_outputs: Vec<(u64, &'a Arc<VisualOutput>)>,
     pub overlay_outputs: Vec<(&'a Arc<VisualOutput>, VisualOrder, u64)>,
     pub bar_color_outputs: Vec<&'a Arc<VisualOutput>>,
@@ -208,6 +211,16 @@ pub(super) trait Overlays {
     ) {
     }
 
+    /// After a script pane's drawings: what floats over the drawing the selection, the menu or
+    /// the text editor is about, when it is one of this pane's.
+    fn pane_overlay(
+        &mut self,
+        _layer: &mut DrawingLayer,
+        _projection: &Projection,
+        _drawing: &mut DrawingFrame,
+    ) {
+    }
+
     /// After the script tables: a replay pick and the replay badge.
     fn after_tables(
         &mut self,
@@ -286,7 +299,8 @@ impl ChartCard {
                 .iter()
                 .any(|script| script.id == *id && !script.visible);
             let waiting = data.scripts.is_none() && self.pending_script(*id).is_some();
-            if hidden || waiting {
+            let held = layout.held_panes.contains_key(id);
+            if (hidden || waiting) && !held {
                 continue;
             }
             if let Some(scale) = self.readable_pane_scale(
@@ -297,6 +311,7 @@ impl ChartCard {
                 layout.plot,
                 *pane_rect,
                 view.slot_width,
+                self.pane_zoom(*id),
             ) {
                 surfaces.push(DrawingPaneSurface {
                     id: *id,
@@ -335,11 +350,14 @@ impl ChartCard {
             },
             framing.eased,
         );
+        // A pane without an output keeps the one it drew last, for the scale its drawings stand
+        // on.
+        let held_panes = self.held_pane_scales(data.outputs);
         let pane_outputs: Vec<(u64, &Arc<VisualOutput>)> = data
             .outputs
             .iter()
             .filter(|(output, _, _)| !output.overlay && !line)
-            .map(|(output, _, id)| (*id, output))
+            .map(|(output, _, id)| (*id, held_panes.get(id).unwrap_or(output)))
             .collect();
         let overlay_outputs: Vec<(&Arc<VisualOutput>, VisualOrder, u64)> = data
             .outputs
@@ -354,11 +372,13 @@ impl ChartCard {
         } else {
             data.outputs.iter().map(|(output, _, _)| output).collect()
         };
+        // Asked of the frame's own scripts: a picture's are frozen, and lay their panes out as
+        // they did then.
+        let scripts = data.scripts.unwrap_or(&self.instances);
         let pane_specs: Vec<PaneSpec> = pane_outputs
             .iter()
             .map(|(id, _)| {
-                let pane = self
-                    .instances
+                let pane = scripts
                     .iter()
                     .find(|instance| instance.id == *id)
                     .map(|instance| instance.pane);
@@ -450,7 +470,13 @@ impl ChartCard {
                 for text in self.overlay_tag_texts(bars, &view, chart_type) {
                     widest = widest.max(measure(&text));
                 }
-                for (pane_rect, (id, pine)) in pane_rects.iter().zip(&pane_outputs) {
+                for ((pane_rect, _spec), (id, pine)) in
+                    pane_rects.iter().zip(&pane_specs).zip(&pane_outputs)
+                {
+                    // A pane without an output writes no axis labels.
+                    if held_panes.contains_key(id) || pine.bar_count == 0 {
+                        continue;
+                    }
                     let pane_plot = scripts::pane_plot(provisional, *pane_rect);
                     let scale = self.pane_scale(
                         *id,
@@ -499,6 +525,7 @@ impl ChartCard {
             heights,
             pane_specs,
             pane_rects,
+            held_panes,
             pane_outputs,
             overlay_outputs,
             bar_color_outputs,
@@ -817,7 +844,9 @@ impl ChartCard {
             .collect();
         layer.begin_paint_frame(&active_surfaces, drawing.drawings.as_ref());
         if main_visible {
-            layer.paint_surface(&clipped, &projection, drawing);
+            layer.paint_pane(&clipped, &projection, drawing, Pass::All);
+            // Before the last price's and the lines' tags, which stand on it.
+            layer.paint_axis_bands(&main_painter, rect, plot, &projection, style);
             self.paint_event_markers(&clipped, &event_markers, style.fill.foot());
         }
         let tables: Vec<Rect> = pine_layers
@@ -881,6 +910,7 @@ impl ChartCard {
             layer.paint_tags(
                 &main_painter,
                 rect,
+                plot,
                 &projection,
                 style,
                 &time_text,
@@ -949,7 +979,49 @@ impl ChartCard {
                 .iter()
                 .any(|script| script.id == *id && !script.visible);
             let waiting = data.scripts.is_none() && self.pending_script(*id).is_some();
-            if shows_values(*pane_rect) && !hidden && !waiting {
+            // Shown but with no output (it failed, or has not answered since it was edited): the
+            // pane stands on the scale it last had.
+            let held = layout.held_panes.contains_key(id);
+            // The pane's drawings, which a script shown or not keeps: they are the user's.
+            let mut pane_drawings =
+                |pass: Pass, painter: &egui::Painter, area: Rect, scale: &PriceScale| {
+                    let projection = view.projection_on(
+                        Some(*id),
+                        area,
+                        scale,
+                        scripts::pane_price_format(pine, scale),
+                        bars,
+                        data.candles,
+                        calendar,
+                        painter.ctx(),
+                    );
+                    drawing.pane = Some(*id);
+                    layer.paint_pane(painter, &projection, drawing, pass);
+                    if pass == Pass::Over {
+                        layer.paint_axis_bands(painter, rect, plot, &projection, style);
+                        layer.paint_tags(painter, rect, plot, &projection, style, &time_text, None);
+                        overlays.pane_overlay(layer, &projection, drawing);
+                    }
+                };
+            if shows_values(*pane_rect)
+                && (hidden || waiting || held)
+                && *id != PREVIEW_INSTANCE
+                && let Some(scale) = self.readable_pane_scale(
+                    *id,
+                    pine,
+                    view.visible,
+                    shown,
+                    plot,
+                    *pane_rect,
+                    slot_width,
+                    layout.pane_specs[index].zoom,
+                )
+            {
+                let area = super::scripts::pane_plot(plot, *pane_rect);
+                pane_drawings(Pass::Under, painter, area, &scale);
+                pane_drawings(Pass::Over, painter, area, &scale);
+            }
+            if shows_values(*pane_rect) && !hidden && !waiting && !held {
                 let drawn = self.draw_script_pane(
                     painter,
                     *id,
@@ -965,6 +1037,7 @@ impl ChartCard {
                     &tick_xs,
                     pointer,
                     click.map(|(at, _)| at),
+                    &mut pane_drawings,
                 );
                 if let Some((_, click)) = click.filter(|_| drawn.clicked && *id != PREVIEW_INSTANCE)
                 {
@@ -972,13 +1045,6 @@ impl ChartCard {
                 }
                 tooltip = tooltip.or(drawn.tooltip);
                 pane_tables = drawn.tables;
-                // The pane's drawings, over its script and under the axis tags, confined to its
-                // own time+value plot; a maximized pane shows them with the main chart collapsed.
-                if let Some(pane_proj) = pane_projections.iter().find(|pane| pane.pane == Some(*id))
-                {
-                    layer.paint_surface(painter, pane_proj, drawing);
-                    layer.paint_tags(painter, rect, pane_proj, style, &time_text, None);
-                }
             }
             // The price axis' edge runs on through the pane.
             canvas::vertical(
@@ -1013,6 +1079,7 @@ impl ChartCard {
         }
 
         overlays.after_drawings(layer, &projection, drawing, layout, pane_projections);
+        drawing.pane = None;
         layer.end_paint_frame();
         if let Some(target) = &tooltip {
             overlays.pine_tooltip(target);
@@ -1089,6 +1156,7 @@ impl ChartCard {
                 plot,
                 rect,
                 &layout.pane_rects,
+                &layout.pane_specs,
                 &layout.pane_outputs,
                 view.visible,
                 crosshair,

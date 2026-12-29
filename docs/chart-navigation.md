@@ -4,7 +4,9 @@
 
 `model::chart::viewport::ChartViewport` is the only description of what part of a chart is on screen. It
 lives in `ChartCard::viewport`; every gesture edits it and every painter reads what it resolves to.
-Nothing else keeps an offset, a bar count or a price range, with one exception: a wheel zoom in
+Nothing else keeps an offset, a bar count or a price range, with two exceptions. A script pane's
+stretch (`PaneLayout::zoom`) belongs to the pane and is saved with its script, as the pane's height
+is. A wheel zoom in
 motion (below) keeps the geometry it started from for 180 ms. It is never saved, shared or read by
 anything but the frame's `View`.
 
@@ -53,11 +55,11 @@ measurement](drawing-tools.md) leaves the axes and panes to be dragged.
 | … vertical part | While Auto is on, the price range stays the bars' and the drag changes nothing of it, as in TradingView. Once Auto is off (the price-axis menu), a drag that strays 4 pt vertically moves the manual range: the distance already travelled counts, so the chart never lags. A drag that stays horizontal leaves Auto on either way. |
 | Drag a script pane | Pans through time only: panes share the time window, and the vertical part of a drag in the pane changes no scale. With a drawing tool allowed in a pane armed, a draft begun there claimed, or the pointer on a pane drawing (handle/body), the drawing layer claims the drag instead and the pane does not pan; a main-only tool (position, forecast, profile, bars pattern, table, image, ruler…) starts no draft in a pane, so the pane pans normally ([drawings in panes](drawing-tools.md#drawings-in-script-panes)). |
 | Right-click on a script pane | With the cursor over a pane drawing, the drawing's own menu opens; on an empty pane body, the pane's own menu (`Target::Pane`); on the pane value axis or divider, that control's menu/gesture as before. An armed tool or Zoom In is put down by the click, finishing an open shape on the surface it was drawn on. Pane value axis and the height divider keep priority over drawings. |
-| Drag a script pane's value axis | The right column of each pane (right of the plot, from the top to the bottom of `pane_rect`) is that pane's own value axis. On an expanded pane of a non-maximized chart the top ±3 px strip still belongs to the height divider (`card/pane_divider.rs`) and wins the pointer; with a maximized pane the dividers are off (`handle_pane_dividers`'s `no_lines`) and the top strip is the pane's axis. It turns the pane's Auto off and stretches the range that was on screen (`PaneViewport::stretch`, measured from where the drag began); never pans sideways and never touches the main price range or the time. |
+| Drag a script pane's value axis | The right column of each pane (right of the plot, from the top to the bottom of `pane_rect`) is that pane's own value axis. On an expanded pane of a non-maximized chart the top ±3 px strip still belongs to the height divider (`card/pane_divider.rs`) and wins the pointer; with a maximized pane the dividers are off (`handle_pane_dividers`'s `no_lines`) and the top strip is the pane's axis. It stretches that pane's values about the centre of the range its script fits, with the price axis' speed and limits (`PaneViewport::stretch`, measured from where the drag began); it turns the pane's Auto off and keeps the range that was on screen as the manual one. A folded pane and one with no output have no scale to take. Not a step on the undo stack; never pans sideways and never touches the main price range or the time. |
 | Drag the price axis | Turns Auto off and stretches the range that was on screen: the manual range is that range scaled about its centre (`VerticalViewport::stretch`, measured from where the drag began). Never pans sideways. |
 | Drag the time axis | Stretches the bars (`visible`); the newest bar stays put. Dragging right spreads them. |
 | Double-click the price axis | Autoscale at the natural scale. |
-| Double-click a script pane's value axis | That pane back to Auto at its natural scale (folded and empty panes have no axis to hit). |
+| Double-click a script pane's value axis | That pane back to Auto at its natural scale (folded and empty panes have no axis to hit; the Reset button and ⌥R reset every pane). |
 | Double-click the time axis | Newest bars at the default spacing. |
 | Reset button | Both of the above. |
 | Alt+R (⌥R), the plot or time-axis menu's Reset chart view | The same, on the focused chart (the menu: the clicked one). Linked charts follow all three. A text field keeps the key. |

@@ -208,7 +208,7 @@ impl AlertMarket {
                 let request = if series.due(key, version, now, now_ms, active) {
                     Request::Latest
                 } else {
-                    Request::Before(series.page_due(now)?)
+                    Request::Before(series.page_due(key, now)?)
                 };
                 Some((key, series, version, request))
             })
@@ -265,6 +265,8 @@ struct Pending {
     request: Request,
     /// The number of newest candles a `Latest` request asked for.
     count: u32,
+    /// The feed revision noted when it was asked.
+    feed: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -312,14 +314,17 @@ impl Series {
             self.live = None;
             self.fold.reset();
         }
-        let changed = self
-            .from_chart
-            .as_ref()
-            .is_none_or(|old| !Arc::ptr_eq(old, &snapshot.bars));
+        // Bars of another feed are new ones, though they read the same.
+        let changed = self.snapshot.feed != snapshot.feed
+            || self
+                .from_chart
+                .as_ref()
+                .is_none_or(|old| !Arc::ptr_eq(old, &snapshot.bars));
         self.gap_since_ms = None;
         self.from_chart = Some(snapshot.bars.clone());
         if changed && !snapshot.bars.is_empty() {
-            let restated = self.snapshot.restated != snapshot.restated;
+            let restated =
+                self.snapshot.restated != snapshot.restated || self.snapshot.feed != snapshot.feed;
             let start = if restated || !self.warmed || self.snapshot.bars.is_empty() {
                 snapshot.bars.len().saturating_sub(history::SCRIPT_DEPTH)
             } else {
@@ -329,6 +334,7 @@ impl Series {
             if start < snapshot.bars.len() {
                 self.replace(key, snapshot.bars[start..].to_vec(), restated);
                 self.snapshot.restated = snapshot.restated;
+                self.snapshot.feed = snapshot.feed;
             }
         } else if key.market.source().restates_history(key.market.as_str())
             && snapshot
@@ -392,10 +398,12 @@ impl Series {
             .is_none_or(|last| now.saturating_duration_since(last) >= cadence)
     }
 
-    fn page_due(&self, now: Instant) -> Option<i64> {
+    fn page_due(&self, key: &MarketKey, now: Instant) -> Option<i64> {
         if self.from_chart.is_some()
             || self.pending.is_some()
             || self.snapshot.error.is_some()
+            // Candles of a feed no longer served wait for the answer that replaces them.
+            || self.snapshot.feed != feed_of(key)
             || !self.older.should_request(
                 self.can_page,
                 history::short_for_scripts(true, self.snapshot.bars.len()),
@@ -442,9 +450,15 @@ impl Series {
             // counters belong to the older path, never `alert_fetch_initial/refresh`.
             Request::Before(_) => 0,
         };
+        let feed = feed_of(key);
         let (sender, answer) = mpsc::channel();
         let guard = Arc::new(());
         let current = Arc::downgrade(&guard);
+        // No more than takes the series to its depth, so a long kept run does not push it past
+        // the bound that would cut it into another history.
+        let room = history::SCRIPT_DEPTH
+            .saturating_sub(self.snapshot.bars.len())
+            .max(history::PAGE);
         let fetch_key = key.clone();
         let worker = backend.clone();
         let submit = match request {
@@ -469,7 +483,9 @@ impl Series {
                             crate::perf::count("alert_fetch_requested_bars", count as u64);
                             worker.fetch(&fetch_key, count)
                         }
-                        Request::Before(end) => worker.page(&fetch_key, end).map(LiveCandles::from),
+                        Request::Before(end) => {
+                            worker.page(&fetch_key, end, room).map(LiveCandles::from)
+                        }
                     };
                     let _ = sender.send(result);
                     if let Some(notify) = notify {
@@ -491,6 +507,7 @@ impl Series {
             answer,
             request,
             count,
+            feed,
         });
     }
 
@@ -505,14 +522,32 @@ impl Series {
         };
         let request = pending.request;
         let requested_count = pending.count;
+        let feed = pending.feed;
         self.pending = None;
         if matches!(request, Request::Before(_)) {
+            // Older candles of another feed than the ones held are no part of them.
+            if feed != self.snapshot.feed || feed != feed_of(key) {
+                self.older.abandoned();
+                return;
+            }
             self.receive_page(result, now);
             return;
         }
         match result {
             Ok(fresh) if !fresh.candles.is_empty() => {
                 let count = requested_count;
+                // Candles of another feed, or of a fetch a change of feed overtook, take nothing
+                // from what is held, and the history starts over.
+                let another_feed = !self.snapshot.bars.is_empty()
+                    && (feed != self.snapshot.feed || feed != feed_of(key));
+                if another_feed {
+                    self.snapshot.bars = Arc::default();
+                    self.live = None;
+                    self.fold.reset();
+                    self.older = history::OlderHistory::default();
+                    self.warmed = false;
+                }
+                self.snapshot.feed = feed;
                 let live_open = self
                     .live
                     .zip(self.last_fetch)
@@ -651,6 +686,10 @@ impl Series {
     }
 }
 
+fn feed_of(key: &MarketKey) -> u64 {
+    key.market.source().feed_revision(key.market.as_str())
+}
+
 fn rationed_poll(key: &MarketKey, since_push: Option<Duration>) -> Option<Duration> {
     key.market
         .source()
@@ -671,7 +710,8 @@ trait Backend: Send + Sync + 'static {
         self.submit(key, job);
     }
     fn fetch(&self, key: &MarketKey, count: u32) -> Result<LiveCandles, ProviderError>;
-    fn page(&self, key: &MarketKey, end: i64) -> Result<Vec<Kline>, ProviderError>;
+    /// Candles before `end`, at most `room` where the answer comes from memory.
+    fn page(&self, key: &MarketKey, end: i64, room: usize) -> Result<Vec<Kline>, ProviderError>;
     fn pages_back(&self, key: &MarketKey) -> bool;
     fn connect(
         &self,
@@ -702,8 +742,8 @@ impl Backend for ServiceBackend {
         )
     }
 
-    fn page(&self, key: &MarketKey, end: i64) -> Result<Vec<Kline>, ProviderError> {
-        service::chart_series::page(&key.market, key.timeframe, end)
+    fn page(&self, key: &MarketKey, end: i64, room: usize) -> Result<Vec<Kline>, ProviderError> {
+        service::chart_series::page(&key.market, key.timeframe, end, room)
     }
 
     fn pages_back(&self, key: &MarketKey) -> bool {

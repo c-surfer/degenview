@@ -14,9 +14,10 @@ pub(super) use motion::WheelZoom;
 use std::sync::Arc;
 
 use super::ChartCard;
+use super::scripts::PaneAxis;
 use crate::model::chart::viewport::{
     BarAxis, BarWidths, ChartViewport, HorizontalViewport, MIN_VISIBLE, PanGesture, PaneViewport,
-    PriceRange, VerticalViewport,
+    PriceRange, VerticalViewport, ZOOM_LIMITS,
 };
 use crate::ui::chart::buttons::NavAction;
 use degenview_market_core::Kline;
@@ -122,6 +123,8 @@ pub(super) enum Kind {
         pane: u64,
         origin: PaneViewport,
         shown: PriceRange,
+        /// The pane's stretch when the press found it, restored on Escape.
+        origin_zoom: f64,
     },
     /// Dragging the time axis.
     TimeAxis { origin_visible: usize },
@@ -134,6 +137,8 @@ pub(super) struct ActiveGesture {
     /// For a gesture on a script pane's value axis: the pane and its view when the press found
     /// it, restored with the main viewport on Escape.
     start_pane: Option<(u64, PaneViewport)>,
+    /// The pane and its stretch (at the press) for a pane-axis drag, restored on Escape.
+    start_pane_zoom: Option<(u64, Option<f64>)>,
     /// Escape was pressed: the drag is ignored until the button comes up.
     cancelled: bool,
 }
@@ -151,6 +156,8 @@ impl ActiveGesture {
 /// What the card gives a frame of input handling beyond the response.
 pub(super) struct Navigation<'a> {
     pub regions: &'a Regions,
+    /// The script panes whose axis can be stretched.
+    pub panes: Vec<PaneAxis>,
     /// The price range the axis shows now, if the main chart has one.
     pub shown: Option<PriceRange>,
     pub total: usize,
@@ -183,6 +190,17 @@ fn plot_pointer(shape: crate::model::PointerShape) -> Option<CursorIcon> {
 }
 
 impl Navigation<'_> {
+    /// The pane whose axis `point` is on.
+    fn pane_axis(&self, point: Pos2) -> Option<&PaneAxis> {
+        match self.regions.of(point) {
+            Region::PaneAxis(id) => self
+                .panes
+                .iter()
+                .find(|pane| pane.id == id && pane.rect.contains(point)),
+            _ => None,
+        }
+    }
+
     /// What a horizontal limit or move is measured over.
     fn bar_axis(&self) -> BarAxis<'_> {
         BarAxis::new(self.total, self.reserved, self.widths.as_deref())
@@ -395,11 +413,21 @@ impl ChartCard {
         let mut next = from;
         next.stretch(&from, shown, factor);
         self.set_pane_viewport(id, next);
+        let zoom = (self.pane_zoom(id) / factor).clamp(ZOOM_LIMITS.0, ZOOM_LIMITS.1);
+        self.set_pane_zoom(id, zoom);
+    }
+
+    /// Every pane's axis back to the range its script fits.
+    pub(super) fn reset_pane_scales(&mut self) {
+        for instance in &mut self.instances {
+            instance.pane.zoom = None;
+        }
     }
 
     fn begin_gesture(&mut self, nav: &Navigation<'_>, region: Region) {
         let start = self.viewport;
         let mut start_pane = None;
+        let mut start_pane_zoom = None;
         let kind = match region {
             Region::Plot | Region::Pane => {
                 let shown = nav.shown.unwrap_or_else(|| PriceRange::new(0.0, 1.0));
@@ -418,11 +446,19 @@ impl ChartCard {
             Region::PaneAxis(id) => match nav.regions.pane_axis(id) {
                 Some(axis) => {
                     let origin = self.pane_viewport(id);
+                    let current_zoom = self
+                        .instances
+                        .iter()
+                        .find(|instance| instance.id == id)
+                        .and_then(|instance| instance.pane.zoom);
+                    let origin_zoom = current_zoom.unwrap_or(1.0);
                     start_pane = Some((id, origin));
+                    start_pane_zoom = Some((id, current_zoom));
                     Kind::PaneAxis {
                         pane: id,
                         origin,
                         shown: axis.shown,
+                        origin_zoom,
                     }
                 }
                 None => return,
@@ -436,6 +472,7 @@ impl ChartCard {
             kind,
             start,
             start_pane,
+            start_pane_zoom,
             cancelled: false,
         });
     }
@@ -476,12 +513,14 @@ impl ChartCard {
                     pane,
                     origin,
                     shown,
+                    origin_zoom,
                 } => {
                     // Dragging up stretches the pane's values taller: a smaller span is shown.
                     let factor = 2_f64.powf(f64::from(dy) / f64::from(AXIS_POINTS_PER_DOUBLING));
                     let mut next = *origin;
                     next.stretch(origin, *shown, factor);
-                    Some((*pane, next))
+                    let zoom = (*origin_zoom / factor).clamp(ZOOM_LIMITS.0, ZOOM_LIMITS.1);
+                    Some((*pane, next, zoom))
                 }
                 Kind::TimeAxis { origin_visible } => {
                     // Dragging right spreads the bars apart, so fewer fit.
@@ -493,8 +532,9 @@ impl ChartCard {
                 }
             }
         };
-        if let Some((pane, viewport)) = pane {
+        if let Some((pane, viewport, zoom)) = pane {
             self.set_pane_viewport(pane, viewport);
+            self.set_pane_zoom(pane, zoom);
         }
     }
 
@@ -502,6 +542,14 @@ impl ChartCard {
     fn cancel_gesture(&mut self) {
         if let Some((id, viewport)) = self.gesture.as_ref().and_then(|active| active.start_pane) {
             self.set_pane_viewport(id, viewport);
+        }
+        if let Some((id, zoom)) = self
+            .gesture
+            .as_ref()
+            .and_then(|active| active.start_pane_zoom)
+            && let Some(instance) = self.instances.iter_mut().find(|i| i.id == id)
+        {
+            instance.pane.zoom = zoom;
         }
         if let Some(active) = self.gesture.as_mut() {
             self.viewport = active.start;
@@ -541,7 +589,12 @@ impl ChartCard {
                     {
                         plot_pointer(self.cursor.caps().pointer)
                     }
-                    Region::PriceAxis | Region::PaneAxis(_) => Some(CursorIcon::ResizeVertical),
+                    Region::PriceAxis => Some(CursorIcon::ResizeVertical),
+                    Region::PaneAxis(_) => nav
+                        .response
+                        .hover_pos()
+                        .and_then(|point| nav.pane_axis(point))
+                        .map(|_| CursorIcon::ResizeVertical),
                     Region::TimeAxis => Some(CursorIcon::ResizeHorizontal),
                     _ => None,
                 }),
@@ -554,14 +607,14 @@ impl ChartCard {
 
     /// A double click on an axis puts it back: the price axis to autoscale at its natural scale,
     /// the time axis to the newest bars at the natural spacing.
-    pub(super) fn handle_axis_double_click(&mut self, response: &Response, regions: &Regions) {
+    pub(super) fn handle_axis_double_click(&mut self, response: &Response, nav: &Navigation<'_>) {
         if !response.double_clicked_by(egui::PointerButton::Primary) {
             return;
         }
         let Some(point) = response.interact_pointer_pos() else {
             return;
         };
-        match regions.of(point) {
+        match nav.regions.of(point) {
             Region::PriceAxis => self.reset_price_scale(),
             Region::PaneAxis(id) => self.reset_pane_scale(id),
             Region::TimeAxis => self.viewport.horizontal = Default::default(),
