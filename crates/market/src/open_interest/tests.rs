@@ -380,6 +380,106 @@ fn a_cancelled_open_interest_fetch_asks_no_sample_and_stops_between_pages() {
 }
 
 #[test]
+fn a_cancelled_open_interest_reading_asks_no_current_value() {
+    let rig = Rig::new();
+    let cancelled = AtomicBool::new(true);
+    let check = || cancelled.load(Ordering::Acquire);
+    let cancel = Cancel::new(&check);
+    let binance = crate::binance::Binance::new(&rig.context());
+    let error = binance.reading("BTCUSDT.P", Some(cancel)).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    let bybit = crate::bybit::Bybit::new(&rig.context());
+    let error = bybit.reading("BTCUSDT.P", Some(cancel)).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert!(rig.http.urls().is_empty());
+
+    // Cancelled while the reading was asked: the answer arrives after the fetch was abandoned and
+    // neither venue parses it.
+    let rig = Rig::new();
+    rig.http.on("fapi/v1/openInterest", "{}");
+    let http = rig.http.clone();
+    let check = move || !http.urls().is_empty();
+    let cancel = Cancel::new(&check);
+    let error = crate::binance::Binance::new(&rig.context())
+        .reading("BTCUSDT.P", Some(cancel))
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(rig.http.urls().len(), 1);
+
+    let rig = Rig::new();
+    rig.http.on("tickers?", "{}");
+    let http = rig.http.clone();
+    let check = move || !http.urls().is_empty();
+    let cancel = Cancel::new(&check);
+    let error = crate::bybit::Bybit::new(&rig.context())
+        .reading("BTCUSDT.P", Some(cancel))
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    assert_eq!(rig.http.urls().len(), 1);
+}
+
+#[test]
+fn a_cancelled_old_file_fetch_stops_between_requests_and_batches() {
+    // Cancelled while the file of one day is read: its CHECKSUM beside it is not asked.
+    let rig = Rig::new();
+    let (packed, checksum) = day_file("2026-10-01", &[("06:00:00", 100.0)]);
+    rig.http.file("BTCUSDT-metrics-2026-10-01.zip", packed);
+    rig.http
+        .file("BTCUSDT-metrics-2026-10-01.zip.CHECKSUM", checksum);
+    let http = rig.http.clone();
+    let check = move || !http.urls().is_empty();
+    let cancel = Cancel::new(&check);
+    let symbol = VenueSymbol::new(DataSource::Binance, "BTCUSDT.P_OI");
+    let day = old_day();
+    let request = CandleRequest::between(
+        &symbol,
+        Timeframe::HOUR_1,
+        day + 5 * HOUR,
+        day + 6 * HOUR,
+        10,
+    )
+    .with_cancel(Some(cancel));
+    let error = crate::binance::Binance::new(&rig.context())
+        .fetch_candles(&request)
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    let urls = rig.http.urls();
+    assert_eq!(urls.len(), 1, "{urls:?}");
+    assert!(urls[0].ends_with("2026-10-01.zip"), "{urls:?}");
+
+    // Cancelled while a batch of 32 days is read: no later batch and no checksum is asked.
+    let rig = Rig::new();
+    let first = old_day() - 60 * 24 * HOUR;
+    let days = 40;
+    day_files(&rig, first, days + 1);
+    let http = rig.http.clone();
+    let check = move || !http.urls().is_empty();
+    let cancel = Cancel::new(&check);
+    let request = CandleRequest::between(
+        &symbol,
+        Timeframe::DAY_1,
+        first,
+        first + days * 24 * HOUR,
+        100,
+    )
+    .with_cancel(Some(cancel));
+    let error = crate::binance::Binance::new(&rig.context())
+        .fetch_candles(&request)
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Interrupted);
+    let urls = rig.http.urls();
+    let zips = urls.iter().filter(|url| url.ends_with(".zip")).count();
+    assert!(
+        (1..=32).contains(&zips),
+        "one batch of days at most: {urls:?}"
+    );
+    assert!(
+        urls.iter().all(|url| !url.ends_with(".CHECKSUM")),
+        "no checksum after cancellation: {urls:?}"
+    );
+}
+
+#[test]
 fn a_cancelled_open_interest_fetch_does_not_start_the_finest_read() {
     let rig = Rig::new();
     let now = rig.context().clock.now_ms();

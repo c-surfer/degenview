@@ -191,21 +191,24 @@ fn escape_cancels_and_return_applies_the_working_copy() {
 }
 
 #[test]
-fn a_press_outside_the_dialog_applies_whatever_is_open_and_one_in_it_does_not() {
+fn a_press_outside_the_dialog_cancels_whatever_is_open_and_one_in_it_does_not() {
     use crate::ui::render_tests::Clicker;
-    /// Opens something with `open`, then presses outside once.
+    /// Opens something with `open`, checks it worked with `changed`, then presses outside once
+    /// and expects the press to cancel the dialog rather than commit it.
     fn check(
         what: &str,
-        mut dialog: DrawingProperties,
+        dialog: DrawingProperties,
         mut store: DrawingTemplateStore,
         open: impl FnOnce(&mut Clicker, &mut dyn FnMut(&mut egui::Ui)),
+        changed: impl FnOnce(&DrawingProperties),
     ) {
         let mut screen = Clicker::new(eframe::egui::vec2(1200.0, 900.0));
         let outcomes = std::cell::RefCell::new(Vec::new());
+        let dialog = std::cell::RefCell::new(dialog);
         let mut body = |ui: &mut eframe::egui::Ui| {
             // As the workspace does, the dialog is gone once it ends.
             if outcomes.borrow().is_empty() {
-                match dialog.show(ui.ctx(), &mut store) {
+                match dialog.borrow_mut().show(ui.ctx(), &mut store) {
                     Outcome::Open => {}
                     ended => outcomes.borrow_mut().push(ended),
                 }
@@ -219,16 +222,18 @@ fn a_press_outside_the_dialog_applies_whatever_is_open_and_one_in_it_does_not() 
             outcomes.borrow().is_empty(),
             "{what}: pressed in the dialog"
         );
+        changed(&dialog.borrow());
         screen.click_at(egui::pos2(20.0, 20.0), &mut body);
-        assert!(
-            matches!(outcomes.borrow().first(), Some(Outcome::Apply(_))),
-            "{what}: one press outside"
+        assert_eq!(
+            outcomes.borrow().first(),
+            Some(&Outcome::Cancel),
+            "{what}: one press outside cancels the dialog"
         );
         assert!(!screen.popup_open(), "{what}: nothing is left open");
     }
     let rectangle = || DrawingProperties::new(3, &drawing(Tool::Rectangle)).expect("dialog");
 
-    check("nothing open", rectangle(), templates(), |_, _| {});
+    check("nothing open", rectangle(), templates(), |_, _| {}, |_| {});
 
     check(
         "colour picker",
@@ -241,21 +246,35 @@ fn a_press_outside_the_dialog_applies_whatever_is_open_and_one_in_it_does_not() 
             screen.click(tr!("Fill color"), &mut body);
             screen.click(tr!("Fill color"), &mut body);
         },
+        |dialog| assert_eq!(dialog.tab, Tab::Style),
     );
 
     let mut dialog = rectangle();
     dialog.tab = Tab::Coordinates;
-    check("calendar", dialog, templates(), |screen, mut body| {
-        let date = screen
-            .words()
-            .into_iter()
-            .find(|word| word.contains("2023"))
-            .expect("a date field");
-        // The field edits its text when clicked; the calendar glyph on its right opens the popup.
-        let calendar = tr!("Date and time, {label}", label = date);
-        screen.click(&calendar, &mut body);
-        screen.click_text("15", &mut body);
-    });
+    let before = dialog.draft().anchors()[0].time_ms;
+    check(
+        "calendar",
+        dialog,
+        templates(),
+        |screen, mut body| {
+            let date = screen
+                .words()
+                .into_iter()
+                .find(|word| word.contains("2023"))
+                .expect("a date field");
+            // The field edits its text when clicked; the calendar glyph on its right opens the popup.
+            let calendar = tr!("Date and time, {label}", label = date);
+            screen.click(&calendar, &mut body);
+            screen.click_text("15", &mut body);
+        },
+        move |dialog| {
+            assert_ne!(
+                dialog.draft().anchors()[0].time_ms,
+                before,
+                "picking a day edits the working copy"
+            );
+        },
+    );
 
     check(
         "template menu",
@@ -265,14 +284,21 @@ fn a_press_outside_the_dialog_applies_whatever_is_open_and_one_in_it_does_not() 
             screen.click(tr!("Template"), &mut body);
             assert!(screen.popup_open());
         },
+        |_| {},
     );
 
     let (dialog, store, _) = prompting("Zone");
-    check("replace question", dialog, store, |screen, mut body| {
-        screen.click(tr!("Save"), &mut body);
-        let title = tr!("Replace “{name}”?", name = "Zone");
-        screen.click_text(&title, &mut body);
-    });
+    check(
+        "replace question",
+        dialog,
+        store,
+        |screen, mut body| {
+            screen.click(tr!("Save"), &mut body);
+            let title = tr!("Replace “{name}”?", name = "Zone");
+            screen.click_text(&title, &mut body);
+        },
+        |dialog| assert!(dialog.asking_to_replace()),
+    );
 }
 
 #[test]
@@ -700,9 +726,10 @@ fn a_press_outside_the_dialog_closes_it_and_the_chart_does_not_get_it() {
     // The dialog is gone, so the chart under it answers the next click again: no ghost layer
     // left over the chart by the one that took the dismissing press.
     screen.click_at(outside, &mut body);
-    assert!(
-        matches!(ended, Some(Outcome::Apply(_))),
-        "a press outside commits and dismisses the dialog: {ended:?}"
+    assert_eq!(
+        ended,
+        Some(Outcome::Cancel),
+        "a press outside dismisses the dialog"
     );
     assert_eq!(
         chart_clicks, 1,
@@ -712,7 +739,7 @@ fn a_press_outside_the_dialog_closes_it_and_the_chart_does_not_get_it() {
 
 /// The click that opens the dialog can arrive as a press and a release in the same frame, as it
 /// does with touch, tap-to-click, or a slow frame. That first frame must not read the press as one
-/// outside the window and dismiss the dialog it has just opened.
+/// outside the window and cancel the dialog it has just opened.
 #[test]
 fn the_click_that_opens_the_dialog_does_not_cancel_it() {
     let ctx = egui::Context::default();
@@ -740,12 +767,9 @@ fn the_click_that_opens_the_dialog_does_not_cancel_it() {
         .expect("the dialog is shown");
     assert!(!window.contains(outside), "the press is outside the window");
 
-    // A press outside on a later frame is the dismissal it looks like (it commits, as OK does).
+    // A press outside on a later frame is the dismissal it looks like.
     let press = vec![egui::Event::PointerMoved(outside), button(true)];
-    assert!(matches!(
-        frame(&ctx, &mut dialog, &mut store, press),
-        Outcome::Apply(_)
-    ));
+    assert_eq!(frame(&ctx, &mut dialog, &mut store, press), Outcome::Cancel);
 }
 
 /// A press inside the dialog is the dialog's, as OK, Cancel and the pages need.

@@ -55,7 +55,8 @@ pub(crate) trait Samples {
     ) -> Result<Vec<Sample>, ProviderError>;
 
     /// The open interest of `symbol`'s perpetual now, at the venue's time of reading it.
-    fn reading(&self, perpetual: &str) -> Result<Sample, ProviderError>;
+    fn reading(&self, perpetual: &str, cancel: Option<Cancel<'_>>)
+    -> Result<Sample, ProviderError>;
 
     /// How far back [`Self::samples`] reaches, for a venue whose history forgets.
     fn kept_from(&self, _now_ms: i64) -> Option<i64> {
@@ -64,13 +65,15 @@ pub(crate) trait Samples {
 
     /// What is older than that, from wherever else the venue has it: all there is from `from_ms`
     /// to `to_ms`, ascending, fine enough for candles made from samples `period` apart. None
-    /// where the venue has nothing that fine.
+    /// where the venue has nothing that fine. Stops before the next batch of days or request
+    /// where `cancel` says the fetch was abandoned.
     fn older(
         &self,
         _perpetual: &str,
         _period: Timeframe,
         _from_ms: i64,
         _to_ms: i64,
+        _cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Sample>, ProviderError> {
         Ok(Vec::new())
     }
@@ -387,7 +390,7 @@ pub(crate) fn candles(
         };
         if let Some(page_from) = older_from {
             check_cancel(cancel, source)?;
-            let older = venue.older(perpetual, period, page_from, older_to)?;
+            let older = venue.older(perpetual, period, page_from, older_to, cancel)?;
             check_cancel(cancel, source)?;
             // Without any, the candles are those of the venue's own history and no page was read.
             if older.is_empty() {
@@ -403,7 +406,7 @@ pub(crate) fn candles(
         .then(|| {
             venue
                 .cache()
-                .reading(perpetual, now_ms, || venue.reading(perpetual))
+                .reading(perpetual, now_ms, || venue.reading(perpetual, cancel))
         })
         .flatten();
     check_cancel(cancel, source)?;
@@ -497,7 +500,7 @@ pub(crate) fn quotes(venue: &impl Samples, now_ms: i64, requests: &[QuoteRequest
                 if !samples.is_empty()
                     && let Some(reading) = venue
                         .cache()
-                        .reading(perpetual, now_ms, || venue.reading(perpetual))
+                        .reading(perpetual, now_ms, || venue.reading(perpetual, None))
                     && samples
                         .last()
                         .is_some_and(|last| reading.time_ms > last.time_ms)

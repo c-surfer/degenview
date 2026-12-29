@@ -175,4 +175,8 @@ impl CandleSource for Biquote {
             request,
         )
     }
+
+    fn rolling_history(&self) -> bool {
+        true
+    }
 }

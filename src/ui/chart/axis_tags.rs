@@ -7,6 +7,7 @@
 //! placed, so a drawing's tag can still lie over an overlay's; what is guaranteed is that no
 //! drawing's price tag covers the last price.
 
+use crate::ui::chart::price_text;
 use eframe::egui::{Color32, Pos2, Rect};
 
 /// Where the last price's tag stands on the axis, top to bottom (one row of the price, or two
@@ -36,7 +37,7 @@ pub(in crate::ui) fn spread(
     avoid: Option<TagBand>,
 ) -> Vec<AxisTag> {
     let Some(band) = avoid else {
-        return stack(tags, half, plot);
+        return price_text::stack(tags, half, plot);
     };
     let above = Span::new(plot.top(), band.top - 1.0);
     let below = Span::new(band.bottom + 1.0, plot.bottom());
@@ -58,10 +59,10 @@ pub(in crate::ui) fn spread(
             .chain(lower)
             .chain(over_upper)
             .chain(over_lower);
-        return stack(all.collect(), half, plot);
+        return price_text::stack(all.collect(), half, plot);
     }
-    let mut placed = stack(upper, half, above.rect(plot));
-    placed.extend(stack(lower, half, below.rect(plot)));
+    let mut placed = price_text::stack(upper, half, above.rect(plot));
+    placed.extend(price_text::stack(lower, half, below.rect(plot)));
     placed.sort_by(|a, b| a.0.total_cmp(&b.0));
     placed
 }
@@ -134,28 +135,4 @@ impl Span {
             Pos2::new(plot.right(), self.bottom.max(self.top)),
         )
     }
-}
-
-/// Spreads tags that sit closer than a tag is tall, top to bottom, inside the plot: pushed down
-/// from the top, then back up from the bottom, so a pile at an edge keeps its spacing instead
-/// of collapsing onto one height.
-fn stack(mut tags: Vec<AxisTag>, half: f32, plot: Rect) -> Vec<AxisTag> {
-    let pitch = 2.0 * half + 1.0;
-    let (lowest, highest) = (plot.top() + half, plot.bottom() - half);
-    tags.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut floor = lowest;
-    for tag in &mut tags {
-        tag.0 = tag.0.max(floor);
-        floor = tag.0 + pitch;
-    }
-    let mut ceiling = highest;
-    for tag in tags.iter_mut().rev() {
-        tag.0 = tag.0.min(ceiling);
-        ceiling = tag.0 - pitch;
-    }
-    // More tags than the plot holds: they overlap, but stay in it.
-    for tag in &mut tags {
-        tag.0 = tag.0.clamp(lowest, highest.max(lowest));
-    }
-    tags
 }

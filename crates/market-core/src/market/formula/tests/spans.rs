@@ -191,6 +191,40 @@ fn a_market_without_modelled_hours_reads_on_the_utc_grid() {
     assert_eq!(opens, [at(8, 8, 0), at(8, 9, 0)]);
 }
 
+/// Half hours of a currency beside the National Stock Exchange of India, whose hour buckets are
+/// counted from its 09:15 open (03:45 UTC), inside a UTC half hour: the first bar is read where
+/// the market opens in it all the same.
+#[test]
+fn a_candle_longer_than_the_step_is_read_where_a_market_opens_in_it() {
+    let formula = formula("YAHOO:^NSEI/TIINGO:eurusd");
+    let plan = Plan::new(&formula, Timeframe::HOUR_1);
+    let kept_grid = grid("YAHOO:^NSEI");
+    // Up to before the close, so that every hour has a half hour of the currency trading in it.
+    let days = at(8, 3, 30)..at(8, 9, 30);
+    let open: Vec<i64> = days
+        .clone()
+        .step_by(5 * MINUTE_MS as usize)
+        .filter(|t_ms| schedule("YAHOO:^NSEI", *t_ms))
+        .collect();
+    let first = open[0];
+    assert_ne!(first % (HOUR_MS / 2), 0, "it opens within a half hour");
+    let hours: BTreeSet<i64> = open
+        .iter()
+        .map(|t_ms| kept_grid.bucket_start_ms(Timeframe::HOUR_1, *t_ms))
+        .collect();
+    let index: Vec<Kline> = hours
+        .iter()
+        .flat_map(|hour| run(*hour, hour + 1, HOUR_MS, |_| 2.0))
+        .collect();
+    let currency = run(days.start, days.end, HOUR_MS / 2, |_| 1.0);
+    let opens: BTreeSet<i64> = plan
+        .candles(&[index, currency])
+        .iter()
+        .map(|bar| bar.open_time)
+        .collect();
+    assert_eq!(opens, hours);
+}
+
 /// A market of the test below: its id, and when it trades.
 type Market = (&'static str, fn(i64) -> bool);
 

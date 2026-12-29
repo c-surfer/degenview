@@ -17,7 +17,7 @@ use super::ChartCard;
 use super::scripts::PaneAxis;
 use crate::model::chart::viewport::{
     BarAxis, BarWidths, ChartViewport, HorizontalViewport, MIN_VISIBLE, PanGesture, PaneViewport,
-    PriceRange, VerticalViewport, ZOOM_LIMITS,
+    PriceRange, VerticalViewport,
 };
 use crate::ui::chart::buttons::NavAction;
 use degenview_market_core::Kline;
@@ -123,8 +123,6 @@ pub(super) enum Kind {
         pane: u64,
         origin: PaneViewport,
         shown: PriceRange,
-        /// The pane's stretch when the press found it, restored on Escape.
-        origin_zoom: f64,
     },
     /// Dragging the time axis.
     TimeAxis { origin_visible: usize },
@@ -137,7 +135,8 @@ pub(super) struct ActiveGesture {
     /// For a gesture on a script pane's value axis: the pane and its view when the press found
     /// it, restored with the main viewport on Escape.
     start_pane: Option<(u64, PaneViewport)>,
-    /// The pane and its stretch (at the press) for a pane-axis drag, restored on Escape.
+    /// The pane and its legacy `pane_zoom` stretch (at the press) for a pane-axis drag, restored
+    /// on Escape.
     start_pane_zoom: Option<(u64, Option<f64>)>,
     /// Escape was pressed: the drag is ignored until the button comes up.
     cancelled: bool,
@@ -407,14 +406,13 @@ impl ChartCard {
 
     /// Stretches the value range of the script pane `id` about its centre, as dragging that
     /// pane's value axis does. The first step while it fits the data turns Auto off and holds the
-    /// range it drew.
+    /// range it drew; a legacy `pane_zoom` stretch is folded into that placed range and cleared.
     fn stretch_pane(&mut self, id: u64, factor: f64, shown: PriceRange) {
         let from = self.pane_viewport(id);
         let mut next = from;
         next.stretch(&from, shown, factor);
         self.set_pane_viewport(id, next);
-        let zoom = (self.pane_zoom(id) / factor).clamp(ZOOM_LIMITS.0, ZOOM_LIMITS.1);
-        self.set_pane_zoom(id, zoom);
+        self.clear_pane_zoom(id);
     }
 
     /// Every pane's axis back to the range its script fits.
@@ -451,14 +449,12 @@ impl ChartCard {
                         .iter()
                         .find(|instance| instance.id == id)
                         .and_then(|instance| instance.pane.zoom);
-                    let origin_zoom = current_zoom.unwrap_or(1.0);
                     start_pane = Some((id, origin));
                     start_pane_zoom = Some((id, current_zoom));
                     Kind::PaneAxis {
                         pane: id,
                         origin,
                         shown: axis.shown,
-                        origin_zoom,
                     }
                 }
                 None => return,
@@ -513,14 +509,12 @@ impl ChartCard {
                     pane,
                     origin,
                     shown,
-                    origin_zoom,
                 } => {
                     // Dragging up stretches the pane's values taller: a smaller span is shown.
                     let factor = 2_f64.powf(f64::from(dy) / f64::from(AXIS_POINTS_PER_DOUBLING));
                     let mut next = *origin;
                     next.stretch(origin, *shown, factor);
-                    let zoom = (*origin_zoom / factor).clamp(ZOOM_LIMITS.0, ZOOM_LIMITS.1);
-                    Some((*pane, next, zoom))
+                    Some((*pane, next))
                 }
                 Kind::TimeAxis { origin_visible } => {
                     // Dragging right spreads the bars apart, so fewer fit.
@@ -532,9 +526,9 @@ impl ChartCard {
                 }
             }
         };
-        if let Some((pane, viewport, zoom)) = pane {
+        if let Some((pane, viewport)) = pane {
             self.set_pane_viewport(pane, viewport);
-            self.set_pane_zoom(pane, zoom);
+            self.clear_pane_zoom(pane);
         }
     }
 

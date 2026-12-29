@@ -49,9 +49,16 @@ fn ask(
     calls: &Cell<u32>,
 ) -> Vec<Kline> {
     let end = end_hour * HOUR;
-    serve(store, Some(&key()), Version::default, end, cap, NOW, || {
-        venue(newest, calls, end)
-    })
+    serve(
+        store,
+        Some(&key()),
+        Version::default,
+        || false,
+        end,
+        cap,
+        NOW,
+        || venue(newest, calls, end),
+    )
     .parts()
     .0
     .unwrap()
@@ -134,6 +141,7 @@ fn errors_and_short_pages_do_not_say_where_history_starts() {
         &store,
         Some(&key()),
         Version::default,
+        || false,
         100 * HOUR,
         10,
         NOW,
@@ -148,6 +156,7 @@ fn errors_and_short_pages_do_not_say_where_history_starts() {
             &store,
             Some(&key()),
             Version::default,
+            || false,
             100 * HOUR,
             10,
             NOW,
@@ -167,6 +176,7 @@ fn errors_and_short_pages_do_not_say_where_history_starts() {
             &store,
             Some(&key()),
             Version::default,
+            || false,
             end * HOUR,
             10,
             NOW,
@@ -235,6 +245,7 @@ fn markets_that_must_not_be_kept_bypass_the_store() {
             &store,
             None,
             Version::default,
+            || false,
             3_000 * HOUR,
             10,
             NOW,
@@ -422,6 +433,7 @@ fn an_answer_fetched_while_the_data_changed_is_not_kept_and_the_newer_series_sur
                 Version::default()
             }
         },
+        || false,
         3_000 * HOUR,
         10,
         NOW,
@@ -471,6 +483,7 @@ fn an_answer_asked_for_before_the_store_was_cleared_is_not_kept() {
         &store,
         Some(&key()),
         Version::default,
+        || false,
         3_000 * HOUR,
         10,
         NOW,
@@ -622,6 +635,7 @@ fn whatever_is_served_from_memory_is_what_the_venue_would_answer() {
                         &store,
                         Some(&key()),
                         || version,
+                        || false,
                         end,
                         cap,
                         venue.now,
@@ -681,6 +695,7 @@ fn charts_reading_and_clearing_at_once_leave_the_count_right() {
                                 store,
                                 Some(&key),
                                 Version::default,
+                                || false,
                                 end,
                                 5_000,
                                 venue.now,

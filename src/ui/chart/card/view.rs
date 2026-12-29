@@ -798,6 +798,9 @@ impl ChartCard {
         self.pane_vertical.clear();
         self.pin_panes_on_draw = pane_pins;
         self.pane_auto_ranges.clear();
+        // The old market's remembered pane scales (for hidden scripts) would pin its range on
+        // the new market's first frame.
+        self.pane_scales.clear();
         self.gesture = None;
         self.newest_bar = None;
         self.forget_zoom_history();
@@ -865,6 +868,8 @@ impl ChartCard {
                         manual: Some(range),
                     },
                 );
+                // The placed range now holds the pane; a legacy stretch would duplicate it.
+                self.clear_pane_zoom(*id);
                 pinned.push(*id);
             }
         }

@@ -26,13 +26,21 @@ impl Samples for Bybit {
         &self.open_interest
     }
 
-    fn reading(&self, perpetual: &str) -> Result<Sample, ProviderError> {
+    fn reading(
+        &self,
+        perpetual: &str,
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<Sample, ProviderError> {
         let market = Market::Perpetual;
+        let listing = super::wire::listing(market);
+        check_cancel(cancel, listing)?;
         let pair = perpetual.trim_end_matches(".P");
         let category = Category::of(market, pair).name();
         let pair = encode_component(pair);
         let url = format!("{BASE_URL}/tickers?category={category}&symbol={pair}");
-        parse_reading(&self.get(market, &url)?)
+        let body = self.get(market, &url)?;
+        check_cancel(cancel, listing)?;
+        parse_reading(&body)
     }
 
     fn samples(

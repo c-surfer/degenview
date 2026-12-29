@@ -256,12 +256,15 @@ impl Store {
 }
 
 /// `fetch`'s answer, handed to `keep` when it may be kept: there is a `key`, the request
-/// succeeded, and neither the data (`current` reads its version) nor the store (emptied) changed
-/// while it ran, for then the answer may be of either. The lock is never held during `fetch`.
+/// succeeded, neither the data (`current` reads its version) nor the store (emptied) changed
+/// while it ran, and the request was not abandoned (`cancelled`). Cancellation is checked again
+/// under the store lock immediately before the commit, so a cancelled answer is never kept. The
+/// lock is never held during `fetch`.
 pub(super) fn fetch_and_keep<T>(
     store: &Mutex<Store>,
     key: Option<&Key>,
     current: impl Fn() -> Version,
+    cancelled: impl Fn() -> bool,
     fetch: impl FnOnce() -> Result<T, ProviderError>,
     keep: impl FnOnce(&mut Store, &Key, Version, &T),
 ) -> Result<T, ProviderError> {
@@ -272,7 +275,7 @@ pub(super) fn fetch_and_keep<T>(
         && current() == version
     {
         let mut store = lock(store);
-        if store.generation == generation {
+        if store.generation == generation && !cancelled() {
             keep(&mut store, key, version, answer);
         }
     }
@@ -288,11 +291,13 @@ pub(super) enum Served {
 }
 
 /// What is held before `end` if a page of it is, else what `fetch` answers, kept in turn. `key` is
-/// `None` for a market that is not kept.
+/// `None` for a market that is not kept; `cancelled` is checked under the store lock before the
+/// page is committed.
 pub(super) fn serve(
     store: &Mutex<Store>,
     key: Option<&Key>,
     current: impl Fn() -> Version,
+    cancelled: impl Fn() -> bool,
     end: i64,
     cap: usize,
     now_ms: i64,
@@ -306,6 +311,7 @@ pub(super) fn serve(
         store,
         key,
         current,
+        cancelled,
         fetch,
         |store, key, version, answer| {
             store.record_page(key, version, end, answer.clone(), now_ms);

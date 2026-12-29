@@ -19,6 +19,7 @@ use crate::model::chart::value_format::ValueFormat;
 use crate::model::labels;
 use crate::ui::chart::legend as legend_ui;
 use crate::ui::chart::time_tag;
+use crate::ui::drawing::layer::Pass;
 use crate::ui::pine::chart_render::{hover_targets_in_order, target_at};
 use degenview_market_core::market::bucket::Grid;
 
@@ -1142,9 +1143,11 @@ impl ChartCard {
             grid,
             indicators: &series,
             indicator_config: &drawn_indicators,
+            // What a pane without an output remembers is a scale, not values to read.
             pane_pine: layout
                 .pane_outputs
                 .iter()
+                .filter(|(id, _)| !data.held_panes.contains_key(id))
                 .map(|(_, output)| &***output)
                 .collect(),
         };

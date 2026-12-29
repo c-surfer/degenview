@@ -128,10 +128,25 @@ impl AllowedSeries {
     }
 }
 
+/// Whether `source`'s bars of `symbol` always come from one feed, so a series kept between runs
+/// is never joined with candles of another feed. Alpaca moves its non-option bars between IEX
+/// and SIP when the account plan changes, and its in-process feed revision is not a durable
+/// identity to store on disk; such pairs are therefore not cached on disk at all.
+pub fn stable_feed(source: DataSource, symbol: &str) -> bool {
+    let follows_plan = |source: DataSource, symbol: &str| {
+        source == DataSource::Alpaca && source.option(symbol).is_none()
+    };
+    !follows_plan(source, symbol)
+        && source
+            .legs(symbol)
+            .iter()
+            .all(|leg| !follows_plan(leg.source, &leg.symbol))
+}
+
 /// Whether a source can take part in the candle cache at all: not a formula or the user's own
 /// series (their history is theirs and may be rewritten), not a terminal's local bars (its own
-/// shelf and clock), and not a line or prediction market (whose points and outcomes are not
-/// candles to replay from disk).
+/// shelf and clock), not a line or prediction market (whose points and outcomes are not candles
+/// to replay from disk), and not a market whose feed can move between feeds.
 pub fn eligible_source(source: DataSource, symbol: &str, choices_empty: bool) -> bool {
     choices_empty
         && !matches!(
@@ -142,6 +157,7 @@ pub fn eligible_source(source: DataSource, symbol: &str, choices_empty: bool) ->
         && !source.is_prediction_market()
         && !source.restates_history(symbol)
         && !source.reads_own_data(symbol)
+        && stable_feed(source, symbol)
 }
 
 /// Normalizes bars before they are stored or handed back: finite OHLC only, non-finite volume is
@@ -164,6 +180,18 @@ pub fn normalize_bars(mut bars: Vec<Kline>) -> Vec<Kline> {
         if !bar.volume.is_finite() {
             bar.volume = 0.0;
         }
+    }
+    bars
+}
+
+/// The bars of an older page that the store actually keeps: normalized, after time 0 and before
+/// `end_ms`, and trimmed to its newest `max`. Coverage is decided from these bars rather than
+/// the raw answer, so filtered or trimmed bars never teach false coverage.
+pub fn normalize_older_bars(bars: &[Kline], end_ms: i64, max: usize) -> Vec<Kline> {
+    let mut bars = normalize_bars(bars.to_vec());
+    bars.retain(|bar| bar.open_time >= 0 && bar.open_time < end_ms);
+    if bars.len() > max {
+        bars.drain(..bars.len() - max);
     }
     bars
 }
@@ -584,13 +612,23 @@ impl ChartCandleCache {
             }
             drop(statement);
             if bars.is_empty() {
-                return Ok(None);
+                // An empty page stored as the start of history proves there is no older bar
+                // below `end_ms`, and answers as a cache hit with no bars.
+                let known_start: bool = connection.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM older_span
+                     WHERE series = ?1 AND start_ms <= 0 AND end_ms >= ?2)",
+                    params![series, end_ms],
+                    |row| row.get(0),
+                )?;
+                return Ok(known_start.then(Vec::new));
             }
             bars.reverse();
             let bars = normalize_bars(bars);
             let Some(oldest) = bars.first().map(|bar| bar.open_time) else {
                 return Ok(None);
             };
+            // A full answer proves coverage from its oldest bar to `end`; a short one can only
+            // answer for a whole page up to `end` when the spans also prove the start of history.
             let covered: bool = if bars.len() == max {
                 connection.query_row(
                     "SELECT EXISTS(SELECT 1 FROM older_span
@@ -613,21 +651,19 @@ impl ChartCandleCache {
 
     /// Stores one older page of `key` below `end_ms` (at most the newest `max` bars) and merges
     /// its covered range into the stored spans. The 5,000-bar `candle` window is untouched.
+    /// Coverage mirrors `chart_series::store::record_page`: only the venue's own empty answer
+    /// marks the start of history (`0..end_ms`); any non-empty answer proves `oldest..end_ms`,
+    /// short or full, and an answer filtered to nothing teaches nothing.
     pub fn store_older(&self, key: &SeriesKey, end_ms: i64, max: usize, bars: &[Kline]) {
-        if max == 0 {
+        if max == 0 || end_ms <= 0 {
             return;
         }
-        let mut bars = normalize_bars(bars.to_vec());
-        bars.retain(|bar| bar.open_time >= 0 && bar.open_time < end_ms);
-        if bars.len() > max {
-            bars.drain(..bars.len() - max);
-        }
-        let Some(oldest) = bars.first().map(|bar| bar.open_time) else {
+        let venue_empty = bars.is_empty();
+        let bars = normalize_older_bars(bars, end_ms, max);
+        if bars.is_empty() && !venue_empty {
             return;
-        };
-        // A short page is the whole history below `end_ms`, so its coverage starts at time 0;
-        // a full page proves only the range from its oldest bar.
-        let covered_from = if bars.len() < max { 0 } else { oldest };
+        }
+        let covered_from = bars.first().map_or(0, |bar| bar.open_time);
         let _ = self.with_connection(true, |connection| {
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -788,7 +824,12 @@ impl ChartCandleCache {
                     remaining_series: rows.len(),
                 };
                 for (id, source, symbol, length) in rows {
-                    if !allowed.allows_parts(&source, &symbol, &length) {
+                    let still_eligible = DataSource::ALL
+                        .iter()
+                        .copied()
+                        .find(|candidate| candidate.watchlist_slug() == source)
+                        .is_some_and(|candidate| eligible_source(candidate, &symbol, true));
+                    if !allowed.allows_parts(&source, &symbol, &length) || !still_eligible {
                         delete_series(&transaction, id)?;
                         outcome.removed_any = true;
                         outcome.removed_series += 1;
@@ -1074,7 +1115,9 @@ impl CandleCache {
     }
 
     pub fn eligible(&self, key: &SeriesKey) -> bool {
-        self.is_enabled() && degenview_market_core::lock::read(&self.allowed).allows(key)
+        self.is_enabled()
+            && eligible_source(key.source, &key.symbol, true)
+            && degenview_market_core::lock::read(&self.allowed).allows(key)
     }
 
     /// Reads the cached bars if `key` is currently eligible; empty otherwise.
@@ -1105,7 +1148,7 @@ impl CandleCache {
         bars: &[Kline],
         generation: u64,
     ) {
-        if bars.is_empty() || !self.eligible(key) || self.generation() != generation {
+        if !self.eligible(key) || self.generation() != generation {
             return;
         }
         let _maintenance = degenview_market_core::lock::lock(&self.maintenance);

@@ -28,7 +28,13 @@ impl Samples for Binance {
         &self.open_interest
     }
 
-    fn reading(&self, perpetual: &str) -> Result<Sample, ProviderError> {
+    fn reading(
+        &self,
+        perpetual: &str,
+        cancel: Option<Cancel<'_>>,
+    ) -> Result<Sample, ProviderError> {
+        let listing = Listing::BINANCE_PERPETUAL;
+        check_cancel(cancel, listing)?;
         let pair = encode_component(perpetual.trim_end_matches(".P"));
         let url = format!("{CURRENT_URL}?symbol={pair}");
         let request = Request::get(&url)
@@ -37,7 +43,8 @@ impl Samples for Binance {
                 futures: true,
                 weight: 1,
             });
-        let body = self.http.fetch(Listing::BINANCE_PERPETUAL, &request)?;
+        let body = self.http.fetch(listing, &request)?;
+        check_cancel(cancel, listing)?;
         parse_reading(&body)
     }
 
@@ -51,13 +58,15 @@ impl Samples for Binance {
         period: Timeframe,
         from_ms: i64,
         to_ms: i64,
+        cancel: Option<Cancel<'_>>,
     ) -> Result<Vec<Sample>, ProviderError> {
         // What the files are kept as is too coarse for candles under an hour, the ones made from
         // five-minute samples.
         if period == Timeframe::MINUTE_5 {
             return Ok(Vec::new());
         }
-        let samples = open_interest_files::samples(self, perpetual, (from_ms, to_ms))?;
+        check_cancel(cancel, Listing::BINANCE_PERPETUAL)?;
+        let samples = open_interest_files::samples(self, perpetual, (from_ms, to_ms), cancel)?;
         Ok(open_interest_files::thinned(samples, period))
     }
 

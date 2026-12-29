@@ -126,4 +126,8 @@ impl CandleSource for Deriv {
     fn fetch_candles(&self, request: &CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError> {
         kline_endpoint::candles(self, self.clock.now_ms(), request)
     }
+
+    fn rolling_history(&self) -> bool {
+        true
+    }
 }

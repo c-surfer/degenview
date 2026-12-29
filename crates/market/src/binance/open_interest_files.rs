@@ -10,6 +10,7 @@ use crate::error::ProviderError;
 use crate::open_interest::Sample;
 use crate::ports::archive::Series;
 use crate::ports::http::{Error as HttpError, Request};
+use crate::venue::candles::{Cancel, check_cancel};
 use degenview_market_core::calendar::{civil_from_days, days_from_civil};
 use degenview_market_core::{DataSource, Kline, Listing, Timeframe};
 use sha2::{Digest, Sha256};
@@ -36,7 +37,10 @@ pub(super) fn samples(
     venue: &Binance,
     perpetual: &str,
     (from_ms, to_ms): (i64, i64),
+    cancel: Option<Cancel<'_>>,
 ) -> Result<Vec<Sample>, ProviderError> {
+    let listing = Listing::BINANCE_PERPETUAL;
+    check_cancel(cancel, listing)?;
     let series = |name: &str, length| Series {
         source: DataSource::Binance,
         symbol: format!("{perpetual}_OI#{name}"),
@@ -69,14 +73,18 @@ pub(super) fn samples(
     let mut fetched_hours = Vec::new();
     let inherit = &venue.http.inherit();
     'days: for batch in newest_first.chunks(PARALLEL) {
+        check_cancel(cancel, listing)?;
         let fetched: Vec<_> = std::thread::scope(|scope| {
             let handles: Vec<_> = batch
                 .iter()
                 .filter(|day| !read.contains_key(day))
                 .map(|&day| {
                     let handle = scope.spawn(move || {
+                        check_cancel(cancel, listing)?;
                         inherit();
-                        fetch(venue, perpetual, day)
+                        let samples = fetch(venue, perpetual, day, cancel)?;
+                        check_cancel(cancel, listing)?;
+                        Ok(samples)
                     });
                     (day, handle)
                 })
@@ -84,7 +92,6 @@ pub(super) fn samples(
             handles
                 .into_iter()
                 .map(|(day, handle)| {
-                    let listing = Listing::BINANCE_PERPETUAL;
                     let outcome = handle
                         .join()
                         .unwrap_or_else(|_| Err(ProviderError::interrupted(listing)));
@@ -92,6 +99,7 @@ pub(super) fn samples(
                 })
                 .collect()
         });
+        check_cancel(cancel, listing)?;
         let mut failure = None;
         for (day, outcome) in fetched {
             let samples = match outcome {
@@ -195,7 +203,12 @@ fn store(
 }
 
 /// The rows of `day`'s file, checked against the checksum beside it; none where there is no file.
-fn fetch(venue: &Binance, perpetual: &str, day: i64) -> Result<Vec<Sample>, ProviderError> {
+fn fetch(
+    venue: &Binance,
+    perpetual: &str,
+    day: i64,
+    cancel: Option<Cancel<'_>>,
+) -> Result<Vec<Sample>, ProviderError> {
     let listing = Listing::BINANCE_PERPETUAL;
     let pair = crate::url::encode_component(perpetual.trim_end_matches(".P"));
     let (year, month, date) = civil_from_days(day / DAY_MS);
@@ -205,13 +218,16 @@ fn fetch(venue: &Binance, perpetual: &str, day: i64) -> Result<Vec<Sample>, Prov
             .http
             .get_bytes(&Request::get(url).max_body_bytes(MOST_BYTES))
     };
+    check_cancel(cancel, listing)?;
     let packed = match get(&url) {
         Ok(packed) => packed,
         Err(HttpError::Status(404)) => return Ok(Vec::new()),
         Err(error) => return Err(ProviderError::http_with(listing, &[], error)),
     };
+    check_cancel(cancel, listing)?;
     let checksum = get(&format!("{url}.CHECKSUM"))
         .map_err(|error| ProviderError::http_with(listing, &[], error))?;
+    check_cancel(cancel, listing)?;
     let malformed = |detail: &str| ProviderError::malformed(listing, detail);
     let digest: String = Sha256::digest(&packed)
         .iter()

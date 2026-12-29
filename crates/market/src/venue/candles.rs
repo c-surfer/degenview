@@ -165,6 +165,13 @@ pub trait CandleSource: Send + Sync {
     fn request_reach(&self) -> Option<usize> {
         None
     }
+
+    /// Whether the venue keeps only a rolling window of history, so a short or empty page ends
+    /// what can be read without saying where the market began (`HistoryStart::Rolling` and
+    /// `HistoryStart::RollingWindow`). Such a page never proves the start of history.
+    fn rolling_history(&self) -> bool {
+        false
+    }
 }
 
 /// A venue that keeps the candles it downloads for good (`ports::archive`) and can answer from
@@ -201,6 +208,15 @@ impl Candles<'_> {
     /// Whether a time range can be asked of the venue.
     pub fn serves_ranges(&self) -> bool {
         matches!(self, Self::Ranged(_))
+    }
+
+    /// Whether a short or empty page of the venue only marks the edge of a rolling history,
+    /// not where the market began.
+    pub fn rolling_history(&self) -> bool {
+        match self {
+            Self::Ranged(source) => source.rolling_history(),
+            Self::Newest(_) => false,
+        }
     }
 
     /// The candles `request` names, oldest first; `ErrorKind::NoTimeRange` for a time range asked

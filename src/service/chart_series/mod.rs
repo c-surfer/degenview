@@ -325,10 +325,12 @@ pub(super) fn fetch_until<'a>(
         return answer.result.clone();
     }
     check_cancel(cancel, source)?;
+    let cancelled = || cancel.is_some_and(|cancel| cancel.cancelled());
     let result = store::fetch_and_keep(
         &STORE,
         store_key(market, timeframe).as_ref(),
         || data_version(market),
+        cancelled,
         || {
             check_cancel(cancel, source)?;
             let answer = make();
@@ -336,9 +338,6 @@ pub(super) fn fetch_until<'a>(
             answer
         },
         |store, key, version, answer| {
-            if check_cancel(cancel, source).is_err() {
-                return;
-            }
             let known = known_as_of_ms(market, answer.age, crate::clock::now_ms());
             store.record_newest(key, version, answer.candles.clone(), known);
         },
@@ -463,16 +462,26 @@ fn page_shared<'a>(
     }
     check_cancel(cancel, source)?;
     let current = || data_version(market);
+    let cancelled = || cancel.is_some_and(|cancel| cancel.cancelled());
     let now_ms = known_as_of_ms(market, Duration::ZERO, crate::clock::now_ms());
-    let served = store::serve(&STORE, key.as_ref(), current, end, cap, now_ms, || {
-        check_cancel(cancel, source)?;
-        let result = fetch(
-            &CandleRequest::between(market, timeframe, 0, end, history::page(source))
-                .with_cancel(cancel),
-        );
-        check_cancel(cancel, source)?;
-        result
-    });
+    let served = store::serve(
+        &STORE,
+        key.as_ref(),
+        current,
+        cancelled,
+        end,
+        cap,
+        now_ms,
+        || {
+            check_cancel(cancel, source)?;
+            let result = fetch(
+                &CandleRequest::between(market, timeframe, 0, end, history::page(source))
+                    .with_cancel(cancel),
+            );
+            check_cancel(cancel, source)?;
+            result
+        },
+    );
     match served {
         // What the store held is cut to this caller's size, so it is not shared.
         Served::Held(candles) => {
@@ -661,7 +670,9 @@ mod guard_tests {
     fn a_fetch_cancelled_after_the_last_check_removes_the_shared_entry() {
         let market = market("CANCEL-FETCH-STORE");
         let calls = AtomicUsize::new(0);
-        let check = || calls.fetch_add(1, Ordering::AcqRel) >= 5;
+        // Calls 1-4 guard the entry, 5-6 surround `make`, 7 is the store-commit check, 8 follows
+        // the store, and 9 is the check after `*fetched = Some(...)`: cancel on call 9.
+        let check = || calls.fetch_add(1, Ordering::AcqRel) >= 8;
         let cancel = Cancel::new(&check);
         let made = AtomicUsize::new(0);
         let first = fetch_until(&market, Timeframe::MINUTE_1, 10, Some(cancel), || {
@@ -673,6 +684,7 @@ mod guard_tests {
             ProviderError::interrupted(DataSource::Coinbase)
         );
         assert_eq!(made.load(Ordering::Relaxed), 1);
+        assert_eq!(calls.load(Ordering::Acquire), 9);
         // The cancelled answer was not left in the shared slot: a fresh call makes its own.
         let second = fetch(&market, Timeframe::MINUTE_1, 10, || {
             made.fetch_add(1, Ordering::Relaxed);
@@ -688,7 +700,9 @@ mod guard_tests {
         let market = market("CANCEL-PAGE-STORE");
         let end = 600_000;
         let calls = AtomicUsize::new(0);
-        let check = || calls.fetch_add(1, Ordering::AcqRel) >= 5;
+        // As above: call 7 is the store-commit check, 8 follows the store, and 9 is the check
+        // after `*fetched = Some(...)`: cancel on call 9.
+        let check = || calls.fetch_add(1, Ordering::AcqRel) >= 8;
         let cancel = Cancel::new(&check);
         let made = AtomicUsize::new(0);
         let first = page_shared(
@@ -707,6 +721,7 @@ mod guard_tests {
             ProviderError::interrupted(DataSource::Coinbase)
         );
         assert_eq!(made.load(Ordering::Relaxed), 1);
+        assert_eq!(calls.load(Ordering::Acquire), 9);
         let second = page_shared(
             &market,
             Timeframe::MINUTE_1,
@@ -721,5 +736,60 @@ mod guard_tests {
         .expect("fresh page");
         assert_eq!(made.load(Ordering::Relaxed), 2);
         assert_eq!(second, vec![candle(60_000, 4.0)]);
+    }
+
+    #[test]
+    fn cancellation_checked_under_the_store_lock_keeps_nothing() {
+        // Calls 1-4 guard the entry, 5-6 surround `make`, and 7 is the callback under the store
+        // lock: cancelling there must skip the store write even though the fetch succeeded.
+        let page_market = market("CANCEL-BEFORE-STORE");
+        let end = 600_000;
+        let calls = AtomicUsize::new(0);
+        let check = || calls.fetch_add(1, Ordering::AcqRel) >= 6;
+        let cancel = Cancel::new(&check);
+        let made = AtomicUsize::new(0);
+        let first = page_shared(
+            &page_market,
+            Timeframe::MINUTE_1,
+            end,
+            history::PAGE,
+            Some(cancel),
+            |_| {
+                made.fetch_add(1, Ordering::Relaxed);
+                Ok(vec![candle(60_000, 2.0)])
+            },
+        );
+        assert_eq!(
+            first.unwrap_err(),
+            ProviderError::interrupted(DataSource::Coinbase)
+        );
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+        assert_eq!(calls.load(Ordering::Acquire), 8);
+        let key = store_key(&page_market, Timeframe::MINUTE_1).expect("kept market");
+        assert!(
+            !lock(&STORE).vouches_for(&key, 60_000),
+            "a page cancelled before the store commit is not kept"
+        );
+
+        let fetch_market = market("CANCEL-FETCH-BEFORE-STORE");
+        let calls = AtomicUsize::new(0);
+        let check = || calls.fetch_add(1, Ordering::AcqRel) >= 6;
+        let cancel = Cancel::new(&check);
+        let made = AtomicUsize::new(0);
+        let first = fetch_until(&fetch_market, Timeframe::MINUTE_1, 10, Some(cancel), || {
+            made.fetch_add(1, Ordering::Relaxed);
+            Ok(LiveCandles::from(vec![candle(60_000, 2.0)]))
+        });
+        assert_eq!(
+            first.unwrap_err(),
+            ProviderError::interrupted(DataSource::Coinbase)
+        );
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+        assert_eq!(calls.load(Ordering::Acquire), 8);
+        let key = store_key(&fetch_market, Timeframe::MINUTE_1).expect("kept market");
+        assert!(
+            !lock(&STORE).vouches_for(&key, 60_000),
+            "a fetch cancelled before the store commit is not kept"
+        );
     }
 }

@@ -1,6 +1,6 @@
 //! The properties dialog of a drawing: Style, Text, Coordinates and Visibility, each offering
 //! only what the drawing's tool supports (`Tool::caps`). It edits a working copy that the chart
-//! shows live; OK (or a press outside the dialog) commits it as one change and Cancel (or Escape)
+//! shows live; OK commits it as one change and Cancel (or Escape, or a press outside the dialog)
 //! throws it away, so a dialog session is at most one undo step and a cancelled one is none.
 
 use crate::format;
@@ -366,7 +366,7 @@ impl DrawingProperties {
             && !other_modal
             && shown.is_some_and(|shown| self.press_outside(ctx, shown.response.rect, own_popup));
         if matches!(outcome, Outcome::Open) && pressed_outside {
-            outcome = Outcome::Apply(Box::new(self.draft.clone()));
+            outcome = Outcome::Cancel;
         }
         if matches!(outcome, Outcome::Open) && !calendar_open {
             if ctx.input(|input| input.key_pressed(Key::Escape)) {

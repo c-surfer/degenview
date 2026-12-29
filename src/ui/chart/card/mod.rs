@@ -22,7 +22,7 @@ use crate::model::chart::sync::BarPeriod;
 use crate::model::chart::synthetic::{BarShape, Construction, SyntheticBar, SyntheticSeries};
 use crate::model::chart::viewport::{
     BarAxis, BarWidths, ChartViewport, MAX_RESTORED_VISIBLE, MIN_VISIBLE, PaneViewport, PriceRange,
-    SavedViewport, VerticalViewport, ZOOM_LIMITS,
+    SavedViewport, ZOOM_LIMITS,
 };
 use crate::model::paper::PaperOrderSide;
 use crate::model::pine::instance::{PineInstance, VisualOrder};
@@ -39,7 +39,7 @@ use crate::ui::chart::price_text;
 use crate::ui::chart::scale_menu;
 use crate::ui::chart::series::{self, SeriesFrame};
 use crate::ui::chart::session_menu;
-use crate::ui::drawing::layer::{DrawingFrame, DrawingLayer, Pass, Projection, TextMeasure};
+use crate::ui::drawing::layer::{DrawingFrame, DrawingLayer, Projection, TextMeasure};
 use crate::ui::drawing::render::TimeIndex;
 use crate::ui::paper::chart_trading::{self, PaperCardState};
 use crate::ui::pine::chart_render::{self, HoverTarget, PineLayer};
@@ -1528,6 +1528,11 @@ impl ChartCard {
                 )
             })
             .collect();
+        // A placed range supersedes a legacy `pane_zoom` stretch saved beside it.
+        let placed: Vec<u64> = self.pane_vertical.keys().copied().collect();
+        for id in placed {
+            self.clear_pane_zoom(id);
+        }
         self.pin_panes_on_draw = saved
             .pane_pins
             .into_iter()

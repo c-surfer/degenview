@@ -862,6 +862,7 @@ impl Chart {
         let count = market::history::refresh_count(source, &symbol, self.candles.len(), newest);
         crate::perf::count("fetch_requested_bars", count as u64);
         self.fetch_feed = source.feed_revision(&symbol);
+        let request_feed = self.fetch_feed;
         // Noted before the read, so that what arrives during it is read again.
         self.data_version = crate::service::custom::changes::version_of(source, &symbol);
         self.chart.set_market(source, &symbol, timeframe);
@@ -894,9 +895,15 @@ impl Chart {
                 crate::perf::count("fetch_refresh_requests", 1);
                 crate::perf::count("fetch_refresh_bars", count as u64);
             }
+            // A cache hit is only of the feed this request was asked on: if the feed changed
+            // since, the cached series is of another feed and must not stand in for this one.
             let cached = read_key.as_ref().and_then(|key| {
-                let bars = cache.load(key, market::history::SCRIPT_DEPTH);
-                (!bars.is_empty()).then(|| (key.clone(), bars))
+                (source.feed_revision(&job_symbol) == request_feed)
+                    .then(|| {
+                        let bars = cache.load(key, market::history::SCRIPT_DEPTH);
+                        (!bars.is_empty()).then(|| (key.clone(), bars))
+                    })
+                    .flatten()
             });
             if read_key.is_some() {
                 crate::perf::count(
@@ -983,6 +990,7 @@ impl Chart {
                     false
                 } else {
                     if !cache_hit
+                        && source.feed_revision(&job_symbol) == request_feed
                         && let Ok(fetched) = &result
                         && let Some(key) = &cache_key
                     {
@@ -1555,6 +1563,7 @@ impl Chart {
             self.pm_series.is_empty(),
         );
         let max_page = market::history::page(source);
+        let rolling_history = service::rolling_history(source);
         let generation = self.advance_older_generation();
         let current = Arc::downgrade(&self.older_generation);
         let commit_gate = self.commit_gate.clone();
@@ -1576,7 +1585,11 @@ impl Chart {
             let cancel = Cancel::new(&cancel_flag);
             let loaded = cache_key
                 .as_ref()
-                .and_then(|key| cache.load_older(key, end, max_page))
+                .and_then(|key| {
+                    (asked.source().feed_revision(asked.as_str()) == feed)
+                        .then(|| cache.load_older(key, end, max_page))
+                        .flatten()
+                })
                 .map(|mut bars| {
                     // As the shared store's hit, hand back no more than the chart has room for.
                     if bars.len() > room {
@@ -1620,14 +1633,28 @@ impl Chart {
                 {
                     false
                 } else {
-                    // A page cut to `room` below a full provider page is not proof of the start
-                    // of history, so only a whole provider page is allowed to teach coverage.
-                    let storeable = |bars: &[Kline]| bars.len() == max_page || room >= max_page;
+                    // Coverage is decided on what the cache actually keeps after normalization,
+                    // time filtering and trimming. An empty venue answer is the start of history
+                    // only for a source whose history is not rolling; a non-empty page proves
+                    // `oldest..end_ms` (never `0..end_ms`), short or full.
+                    let storeable = |bars: &[Kline]| -> Option<Vec<Kline>> {
+                        if bars.is_empty() {
+                            return (!rolling_history).then(Vec::new);
+                        }
+                        let kept = crate::store::chart_candle_cache::normalize_older_bars(
+                            bars, end, max_page,
+                        );
+                        if kept.is_empty() {
+                            return None;
+                        }
+                        (kept.len() == max_page || room >= max_page).then_some(kept)
+                    };
                     if needs_store
+                        && asked.source().feed_revision(asked.as_str()) == feed
                         && let (Ok(bars), Some(key)) = (&result, &cache_key)
-                        && storeable(bars)
+                        && let Some(kept) = storeable(bars)
                     {
-                        cache.store_older(key, end, max_page, bars);
+                        cache.store_older(key, end, max_page, &kept);
                     }
                     true
                 }
@@ -3649,6 +3676,11 @@ mod tests {
             );
             assert!(chart.error.is_none());
             assert!(chart.partial, "cached bars are a first look, not live data");
+            assert_eq!(
+                chart.candles_feed,
+                Some(0),
+                "the cached series belongs to the source's stable feed"
+            );
             assert!(chart.refresh_due(), "the tail is refreshed straight away");
             assert!(
                 chart.data_as_of_ms.is_none() && chart.provided_ms.is_none(),
@@ -3784,10 +3816,21 @@ mod tests {
             SessionMode::Regular,
             Timeframe::MINUTE_1,
         );
+        let alpaca = crate::store::chart_candle_cache::SeriesKey::new(
+            DataSource::Alpaca,
+            "AAPL",
+            SessionMode::Regular,
+            Timeframe::MINUTE_1,
+        );
         let cached = vec![candle(60_000, 1.0)];
         with_cache(temp.cache.clone(), || {
             let allowed = crate::store::chart_candle_cache::AllowedSeries::new(
-                [mt.asset_key(), custom.asset_key(), formula.asset_key()],
+                [
+                    mt.asset_key(),
+                    custom.asset_key(),
+                    formula.asset_key(),
+                    alpaca.asset_key(),
+                ],
                 [Timeframe::MINUTE_1.label().to_owned()],
             );
             crate::store::chart_candle_cache::apply_enabled_on(&temp.cache, true, allowed);
@@ -3796,6 +3839,7 @@ mod tests {
                 (&mt, DataSource::MetaTrader, "EURUSD"),
                 (&custom, DataSource::Custom, "MYDATA"),
                 (&formula, DataSource::Formula, "BTCUSDT/ETHUSDT"),
+                (&alpaca, DataSource::Alpaca, "AAPL"),
             ] {
                 temp.cache.storage().store_bars(key, &cached);
                 let mut chart = Chart::blank(1, symbol, source);
@@ -4330,7 +4374,7 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_older_network_answer_is_not_cached() {
+    fn an_empty_older_network_answer_is_remembered_as_the_start_of_history() {
         use crate::store::chart_candle_cache::{TempCache, with_cache};
         let ctx = egui::Context::default();
         let temp = TempCache::new();
@@ -4348,22 +4392,24 @@ mod tests {
             assert_eq!(*empty_ends.lock().unwrap(), vec![end]);
             assert_eq!(empty.candles.len(), 10);
             assert!(empty.older.is_exhausted());
-            assert!(temp.cache.storage().load_older(&key, end, 1_000).is_none());
-            assert!(temp.cache.storage().load(&key, 5_000).is_empty());
-
-            let mut next = Chart::blank(2, "BTCUSDT", DataSource::Binance);
-            next.candles = minute_bars(1_000, 10, 1.0);
-            let page = minute_bars(0, 1_000, 3.0);
-            let next_ends = older_network(&mut next, [Ok(page.clone())]);
-            next.request_older(Timeframe::MINUTE_1, None, &ctx);
-            wait_for_older(&mut next, Timeframe::MINUTE_1);
-            assert_eq!(next.test_older_network_calls.load(Ordering::Relaxed), 1);
-            assert_eq!(*next_ends.lock().unwrap(), vec![end]);
-            assert_eq!(next.candles.len(), 1_010);
             assert_eq!(
                 temp.cache.storage().load_older(&key, end, 1_000),
-                Some(page)
+                Some(Vec::new()),
+                "the venue's empty answer proves the start of history"
             );
+            assert!(temp.cache.storage().load(&key, 5_000).is_empty());
+
+            // Another chart asking for the same page is answered from the cache as an exhausted
+            // history, with no network request.
+            let mut next = Chart::blank(2, "BTCUSDT", DataSource::Binance);
+            next.candles = minute_bars(1_000, 10, 1.0);
+            let next_ends = older_network(&mut next, [Ok(minute_bars(0, 1_000, 3.0))]);
+            next.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut next, Timeframe::MINUTE_1);
+            assert_eq!(next.test_older_network_calls.load(Ordering::Relaxed), 0);
+            assert!(next_ends.lock().unwrap().is_empty());
+            assert_eq!(next.candles.len(), 10);
+            assert!(next.older.is_exhausted());
         });
     }
 
@@ -4405,7 +4451,7 @@ mod tests {
     }
 
     #[test]
-    fn a_short_older_page_with_real_timestamps_is_served_from_the_cache() {
+    fn a_short_older_page_at_real_timestamps_covers_only_oldest_to_end() {
         use crate::store::chart_candle_cache::{TempCache, with_cache};
         let ctx = egui::Context::default();
         let temp = TempCache::new();
@@ -4423,12 +4469,23 @@ mod tests {
             assert_eq!(*ends.lock().unwrap(), vec![end]);
             assert_eq!(first.candles.len(), 110);
             assert_eq!(first.candles[0].open_time, 4_500 * step);
+            // The page proves only [oldest, end), so it answers a page of its own size but not
+            // a full provider page without proof of where history starts.
+            assert_eq!(
+                temp.cache.storage().load_older(&key, end, 100),
+                Some(short_page.clone())
+            );
+            assert!(temp.cache.storage().load_older(&key, end, 1_000).is_none());
+
+            // An empty answer below the page proves the start of history; after it the short
+            // real-timestamp page is served from the cache as a full request.
+            temp.cache
+                .storage()
+                .store_older(&key, 4_500 * step, 1_000, &[]);
             assert_eq!(
                 temp.cache.storage().load_older(&key, end, 1_000),
                 Some(short_page.clone())
             );
-
-            // The same real-timestamp short page is a cache hit: no network, no re-store.
             let mut second = Chart::blank(2, "BTCUSDT", DataSource::Binance);
             second.candles = minute_bars(5_000, 10, 1.0);
             let second_ends = older_network(
@@ -4442,6 +4499,49 @@ mod tests {
             assert_eq!(second.candles.len(), 110);
             assert_eq!(second.candles[0].open_time, 4_500 * step);
             assert_eq!(second.candles[0].close, 3.0);
+        });
+    }
+
+    #[test]
+    fn a_rolling_sources_short_and_empty_pages_never_prove_the_start_of_history() {
+        use crate::store::chart_candle_cache::{SeriesKey, TempCache, with_cache};
+        let ctx = egui::Context::default();
+        let temp = TempCache::new();
+        let step = Timeframe::MINUTE_1.nominal_ms();
+        let key = SeriesKey::new(
+            DataSource::Robinhood,
+            "AAPL",
+            SessionMode::Regular,
+            Timeframe::MINUTE_1,
+        );
+        let end = 5_000 * step;
+        with_cache(temp.cache.clone(), || {
+            allow_only(&temp.cache, std::slice::from_ref(&key));
+            // A short non-empty page proves only [oldest, end), even for a rolling history.
+            let short_page = minute_bars(4_500, 100, 3.0);
+            let mut short = Chart::blank(1, "AAPL", DataSource::Robinhood);
+            short.candles = minute_bars(5_000, 10, 1.0);
+            let ends = older_network(&mut short, [Ok(short_page.clone())]);
+            short.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut short, Timeframe::MINUTE_1);
+            assert_eq!(*ends.lock().unwrap(), vec![end]);
+            assert_eq!(
+                temp.cache.storage().load_older(&key, end, 100),
+                Some(short_page)
+            );
+            assert!(temp.cache.storage().load_older(&key, end, 1_000).is_none());
+
+            // An empty page of a rolling history is the edge of what the venue keeps, not the
+            // start of the market: it is not cached as a start-of-history hit.
+            let mut empty = Chart::blank(2, "AAPL", DataSource::Robinhood);
+            empty.candles = minute_bars(5_000, 10, 1.0);
+            let empty_ends = older_network(&mut empty, [Ok(Vec::new())]);
+            empty.request_older(Timeframe::MINUTE_1, None, &ctx);
+            wait_for_older(&mut empty, Timeframe::MINUTE_1);
+            assert_eq!(empty.test_older_network_calls.load(Ordering::Relaxed), 1);
+            assert_eq!(*empty_ends.lock().unwrap(), vec![end]);
+            assert!(empty.older.is_exhausted());
+            assert!(temp.cache.storage().load_older(&key, end, 1_000).is_none());
         });
     }
 

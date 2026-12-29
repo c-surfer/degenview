@@ -116,8 +116,10 @@ pub struct PaneLayout {
     /// pane has its part of the default split.
     #[serde(default, rename = "pane_share")]
     pub share: Option<f32>,
-    /// The pane's axis drag's stretch of the range its script fits, about its centre; with none
-    /// the pane has that range.
+    /// The pane's axis stretch from charts saved by rc.62, about the centre of the range its
+    /// script fits; with none the pane has that range. Kept for reading old rows and frozen
+    /// snapshots: new axis gestures place a manual range in `SavedViewport::pane_ranges`, and
+    /// `pane_zoom` is cleared when a manual range replaces it or the pane resets.
     #[serde(default, rename = "pane_zoom", skip_serializing_if = "Option::is_none")]
     pub zoom: Option<f64>,
 }

@@ -171,6 +171,7 @@ fn fetch_with_hook<'a>(
 /// it can be found out, or change, while a request is out. What such a request brought may be
 /// either feed's, so it is given to the caller and not held; and a series of another revision
 /// than the present one is neither served nor patched.
+#[cfg(test)]
 fn fetch_on_feed(
     source: DataSource,
     key: String,

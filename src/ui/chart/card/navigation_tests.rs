@@ -3306,8 +3306,13 @@ mod right_click {
         }
     }
 
+    /// How far the pane's resolved range is stretched from the range its script fits (`1.0` is
+    /// its natural scale). Measured from our `PaneViewport`, the one state the axis writes.
     fn pane_zoom(rig: &Rig) -> f64 {
-        rig.card.pine_instances()[0].pane.zoom.unwrap_or(1.0)
+        let id = rig.card.pine_instances()[0].id;
+        let auto = *rig.card.pane_auto_ranges.get(&id).expect("fitted on draw");
+        let shown = rig.card.pane_viewport(id).resolve(auto);
+        pane_span(auto) / pane_span(shown)
     }
 
     #[test]
@@ -3322,6 +3327,11 @@ mod right_click {
         rig.drag(axis, Vec2::new(30.0, -60.0));
         let taller = pane_zoom(&rig);
         assert!(taller > 1.0, "up makes the values taller: {taller}");
+        assert_eq!(
+            rig.card.pine_instances()[0].pane.zoom,
+            None,
+            "the legacy zoom field is not written beside the placed range"
+        );
         assert_eq!(rig.card.viewport.vertical, price, "the price scale stays");
         assert_eq!(rig.offset(), offset, "no sideways pan");
 
@@ -3344,12 +3354,18 @@ mod right_click {
     #[test]
     fn a_pane_axis_takes_the_wheel_and_double_click_and_reset_put_it_back() {
         let (mut rig, pane) = with_pane();
+        let id = rig.card.pine_instances()[0].id;
         let axis = Pos2::new(rig.rect.right() - 20.0, pane.y);
         let visible = rig.card.viewport.horizontal.visible;
 
         rig.frame(vec![egui::Event::PointerMoved(axis)]);
         rig.wheel(Vec2::new(0.0, 100.0), Modifiers::NONE);
         assert!(pane_zoom(&rig) > 1.0);
+        assert_eq!(
+            rig.card.pine_instances()[0].pane.zoom,
+            None,
+            "the placed range is the only zoom state written"
+        );
         assert_eq!(rig.card.viewport.horizontal.visible, visible);
         assert!(rig.card.viewport.vertical.is_default());
 
@@ -3364,10 +3380,13 @@ mod right_click {
             rig.frame(vec![rig.button(axis, true)]);
             rig.frame(vec![rig.button(axis, false)]);
         }
+        assert!(rig.card.pane_viewport(id).is_auto(), "double click: Auto");
         assert_eq!(rig.card.pine_instances()[0].pane.zoom, None);
 
         rig.drag(axis, Vec2::new(0.0, -60.0));
+        assert!(!rig.card.pane_viewport(id).is_auto());
         rig.card.reset_view();
+        assert!(rig.card.pane_viewport(id).is_auto(), "reset: Auto");
         assert_eq!(rig.card.pine_instances()[0].pane.zoom, None);
     }
 
@@ -4511,6 +4530,57 @@ fn a_pane_drawing_follows_the_resolved_pane_scale_and_a_maximized_pane_still_sho
     assert!(
         line_y(&rig, plot).is_some(),
         "the drawing is painted in the maximized pane"
+    );
+}
+
+#[test]
+fn a_pane_drawings_price_tag_stays_on_the_panes_own_scale() {
+    let mut rig = Rig::new();
+    let id = rig.add_scaled_pane("Pane", PANE_PLOT_SCRIPT);
+    rig.frames(&[]);
+    let auto = *rig.card.pane_auto_ranges.get(&id).expect("auto range");
+    let span = auto.maximum - auto.minimum;
+    let value = auto.minimum + span * 0.25;
+    let visible = rig.card.viewport.horizontal.visible;
+    let bar = rig.probe().start + visible / 2;
+    let at = Anchor {
+        time_ms: rig.candles[bar].open_time,
+        price: value,
+    };
+    let mut line = Drawing::build(
+        Tool::HorizontalLine,
+        94,
+        &[at],
+        Tool::HorizontalLine.default_style(),
+    )
+    .unwrap();
+    line.set_pane(Some(id));
+    let fill = series::color(line.style().expect("style").stroke.color).to_opaque();
+    rig.drawings = vec![line];
+    rig.selected = vec![94];
+    rig.frames(&[]);
+
+    let plot = pane_plot(&rig, 0);
+    let expected_y = pane_point(&rig, id, 0, bar, value).y;
+    assert!(
+        plot.y_range().contains(expected_y),
+        "the line is inside the pane plot: {expected_y} in {plot:?}"
+    );
+    let drawn = super::canvas_tests::gather(&rig.shapes);
+    let tag = drawn
+        .rects
+        .iter()
+        .filter(|(_, color)| *color == fill)
+        .map(|(rect, _)| *rect)
+        .find(|rect| rect.center().x > plot.right())
+        .expect("the line's price is tagged on the pane's axis");
+    assert!(
+        (tag.center().y - expected_y).abs() < 1.0,
+        "the pane tag sits at the line's pane value {expected_y}, not clamped into the main plot: {tag:?}"
+    );
+    assert!(
+        plot.y_range().contains(tag.center().y),
+        "the pane tag stays within the pane's plot: {tag:?} vs {plot:?}"
     );
 }
 

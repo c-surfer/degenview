@@ -375,7 +375,7 @@ fn the_in_memory_cache_keeps_its_data_until_cleared() {
 }
 
 #[test]
-fn eligibility_excludes_rewritten_and_non_candle_sources() {
+fn eligibility_excludes_rewritten_non_candle_and_moving_feed_sources() {
     assert!(eligible_source(DataSource::Binance, "BTCUSDT", true));
     assert!(!eligible_source(DataSource::Binance, "BTCUSDT", false));
     for source in [
@@ -391,6 +391,135 @@ fn eligibility_excludes_rewritten_and_non_candle_sources() {
             "{source:?} must not be cached"
         );
     }
+    // Alpaca moves its shares, ETFs and coins between IEX and SIP with the account plan:
+    // their feed revision is not a durable identity for an on-disk series.
+    assert!(!stable_feed(DataSource::Alpaca, "AAPL"));
+    assert!(!eligible_source(DataSource::Alpaca, "AAPL", true));
+    assert!(!eligible_source(
+        DataSource::Formula,
+        "ALPACA:AAPL/SPY",
+        true
+    ));
+    // An Alpaca option contract stays on one feed and may be cached.
+    assert!(stable_feed(DataSource::Alpaca, "AAPL261218C00200000"));
+    assert!(eligible_source(
+        DataSource::Alpaca,
+        "AAPL261218C00200000",
+        true
+    ));
+    assert!(stable_feed(DataSource::Binance, "BTCUSDT"));
+}
+
+#[test]
+fn prune_drops_series_of_sources_no_longer_eligible() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let stock = key(
+        DataSource::Alpaca,
+        "AAPL",
+        SessionMode::Regular,
+        Timeframe::MINUTE_1,
+    );
+    let option = key(
+        DataSource::Alpaca,
+        "AAPL261218C00200000",
+        SessionMode::Regular,
+        Timeframe::MINUTE_1,
+    );
+    let kept = btc(Timeframe::HOUR_1);
+    for key in [&stock, &option, &kept] {
+        storage.store_bars(key, &[bar(1_000, 1.0)]);
+    }
+    let allowed = AllowedSeries::new(
+        [stock.asset_key(), option.asset_key(), kept.asset_key()],
+        [
+            Timeframe::MINUTE_1.label().to_owned(),
+            Timeframe::HOUR_1.label().to_owned(),
+        ],
+    );
+    let outcome = storage.prune_allowed(&allowed);
+    assert_eq!(
+        outcome,
+        PruneOutcome {
+            removed_any: true,
+            removed_series: 1,
+            remaining_series: 2,
+        }
+    );
+    assert!(
+        storage.load(&stock, MAX_BARS).is_empty(),
+        "old Alpaca stock series with a moving feed are dropped"
+    );
+    assert_eq!(storage.load(&option, MAX_BARS).len(), 1);
+    assert_eq!(storage.load(&kept, MAX_BARS).len(), 1);
+}
+
+#[test]
+fn older_coverage_is_computed_from_the_bars_actually_saved() {
+    let temp = TempCache::new();
+    let storage = temp.cache.storage();
+    let key = btc(Timeframe::HOUR_1);
+    let mut invalid = bar(70_000, 7.0);
+    invalid.high = f64::NAN;
+    let mut duplicate = bar(5_000, 1.5);
+    duplicate.close = 2.0;
+    let expected_duplicate = duplicate.clone();
+    // Out-of-range, non-finite, unsorted and duplicate bars are dropped or normalized before
+    // coverage is taught.
+    storage.store_older(
+        &key,
+        80_000,
+        10,
+        &[
+            bar(60_000, 6.0),
+            bar(100_000, 10.0),
+            invalid,
+            bar(5_000, 1.0),
+            duplicate,
+            bar(-5, 0.5),
+        ],
+    );
+    let span: (i64, i64) = storage
+        .with_connection(false, |connection| {
+            connection.query_row(
+                "SELECT start_ms, end_ms FROM older_span WHERE series = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+        })
+        .expect("span");
+    assert_eq!(
+        span,
+        (5_000, 80_000),
+        "non-empty coverage starts at the oldest saved bar, never at 0"
+    );
+    assert_eq!(
+        storage.load_older(&key, 80_000, 2),
+        Some(vec![expected_duplicate, bar(60_000, 6.0)])
+    );
+    assert!(
+        storage.load_older(&key, 80_000, 10).is_none(),
+        "a short page does not prove the start of history"
+    );
+
+    // Trimming to `max` keeps the newest bars and their true coverage, not the trim's start.
+    let trimmed = btc(Timeframe::MINUTE_5);
+    storage.store_older(&trimmed, 30_000, 1, &[bar(10_000, 1.0), bar(20_000, 2.0)]);
+    let span: (i64, i64) = storage
+        .with_connection(false, |connection| {
+            connection.query_row(
+                "SELECT start_ms, end_ms FROM older_span
+                 WHERE series = (SELECT id FROM series WHERE length = ?1)",
+                [Timeframe::MINUTE_5.label()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+        })
+        .expect("trimmed span");
+    assert_eq!(span, (20_000, 30_000));
+    assert_eq!(
+        storage.load_older(&trimmed, 30_000, 1),
+        Some(vec![bar(20_000, 2.0)])
+    );
 }
 
 #[test]
@@ -1019,16 +1148,23 @@ fn older_short_history_requires_a_span_from_zero() {
     );
     assert!(storage.load_older(&key, 31_000, 10).is_none());
 
-    // A short page at real timestamps is the whole history below its end, so its span starts
-    // at zero even though its oldest bar opens later.
+    // A short non-empty page at real timestamps proves only [oldest, end), not history from 0:
+    // a request for more bars than it holds is a miss until an empty answer proves the start.
     let other = btc(Timeframe::HOUR_1);
     storage.store_older(&other, 30_000, 10, &[bar(10_000, 1.0), bar(20_000, 2.0)]);
-    assert_eq!(
-        storage.load_older(&other, 30_000, 10),
-        Some(vec![bar(10_000, 1.0), bar(20_000, 2.0)])
+    assert!(
+        storage.load_older(&other, 30_000, 10).is_none(),
+        "a short non-empty page is not the start of history"
     );
     assert_eq!(
         storage.load_older(&other, 30_000, 2),
+        Some(vec![bar(10_000, 1.0), bar(20_000, 2.0)])
+    );
+    // An empty venue answer proves history starts below its end; the short page can then serve
+    // a full request with the true coverage from zero.
+    storage.store_older(&other, 30_000, 10, &[]);
+    assert_eq!(
+        storage.load_older(&other, 30_000, 10),
         Some(vec![bar(10_000, 1.0), bar(20_000, 2.0)])
     );
 }
@@ -1102,18 +1238,28 @@ fn key_binance(symbol: &str, length: Timeframe) -> SeriesKey {
 }
 
 #[test]
-fn empty_older_stores_are_no_ops_and_bad_bars_are_filtered_and_normalized() {
+fn an_empty_older_page_marks_the_start_of_history_and_bad_bars_are_filtered_and_normalized() {
+    // A non-empty answer filtered to nothing teaches nothing and does not open the file.
+    let bad = TempCache::new();
+    let bad_storage = bad.cache.storage();
+    let bad_key = btc(Timeframe::HOUR_1);
+    bad_storage.store_older(&bad_key, 50_000, 10, &[bar(60_000, 1.0), bar(-5, 2.0)]);
+    assert_eq!(bad_storage.bytes_on_disk(), 0);
+    assert!(
+        !cache_file_in(bad.root()).exists(),
+        "an answer filtered to nothing does not open or create the file"
+    );
+    // The venue's own empty answer proves the start of history.
+    bad_storage.store_older(&bad_key, 50_000, 10, &[]);
+    assert_eq!(
+        bad_storage.load_older(&bad_key, 50_000, 10),
+        Some(Vec::new())
+    );
+    assert!(bad_storage.load(&bad_key, MAX_BARS).is_empty());
+
     let temp = TempCache::new();
     let storage = temp.cache.storage();
     let key = btc(Timeframe::HOUR_1);
-    let path = cache_file_in(temp.root());
-    storage.store_older(&key, 50_000, 10, &[]);
-    storage.store_older(&key, 50_000, 10, &[bar(60_000, 1.0), bar(-5, 2.0)]);
-    assert_eq!(storage.bytes_on_disk(), 0);
-    assert!(
-        !path.exists(),
-        "an empty older page does not open or create the file"
-    );
 
     storage.store_older(&key, 10_000, 10, &[bar(0, 1.0), bar(5_000, 2.0)]);
     assert_eq!(
@@ -1602,14 +1748,23 @@ fn a_current_wal_cache_reopens_and_serves_load_store_prune_and_clear() {
 }
 
 #[test]
-fn older_short_pages_at_real_timestamps_cover_from_zero_and_merge() {
+fn older_short_pages_at_real_timestamps_cover_oldest_to_end_and_merge() {
     let temp = TempCache::new();
     let storage = temp.cache.storage();
 
-    // A short page whose bars all open after 1970 is still a proven [0, end) history.
+    // A short non-empty page proves [oldest, end), not [0, end): a request for more bars than
+    // it holds misses, while a request for a full page of its own size hits.
     let short_key = btc(Timeframe::HOUR_1);
     let short = vec![bar(100_000, 1.0), bar(110_000, 2.0), bar(120_000, 3.0)];
     storage.store_older(&short_key, 130_000, 10, &short);
+    assert!(storage.load_older(&short_key, 130_000, 10).is_none());
+    assert!(storage.load_older(&short_key, 130_000, 20).is_none());
+    assert_eq!(
+        storage.load_older(&short_key, 130_000, 3),
+        Some(short.clone())
+    );
+    // Only the venue's empty answer proves the start of history from zero.
+    storage.store_older(&short_key, 130_000, 10, &[]);
     assert_eq!(
         storage.load_older(&short_key, 130_000, 10),
         Some(short.clone())
@@ -1619,7 +1774,7 @@ fn older_short_pages_at_real_timestamps_cover_from_zero_and_merge() {
         Some(short.clone())
     );
 
-    // A full page proves only [oldest, end): a short read needs coverage from zero and misses.
+    // A full page proves [oldest, end): a request for more than it holds misses.
     let full_key = btc(Timeframe::MINUTE_5);
     let full: Vec<Kline> = (0..10)
         .map(|index| bar(100_000 + index * 1_000, index as f64))
@@ -1634,7 +1789,8 @@ fn older_short_pages_at_real_timestamps_cover_from_zero_and_merge() {
         "a full page does not prove the history from zero"
     );
 
-    // A short older page below a full page merges their spans into [0, end).
+    // Adjacent pages merge their spans oldest..end; an empty answer below them extends the
+    // merged coverage to zero.
     let merge_key = btc(Timeframe::DAY_1);
     let upper: Vec<Kline> = (0..5)
         .map(|index| bar(400_000 + index * 1_000, 10.0 + index as f64))
@@ -1643,6 +1799,15 @@ fn older_short_pages_at_real_timestamps_cover_from_zero_and_merge() {
     storage.store_older(&merge_key, 500_000, 5, &upper);
     assert!(storage.load_older(&merge_key, 500_000, 10).is_none());
     storage.store_older(&merge_key, 400_000, 5, &lower);
+    assert!(
+        storage.load_older(&merge_key, 500_000, 10).is_none(),
+        "short lower page still does not prove the start of history"
+    );
+    let upper_page = storage
+        .load_older(&merge_key, 500_000, 5)
+        .expect("the newest full page is proven");
+    assert_eq!(upper_page, upper);
+    storage.store_older(&merge_key, 100_000, 5, &[]);
     let merged = storage
         .load_older(&merge_key, 500_000, 10)
         .expect("merged coverage from zero");
@@ -1653,7 +1818,6 @@ fn older_short_pages_at_real_timestamps_cover_from_zero_and_merge() {
             100_000, 350_000, 400_000, 401_000, 402_000, 403_000, 404_000
         ]
     );
-    assert_eq!(storage.load_older(&merge_key, 500_000, 5), Some(upper));
 }
 
 fn write_newer_plain_database(path: &Path) {

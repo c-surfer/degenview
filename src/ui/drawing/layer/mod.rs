@@ -2513,36 +2513,6 @@ impl DrawingLayer {
         });
     }
 
-    /// Starts a frame's painting: what the passes of every pane add up, until [`Self::end_paint`].
-    #[allow(dead_code)]
-    pub(in crate::ui) fn begin_paint(&mut self) {
-        self.tags.clear();
-        self.bands.clear();
-        self.textures.begin();
-    }
-
-    /// Ends a frame's painting: forgets what belongs to drawings that are gone.
-    #[allow(dead_code)]
-    pub(in crate::ui) fn end_paint(&mut self, frame: &DrawingFrame) {
-        let mut live: HashSet<u64> = HashSet::new();
-        // Input queues commands before painting; the workspace persists them after the frame.
-        let drawings = if frame.commands.is_empty() {
-            Cow::Borrowed(&*frame.drawings)
-        } else {
-            Cow::Owned(frame.drawings_after_commands())
-        };
-        live.extend(drawings.iter().map(Drawing::id));
-        if let Some(Gesture::Edit(edit)) = &self.gesture
-            && edit.copies
-        {
-            live.extend(edit.currents.iter().map(Drawing::id));
-        }
-        self.cache.retain(|id, _| live.contains(id));
-        self.text_boxes.retain(|id, _| live.contains(id));
-        self.plates.retain(|id, _| live.contains(id));
-        self.textures.end();
-    }
-
     /// A frame of the price plot alone: its drawings (the ones being edited at their live
     /// position) and any draft.
     #[cfg(test)]
@@ -2592,6 +2562,7 @@ impl DrawingLayer {
     /// Paints one surface's drawings, its draft or edit and text preview, clipped to its plot.
     /// Only drawings belonging to `proj.pane` are drawn; a drawing pinned to a pane with no
     /// surface is never shown.
+    #[cfg(test)]
     pub(in crate::ui) fn paint_surface(
         &mut self,
         painter: &Painter,
@@ -2789,10 +2760,13 @@ impl DrawingLayer {
         }
     }
 
-    /// Paints the tags the drawings painted this frame asked for on the price and time axes. A
-    /// price tag is placed in the axis's column like the card's own tags, clear of `avoid` (the
-    /// last price's tag) and of its neighbours — even on an axis too full to spread them, where
-    /// the last price wins.
+    /// Paints the tags the drawings painted this frame asked for on the price and time axes.
+    /// `plot` is the main price plot, whose right edge and x range the shared axis column and
+    /// time axis follow; each surface's price tags are stacked inside its own `proj.plot`, so a
+    /// script pane's tags stay on the pane and are not clamped into the main chart. A price tag is
+    /// placed in the axis's column like the card's own tags, clear of `avoid` (the last price's
+    /// tag) and of its neighbours — even on an axis too full to spread them, where the last price
+    /// wins.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::ui) fn paint_tags(
         &self,
@@ -2827,11 +2801,13 @@ impl DrawingLayer {
             }
         }
         let half = style.tag_half_height();
-        let placed = spread(prices, half, plot, avoid);
+        // A script pane's tags are on the pane's own vertical range, not the main plot's.
+        let area = proj.plot;
+        let placed = spread(prices, half, area, avoid);
         // An axis too full for the tags it holds leaves them over the last price; a drawing's tag
         // is the one thing that may never hide it.
         let placed = match avoid {
-            Some(band) => keep_clear(placed, band, half, plot),
+            Some(band) => keep_clear(placed, band, half, area),
             None => placed,
         };
         for (y, fill, label) in placed {

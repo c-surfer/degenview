@@ -95,6 +95,13 @@ pub fn pages_back(source: DataSource, timeframe: Timeframe) -> bool {
     for_source(source).candles().serves_ranges() && source.history_outlasts_a_page(timeframe)
 }
 
+/// Whether `source` keeps only a rolling window of history (`HistoryStart::Rolling` or
+/// `RollingWindow`), so a short or empty page ends what can be read without saying where the
+/// market began: such a page never proves the start of history for caches.
+pub fn rolling_history(source: DataSource) -> bool {
+    for_source(source).candles().rolling_history()
+}
+
 /// Whether a chart of `listing` takes its forming candle from a socket: its venue streams candles
 /// and follows that market.
 pub fn streams_candles(listing: Listing) -> bool {
