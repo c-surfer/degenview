@@ -15,7 +15,7 @@ permissions:
 
 env:
   RUST_TOOLCHAIN: "1.100.0"
-  TAG: "v0.6.0-rc.61+ru"
+  TAG: "v0.6.0-rc.62+ru"
 
 jobs:
   guard:
@@ -266,7 +266,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/flatpak.yml
     with:
-      bundle-prefix: DegenView-v0.6.0-rc.61+ru-linux
+      bundle-prefix: DegenView-v0.6.0-rc.62+ru-linux
       branch: beta
       arm64: false
 
@@ -356,22 +356,23 @@ jobs:
           set -euo pipefail
           cat << 'EOF' > release-notes.md
           ## Что нового и исправлено / Custom Improvements
-          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.61`.
-          * **Исправления**: в сокращённый торговый день в США последний час некоторых акций больше не включает сделки после закрытия в 13:00 (Yahoo).
-          * **Наши доработки**: кэш свечей и скриптов: дисковый кэш свечей активов Избранного на любимых таймфреймах (до 5000 новейших баров на серию и страницы older), опция «Кэшировать данные свечей» в Настройки ▸ Хранилище (по умолчанию выключена), сжатие кэша (VACUUM) и автоочистка (prune); бары на графике показываются сразу, а скрипты считаются после загрузки полного окна истории; RAM-кэш готового вывода скриптов (VisualOutput) на карточку (LRU на 4 серии: последние ТФ, рынки и типы графика) с мгновенным показом и фоновым пересчётом; отмена устаревших запросов свечей между страницами и подзапросами. Сохранены наши доработки: оповещения на нарисованных наклонных линиях (трендовая линия, луч или продлённая линия на основном графике), рисование и масштаб в подвалах индикаторов, оптимизации производительности (кэш компиляции Pine, кэш кадров и индикаторов, пакетный бэкфилл, дебаунс пана и переключений, отмена устаревших запросов), «Перейти к дате», сохранение монитора, позиции, размера и режима окна (обычный, развёрнутый, полноэкранный) между запусками и F11 для полноэкранного режима в Windows и Linux; выбор звука (Перезвон, Колокол, Тик), прослушивание и повторов (1/2/3/5) для оповещений скриптов; адаптивный цвет линий, плашек и колокольчика оповещений на светлом, белом и градиентном фоне графика; меню цены без `Scale price chart only`, лимиты Fibonacci/Gann 40/20, чистый график без логотипа, значения O/H/L/C по направлению свечи, MOEX/BCS, мультичарт и Sync Symbol.
+          * **Базовое обновление**: переход на официальный релиз DegenView `v0.6.0-rc.62`.
+          * **Новые возможности**: платный тариф Alpaca Algo Trader Plus получает акции США со всех бирж в реальном времени (графики, списки наблюдения и текущие цены, тариф определяется автоматически); подключение BingX Futures для просмотра счёта (маржа, открытые позиции, заявки и сделки, цены входа и ликвидации на графике; только чтение, экспериментально); акции и ETF Национальной фондовой биржи Индии, индексы Nifty 50 и Nifty Bank через Yahoo Finance без ключа; в Doji описание стратегии своими словами — уточняющие вопросы, правила на подтверждение, затем скрипт и бэктест, а отчёт стратегии сравнивает её с покупкой и удержанием и показывает коэффициент Шарпа, комиссию и проскальзывание; история открытого интереса Binance от 1 часа больше не обрывается через 30 дней; вход в dxFeed через аккаунт tastytrade (OAuth client secret и refresh token один раз, суточный токен котировок продлевается автоматически); OTHERS и OTHERS.D как на TradingView — крипторынок без десяти крупнейших монет в долларах и в доле; перетаскивание ценовой шкалы подвала индикатора масштабирует значения (двойной клик сбрасывает); выделенный рисунок показывает точные цены и даты на шкалах цены и времени с подсветкой диапазона; линии Pine могут быть пунктирными или штриховыми; кэш старой истории: при переключении таймфрейма туда-обратно (например, в реплее) на большинстве рынков история не скачивается заново, а открывается сразу на несколько часов, пока приложение открыто.
+          * **Исправления**: OANDA — свечи начинаются в 17:00 по Нью-Йорку, 4-часовые и дневные графики совпадают с TradingView; dxFeed — реальный размер контракта (прибыль на пункт и целые контракты, старые бумажные позиции и заявки удаляются без P/L) и шаг цены (десятичные цены и правильный tick size для Pine); Pine — request.security внутри функции считает параметры и локальные переменные на запрошенном символе и таймфрейме и принимает объекты, импортированные библиотеки используют свои константы и методы, изменения массива или объекта в request.security отражаются на графике, вызов встроенной функции с её именами параметров при совпадении имени с функцией скрипта, лишние аргументы теперь ошибка компиляции, подсказки параметров показывают альтернативные вызовы (например, label.new() с точкой графика) и работают для array.new<float>() и matrix.new<float>(), nz() возвращает float, если одно из значений float; торговый день и время открытия для дневных, недельных и месячных графиков акций США и Канады в Pine-сделках, алертах и отладчике; даты реплея, рисунков, истории ордеров и алертов следуют часовому поясу из Настроек; крипто-биржи используют свой шаг цены для скриптов, заявок и алертов; на бесплатном тарифе Alpaca графики акций США в регулярной сессии показывают объём всех бирж, а последние 15 минут — меньший объём до прихода полных данных. В исправлениях rc также: пропуски на графиках крипто-капитализации, расчёт открытого интереса Bybit, история крипто-капитализации ближе к TradingView, статистика сессий по дням для бирж Саудовской Аравии, Вьетнама и Москвы и первая свеча Twelve Data.
+          * **Наши доработки**: Сохранены наши доработки: кэш свечей и скриптов: дисковый кэш свечей активов Избранного на любимых таймфреймах (до 5000 новейших баров на серию и страницы older), опция «Кэшировать данные свечей» в Настройки ▸ Хранилище (по умолчанию выключена), сжатие кэша (VACUUM) и автоочистка (prune); бары на графике показываются сразу, а скрипты считаются после загрузки полного окна истории; RAM-кэш готового вывода скриптов (VisualOutput) на карточку (LRU на 4 серии: последние ТФ, рынки и типы графика) с мгновенным показом и фоновым пересчётом; отмена устаревших запросов свечей между страницами и подзапросами; оповещения на нарисованных наклонных линиях (трендовая линия, луч или продлённая линия на основном графике), рисование и масштаб в подвалах индикаторов, оптимизации производительности (кэш компиляции Pine, кэш кадров и индикаторов, пакетный бэкфилл, дебаунс пана и переключений, отмена устаревших запросов), «Перейти к дате», сохранение монитора, позиции, размера и режима окна (обычный, развёрнутый, полноэкранный) между запусками и F11 для полноэкранного режима в Windows и Linux; выбор звука (Перезвон, Колокол, Тик), прослушивание и повторов (1/2/3/5) для оповещений скриптов; адаптивный цвет линий, плашек и колокольчика оповещений на светлом, белом и градиентном фоне графика; меню цены без `Scale price chart only`, лимиты Fibonacci/Gann 40/20, чистый график без логотипа, значения O/H/L/C по направлению свечи, MOEX/BCS, мультичарт и Sync Symbol.
 
           ### Downloads
 
           | Platform | Arch | Link |
           | --- | --- | --- |
-          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.61+ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.61+ru/DegenView-v0.6.0-rc.61+ru-macos-arm64.dmg) |
-          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.61+ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.61+ru/DegenView-v0.6.0-rc.61+ru-macos-x64.dmg) |
-          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.61+ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.61+ru/DegenView-v0.6.0-rc.61+ru-macos-arm64.zip) |
-          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.61+ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.61+ru/DegenView-v0.6.0-rc.61+ru-macos-x64.zip) |
-          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.61+ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.61+ru/DegenView-v0.6.0-rc.61+ru-windows-x64-setup.exe) |
-          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.61+ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.61+ru/DegenView-v0.6.0-rc.61+ru-windows-x64.zip) |
-          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.61+ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.61+ru/DegenView-v0.6.0-rc.61+ru-linux-x64.tar.gz) |
-          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.61+ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.61+ru/DegenView-v0.6.0-rc.61+ru-linux-x64.flatpak) |
+          | macOS (dmg) | arm64 | [DegenView-v0.6.0-rc.62+ru-macos-arm64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.62+ru/DegenView-v0.6.0-rc.62+ru-macos-arm64.dmg) |
+          | macOS (dmg) | x64 | [DegenView-v0.6.0-rc.62+ru-macos-x64.dmg](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.62+ru/DegenView-v0.6.0-rc.62+ru-macos-x64.dmg) |
+          | macOS (zip) | arm64 | [DegenView-v0.6.0-rc.62+ru-macos-arm64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.62+ru/DegenView-v0.6.0-rc.62+ru-macos-arm64.zip) |
+          | macOS (zip) | x64 | [DegenView-v0.6.0-rc.62+ru-macos-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.62+ru/DegenView-v0.6.0-rc.62+ru-macos-x64.zip) |
+          | Windows (installer) | x64 | [DegenView-v0.6.0-rc.62+ru-windows-x64-setup.exe](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.62+ru/DegenView-v0.6.0-rc.62+ru-windows-x64-setup.exe) |
+          | Windows (portable) | x64 | [DegenView-v0.6.0-rc.62+ru-windows-x64.zip](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.62+ru/DegenView-v0.6.0-rc.62+ru-windows-x64.zip) |
+          | Linux (tar.gz) | x64 | [DegenView-v0.6.0-rc.62+ru-linux-x64.tar.gz](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.62+ru/DegenView-v0.6.0-rc.62+ru-linux-x64.tar.gz) |
+          | Linux (Flatpak) | x64 | [DegenView-v0.6.0-rc.62+ru-linux-x64.flatpak](https://github.com/c-surfer/degenview/releases/download/v0.6.0-rc.62+ru/DegenView-v0.6.0-rc.62+ru-linux-x64.flatpak) |
 
           **Windows:** сборки форка не подписаны, поэтому SmartScreen может предупредить при запуске — нажмите «Подробнее → Выполнить в любом случае» (More info → Run anyway). При ложном срабатывании Microsoft Defender сообщите о файле в Microsoft: https://www.microsoft.com/en-us/wdsi/filesubmission
           EOF
