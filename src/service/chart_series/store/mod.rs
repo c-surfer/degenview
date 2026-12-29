@@ -293,6 +293,7 @@ pub(super) enum Served {
 /// What is held before `end` if a page of it is, else what `fetch` answers, kept in turn. `key` is
 /// `None` for a market that is not kept; `cancelled` is checked under the store lock before the
 /// page is committed.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn serve(
     store: &Mutex<Store>,
     key: Option<&Key>,
