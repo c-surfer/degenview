@@ -19,9 +19,8 @@ targets = [
 # Known vulnerabilities and unmaintained or yanked crates (RustSec) fail the check.
 version = 2
 yanked = "deny"
-# Each ignore needs a reason and a way out. Apart from the zbus vulnerability at the end, these are
-# "unmaintained" notices (nothing exploitable is reported); revisit them when the owner of the
-# dependency moves.
+# Each ignore needs a reason and a way out. These are "unmaintained" notices (nothing exploitable is
+# reported); revisit them when the owner of the dependency moves.
 ignore = [
     # Direct dependency (font family list in Settings). Last release still works; look for a
     # replacement (read-only name/post tables) before it stops parsing new fonts.

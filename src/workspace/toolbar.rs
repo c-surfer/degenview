@@ -168,7 +168,11 @@ impl ChartWorkspace {
                 ToolbarAction::OpenChartSettings => self.open_focused_chart_settings(),
                 ToolbarAction::ToggleReplay => self.toggle_replay(),
                 ToolbarAction::CreateAlert => self.create_alert_for_focused_chart(),
-                ToolbarAction::GoToDate => self.open_go_to_date(ctx),
+                ToolbarAction::GoToDate => {
+                    if let Some(chart_id) = self.resolved_focused_id() {
+                        self.open_go_to(chart_id);
+                    }
+                }
                 ToolbarAction::Snapshot(action) => {
                     if let Some(chart_id) = self.focused_market_chart().map(|chart| chart.id) {
                         self.begin_snapshot(ctx, chart_id, action);

@@ -18,12 +18,14 @@ use super::PersistedChart;
 use crate::host::portfolio::card::CardRuntime;
 use crate::model::IndicatorConfig;
 use crate::model::chart::countdown::{Countdown, CountdownInput};
+use crate::model::chart::go_to::Moment;
 use crate::model::chart::price_scale::PriceScaleMode;
 use crate::model::overlay::OverlayList;
 use crate::model::portfolio::card::PortfolioCard;
 use crate::model::watchlist::WatchlistInstrument;
 use crate::model::watchlist::quote::{Freshness, evaluate_freshness};
 use crate::service::metatrader::Opening;
+use crate::service::notify::Notify;
 use crate::service::{self, LiveCandles};
 use crate::store::chart_candle_cache::WriteKind;
 use crate::ui::ReplayGap;
@@ -108,6 +110,17 @@ type TestOlderFetch =
 #[cfg(test)]
 type TestOlderAfterRead = Arc<dyn Fn() + Send + Sync>;
 
+/// How far a chart is from holding the history a moment needs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Reach {
+    /// It can move there: it holds the moment, or all the history there is.
+    Ready,
+    /// Older candles are on their way.
+    Waiting,
+    /// The provider did not answer.
+    Failed,
+}
+
 /// One chart's runtime state: market data, fetch result, and view.
 pub(super) struct Chart {
     pub(super) id: u64,
@@ -138,6 +151,8 @@ pub(super) struct Chart {
     older_generation: Arc<AtomicU64>,
     /// Older pages collected for an automatic script backfill, applied in one prepend.
     pub(super) older_batch: Option<OlderBatch>,
+    /// History is wanted back to here, for a "Go to".
+    pub(super) seek: Option<Moment>,
     pub(super) fetch_generation: Arc<AtomicU64>,
     /// Serializes generation bumps with a worker's generation check and cache write: either a
     /// cancellation lands first and the write is skipped, or the write finishes first and the
@@ -376,6 +391,7 @@ impl Chart {
             fetch_feed: 0,
             inbox: None,
             older: OlderHistory::default(),
+            seek: None,
             older_inbox: None,
             older_generation: Arc::new(AtomicU64::new(0)),
             older_batch: None,
@@ -403,7 +419,11 @@ impl Chart {
             test_older_after_read: None,
             #[cfg(test)]
             test_older_network_calls: Arc::new(AtomicU64::new(0)),
-            chart: ChartCard::default(),
+            chart: {
+                let mut card = ChartCard::default();
+                card.offer_go_to();
+                card
+            },
             scale_mode: PriceScaleMode::default(),
             scale_inverted: false,
             ignore_indicator_scale: false,
@@ -476,6 +496,16 @@ impl Chart {
         self.chart
             .title()
             .map_or_else(|| self.source.display_symbol(&self.symbol), str::to_owned)
+    }
+
+    /// What the chart's market is called beside a figure or an order: its symbol as the venue
+    /// writes it, or the chart's title where the id says nothing.
+    pub(super) fn market_name(&self) -> String {
+        if self.source.is_opaque(&self.symbol) {
+            self.display_title()
+        } else {
+            self.source.display_symbol(&self.symbol)
+        }
     }
 
     /// What the symbol picker searches for when it opens on this chart: the market's own ticker,
@@ -643,6 +673,7 @@ impl Chart {
         self.last_data_ms = None;
         self.data_timeframe = None;
         self.partial = false;
+        self.seek = None;
         self.forget_live();
         self.reset_history();
     }
@@ -866,7 +897,7 @@ impl Chart {
         // Noted before the read, so that what arrives during it is read again.
         self.data_version = crate::service::custom::changes::version_of(source, &symbol);
         self.chart.set_market(source, &symbol, timeframe);
-        let repaint = ctx.clone();
+        let repaint = Notify::from(ctx);
         #[cfg(test)]
         let test_fetch = self.test_fetch.clone();
         #[cfg(test)]
@@ -1028,7 +1059,7 @@ impl Chart {
                 return;
             }
             let _ = sender.send(result);
-            repaint.request_repaint();
+            repaint.notify();
         };
 
         // Refreshed again by `flush_pending_fetch` when a debounced job is actually sent.
@@ -1307,6 +1338,62 @@ impl Chart {
             .is_some_and(|held| held != self.source.feed_revision(&self.symbol))
     }
 
+    /// Has history loaded back to `moment`, for a "Go to". A request that failed a moment ago is
+    /// asked again at once: someone is waiting.
+    pub(super) fn seek_back_to(&mut self, moment: Moment) {
+        self.older.retry_now();
+        if self.first_look_failed() {
+            self.error = None;
+        }
+        self.seek = Some(moment);
+    }
+
+    /// Whether the history behind a first look was asked for and did not come. A terminal that
+    /// is still downloading it has not failed.
+    fn first_look_failed(&self) -> bool {
+        self.partial
+            && self
+                .error
+                .as_ref()
+                .is_some_and(|error| error.kind != ErrorKind::Downloading)
+    }
+
+    /// Whether the history held reaches `moment`, or the chart will not get there.
+    pub(super) fn reach(&self, timeframe: Timeframe, moment: Moment) -> Reach {
+        if self.candles.is_empty() {
+            // A chart whose first candles are on their way; one that failed has nothing to move.
+            return if self.loading {
+                Reach::Waiting
+            } else {
+                Reach::Ready
+            };
+        }
+        // A first look is on its way to being the whole history.
+        if self.partial {
+            return if !self.first_look_failed() {
+                Reach::Waiting
+            } else if moment.is_held(&self.candles, self.grid()) {
+                Reach::Ready
+            } else {
+                Reach::Failed
+            };
+        }
+        if moment.is_held(&self.candles, self.grid())
+            || !self.is_market()
+            || !self.pm_series.is_empty()
+            || !service::pages_back(self.source, timeframe)
+            || self.older.is_exhausted()
+            || self.candles.len() >= market::history::FULL_CANDLES
+        {
+            // As far back as there is to go.
+            Reach::Ready
+        } else if self.older.has_failed() {
+            Reach::Failed
+        } else {
+            Reach::Waiting
+        }
+    }
+
     /// Forgets what was learnt of the history behind the candles: they are another market's or
     /// timeframe's now, and any older page still on its way is cancelled. What scripts drew over
     /// the old bars is dropped with them.
@@ -1459,7 +1546,10 @@ impl Chart {
         let continuing = self.older_batch.is_some();
         let near_oldest = self.chart.near_oldest_bar();
         let short_for_replay = self.replay_wants_older(timeframe, replay_cut);
-        if continuing && (near_oldest || short_for_replay) {
+        let sought = self
+            .seek
+            .is_some_and(|moment| !moment.is_held(&self.candles, self.grid()));
+        if continuing && (near_oldest || short_for_replay || sought) {
             // The user scrolled to the oldest bar, or a replay step needs older bars: apply what
             // the automatic batch has already collected at once and stop batching, so the next
             // update asks for a single page at manual edge speed.
@@ -1504,7 +1594,7 @@ impl Chart {
             );
             let wanted = self.older.should_request(
                 crate::service::pages_back(self.source, timeframe),
-                near_oldest || untouched || short_scripts || short_for_replay,
+                near_oldest || untouched || short_scripts || short_for_replay || sought,
                 self.candles.len(),
                 now,
             );
@@ -1551,7 +1641,7 @@ impl Chart {
         let (sender, receiver) = mpsc::channel();
         let (source, symbol) = (self.source, self.symbol.clone());
         let session = self.shown_session;
-        let repaint = ctx.clone();
+        let repaint = Notify::from(ctx);
         let asked = self.venue_symbol();
         let room = market::history::FULL_CANDLES.saturating_sub(self.candles.len());
         let cache = crate::service::candle_cache::CacheAccess::for_current();
@@ -1672,7 +1762,7 @@ impl Chart {
                 bars
             });
             let _ = sender.send(result);
-            repaint.request_repaint();
+            repaint.notify();
         };
         #[cfg(test)]
         if self.offline_fetch && self.test_older_fetch.is_none() {
@@ -2664,6 +2754,36 @@ mod tests {
         chart.receive_older(Timeframe::HOUR_1);
         chart.reset_history();
         assert!(chart.older.should_request(true, true, 2, Instant::now()));
+    }
+
+    #[test]
+    fn a_history_that_restarts_is_still_wanted_back_to_the_date_asked() {
+        let mut chart = chart_awaiting_older(&[10, 11], Ok(Vec::new()));
+        chart.seek_back_to(Moment::At(0));
+        // A newer page that does not join the candles held replaces them.
+        chart.reset_history();
+        assert_eq!(chart.seek, Some(Moment::At(0)));
+        chart.forget_candles();
+        assert_eq!(chart.seek, None, "another market's candles");
+    }
+
+    #[test]
+    fn a_first_look_whose_history_failed_is_not_waited_for() {
+        let mut chart = chart_awaiting_older(&[10, 11], Ok(Vec::new()));
+        chart.partial = true;
+        let before = Moment::At(0);
+        let reach = |chart: &Chart| chart.reach(Timeframe::HOUR_1, before);
+        assert!(matches!(reach(&chart), Reach::Waiting));
+        chart.error = Some(ProviderError::new(
+            DataSource::MetaTrader,
+            ErrorKind::Downloading,
+        ));
+        assert!(matches!(reach(&chart), Reach::Waiting), "still coming");
+        chart.error = Some(ProviderError::interrupted(DataSource::MetaTrader));
+        assert!(matches!(reach(&chart), Reach::Failed));
+        // Asking again asks the provider again.
+        chart.seek_back_to(before);
+        assert!(matches!(reach(&chart), Reach::Waiting));
     }
 
     #[test]

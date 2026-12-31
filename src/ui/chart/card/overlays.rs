@@ -26,7 +26,7 @@ use crate::model::overlay::feed::{OverlayFeed, OverlayStatus};
 use crate::model::overlay::scale::{Mapping, legend_value, mappings};
 use crate::model::overlay::{ChartOverlay, OverlayId, OverlayList};
 pub(super) use crate::ui::chart::axis_tags::TagBand;
-use crate::ui::chart::axis_tags::spread;
+use crate::ui::chart::axis_tags::{AxisTag, spread};
 use crate::ui::chart::canvas::CanvasStyle;
 use crate::ui::chart::price_text::on_color;
 use crate::ui::{
@@ -36,7 +36,7 @@ use crate::ui::{
 use degenview_market_core::lock::lock;
 use degenview_market_core::market::session::SessionMode;
 use degenview_market_core::{DataSource, Kline, Timeframe};
-use eframe::egui::{Align2, Color32, Painter, Pos2, Rect, Stroke};
+use eframe::egui::{Align2, Color32, Painter, Pos2, Rect, Stroke, StrokeKind};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -713,13 +713,13 @@ impl ChartCard {
         view: &View,
         style: &CanvasStyle,
         last_price_tag: Option<TagBand>,
-        session: Option<SessionTag>,
+        price_tags: Vec<PriceTag>,
         delayed_tag: Option<TagBand>,
     ) {
         let half = style.tag_half_height();
         let format = self.appearance.price_format();
         let mode = view.scale.mode;
-        let mut axis: Vec<(f32, Color32, String)> = Vec::new();
+        let mut axis: Vec<AxisTag<(String, Option<&'static str>, bool)>> = Vec::new();
         let mut inside: Vec<(f32, Color32, String)> = Vec::new();
         for line in frame
             .lines
@@ -735,16 +735,34 @@ impl ChartCard {
             if !plot.y_range().contains(y) {
                 continue;
             }
-            let tag = (y, line.color(), line.text(value, mode, format));
+            let text = line.text(value, mode, format);
             match line.mapping {
-                Mapping::Main { .. } => axis.push(tag),
-                _ => inside.push(tag),
+                Mapping::Main { .. } => axis.push((y, line.color(), (text, None, false))),
+                _ => inside.push((y, line.color(), text)),
             }
         }
-        if let Some(session) = &session {
-            axis.push((session.y, session.color, session.price.clone()));
-        }
-        for (y, fill, text) in spread(axis, half, plot, last_price_tag) {
+        axis.extend(
+            price_tags
+                .into_iter()
+                .map(|tag| (tag.y, tag.color, (tag.price, tag.name, tag.outlined))),
+        );
+        for (y, fill, (text, name, outlined)) in spread(axis, half, plot, last_price_tag) {
+            if outlined {
+                let tag = Rect::from_min_max(
+                    Pos2::new(plot.right() + 3.0, y - half),
+                    Pos2::new(rect.right() - 3.0, y + half),
+                );
+                axis_painter.rect_stroke(tag, 3.0, Stroke::new(1.0, fill), StrokeKind::Inside);
+                price_text::paint(
+                    axis_painter,
+                    tag.center(),
+                    Align2::CENTER_CENTER,
+                    &text,
+                    style.price_font(),
+                    fill,
+                );
+                continue;
+            }
             let tag = price_text::axis_tag(
                 axis_painter,
                 (plot.right(), rect.right()),
@@ -752,14 +770,10 @@ impl ChartCard {
                 &[&text],
                 &style.price_font(),
             );
-            // "Pre" or "Post" beside the session's tag, wherever it was placed.
-            if let Some(session) = session
-                .as_ref()
-                .filter(|session| session.color == fill && session.price == text)
-            {
+            // The word beside a named tag ("Pre", "High"), wherever it was placed.
+            if let Some(name) = name {
                 let ink = on_color(fill);
-                let name =
-                    axis_painter.layout_no_wrap(session.name.to_owned(), style.price_font(), ink);
+                let name = axis_painter.layout_no_wrap(name.to_owned(), style.price_font(), ink);
                 let chip = Rect::from_min_max(
                     Pos2::new(tag.left() - name.size().x - 10.0, y - half),
                     Pos2::new(tag.left() - 2.0, y + half),
@@ -828,10 +842,14 @@ impl ChartCard {
     }
 }
 
-/// The tag of an extended-hours price, and the word that stands beside it.
-pub(super) struct SessionTag {
+/// A price the chart itself tags on the axis besides the last one: an extended-hours price, the
+/// highest or lowest price in view, or a price-based chart's own last close.
+pub(super) struct PriceTag {
     pub y: f32,
     pub color: Color32,
     pub price: String,
-    pub name: &'static str,
+    /// The word that stands beside it.
+    pub name: Option<&'static str>,
+    /// Framed in its colour instead of filled: a price the market did not last trade at.
+    pub outlined: bool,
 }

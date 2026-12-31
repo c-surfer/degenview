@@ -30,7 +30,7 @@ impl ChartWorkspace {
         self.studio_open()
             || self.tradingview.is_some()
             || self.script_setups.dialog_open()
-            || self.go_to_date.is_open()
+            || self.go_to.is_open()
             || self.replay.is_choosing_date()
     }
 

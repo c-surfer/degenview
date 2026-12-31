@@ -22,6 +22,8 @@ pub use bar_widths::BarWidths;
 pub const DEFAULT_VISIBLE: usize = 120;
 /// The fewest bars the plot may show.
 pub const MIN_VISIBLE: usize = 20;
+/// The least a view fitted to a range shows, as TradingView's does.
+pub const MIN_ZOOM: usize = 2;
 /// The bars that stay on screen when the chart is panned all the way into the empty space past
 /// the newest one, as in TradingView's Lightweight Charts. Far enough to reach whatever a script
 /// or a drawing put ahead within the candles shown.
@@ -291,12 +293,28 @@ impl HorizontalViewport {
     pub fn offset_limits<'a>(&self, axis: impl Into<BarAxis<'a>>) -> (f64, f64) {
         let axis = axis.into();
         let oldest = axis
-            .offset_at((MIN_VISIBLE + axis.reserved) as f64)
+            .offset_at((self.floor() + axis.reserved) as f64)
             .max(0.0);
         let first_kept = axis.units_at(axis.total as f64 - MIN_BARS_AHEAD as f64);
         // Never past zero: two bars wider than the plot must not push a chart off its newest.
         let furthest = axis.offset_at(first_kept + self.slots(&axis)).min(0.0);
         (furthest, oldest.max(furthest))
+    }
+
+    /// The least slot widths zooming leaves: [`MIN_VISIBLE`], or [`MIN_ZOOM`] while a range
+    /// fitted the view tighter than that, so that it zooms both ways from where it is.
+    pub fn floor(&self) -> usize {
+        if self.visible < MIN_VISIBLE {
+            MIN_ZOOM
+        } else {
+            MIN_VISIBLE
+        }
+    }
+
+    /// Shows exactly `count` slot widths, down to [`MIN_ZOOM`].
+    pub fn fit<'a>(&mut self, count: usize, axis: impl Into<BarAxis<'a>>) {
+        let axis = axis.into();
+        self.visible = count.clamp(MIN_ZOOM, Self::max_visible(axis));
     }
 
     /// The units across the plot: the bars' share and the free slots.
@@ -365,7 +383,7 @@ impl HorizontalViewport {
 
     pub fn set_visible<'a>(&mut self, count: usize, axis: impl Into<BarAxis<'a>>) {
         let axis = axis.into();
-        self.visible = count.clamp(MIN_VISIBLE, Self::max_visible(axis));
+        self.visible = count.clamp(self.floor(), Self::max_visible(axis));
         self.clamp(axis);
     }
 
@@ -384,7 +402,7 @@ impl HorizontalViewport {
         // The offset moves before it is clamped: `set_visible` clamping the old one first would
         // eat a negative offset (the view in the empty space past the newest bar) on zooming in.
         let offset = self.right_offset;
-        self.visible = count.clamp(MIN_VISIBLE, Self::max_visible(axis));
+        self.visible = count.clamp(self.floor(), Self::max_visible(axis));
         // The right edge moves so that what lies `1 - anchor` from it stays put.
         self.right_offset = axis.moved(offset, (1.0 - anchor) * (before - self.slots(&axis)));
         self.clamp(axis);
@@ -462,6 +480,9 @@ impl PanGesture {
 pub struct ChartViewport {
     pub horizontal: HorizontalViewport,
     pub vertical: VerticalViewport,
+    /// The right margin is left out of the plot: a range was fitted that is shorter than the
+    /// margin and the tightest zoom together.
+    pub margin_folded: bool,
 }
 
 impl ChartViewport {
@@ -478,6 +499,7 @@ impl ChartViewport {
             pin_prices_on_draw: false,
             pane_ranges: BTreeMap::new(),
             pane_pins: Vec::new(),
+            margin_folded: self.margin_folded,
         }
     }
 
@@ -489,6 +511,7 @@ impl ChartViewport {
             0.0
         };
         self.vertical.manual = saved.price_range.filter(|range| range.is_valid(false));
+        self.margin_folded = saved.margin_folded;
     }
 }
 
@@ -514,6 +537,9 @@ pub struct SavedViewport {
     /// yet: the first drawn frame of each becomes its manual range. Written only when set.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pane_pins: Vec<u64>,
+    /// The right margin was left out for a range too short to share the plot with it.
+    #[serde(default)]
+    pub margin_folded: bool,
 }
 
 pub mod zoom;

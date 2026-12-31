@@ -21,7 +21,7 @@ use crate::model::chart::price_scale::{PriceScaleMode, ScalePick};
 use crate::model::chart::sync::BarPeriod;
 use crate::model::chart::synthetic::{BarShape, Construction, SyntheticBar, SyntheticSeries};
 use crate::model::chart::viewport::{
-    BarAxis, BarWidths, ChartViewport, MAX_RESTORED_VISIBLE, MIN_VISIBLE, PaneViewport, PriceRange,
+    BarAxis, BarWidths, ChartViewport, MAX_RESTORED_VISIBLE, PaneViewport, PriceRange,
     SavedViewport, ZOOM_LIMITS,
 };
 use crate::model::paper::PaperOrderSide;
@@ -420,6 +420,13 @@ pub struct ChartCard {
     release_countries: Vec<&'static str>,
     /// A marker's menu asked for the Events page of the settings.
     events_settings_requested: bool,
+    /// Whether this chart has the "Go to" button: the workspace's charts do, a preview does not.
+    offers_go_to: bool,
+    /// The "Go to" button was clicked, until the workspace reads it.
+    go_to_requested: bool,
+    /// A jump refitted a price scale the user had placed: the next frame places it again, on
+    /// what it then draws.
+    pin_prices: bool,
     /// The day a marker's popover asked to see the calendar at, until the workspace reads it.
     calendar_requested: Option<i64>,
     /// The event marker a click pinned open. View state, not saved.
@@ -759,6 +766,9 @@ impl Default for ChartCard {
             releases: None,
             release_countries: Vec::new(),
             events_settings_requested: false,
+            offers_go_to: false,
+            go_to_requested: false,
+            pin_prices: false,
             calendar_requested: None,
             event_hits: Vec::new(),
             marker_press: PressClaim::default(),
@@ -1102,7 +1112,33 @@ impl ChartCard {
 
     /// [`Self::reserved_slots`] for scripts that reach as far as `extent`.
     fn reserved_slots_with(&self, extent: &OverlayExtent) -> usize {
+        if self.viewport.margin_folded {
+            return 0;
+        }
+        self.margin_slots(extent)
+    }
+
+    /// The free slots of an unfolded view.
+    fn margin_slots(&self, extent: &OverlayExtent) -> usize {
         usize::from(self.appearance.canvas.margins.sanitized().right).max(extent.future_bars)
+    }
+
+    /// Puts a folded right margin back once the view is wide enough to hold it. A view on the
+    /// newest bar stays on it, with the margin beyond; any other keeps the bars it shows. Not in
+    /// the middle of a drag or an eased zoom, which count in the slots they started with.
+    fn unfold_margin(&mut self) {
+        if !self.viewport.margin_folded || self.gesture.is_some() || self.wheel_zoom.is_some() {
+            return;
+        }
+        let margin = self.margin_slots(&self.script_extent);
+        let view = &mut self.viewport.horizontal;
+        if view.visible >= crate::model::chart::viewport::MIN_ZOOM + margin {
+            self.viewport.margin_folded = false;
+            view.visible -= margin;
+            if !view.follows_latest() {
+                view.right_offset += margin as f64;
+            }
+        }
     }
 
     pub fn chart_style_mut(&mut self) -> &mut ChartStyle {
@@ -1117,6 +1153,7 @@ impl ChartCard {
         // means nothing on it.
         if before != chart_type && (before.is_synthetic() || chart_type.is_synthetic()) {
             self.viewport.horizontal.right_offset = 0.0;
+            self.viewport.margin_folded = false;
             self.gesture = None;
             self.new_series();
         }
@@ -1481,7 +1518,10 @@ impl ChartCard {
     /// wrote.
     pub fn set_visible_candles(&mut self, count: usize) {
         if count > 0 {
-            self.viewport.horizontal.visible = count.clamp(MIN_VISIBLE, MAX_RESTORED_VISIBLE);
+            self.viewport.horizontal.visible = count.clamp(
+                crate::model::chart::viewport::MIN_ZOOM,
+                MAX_RESTORED_VISIBLE,
+            );
         }
     }
 
@@ -1547,33 +1587,31 @@ pub fn supports_alerts(source: DataSource) -> bool {
     source != DataSource::CoinMarketCap && !source.is_prediction_market()
 }
 
-/// Whether a table's cell was selected on some chart in the last frame, and forgets it: while one
-/// is, the keyboard's Copy, Cut and Paste are the cell's and the workspace leaves them alone.
+/// Where the drawing layer notes that a table's cell is selected. Each window has its own: every
+/// window draws into one context, and one must not read, or forget, another's.
+fn table_cell_flag(ctx: &egui::Context) -> egui::Id {
+    egui::Id::unique(("drawing-table-cell-selected", ctx.viewport_id()))
+}
+
+/// What the drawing layer leaves each frame while a table's cell is selected.
+pub(crate) fn mark_table_cell_selected(ctx: &egui::Context) {
+    let flag = table_cell_flag(ctx);
+    ctx.data_mut(|data| data.insert_temp(flag, true));
+}
+
+/// Whether a table's cell was selected on some chart of this window in the last frame, and forgets
+/// it: while one is, the keyboard's Copy, Cut and Paste are the cell's and the workspace leaves
+/// them alone.
 pub fn take_table_cell_selected(ctx: &egui::Context) -> bool {
-    ctx.data_mut(|data| {
-        data.remove_temp::<bool>(egui::Id::unique(crate::ui::drawing::layer::TABLE_CELL_FLAG))
-            .unwrap_or(false)
-    })
+    let flag = table_cell_flag(ctx);
+    ctx.data_mut(|data| data.remove_temp::<bool>(flag).unwrap_or(false))
 }
 
 /// [`take_table_cell_selected`] without forgetting it, for what must ask before the clipboard does:
 /// a selected cell also takes the characters typed, so nothing else may start on them.
 pub fn table_cell_selected(ctx: &egui::Context) -> bool {
-    ctx.data(|data| {
-        data.get_temp::<bool>(egui::Id::unique(crate::ui::drawing::layer::TABLE_CELL_FLAG))
-            .unwrap_or(false)
-    })
-}
-
-/// What the drawing layer leaves while a table's cell is selected, for the workspace tests.
-#[cfg(test)]
-pub(crate) fn mark_table_cell_selected(ctx: &egui::Context) {
-    ctx.data_mut(|data| {
-        data.insert_temp(
-            egui::Id::unique(crate::ui::drawing::layer::TABLE_CELL_FLAG),
-            true,
-        );
-    });
+    let flag = table_cell_flag(ctx);
+    ctx.data(|data| data.get_temp::<bool>(flag).unwrap_or(false))
 }
 
 impl ChartCard {
@@ -1611,6 +1649,7 @@ mod events;
 #[cfg(test)]
 mod events_tests;
 mod frame;
+mod go_to;
 mod header;
 pub(in crate::ui) mod header_buttons;
 mod indicator_hit;

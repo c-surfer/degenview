@@ -78,7 +78,7 @@ const SUPPORTED_VERSION: &str = "6";
 
 /// Identifies the compiler's diagnostics and compiled output for stored compile records and the
 /// compile cache. Bump it when a compiler change can change what a script produces.
-pub const COMPILER_VERSION: &str = "pine-local-15";
+pub const COMPILER_VERSION: &str = "pine-local-17";
 
 pub fn compile(source: &str, limits: Limits, libraries: &dyn LibraryResolver) -> CompiledProgram {
     let normalized = normalize_source(source);
@@ -180,6 +180,7 @@ pub(super) fn compile_normalized(
     let mut constant_fills = HashSet::new();
     let mut blanks = HashMap::new();
     let mut request_blanks = HashMap::new();
+    let mut int_nz = HashSet::new();
     if !has_early_error {
         let mut checked = super::check::type_checker::TypeChecker::check_program(
             &statements,
@@ -209,6 +210,7 @@ pub(super) fn compile_normalized(
         constant_fills = checked.constant_fills;
         blanks = checked.blanks;
         request_blanks = checked.request_blanks;
+        int_nz = checked.int_nz;
         diagnostics.extend(super::check::constant_division::validate(&statements));
         diagnostics.extend(super::check::name_check::validate(
             &statements,
@@ -226,7 +228,6 @@ pub(super) fn compile_normalized(
             *blank = *known;
         }
     });
-
     CompiledProgram {
         source: normalized,
         statements,
@@ -238,6 +239,7 @@ pub(super) fn compile_normalized(
         resolutions,
         overload_calls,
         constant_fills,
+        int_nz,
         request_blanks,
         exported_names: parser.exported_names().clone(),
         imports: linked.imports,

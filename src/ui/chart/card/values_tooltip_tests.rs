@@ -577,8 +577,8 @@ fn the_values_tooltip_names_bars_in_green_or_red_whatever_colour_the_candles_are
 
 #[test]
 fn the_values_line_takes_the_drawn_types_colours_and_the_tooltip_green_or_red() {
-    const UP: [u8; 4] = [10, 20, 30, 255];
-    let up = Color32::from_rgb(10, 20, 30);
+    const UP: [u8; 4] = [200, 100, 50, 255];
+    let up = Color32::from_rgb(200, 100, 50);
     for chart_type in [ChartType::Bars, ChartType::Kagi] {
         let mut harness = hovering();
         harness.card.set_chart_type(chart_type);

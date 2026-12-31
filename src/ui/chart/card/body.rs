@@ -118,10 +118,11 @@ impl ChartCard {
         {
             // Waiting for the terminal is not a failure: it shows the busy indicator, not an error.
             if matches!(error.kind, degenview_market::error::ErrorKind::Downloading) {
-                loading::message(
+                loading::message_in(
                     ui,
                     self.below_header(rect),
                     &provider_message::message(error),
+                    self.canvas_inks()[1],
                 );
                 return true;
             }
@@ -148,7 +149,7 @@ impl ChartCard {
                     Align2::CENTER_CENTER,
                     note,
                     FontId::proportional(13.0),
-                    theme::text_secondary(),
+                    self.canvas_inks()[1],
                 );
             } else if let Some(waited) = args.waited {
                 let left = loading::SHOWN_AFTER.saturating_sub(waited);
@@ -160,7 +161,8 @@ impl ChartCard {
                     } else {
                         tr!("Loading market data…")
                     };
-                    loading::message(ui, self.below_header(rect), words);
+                    let ink = self.canvas_inks()[1];
+                    loading::message_in(ui, self.below_header(rect), words, ink);
                 } else {
                     ui.ctx().request_repaint_after(left);
                 }
@@ -203,7 +205,11 @@ impl ChartCard {
             bars.len(),
             horizontal.visible,
             horizontal.right_offset,
-            reserved.unwrap_or(margin.max(future_bars)),
+            reserved.unwrap_or(if viewport.margin_folded {
+                0
+            } else {
+                margin.max(future_bars)
+            }),
             self.weigh(bars, chart_type).as_deref(),
         );
         overlay_extent(
@@ -331,17 +337,11 @@ impl ChartCard {
         let zooming = self.zoom_is_live(layout.main_visible, replay.selecting);
         // A script's point being picked takes the clicks: nothing is drawn or selected.
         let picking = self.picking_point(drawing.tool, replay.selecting || held || zooming);
-        let (projection, calendar) = match &view {
-            Some(view) => {
-                let format = self.price_format();
-                let calendar = self.bar_calendar(data.chart_type, (data.symbol, data.source));
-                (
-                    Some(view.projection(plot, bars, data.candles, format, calendar, ui.ctx())),
-                    calendar,
-                )
-            }
-            None => (None, None),
-        };
+        let clocks = self.clocks(data.chart_type, (data.symbol, data.source));
+        let projection = view.as_ref().map(|view| {
+            let format = self.price_format();
+            view.projection(plot, bars, data.candles, format, clocks, ui.ctx())
+        });
         // A press on a marked script's point is taken before anything else on the plot.
         if let (Some(view), Some(projection)) = (&view, &projection) {
             let allowed = !picking
@@ -382,7 +382,7 @@ impl ChartCard {
                 view,
                 layout.bars,
                 data.candles,
-                calendar,
+                clocks,
                 ui.ctx(),
             );
             let main_projection = layout.main_visible.then_some(projection.as_ref()).flatten();
@@ -755,8 +755,10 @@ impl ChartCard {
         canvas::paint_background(&painter, rect, style.fill);
 
         if self.paint_placeholder(ui, &response, &painter, args, &mut pointer) {
-            // Nothing is plotted, so no level is left for a click or a key to act at.
+            // Nothing is plotted, so no level is left for a click or a key to act at, and no
+            // bar built from candles that are gone.
             self.plus = None;
+            self.constructed = None;
             return pointer;
         }
 
@@ -778,6 +780,7 @@ impl ChartCard {
         let bars: &[Kline] = constructed
             .as_ref()
             .map_or(candles, |built| built.klines.as_slice());
+        self.unfold_margin();
         self.keep_view_on_its_bars(bars);
         self.begin_sync_frame();
         let series = self.pine_series(symbol, source, self.timeframe, candles);
@@ -848,7 +851,11 @@ impl ChartCard {
             return pointer;
         };
         self.near_oldest = view.start <= self.viewport.horizontal.visible * NEAR_OLDEST_SCREENS;
-        self.drawn = Some(view.geometry(plot, bars.len()));
+        let drawn = view.geometry(plot, bars.len());
+        if std::mem::take(&mut self.pin_prices) {
+            self.viewport.vertical.manual = Some(PriceRange::new(drawn.minimum, drawn.maximum));
+        }
+        self.drawn = Some(drawn);
         #[cfg(test)]
         {
             self.probe = Some(Probe {
@@ -863,16 +870,10 @@ impl ChartCard {
             self.probe_panes = layout.pane_rects.clone();
         }
         let format = self.price_format();
-        let calendar = self.bar_calendar(chart_type, (symbol, source));
-        let projection = view.projection(plot, bars, candles, format, calendar, ui.ctx());
-        let pane_projections = frame::drawing_pane_projections(
-            &pane_surfaces,
-            &view,
-            bars,
-            candles,
-            calendar,
-            ui.ctx(),
-        );
+        let clocks = self.clocks(chart_type, (symbol, source));
+        let projection = view.projection(plot, bars, candles, format, clocks, ui.ctx());
+        let pane_projections =
+            frame::drawing_pane_projections(&pane_surfaces, &view, bars, candles, clocks, ui.ctx());
         pointer.context = self.context_request(
             &response,
             &regions,

@@ -2,6 +2,8 @@
 //! bars on the work queue, latest request first.
 
 use super::super::{KlineSecurityDataProvider, SeriesHold};
+use crate::host::main_window_notify;
+use crate::service::notify::Notify;
 use crate::store::scripts::registry::LibraryRegistry;
 use degenview_market_core::{Kline, Timeframe};
 use degenview_pine::compiler::program::{ChartTheme, InputValue, SymbolInfo, VisualOutput};
@@ -103,7 +105,7 @@ pub(super) struct PineWorker {
     state: Arc<Mutex<WorkerState>>,
     pub(super) results: Receiver<WorkerResult>,
     result_sender: Sender<WorkerResult>,
-    repaint: egui::Context,
+    repaint: Notify,
     cancellation: Arc<AtomicBool>,
 }
 
@@ -178,7 +180,7 @@ impl PineWorker {
             })),
             results,
             result_sender,
-            repaint,
+            repaint: main_window_notify(&repaint),
             cancellation: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -405,7 +407,7 @@ impl PineWorker {
                 }
                 crate::perf::count("worker_results", 1);
                 let _ = sender.send(result);
-                repaint.request_repaint();
+                repaint.notify();
             }
         });
     }

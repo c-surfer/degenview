@@ -427,7 +427,11 @@ fn price_tag(drawn: &Drawn, label: &str) -> Option<Rect> {
 
 /// The last price's tag: the one the bars' own colour fills.
 fn last_price_tag(drawn: &Drawn, card: &ChartCard) -> Rect {
-    let colors = card.bar_colors(ChartType::Candles);
+    let colors = card.bar_colors(
+        ChartType::Candles,
+        crate::ui::theme::chart_surface(),
+        crate::ui::theme::text_primary(),
+    );
     drawn
         .rects
         .iter()

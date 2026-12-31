@@ -29,12 +29,12 @@ pub(super) fn snap(
     {
         return None;
     }
-    let index = proj.times.index_of(proj.time(column)).round();
+    let index = proj.index_at(column).round();
     if index < 0.0 || index >= proj.times.len() as f64 {
         return None;
     }
     let bar = proj.times.bar(index as usize)?;
-    let x = proj.x(bar.open_time);
+    let x = proj.x_at_index(index);
     let (price, y) = [bar.open, bar.high, bar.low, bar.close]
         .into_iter()
         .filter(|price| price.is_finite())

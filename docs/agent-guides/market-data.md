@@ -98,10 +98,14 @@
      `service::wiring::live_tests` with `#[ignore]` and run
      `cargo test -p degenview --lib service::wiring::live_tests -- --ignored`.
      Currency conversion (`service::fx`) is outside the venues and owns its transport and retries.
-5. Route picker predictions through `is_prediction_market()`. Use `SearchResult::named` for
+5. Say what an id of the venue looks like in `model::watchlist::text::instrument_on`, the one
+   check of the MCP tools (charts, candles, quotes, alerts, paper orders, calendar, fundamentals)
+   and of text lists. It takes every id the venue's search lists (add the venue's odd shapes to
+   `LISTED_SHAPES` there) and nothing that would read as more than a name in the venue's address.
+6. Route picker predictions through `is_prediction_market()`. Use `SearchResult::named` for
    search names and `NamedAssets::fetch_asset_names` for names other venues lack. Set the
    fallback in `service::discovery::names::Directory`. See [Asset names](../symbol-picker.md#asset-names).
-6. Add the `SourceLogo` asset in `assets/source_logos/`, its `ui::kit::source_logo::source` arm
+7. Add the `SourceLogo` asset in `assets/source_logos/`, its `ui::kit::source_logo::source` arm
    and attribution in [source logos](../source-logos.md).
 
 Prediction markets: lines under Predictions, REST refresh. Kalshi ids are `"SERIES/MARKET"`; cache
@@ -344,7 +348,8 @@ prints the whole number), a dominance a percent with two decimals (`written_curr
   oldest stretch failing is the chart's error.
 - **Written in units.** `TOTAL`, `TOTAL2` and `TOTAL3` are sums of trillions: `DataSource::quoted_in_units`
   is true for the three (and no other market), so charts, watchlists, tab titles, the picker and alerts write
-  `1.74T`, `773.0B` as TradingView does (letters of `format::COUNT_UNITS`, not translated); the dominances are
+  `1.74T`, `773.0B` as TradingView does, and `1.74万亿`, `7,730亿` in Chinese (the units follow the
+  interface language, from `i18n::number`); the dominances are
   percents to two places (`quoted_decimals`). See [charts](charts.md).
 - **`USDT.D`** is Tether's market cap over the whole market's. The global reading has no figure of
   Tether, so its own history is read from the same website, `/data-api/v3/cryptocurrency/historical?id=825&convertId=2781`
@@ -576,9 +581,17 @@ Price alerts follow the same rule through `model::alert::PriceUnit`
   | Deriv | 1m 2m 3m 5m 10m 15m 30m 1h 2h 4h 8h 1D | Public WebSocket, no key or app id; see [Deriv](#deriv). No volume |
   | Vietcap (VCI) | 1m 1h 1D | Public chart/board APIs, no key, HOSE/HNX/UPCOM listings and the Vietnamese indices. Candles are cut on the Ho Chi Minh clock (`Grid::Zoned`, UTC+7 fixed): intraday stamps are true UTC instants, a day's is its trading date at 00:00 UTC put back to ICT midnight, and every other length folds from the minute, hour or day. The lunch break holds no bars, so a bucket straddling it contains only afternoon trades, and holidays are not modeled. One request holds 5,000 bars, paged back by an inclusive `to` cursor (asked one further, the cursor bar dropped; `from` is ignored by the venue); an unknown symbol and a window before the listing both answer an empty chart. Watchlist prices of shares come from the board endpoint, measured from its reference price; the board answers an index with zeros, so an index is priced from the chart's last two daily closes (one request each). Shares are priced in dong: a `Vnd` paper account books them, and a share is `holdable` (dong converts through Frankfurter); an index still is not. A chart header and a watchlist row saved by its ticker alone take the company from the search list (`Vci::stock_listing`, the listing names no exchange), never from Alpaca. Its exchanges trade weekdays 09:00 to 11:30 and 13:00 to 14:45 on the Ho Chi Minh clock (`market::schedule::VIETNAM`, holidays not modeled): outside them a quote reads Market closed and charts poll every 20 s (`bars_are_settled`) like a shut stock market. Search matches Vietnamese letters on their ASCII base (`search_text::normalize`). No price countdown and no live stream (the venue publishes neither): watchlist prices poll like the other REST venues |  | DEXScreener (GeckoTerminal) | 1m 5m 15m 1h 4h 12h 1D | 1,000 per request; empty buckets are filled flat (`bucket::fill_gaps`) before a fold |
   | CoinGecko | none: prices, `degenview_market_core::market::samples` | `/market_chart` samples are 5 minutes for 1 day, hourly to 90 days, daily to 365; a candle is built from samples so the spacing must divide the candle: `chart_days(timeframe, limit)` is the days to ask for, or `None` (1m, and any length that is not a whole number of five minutes: 7m, 22m). A sample is the price at its instant: the one on a boundary closes the candle that ends there (checked against Binance on 5 minutes, hours and days). A candle opens at the previous close, so an answer's first bucket, which has none, is left out. The last sample is the price now, so the newest candle moves until the next one starts; when that sample has passed a boundary whose own sample is not published yet (seen: over two minutes late), it stands in for it, so no candle is skipped |
-  | Polymarket, Kalshi | lines: `degenview_market_core::market::line` | any timeframe: a point per timeframe (a week at most) over 60 candles, between a month and a year, at most 1,000 points (a 1m line reaches back 16 hours). Polymarket: the shortest `interval` of the data API's `/v2/prices-history` (the CLOB `/prices-history` was retired with a 410) that holds the span and allows `bucketSeconds` = the point spacing (`1w` allows 5 minutes, `1m` and `max` 10, `max` is the whole history only from 12 hours; the newest point has `resolution_seconds` 0; where none holds the span and allows the fidelity the line is shorter). Kalshi: the longest of 1, 60 and 1,440 minutes that is no longer than a point, over at most 1,000 of it |
+  | Polymarket, Kalshi | lines: `degenview_market_core::market::line` | any timeframe: a point per timeframe (a week at most) over 60 candles, between a month and a year, at most 1,000 points (a 1m line reaches back 16 hours). Polymarket: the shortest `interval` of the data API's `/v2/prices-history` (the CLOB `/prices-history` was retired with a 410) that holds the span and allows `bucketSeconds` = the point spacing (`1w` allows 5 minutes, `1m` and `max` 10, `max` is the whole history only from 12 hours; `bucketSeconds` is at most 86400, longer is a 400, so above 1D a line has a point a day; the newest point has `resolution_seconds` 0; where none holds the span and allows the fidelity the line is shorter). Kalshi: the longest of 1, 60 and 1,440 minutes that is no longer than a point, over at most 1,000 of it |
   | Crypto market cap (`CRYPTOCAP`) | none: readings, `market::samples` | See [Crypto market caps](#crypto-market-caps). 5m, 1h and 1d readings, so any length that is a whole number of five minutes |
   | CoinMarketCap | none | ignores the timeframe |
+
+- **An id that names nothing is never written for a person.** A Polymarket token id, a DEX pair
+  address and Hyperliquid's `@107` are `DataSource::is_opaque`: show the row's name or the chart's
+  title, and where nothing names the market `DataSource::readable_symbol` gives the venue's name.
+  Kalshi tickers (`SERIES/MARKET`) name their market and are written. Copy Symbol, export and
+  import carry the id.
+  An order's unit is never the id either (`model::paper::ticket::base_symbol`), and a question for
+  a person takes `ChartSummary::market_name`, not the machine's `display_symbol`.
 
 - **Hours belong to a market, not to its provider.** Ask `DataSource::market_grid(symbol)` where a
   market's buckets are cut, and `VenueSymbol::plan(timeframe)` which candles make a length.
@@ -1416,8 +1429,9 @@ Price alerts follow the same rule through `model::alert::PriceUnit`
   window does not lapse before the poll that replaces it. An answer of before the open prices
   nothing after it (its newest bar may be the last session's). A prediction line's last point is
   stamped with when its ask was read (`replace_last_price`), so a line whose ask failed ends at its
-  sample and prices nothing. The price's time on the row is the market time the answer reached
-  (`market_time_ms`). A workspace that is dropped withdraws its readings, and one that has not published for
+  sample and prices nothing. That close is no length of a bar: read a series as a line with
+  `market::line::is_points` (its oldest point), never from the newest point's close. The price's
+  time on the row is the market time the answer reached (`market_time_ms`). A workspace that is dropped withdraws its readings, and one that has not published for
   `CHART_SEEN_MS` (a tab that is not on screen stops updating, so its last reading is old however
   fresh its own age reads) is not read: the row's quote is newer. Tabs read the same price
   (`TabBar`, through `get_at_chart`), and a changed reading bumps the book's revision so every

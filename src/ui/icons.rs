@@ -179,6 +179,8 @@ pub enum Icon {
     Globe,
     LockFill,
     SplitColumns,
+    /// Tiles of different sizes: a heatmap.
+    Heatmap,
     Tag,
     Bolt,
     BoltSlash,
@@ -2537,6 +2539,20 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[p(5.9, 3.2), p(5.9, 12.8)]);
             line(&[p(10.1, 3.2), p(10.1, 12.8)]);
         }
+        Icon::Heatmap => {
+            for (from, to) in [
+                ((1.8, 2.4), (8.6, 13.6)),
+                ((10.0, 2.4), (14.2, 7.4)),
+                ((10.0, 8.8), (14.2, 13.6)),
+            ] {
+                painter.rect_stroke(
+                    rect_of(p(from.0, from.1), p(to.0, to.1)),
+                    round(1.4),
+                    stroke,
+                    StrokeKind::Middle,
+                );
+            }
+        }
         Icon::Tag => {
             closed(&[
                 p(2.4, 2.4),
@@ -2974,6 +2990,7 @@ mod tests {
             Globe,
             LockFill,
             SplitColumns,
+            Heatmap,
             Tag,
             Bolt,
             BoltSlash,

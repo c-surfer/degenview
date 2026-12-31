@@ -20,7 +20,7 @@ pub(in crate::ui) struct TagBand {
 }
 
 /// One tag on the axis: where it is centred, what it is filled with, what it says.
-pub(in crate::ui) type AxisTag = (f32, Color32, String);
+pub(in crate::ui) type AxisTag<T = String> = (f32, Color32, T);
 
 /// Pushes tags apart so neighbours do not stack, keeping them in the plot and clear of `avoid`
 /// (the last price's tag, which the chart itself draws); top to bottom.
@@ -30,12 +30,12 @@ pub(in crate::ui) type AxisTag = (f32, Color32, String);
 /// other, nearest first, so no tag is ever pushed back over `avoid` by the edge of the plot. Only
 /// when there are more tags than the axis holds do they stack over the whole plot, as when there
 /// is nothing to avoid.
-pub(in crate::ui) fn spread(
-    tags: Vec<AxisTag>,
+pub(in crate::ui) fn spread<T>(
+    tags: Vec<AxisTag<T>>,
     half: f32,
     plot: Rect,
     avoid: Option<TagBand>,
-) -> Vec<AxisTag> {
+) -> Vec<AxisTag<T>> {
     let Some(band) = avoid else {
         return price_text::stack(tags, half, plot);
     };
@@ -74,12 +74,12 @@ pub(in crate::ui) fn spread(
 ///
 /// A tag with room on neither side is dropped: the plot has no space for a tag that would not hide
 /// the last price, and showing the price the market is at wins.
-pub(in crate::ui) fn keep_clear(
-    tags: Vec<AxisTag>,
+pub(in crate::ui) fn keep_clear<T>(
+    tags: Vec<AxisTag<T>>,
     band: TagBand,
     half: f32,
     plot: Rect,
-) -> Vec<AxisTag> {
+) -> Vec<AxisTag<T>> {
     // A tag is fully above or below the band, one point clear of it, inside the plot.
     let above = band.top - 1.0 - half >= plot.top() + half;
     let below = band.bottom + 1.0 + half <= plot.bottom() - half;

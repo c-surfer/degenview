@@ -238,7 +238,7 @@ impl ChartCard {
             painter.layout_job(job)
         };
         let rising = self
-            .bar_colors(info.chart_type)
+            .bar_colors(info.chart_type, theme::chrome(), theme::text_primary())
             .rising(candle, previous_close);
         let bar_color = if rising { BULLISH } else { BEARISH };
         // Rows in order while they fit, keeping room for the counter when some are left out.

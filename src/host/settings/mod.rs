@@ -20,6 +20,7 @@ use crate::service::keychain::webhook_secrets::KeychainWebhookSecretStore;
 use crate::service::net::dns::DohConfig;
 use crate::service::net::proxy::ProxyConfig;
 use crate::service::net::proxy::{self, ApplyReport};
+use crate::service::notify::Notify;
 use crate::service::webhook::delivery::{self, Mode, UreqTransport, WebhookSecretStore};
 use crate::service::work_queue::{self, Pending};
 use crate::store::Store;
@@ -39,6 +40,18 @@ use eframe::egui;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
+
+/// The Settings window's viewport.
+pub fn viewport_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("degenview-settings")
+}
+
+/// For a service set up with the app: no Settings page starts it, but one shows its answers, so it
+/// wakes that window by name (see [`crate::host::wake`]).
+pub fn notify(ctx: &egui::Context) -> Notify {
+    let ctx = ctx.clone();
+    Notify::new(move || crate::host::wake(&ctx, viewport_id()))
+}
 
 /// Something the Settings window asked for that only the caller can do.
 pub enum SettingsHostAction {
@@ -472,12 +485,8 @@ impl SettingsHost {
     fn apply_network(&mut self, action: NetworkAction, store: &Store, ctx: &egui::Context) {
         let saved = match action {
             NetworkAction::SaveProxy { config, password } => config.save(store).map(|()| {
-                let repaint = ctx.clone();
-                proxy::submit(
-                    config,
-                    password,
-                    Arc::new(move || repaint.request_repaint()),
-                );
+                let done = Notify::from(ctx);
+                proxy::submit(config, password, Arc::new(move || done.notify()));
             }),
             NetworkAction::SaveDns(config) => config
                 .save(store)
@@ -635,35 +644,27 @@ impl SettingsHost {
     /// Walking and deleting the cache folder are disk work: both run off the UI thread and
     /// report back through `storage_events`.
     fn apply_storage(&mut self, action: StorageAction, store: &Store, ctx: &egui::Context) {
+        let sender = self.storage_events.sender.clone();
+        let done = Notify::from(ctx);
         match action {
-            StorageAction::Refresh => {
-                let sender = self.storage_events.sender.clone();
-                let repaint = ctx.clone();
-                control::stats_in_background(move |stats| {
-                    let _ = sender.send(StorageEvent::Stats(stats));
-                    repaint.request_repaint();
-                });
-            }
-            StorageAction::Clear => {
-                let sender = self.storage_events.sender.clone();
-                let repaint = ctx.clone();
-                control::clear_in_background(ctx, move |outcome| {
-                    let _ = sender.send(StorageEvent::Cleared(outcome));
-                    let _ = sender.send(StorageEvent::Stats(control::stats()));
-                    repaint.request_repaint();
-                });
-            }
+            StorageAction::Refresh => control::stats_in_background(move |stats| {
+                let _ = sender.send(StorageEvent::Stats(stats));
+                done.notify();
+            }),
+            StorageAction::Clear => control::clear_in_background(ctx, move |outcome| {
+                let _ = sender.send(StorageEvent::Cleared(outcome));
+                let _ = sender.send(StorageEvent::Stats(control::stats()));
+                done.notify();
+            }),
             StorageAction::SetCandleCache(on) => {
                 match crate::service::candle_cache::set_enabled(store, on) {
                     Ok(()) => {
                         self.state.storage.candle_cache_enabled = on;
                         // The sizes change once the background clear or prune has finished.
-                        let sender = self.storage_events.sender.clone();
-                        let repaint = ctx.clone();
                         work_queue::submit(move || {
                             crate::service::candle_cache::wait_for_background();
                             let _ = sender.send(StorageEvent::Stats(control::stats()));
-                            repaint.request_repaint();
+                            done.notify();
                         });
                     }
                     Err(error) => {
@@ -708,10 +709,10 @@ impl SettingsHost {
             TiingoAction::Delete => {
                 // Rewriting a large file takes a while: off the UI thread.
                 let sender = self.tiingo_deletion.sender.clone();
-                let repaint = ctx.clone();
+                let done = Notify::from(ctx);
                 archive::delete_history_in_background(move |result| {
                     let _ = sender.send(result);
-                    repaint.request_repaint();
+                    done.notify();
                 });
             }
         }

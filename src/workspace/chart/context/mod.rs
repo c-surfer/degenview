@@ -197,14 +197,16 @@ impl ChartWorkspace {
     /// The plus button's shortcuts, at the level it stands on under the pointer. Each runs what
     /// the button's own menu offers, so a key does nothing where the row would be greyed out or
     /// missing, and none of them places an order by itself.
-    pub(in crate::workspace) fn handle_plus_keys(&mut self, ui: &egui::Ui) {
+    /// Returns whether it took one.
+    pub(in crate::workspace) fn handle_plus_keys(&mut self, ui: &egui::Ui) -> bool {
         let Some((chart_id, spot)) = self
             .charts
             .iter()
             .find_map(|chart| chart.chart.plus_spot().map(|spot| (chart.id, spot.clone())))
         else {
-            return;
+            return false;
         };
+        let mut taken = false;
         for (hint, shortcut) in [
             (Hint::AddAlert, shortcut::ADD_ALERT),
             (Hint::BuyLimit, shortcut::BUY_LIMIT),
@@ -214,8 +216,10 @@ impl ChartWorkspace {
         ] {
             if ui.input_mut(|input| shortcut.consume(input)) {
                 self.context.plus_key = Some((chart_id, spot.clone(), hint));
+                taken = true;
             }
         }
+        taken
     }
 
     /// Runs the key [`Self::handle_plus_keys`] took, now that the paper account is at hand.
@@ -750,12 +754,21 @@ impl ChartWorkspace {
                 let canvas = &mut self.charts[index].chart.appearance_mut().canvas;
                 canvas.last_price_line = !canvas.last_price_line;
             }
+            Command::ToggleHighLowLabel => {
+                let canvas = &mut self.charts[index].chart.appearance_mut().canvas;
+                canvas.high_low_label = !canvas.high_low_label;
+            }
+            Command::ToggleHighLowLine => {
+                let canvas = &mut self.charts[index].chart.appearance_mut().canvas;
+                canvas.high_low_line = !canvas.high_low_line;
+            }
             Command::OpenFinancials => {
                 let chart = &self.charts[index];
                 let instrument = InstrumentId::new(chart.source, &chart.symbol);
                 return vec![WorkspaceAction::OpenFinancials(instrument, None)];
             }
             Command::ResetChartView => self.charts[index].chart.reset_view_for_user(),
+            Command::GoTo => self.open_go_to(chart_id),
             Command::PaneSettings(_) => {
                 self.settings_state = ChartSettingsState::default();
                 self.settings_state.tab = chart_settings::Tab::Scripts;
@@ -1040,22 +1053,23 @@ impl ChartWorkspace {
         // placeholder to keep the flat screen list aligned. Walk the drawings the clip actually
         // carries (rulers and unreadable rows are already filtered out), so `screen` keeps the
         // same length as `clip.anchors()`.
-        let screen: Vec<[f32; 2]> = self.plot_map(chart).map_or_else(Vec::new, |map| {
-            clip.drawings()
-                .iter()
-                .flat_map(|drawing| {
-                    let pane = drawing.pane().is_some();
-                    let map = &map;
-                    drawing.anchors().into_iter().map(move |anchor| {
-                        if pane {
-                            [0.0, 0.0]
-                        } else {
-                            map.fraction(anchor)
-                        }
-                    })
-                })
-                .collect()
-        });
+        let mut screen = Vec::new();
+        if let Some(map) = self.plot_map(chart) {
+            let on_bars = clip.on_bars();
+            let mut index = 0usize;
+            for drawing in clip.drawings() {
+                let pane = drawing.pane().is_some();
+                for anchor in drawing.anchors() {
+                    let on_bar = on_bars.get(index).copied().unwrap_or(false);
+                    index += 1;
+                    screen.push(if pane {
+                        [0.0, 0.0]
+                    } else {
+                        map.fraction(anchor, on_bar)
+                    });
+                }
+            }
+        }
         let clip = clip.taken_from(from, screen);
         let count = clip.count();
         // What Paste would refuse is not put on either clipboard.
@@ -1145,12 +1159,13 @@ impl ChartWorkspace {
         let map = (!same_market || same_chart)
             .then(|| self.plot_map(chart))
             .flatten();
+        let on_bars = clip.on_bars();
         let position = |index: usize, anchor: Anchor| {
             let Some((map, [x, y])) = map.as_ref().zip(clip.screen(index)) else {
                 return anchor;
             };
             Anchor {
-                time_ms: map.time_at(x),
+                time_ms: map.time_at(x, anchor.time_ms, on_bars[index]),
                 price: if same_market {
                     map.lifted(anchor.price, PASTE_LIFT)
                 } else {

@@ -562,9 +562,8 @@ pub const SCROLL_TO_LATEST: Shortcut = Shortcut::new(
     &[Chord::new(Key::ArrowRight).alt().shift()],
 );
 
-/// Opens "Go to date" on the chart. TradingView's Alt+G.
-pub const GO_TO_DATE: Shortcut =
-    Shortcut::new(&[Chord::new(Key::G).alt()], &[Chord::new(Key::G).alt()]);
+/// Opens the "Go to" dialog on the focused chart. TradingView's Alt+G.
+pub const GO_TO: Shortcut = Shortcut::new(&[Chord::new(Key::G).alt()], &[Chord::new(Key::G).alt()]);
 
 /// Switches the focused chart's price scale to Percent, or back to Regular when it already is.
 /// TradingView's Alt+P.
@@ -613,15 +612,15 @@ mod tests {
     use super::*;
 
     const ALL: [(&str, Shortcut); 65] = [
+        ("go to", GO_TO),
+        ("toggle fullscreen", TOGGLE_FULLSCREEN),
         ("add alert", ADD_ALERT),
         ("buy limit", BUY_LIMIT),
         ("sell limit", SELL_LIMIT),
         ("add order", ADD_ORDER),
         ("object tree", OBJECT_TREE),
-        ("toggle fullscreen", TOGGLE_FULLSCREEN),
         ("reset view", RESET_VIEW),
         ("scroll to latest", SCROLL_TO_LATEST),
-        ("go to date", GO_TO_DATE),
         ("debug continue", DEBUG_CONTINUE),
         ("debug pause", DEBUG_PAUSE),
         ("debug step over", DEBUG_STEP_OVER),
@@ -731,8 +730,8 @@ mod tests {
         assert_eq!(DUPLICATE_LINE_DOWN.label_for(false), "Shift+Alt+↓");
         assert_eq!(SCROLL_TO_LATEST.label_for(true), "⌥⇧→");
         assert_eq!(SCROLL_TO_LATEST.label_for(false), "Shift+Alt+→");
-        assert_eq!(GO_TO_DATE.label_for(true), "⌥G");
-        assert_eq!(GO_TO_DATE.label_for(false), "Alt+G");
+        assert_eq!(GO_TO.label_for(true), "⌥G");
+        assert_eq!(GO_TO.label_for(false), "Alt+G");
         assert_eq!(COMPLETE.label_for(true), "⌃Space");
         assert_eq!(COMPLETE.label_for(false), "Ctrl+Space");
         assert_eq!(NEXT_TAB.label_for(true), "⌃Tab");

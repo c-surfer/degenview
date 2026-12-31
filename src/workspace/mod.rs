@@ -58,7 +58,7 @@ mod chart;
 mod drawing;
 mod empty_page;
 mod events;
-mod go_to_date;
+mod go_to;
 mod grid;
 mod input;
 mod layout;
@@ -172,6 +172,9 @@ pub struct PersistedWorkspace {
     /// Tabs saved before this preference was persisted showed the detail card.
     #[serde(default = "WatchlistSidebarState::default_shows_detail")]
     pub watchlist_shows_detail: bool,
+    /// The sidebar shows its list as a heatmap.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub watchlist_heatmap: bool,
     /// The list this tab's sidebar shows. Device-local; missing or deleted lists use Favorites.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watchlist_selected_list: Option<EntryId>,
@@ -348,6 +351,7 @@ pub struct ChartWorkspace {
     history: UndoHistory,
     /// The replay clock, its bar and its date sheet.
     replay: ReplayState,
+    go_to: go_to::GoToState,
     watchlist: Arc<Mutex<WatchlistStore>>,
     quote_book: WatchlistQuoteBook,
     /// What the stock charts are listed as, for their headers.
@@ -397,10 +401,6 @@ pub struct ChartWorkspace {
     content: drawing::content::ContentFlow,
     /// The TradingView import, while its sheet is open.
     tradingview: Option<crate::host::tradingview::TradingViewImport>,
-    /// The "Go to date" sheet and what it holds between frames.
-    go_to_date: crate::ui::workspace::go_to_date::GoToDateState,
-    /// The chart's drawn bars cached while the "Go to date" sheet is open.
-    go_to_date_bars: Option<go_to_date::GoToDateBars>,
 }
 
 impl ChartWorkspace {
@@ -504,6 +504,7 @@ impl ChartWorkspace {
             crosshair: None,
             history: UndoHistory::default(),
             replay: ReplayState::default(),
+            go_to: Default::default(),
             watchlist,
             quote_book,
             listings: chart::listing::StockListings::default(),
@@ -530,8 +531,6 @@ impl ChartWorkspace {
             grid_resize: None,
             content: drawing::content::ContentFlow::default(),
             tradingview: None,
-            go_to_date: crate::ui::workspace::go_to_date::GoToDateState::default(),
-            go_to_date_bars: None,
         }
     }
 
@@ -548,6 +547,7 @@ impl ChartWorkspace {
             timeframe,
             watchlist_visible,
             watchlist_shows_detail,
+            watchlist_heatmap,
             watchlist_selected_list,
             charts,
             columns,
@@ -587,6 +587,9 @@ impl ChartWorkspace {
         workspace
             .watchlist_pane
             .set_shows_detail(watchlist_shows_detail);
+        workspace
+            .watchlist_pane
+            .set_shows_heatmap(watchlist_heatmap);
         workspace
             .watchlist_pane
             .restore_selected_list(watchlist_selected_list);
@@ -853,7 +856,7 @@ impl ChartWorkspace {
             egui::Panel::right(egui::Id::unique(("pine_logs", self.id)))
                 .resizable(true)
                 .default_size(320.0)
-                .min_size(240.0)
+                .min_size(260.0)
                 .max_size(640.0)
                 .frame(
                     egui::Frame::new()
@@ -926,7 +929,8 @@ impl ChartWorkspace {
             actions.push(WorkspaceAction::OpenSecSettings);
         }
         self.show_replay_date_sheet(&ctx);
-        self.show_go_to_date(&ctx);
+        self.take_go_to_requests();
+        self.show_go_to(&ctx);
         ui::kit::focus::note_typing(&ctx, self.typing_id());
         self.note_over_charts(&ctx);
         actions
@@ -1015,6 +1019,247 @@ mod tests {
             }
         }
         labels
+    }
+
+    /// A workspace of one chart with prices, run whole, frame by frame.
+    struct Floating {
+        ctx: egui::Context,
+        workspace: ChartWorkspace,
+        paper: Arc<Mutex<PaperHost>>,
+        chart: u64,
+        time: f64,
+    }
+
+    impl Floating {
+        fn new() -> Self {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut workspace = empty_workspace(1);
+            workspace.add_chart_for(&InstrumentId::new(DataSource::Binance, "BTCUSDT"), &ctx);
+            workspace.charts[0].candles = (0..40)
+                .map(|index| {
+                    crate::workspace::test_support::candle(
+                        index * 86_400_000,
+                        100.0 + (index % 7) as f64,
+                    )
+                })
+                .collect();
+            let store: SharedStore = Arc::new(Mutex::new(
+                crate::store::Store::open_in_memory().expect("in-memory store"),
+            ));
+            let chart = workspace.charts[0].id;
+            let mut floating = Self {
+                ctx,
+                workspace,
+                paper: Arc::new(Mutex::new(PaperHost::load(store))),
+                chart,
+                time: 0.0,
+            };
+            floating.settle(Vec::new());
+            floating
+        }
+
+        /// One frame with `events`, then enough quiet ones for what they opened to settle.
+        /// Returns where each labelled widget then is.
+        fn settle(
+            &mut self,
+            mut events: Vec<egui::Event>,
+        ) -> std::collections::HashMap<String, egui::Pos2> {
+            let mut labels = Default::default();
+            for _ in 0..5 {
+                labels = workspace_frame(
+                    &self.ctx,
+                    &mut self.workspace,
+                    &self.paper,
+                    &mut self.time,
+                    std::mem::take(&mut events),
+                );
+            }
+            labels
+        }
+
+        fn press(&mut self, pos: egui::Pos2) {
+            self.settle(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                self.settle(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+        }
+
+        fn escape(&mut self) {
+            self.settle(vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+
+        fn drawings(&self) -> usize {
+            self.workspace.charts[0].drawings.len()
+        }
+
+        fn select_a_rectangle(&mut self) {
+            let anchor = |day: i64, price| crate::model::Anchor {
+                time_ms: day * 86_400_000,
+                price,
+            };
+            let drawing = crate::model::Drawing::build(
+                crate::model::Tool::Rectangle,
+                7,
+                &[anchor(18, 101.0), anchor(28, 103.0)],
+                crate::model::Tool::Rectangle.default_style(),
+            )
+            .expect("rectangle");
+            self.workspace.apply_drawing_commands(
+                self.chart,
+                vec![crate::model::DrawingCommand::Add(drawing)],
+            );
+            self.workspace.select_drawings(self.chart, vec![7]);
+            self.settle(Vec::new());
+        }
+
+        fn rect(&self, id: egui::Id) -> egui::Rect {
+            self.ctx
+                .memory(|memory| memory.area_rect(id))
+                .expect("it is on screen")
+        }
+
+        /// The toolbar's Delete, its last button.
+        fn delete_button(&self) -> egui::Pos2 {
+            let toolbar = self.rect(egui::Id::unique("drawing-toolbar"));
+            egui::pos2(toolbar.right() - 19.0, toolbar.center().y)
+        }
+
+        /// Stars a tool and puts the favorites bar over `at`; returns the bar's layer id.
+        fn put_favorites_bar_over(&mut self, at: egui::Pos2) -> egui::Id {
+            use crate::model::drawings::favorites::{BarPrefs, Region};
+            self.workspace
+                .toggle_favorite(crate::model::Tool::Brush.into());
+            let size = crate::ui::workspace::favorites_bar::bar_size(1);
+            let window = Region {
+                origin: [0.0, 0.0],
+                size: [1200.0, 800.0],
+            };
+            let prefs = BarPrefs::default().moved_to(
+                [at.x - size.x / 2.0, at.y - size.y / 2.0],
+                window,
+                size.into(),
+            );
+            lock(&self.workspace.store)
+                .set_favorites_bar(prefs)
+                .expect("saved");
+            self.settle(Vec::new());
+            let id = egui::Id::unique(("favorites-bar", self.workspace.id));
+            assert!(self.rect(id).contains(at), "the bar is over the point");
+            id
+        }
+    }
+
+    #[test]
+    fn a_pasted_posts_preview_question_is_above_its_toolbar() {
+        let mut floating = Floating::new();
+        floating.settle(vec![egui::Event::Paste(
+            "https://x.com/degenview/status/1750000000000000000".to_owned(),
+        )]);
+        assert_eq!(floating.drawings(), 1, "the card is placed");
+        assert!(
+            floating.workspace.content.links.consent.is_some(),
+            "and previews are asked about"
+        );
+        let delete = floating.delete_button();
+        floating.press(delete);
+        assert_eq!(floating.drawings(), 1, "the question takes the press");
+        let cancel = floating.settle(Vec::new())[crate::i18n::tr!("Cancel")];
+        floating.press(cancel);
+        assert!(floating.workspace.content.links.consent.is_none());
+        floating.press(delete);
+        assert_eq!(floating.drawings(), 0, "with it answered, that is Delete");
+    }
+
+    #[test]
+    fn escape_on_a_sheet_leaves_the_chart_under_it_alone() {
+        let mut floating = Floating::new();
+        floating.settle(vec![egui::Event::Paste(
+            "https://x.com/degenview/status/1750000000000000000".to_owned(),
+        )]);
+        let selected = floating.workspace.tools.selection().cloned();
+        let (chart, card) = selected
+            .as_ref()
+            .and_then(|(chart, ids)| ids.first().map(|id| (*chart, *id)))
+            .expect("the pasted card is selected");
+
+        // The question about previews, drawn before the chart.
+        assert!(floating.workspace.content.links.consent.is_some());
+        floating.escape();
+        assert!(floating.workspace.content.links.consent.is_none());
+        assert_eq!(floating.workspace.tools.selection(), selected.as_ref());
+
+        // The sheet asking for another link.
+        floating.workspace.link_requested(
+            &floating.ctx.clone(),
+            chart,
+            card,
+            crate::ui::LinkRequest::Replace,
+        );
+        floating.settle(Vec::new());
+        assert!(floating.workspace.content.sheet_open());
+        floating.escape();
+        assert!(!floating.workspace.content.sheet_open());
+        assert_eq!(floating.workspace.tools.selection(), selected.as_ref());
+
+        // A dialog drawn after the chart.
+        floating.workspace.removing_chart = Some(chart);
+        floating.settle(Vec::new());
+        floating.escape();
+        assert!(floating.workspace.removing_chart.is_none());
+        assert_eq!(floating.workspace.tools.selection(), selected.as_ref());
+
+        floating.escape();
+        assert_eq!(floating.workspace.tools.selection(), None);
+
+        // Select portion is a mode of the chart as well.
+        floating.workspace.begin_portion_selection();
+        floating.workspace.removing_chart = Some(chart);
+        floating.settle(Vec::new());
+        floating.escape();
+        assert!(floating.workspace.removing_chart.is_none());
+        assert!(floating.workspace.is_selecting_portion());
+        floating.escape();
+        assert!(!floating.workspace.is_selecting_portion());
+    }
+
+    #[test]
+    fn the_toolbar_stays_over_a_favorites_bar_that_appears_after_it() {
+        let mut floating = Floating::new();
+        floating.select_a_rectangle();
+        let delete = floating.delete_button();
+        floating.put_favorites_bar_over(delete);
+        floating.press(delete);
+        assert_eq!(floating.drawings(), 0);
+    }
+
+    #[test]
+    fn drawing_properties_is_above_the_favorites_bar() {
+        let mut floating = Floating::new();
+        floating.select_a_rectangle();
+        floating
+            .workspace
+            .open_drawing_properties(floating.chart, 7);
+        floating.settle(Vec::new());
+        let dialog = egui::Id::unique(("drawing-properties", 7_u64));
+        let at = floating.rect(dialog).center();
+        floating.put_favorites_bar_over(at);
+        assert_eq!(
+            floating.ctx.layer_id_at(at).map(|layer| layer.id),
+            Some(dialog),
+            "the pointer is the dialog's"
+        );
     }
 
     #[test]
@@ -1111,6 +1356,48 @@ mod tests {
     }
 
     #[test]
+    fn letters_typed_on_the_chart_search_for_them_and_escape_keeps_the_tool() {
+        use egui::{Event, Key, Modifiers};
+        let ctx = egui::Context::default();
+        let mut workspace = empty_workspace(1);
+        workspace.add_chart_for(&InstrumentId::new(DataSource::Binance, "BTCUSDT"), &ctx);
+        let store: SharedStore = Arc::new(Mutex::new(
+            crate::store::Store::open_in_memory().expect("in-memory store"),
+        ));
+        let paper = Arc::new(Mutex::new(PaperHost::load(store)));
+        let mut time = 0.0;
+        workspace.arm_tool(crate::model::Tool::TrendLine);
+        for _ in 0..3 {
+            workspace_frame(&ctx, &mut workspace, &paper, &mut time, Vec::new());
+        }
+        // A letter a frame, as fast as the search can be typed into.
+        for letter in ["e", "t", "h", "5"] {
+            let typed = vec![Event::Text(letter.into())];
+            workspace_frame(&ctx, &mut workspace, &paper, &mut time, typed);
+        }
+        assert!(workspace.symbol_picker.is_open());
+        assert_eq!(workspace.symbol_picker.query(), "eth5");
+        assert!(workspace.interval_jump.is_none());
+        let escape = Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        workspace_frame(&ctx, &mut workspace, &paper, &mut time, vec![escape]);
+        assert!(
+            !workspace.symbol_picker.is_open(),
+            "Escape shuts the search"
+        );
+        assert_eq!(
+            workspace.tools.active_tool(),
+            crate::model::Tool::TrendLine,
+            "and only the search: the tool is still in hand"
+        );
+    }
+
+    #[test]
     fn a_selected_table_cell_keeps_the_digits_typed_for_it() {
         let ctx = egui::Context::default();
         let mut workspace = empty_workspace(1);
@@ -1130,6 +1417,30 @@ mod tests {
             vec![egui::Event::Text("5".into())],
         );
         assert!(workspace.interval_jump.is_none());
+    }
+
+    #[test]
+    fn a_selected_table_cell_is_its_own_windows() {
+        let ctx = egui::Context::default();
+        let other = egui::ViewportId::from_hash_of("another window");
+        let in_window = |viewport: egui::ViewportId, run: &mut dyn FnMut()| {
+            let raw = egui::RawInput {
+                viewport_id: viewport,
+                viewports: std::iter::once((viewport, Default::default())).collect(),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(raw, |_| run());
+            output.textures_delta.clear();
+        };
+        in_window(egui::ViewportId::ROOT, &mut || {
+            crate::ui::mark_table_cell_selected(&ctx);
+        });
+        in_window(other, &mut || {
+            assert!(!crate::ui::take_table_cell_selected(&ctx), "not its cell");
+        });
+        in_window(egui::ViewportId::ROOT, &mut || {
+            assert!(crate::ui::table_cell_selected(&ctx), "still selected here");
+        });
     }
 
     #[test]
@@ -1497,6 +1808,7 @@ mod tests {
             timeframe: Timeframe::HOUR_1,
             watchlist_visible: false,
             watchlist_shows_detail: false,
+            watchlist_heatmap: false,
             watchlist_selected_list: Some(123),
             charts: vec![
                 PersistedChart {

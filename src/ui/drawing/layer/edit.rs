@@ -305,7 +305,7 @@ pub(super) fn edited(
         },
         Part::Label => {
             if let Some(label) = result.anchors_mut().into_iter().nth(1) {
-                *label = shifted(*label, stepped, proj);
+                *label = shifted(*label, true, stepped, proj);
             }
         }
         // A position's width is the time of its right edge.
@@ -328,6 +328,7 @@ pub(super) fn edited(
             }
         }
     }
+    keep_times(original, &mut result, proj);
     keep_channel_width(original, &mut result, part, press, now, proj);
     keep_position_sides(&mut result, part, proj);
     if let (Some(edited), Some(before)) = (result.geometry_mut(), original.geometry()) {
@@ -357,7 +358,7 @@ pub(super) fn resize_bars_pattern(
     let delta = now - press;
     let mut out = original.clone();
     if let Some(is_left) = handle.horizontal() {
-        let first = proj.times.index_of(original.at.time_ms);
+        let first = proj.times.place_of(original.at.time_ms);
         let n = original.bars.len() as f64;
         if n > 0.0 && first.is_finite() && original.time_scale.is_finite() && proj.times.len() > 0 {
             let time_scale = original.time_scale;
@@ -425,6 +426,20 @@ pub(super) fn resize_bars_pattern(
     out
 }
 
+/// Gives each point that is still on the bar it was on the time it had (`TimeIndex::kept`): one set
+/// on a Thursday and drawn on its week's bar stays a Thursday's while only its price changes.
+fn keep_times(original: &Drawing, result: &mut Drawing, proj: &Projection) {
+    if !original.stands_on_bars() || matches!(original.geometry(), Some(Geometry::Bars(_))) {
+        // A bars pattern's anchor is its whole time scale: resizing an edge moves it inside a
+        // bar on purpose, so it is not held to the bar it started on.
+        return;
+    }
+    let before = original.anchors();
+    for (anchor, was) in result.anchors_mut().into_iter().zip(before.iter()) {
+        anchor.time_ms = proj.times.kept(was.time_ms, anchor.time_ms);
+    }
+}
+
 /// The outer width a text box has after its right edge is dragged from `press` to `now`: its
 /// width now, moved by the pointer's travel. `None` for a drawing with no text box.
 fn dragged_width(original: &Drawing, proj: &Projection, press: Pos2, now: Pos2) -> Option<f32> {
@@ -450,21 +465,26 @@ pub(super) fn translate(drawing: &mut Drawing, delta: Vec2, proj: &Projection) {
         *place = place.clamped();
         return;
     }
+    let on_bars = drawing.stands_on_bars();
     for anchor in drawing.anchors_mut() {
-        *anchor = shifted(*anchor, delta, proj);
+        *anchor = shifted(*anchor, on_bars, delta, proj);
     }
 }
 
 /// `anchor` moved by `delta` px, across by the nearest count of bars. It is counted in bars, not
-/// read back off the screen, so a point on a bar stays exactly on one, and one between two (a
-/// brush stroke's) keeps its place there.
-fn shifted(anchor: Anchor, delta: Vec2, proj: &Projection) -> Anchor {
+/// read back off the screen, so a point on a bar stays exactly on one, and one that is not
+/// (`on_bars` false) keeps its place between two.
+fn shifted(anchor: Anchor, on_bars: bool, delta: Vec2, proj: &Projection) -> Anchor {
     let bars = f64::from(delta.x / proj.slot_width).round();
     let time_ms = if bars == 0.0 || !bars.is_finite() {
         anchor.time_ms
-    } else {
+    } else if on_bars {
+        // Its new bar's open: what the point was inside its old one does not go with it.
         proj.times
             .time_at(proj.times.index_of(anchor.time_ms) + bars)
+    } else {
+        proj.times
+            .time_at(proj.times.place_of(anchor.time_ms) + bars)
     };
     let price = if delta.y == 0.0 {
         anchor.price
@@ -493,7 +513,7 @@ pub(super) fn picture_rect(
     proj: &Projection,
 ) -> eframe::egui::Rect {
     eframe::egui::Rect::from_min_size(
-        proj.point(image.at),
+        proj.exact_point(image.at),
         eframe::egui::vec2(image.size[0], image.size[1]),
     )
 }
@@ -581,7 +601,9 @@ pub(super) fn resize_image(
 /// A parallel channel keeps the price distance between its edges when an end of the first edge
 /// is dragged, and the handle on the second edge moves that distance by the pointer's vertical
 /// travel alone. Both are worked in screen space, where the distance is a vertical offset, so
-/// they are right on a log scale too.
+/// they are right on a log scale too, and where the points are drawn: what is kept is the width
+/// on screen. An edge whose ends are on one bar is drawn upright and has none, so there it is
+/// worked at the points' exact times.
 fn keep_channel_width(
     original: &Drawing,
     result: &mut Drawing,
@@ -601,13 +623,17 @@ fn keep_channel_width(
     else {
         return;
     };
-    let (pa, pb, pc) = (proj.point(*a), proj.point(*b), proj.point(*c));
+    let upright =
+        |from: Anchor, to: Anchor| (proj.x(to.time_ms) - proj.x(from.time_ms)).abs() < 1e-3;
+    let on_bars = !upright(*a, *b) && !upright(*new_a, *new_b);
+    let at = |anchor: Anchor| proj.place(anchor, on_bars);
+    let (pa, pb, pc) = (at(*a), at(*b), at(*c));
     if (pb.x - pa.x).abs() < 1e-3 {
         // A vertical first edge has no price distance; the generic edit stands.
         return;
     }
     let offset = lines::channel_offset(pa, pb, pc).y;
-    let (edge_a, edge_b) = (proj.point(*new_a), proj.point(*new_b));
+    let (edge_a, edge_b) = (at(*new_a), at(*new_b));
     let offset = match part {
         Part::Anchor(2) => offset + (now.y - press.y),
         Part::Anchor(0 | 1) => offset,
