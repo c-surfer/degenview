@@ -2,7 +2,7 @@
 
 pub mod content;
 pub(in crate::ui) mod geometry;
-pub(in crate::ui) mod layer;
+pub(crate) mod layer;
 pub mod properties;
 pub mod render;
 pub mod sync;

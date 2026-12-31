@@ -187,13 +187,19 @@ one per tab: `Chart` is `ToolbarAction::SetTimeframe` (`reload_for_timeframe`, t
   disabled when the stack is empty. They also take back a replaced chart market.
 - **Alert** starts a price alert on the focused chart's market (`create_alert_for_focused_chart`); it
   opens the alert editor, never saves one, and is disabled for a market with no price feed.
-- **Go to date** (Alt+G, icon only, right after Alert) opens the "Go to date" sheet for the focused
-  market chart (`open_go_to_date`): a date and editable `HH:MM[:SS]` time (quarter-hour presets in
-  its menu) or a custom From/To range, read in the chart's time zone with DST (on daily and higher
-  timeframes the time is ignored and bars match by their trading date or bucket period). Applying
-  scrolls to the matching bar and marks it, or frames the range; out-of-history dates show a
-  notice. Linked charts follow through the usual time-range sync. Disabled with no focused market
-  chart; blocked while another sheet or a replay date picker is open.
+- **Go to date** (Alt+G, icon only, right after Alert) opens the "Go to" sheet for the focused
+  market chart (`ChartWorkspace::open_go_to`; the view is `ui::chart::go_to_sheet`, see
+  [Chart navigation](chart-navigation.md#go-to)): the **Date** and **Custom range** tabs. A moment
+  takes a `YYYY-MM-DD` date (typed or picked on the calendar, which leads to months and years and
+  does not offer days after today) and, on an intraday chart, an `HH:MM` time (seconds are written
+  when a bar opens between minutes); daily and higher timeframes hide the time and match bars by
+  date. Times are read in the chart's time zone with DST. Applying loads older history first while
+  the sheet says so (Cancel or Esc stops it), then Date puts the matching bar in the middle at the
+  current zoom and marks it, and Custom range frames the bars between its two moments (the fields
+  open on the first and last bar on screen); where the history has no bar that far back, the chart
+  goes to its oldest bar with a notice. The same sheet opens from the chart's navigation calendar
+  button and the plot or time-axis menu's Go to date…; linked charts follow the pan. Disabled with
+  no focused market chart.
 - **Chart grid** offers one shape for each count from 1 to 6 (`degenview_chart_core::grid::PRESETS`),
   TradingView's own; 3 and 5 give the first column 65% of the width. The focused chart takes the first
   place, the others follow down each column. Places left over are filled with copies of the focused

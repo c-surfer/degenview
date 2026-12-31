@@ -17,7 +17,8 @@ use crate::ui::workspace::cursor_menu;
 use crate::ui::workspace::tool_sidebar::tool_icon;
 use crate::ui::{icons, kit, shortcut, theme};
 use eframe::egui::{
-    self, Context, CursorIcon, Id, PointerButton, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2,
+    self, Context, CursorIcon, Id, LayerId, PointerButton, Pos2, Rect, Sense, Stroke, Vec2, pos2,
+    vec2,
 };
 
 const BUTTON: f32 = 28.0;
@@ -194,7 +195,11 @@ fn drag_in_progress(ctx: &Context, id: Id) -> Option<Pos2> {
     Some(drag.at)
 }
 
-pub fn show(ctx: &Context, input: &FavoritesBarInput) -> Vec<FavoritesBarAction> {
+pub fn show(
+    ctx: &Context,
+    input: &FavoritesBarInput,
+    toolbars: &[LayerId],
+) -> Vec<FavoritesBarAction> {
     let mut actions = Vec::new();
     if !is_shown(input) {
         return actions;
@@ -227,10 +232,9 @@ pub fn show(ctx: &Context, input: &FavoritesBarInput) -> Vec<FavoritesBarAction>
         });
     // The selected drawing's toolbar stays on top of the bar, whichever of the two was shown or
     // pressed last.
-    ctx.set_sublayer(
-        area.response.layer_id,
-        crate::ui::drawing::layer::toolbar_layer(),
-    );
+    for &toolbar in toolbars {
+        ctx.set_sublayer(area.response.layer_id, toolbar);
+    }
     actions
 }
 
@@ -515,7 +519,7 @@ mod tests {
             };
             let mut actions = Vec::new();
             let mut output = self.ctx.run_ui(raw, |ui| {
-                actions = show(ui.ctx(), input);
+                actions = show(ui.ctx(), input, &[]);
             });
             output.textures_delta.clear();
             actions
@@ -908,7 +912,7 @@ mod tests {
         let _ = rig.ctx.run_ui(raw, |ui| {
             seen.0 = close_menu_on_escape(ui.ctx(), input.id);
             seen.1 = ui.input(|state| state.key_pressed(egui::Key::Escape));
-            show(ui.ctx(), input);
+            show(ui.ctx(), input, &[]);
         });
         seen
     }
@@ -966,7 +970,7 @@ mod tests {
                 ..Default::default()
             };
             let output = rig.ctx.run_ui(raw, |ui| {
-                show(ui.ctx(), &input);
+                show(ui.ctx(), &input, &[]);
             });
             nodes.absorb(output);
         }
@@ -1164,7 +1168,7 @@ mod tests {
                 output = Some(screen.run(Vec::new(), |ui| {
                     ui.painter()
                         .rect_filled(ui.max_rect(), 0.0, theme::background());
-                    show(ui.ctx(), &input);
+                    show(ui.ctx(), &input, &[]);
                 }));
             }
             screen.save(&format!("favorites-bar-{name}"), output.expect("ran"));

@@ -87,7 +87,17 @@ impl ChartWorkspace {
             area,
             window,
         };
-        for action in favorites_bar::show(ctx, &input) {
+        let toolbars: Vec<_> = self
+            .tools
+            .selection()
+            .map(|(chart_id, _)| {
+                crate::ui::drawing::layer::toolbar_layer(
+                    crate::ui::drawing::layer::chart_toolbar_id(*chart_id),
+                )
+            })
+            .into_iter()
+            .collect();
+        for action in favorites_bar::show(ctx, &input, &toolbars) {
             match action {
                 FavoritesBarAction::Select(item) => {
                     self.press_favorite(item);

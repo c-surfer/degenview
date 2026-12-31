@@ -453,7 +453,7 @@ impl ChartWorkspace {
                             .with_templates(&drawing_templates)
                             .with_selection_bar(selection_bar)
                             .with_selection_bar_area(grid_rect)
-                            .with_toolbar_id(egui::Id::unique(("drawing-toolbar", chart_id)))
+                            .with_toolbar_id(crate::ui::drawing::layer::chart_toolbar_id(chart_id))
                             .with_preview(
                                 drawing_preview
                                     .as_ref()

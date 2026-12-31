@@ -780,8 +780,9 @@ impl DrawingLayer {
         };
         let (pivot, anchor) = (Align2::LEFT_TOP, position);
 
-        let shown = egui::Area::new(panel_id)
-            .order(kit::CHART_FLOAT_ORDER)
+        let layer = toolbar_layer(panel_id);
+        let shown = egui::Area::new(layer.id)
+            .order(layer.order)
             .pivot(pivot)
             .fixed_pos(anchor)
             .constrain_to(area)
@@ -1853,9 +1854,9 @@ fn prompt_row(
     }
 }
 
-/// Where the floating toolbar lies.
-pub(in crate::ui) fn toolbar_layer() -> LayerId {
-    LayerId::new(kit::CHART_FLOAT_ORDER, Id::unique("drawing-toolbar"))
+/// The floating layer of the toolbar with `panel_id`.
+pub(crate) fn toolbar_layer(panel_id: Id) -> LayerId {
+    LayerId::new(kit::CHART_FLOAT_ORDER, panel_id)
 }
 
 /// Whether the drawing marks one price: a horizontal line or ray, or a crossline.

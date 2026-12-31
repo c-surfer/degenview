@@ -69,7 +69,12 @@ use degenview_market_core::market::bucket::{Calendar, Grid};
 use degenview_market_core::{Kline, Timeframe};
 use edit::{BoxHandle, Part};
 use eframe::egui::{self, CursorIcon, Painter, PointerButton, Pos2, Rect, Response};
-pub(in crate::ui) use menu::toolbar_layer;
+pub(crate) use menu::toolbar_layer;
+
+/// The selected drawing's toolbar on the grid card of `chart_id`.
+pub(crate) fn chart_toolbar_id(chart_id: u64) -> egui::Id {
+    egui::Id::unique(("drawing-toolbar", chart_id))
+}
 use shape::{Screen, Tag};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};

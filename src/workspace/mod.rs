@@ -1036,6 +1036,10 @@ mod tests {
             ctx.enable_accesskit();
             let mut workspace = empty_workspace(1);
             workspace.add_chart_for(&InstrumentId::new(DataSource::Binance, "BTCUSDT"), &ctx);
+            // The bars below stand in for the market: keep the fetch `add_chart_for` started,
+            // and any retry, from replacing them when the network answers while the test runs.
+            workspace.charts[0].cancel_requests();
+            workspace.charts[0].go_offline();
             workspace.charts[0].candles = (0..40)
                 .map(|index| {
                     crate::workspace::test_support::candle(
@@ -1132,7 +1136,7 @@ mod tests {
 
         /// The toolbar's Delete, its last button.
         fn delete_button(&self) -> egui::Pos2 {
-            let toolbar = self.rect(egui::Id::unique("drawing-toolbar"));
+            let toolbar = self.rect(crate::ui::drawing::layer::chart_toolbar_id(self.chart));
             egui::pos2(toolbar.right() - 19.0, toolbar.center().y)
         }
 
