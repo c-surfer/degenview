@@ -74,6 +74,10 @@ corpus = ["degenview-pine/corpus"]
 # `alloc-count` installs a counting global allocator in the Pine crate's test binary so the Pine
 # benchmarks (crates/pine/src/tests/bench.rs, tools/pine-bench.sh) can report allocations and peak memory.
 alloc-count = ["degenview-pine/alloc-count"]
+# `beta-badge` embeds the beta variants of the app icon (a red B badge in the corner) in every
+# window/About/art/mark place that ships the icon. Off by default: release builds and CI keep the
+# plain official DV logo.
+beta-badge = []
 # `icloud` compiles the Swift CloudKit bridge (macOS only; see build.rs) and enables iCloud Sync UI.
 # Off by default so developers without the entitlements or a Swift toolchain are unaffected.
 icloud = []

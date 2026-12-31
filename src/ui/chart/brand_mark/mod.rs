@@ -10,7 +10,10 @@ use std::sync::{Arc, OnceLock};
 #[cfg(test)]
 mod tests;
 
-/// The mark's picture: the application's icon.
+/// The mark's picture: the application's icon, the beta-marked copy with `beta-badge`.
+#[cfg(feature = "beta-badge")]
+const APP_ICON: &[u8] = include_bytes!("../../../../assets/brand/app_icon_beta.png");
+#[cfg(not(feature = "beta-badge"))]
 const APP_ICON: &[u8] = include_bytes!("../../../../assets/brand/app_icon.png");
 
 /// The icon, decoded once.

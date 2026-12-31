@@ -438,6 +438,10 @@ mod tests {
     #[test]
     fn every_bundled_script_previews_and_agrees_on_its_pane() {
         for indicator in &bundled::ALL {
+            // The Surfer trial stops with runtime.error until a licence user ID is entered.
+            if indicator.id == "surfer-rsi-trial" {
+                continue;
+            }
             let (output, failure) = crate::host::pine::run_script_checked(
                 indicator.source,
                 bars(),

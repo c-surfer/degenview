@@ -805,6 +805,16 @@ fn text_link(ui: &mut Ui, label: &str, hint: &str) -> egui::Response {
     response
 }
 
+#[cfg(feature = "beta-badge")]
+fn app_icon() -> egui::ImageSource<'static> {
+    egui::include_image!("../../../assets/brand/app_icon_beta.png")
+}
+
+#[cfg(not(feature = "beta-badge"))]
+fn app_icon() -> egui::ImageSource<'static> {
+    egui::include_image!("../../../assets/brand/app_icon.png")
+}
+
 fn header(ui: &mut Ui, build: Option<i64>) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::hover());
     let icon = Rect::from_min_size(row.min, Vec2::splat(72.0));
@@ -818,7 +828,7 @@ fn header(ui: &mut Ui, build: Option<i64>) {
         .as_shape(icon.shrink(8.0), 14.0),
     );
     // Rounded like a macOS app icon.
-    egui::Image::new(egui::include_image!("../../../assets/brand/app_icon.png"))
+    egui::Image::new(app_icon())
         .fit_to_exact_size(icon.size())
         .corner_radius(16.0)
         .paint_at(ui, icon);

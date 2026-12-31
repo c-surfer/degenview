@@ -132,6 +132,12 @@ fn check(painter: &Painter, centre: Pos2, drawn: f32) {
     painter.add(Shape::line(line, Stroke::new(4.0, theme::up())));
 }
 
+#[cfg(feature = "beta-badge")]
+fn app_icon() -> egui::ImageSource<'static> {
+    egui::include_image!("../../../../assets/brand/app_icon_beta.png")
+}
+
+#[cfg(not(feature = "beta-badge"))]
 fn app_icon() -> egui::ImageSource<'static> {
     egui::include_image!("../../../../assets/brand/app_icon.png")
 }

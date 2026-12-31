@@ -216,6 +216,23 @@ fn actions_follow_what_the_entry_is() {
 }
 
 #[test]
+fn read_only_surfer_indicators_can_still_be_added_to_a_chart() {
+    let catalog = catalog::all(&[]);
+    let market = target(DataSource::Binance);
+    for id in ["surfer-rsi", "surfer-rsi-trial"] {
+        let entry = catalog
+            .iter()
+            .find(|entry| entry.key == EntryKey::Bundled(id))
+            .unwrap();
+        assert_eq!(availability(entry, Some(&market)), Availability::Add);
+        assert_eq!(
+            action_for(entry, Availability::Add),
+            Some(Action::AddBundled(bundled::find(id).unwrap()))
+        );
+    }
+}
+
+#[test]
 fn return_adds_the_selected_indicator_and_closes() {
     let mut rig = Rig::new(1100.0);
     // Discover leads with Popular, whose first entry is RSI.

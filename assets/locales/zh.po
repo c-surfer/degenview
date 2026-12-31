@@ -27979,3 +27979,19 @@ msgstr "在收藏的周期上缓存收藏列表中的所有资产数据。"
 
 msgid "Candle cache"
 msgstr "K 线缓存"
+
+#: src/model/pine/bundled/mod.rs
+msgid "[s]RSI(t)"
+msgstr "[s]RSI(t)"
+
+#: src/model/pine/bundled/mod.rs
+msgid "Trial version of the Surfer RSI indicator."
+msgstr "Surfer RSI 指标试用版。"
+
+#: src/model/pine/bundled/mod.rs
+msgid "Time-limited trial of the Surfer RSI oscillator with RSI, Stochastic, ATR Stop-Loss, clouds and divergence detection."
+msgstr "限时试用的 Surfer RSI 振荡器，包含 RSI、随机指标、ATR 止损、云带和背离检测。"
+
+#: src/pine_studio/library/picker.rs
+msgid "This indicator is read-only and cannot be copied or edited."
+msgstr "此指标为只读，无法复制或编辑。"

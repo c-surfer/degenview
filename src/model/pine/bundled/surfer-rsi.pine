@@ -4,7 +4,7 @@ indicator('[s]RSI', shorttitle = '[s]RSI', overlay = false, max_bars_back=700, m
 //================ INPUT GROUPS ================
 group0="################## On-off indicators ##################"
 group9="############### Trashhold ###############"
-group1="############### Overbought/Oversold Clouds ###############"
+group1="############### Cloud (MRC) ###############"
 group3="############### RSI Settings ###############"
 group4="############### RSI BUY/SELL ###############"
 group8="############### Stochastic ###############"
@@ -15,7 +15,7 @@ group6="############### MTF BackGround ###############"
 channel         = input.bool(false, "Cloud",      inline = "01", group=group0)
 show_stoch      = input.bool(true,  "Stoch",      inline = "01", group=group0)
 show_extra      = input.bool(false, "Extra",      inline = "01", group=group0)
-show_rsi_BG     = input.bool(true,  "MTF BG",     inline = "01", group=group0)
+show_rsi_BG     = input.bool(false, "MTF BG",     inline = "01", group=group0)
 
 showDivLabels   = input.bool(true,  "Diver on chart?", inline = "02", group=group0)
 show_atr_lines  = input.bool(false, "ATR",        inline = "02", group=group0)
@@ -31,14 +31,14 @@ stochScale      = input.float(1, 'Scale',  minval=0.1, step=0.05, group="-------
 
 // Настройки стохастика
 periodK = input.int(14, title="%K Length",    minval=1, group="------------ Stochastic Settings ------------")
-smoothK = input.int(4,  title="%K Smoothing", minval=1, group="------------ Stochastic Settings ------------")
-periodD = input.int(4,  title="%D Smoothing", minval=1, group="------------ Stochastic Settings ------------")
+smoothK = input.int(3,  title="%K Smoothing", minval=1, group="------------ Stochastic Settings ------------")
+periodD = input.int(3,  title="%D Smoothing", minval=1, group="------------ Stochastic Settings ------------")
 // Настройки стилей
-currentColorK = input.color(color.new(color.blue,30),  "Color: %K ",  inline='2', group="------------ Stochastic Settings ------------")
-currentColorD = input.color(color.new(color.orange, 55), "%D",  inline='2', group="------------ Stochastic Settings ------------")
+currentColorK = input.color(color.new(#468aff,45),  "Color: %K ",  inline='2', group="------------ Stochastic Settings ------------")
+currentColorD = input.color(color.new(color.orange, 65), "%D",  inline='2', group="------------ Stochastic Settings ------------")
 currentWidth = 1
-obos_st_Color  = input.color(color.new(color.gray, 99), 'Color: Up',  inline='1', group="------------ Stochastic Settings ------------")
-obos_st_Color2  = input.color(color.new(color.gray, 99), 'Down',  inline='1', group="------------ Stochastic Settings ------------")
+obos_st_Color  = input.color(color.new(#ffffff, 40), 'Color: L1',  inline='1', group="------------ Stochastic Settings ------------")
+obos_st_Color2  = input.color(color.new(#ffffff, 40), 'L2',  inline='1', group="------------ Stochastic Settings ------------")
 
 // Зоны перепроданности и перекупленности
 overbought_st = 80
@@ -59,13 +59,12 @@ currentK = show_stoch ? ta.sma(ta.stoch(close, high, low, periodK), smoothK) : n
 currentD = show_stoch ? ta.sma(currentK, periodD) : na
 
 // Горизонтальные уровни
-h0=hline(show_stoch ? overbought_st * stochScale + stochOffset : na, "Overbought Level", color=obos_st_Color, linestyle = hline.style_solid)
-h1=hline(show_stoch ? oversold_st * stochScale + stochOffset : na, "Oversold Level", color=obos_st_Color2, linestyle = hline.style_solid)
-hline(show_stoch ? 50 * stochScale + stochOffset : na, "Middle Band", color=color.new(color.gray, 80), linestyle = hline.style_dotted)
+h0 = hline(overbought_st * stochScale + stochOffset, "Overbought Level", color=obos_st_Color, linestyle = hline.style_dotted, display=display.none)
+h1 = hline(oversold_st * stochScale + stochOffset, "Oversold Level", color=obos_st_Color, linestyle = hline.style_dotted, display=display.none)
 
 // Отрисовка линий
 plot(show_stoch ? currentK * stochScale + stochOffset : na, "Current %K", currentColorK, currentWidth, display=display.pane)
-plot(show_stoch ? currentD * stochScale + stochOffset : na, "Current %D", currentColorD, display=display.pane)
+plot(show_stoch ? currentD * stochScale + stochOffset : na, "Current %D", currentColorD, linestyle=plot.linestyle_dashed, display=display.pane)
 
 ////////////////////////////////////////////////////////////////////////////////
 // User inputs
@@ -90,8 +89,8 @@ smoothLen = 1
 smoothType = 'EMA'
 
 //-- Show the RSI moving average, default: EMA of 21
-showRsiMA = input.bool(false, title = 'Show moving average', group = group3)
-rsiMAColor = input.color(color.new(color.gray, 40), title = 'Moving color', group = group3, inline = 'mavg')
+showRsiMA = input.bool(true, title = 'Show moving average', group = group3)
+rsiMAColor = input.color(color.new(color.gray, 30), title = 'Moving color', group = group3, inline = 'mavg')
 
 movAvgLen = input.int(14, minval = 1, title = 'MA_Length', group = group3)
 movAvgType = input.string('EMA', title = 'Type', options = ['EMA', 'SMA', 'RMA', 'VWMA'], group = group3)
@@ -106,7 +105,7 @@ pivotLeftBars = input.int(3, minval = 1, title = 'Low/High left bars', group = '
 pivotRightBars = input.int(1, minval = 1, title = 'Low/High right bars', group = 'RSI Divergences')
 
 maxLookbackRange = input.int(40, minval = 1, title = 'Maximum lookback bars', group = 'RSI Divergences')
-divLineThickness = input.int(1, minval = 1, maxval = 4, title = 'Line thickness', group = 'RSI Divergences')
+divLineThickness = input.int(2, minval = 1, maxval = 4, title = 'Line thickness', group = 'RSI Divergences')
 
 priceMarginValue = '1'
 rsiMarginValue = '1'
@@ -142,8 +141,8 @@ mult22   = input.int(2,  "RSI 2 Multiplier (x2 TF)", minval=1, group=group6)
 mult33   = input.int(3,  "RSI 3 Multiplier (x3-x4 TF)", minval=1, group=group6)
 
 // ─── Inputs: Display / Colors ────────────────────────────────
-show_rsi1 = input.bool(true, "Show RSI 1", group="Display", inline="1")
-color_rsi1 = input.color(color.new(#333333,31), "", group="Display", inline="1")
+show_rsi1 = input.bool(false, "Show RSI 1", group="Display", inline="1")
+color_rsi1 = input.color(color.new(#222222,30), "", group="Display", inline="1")
 
 show_rsi2 = input.bool(false, "Show RSI 2", group="Display", inline="2")
 color_rsi2 = input.color(color.orange, "", group="Display", inline="2")
@@ -242,24 +241,20 @@ CalculateRSI(source, length, type) =>
     downChange == 0 ? 100 : upChange == 0 ? 0 : 100 - 100 / (1 + upChange / downChange)
 
 /////// RSI Oscillator Chart ///////
-rsiUpperBand = hline(70, 'RSI Upper Band', color = color.new(color.gray, 80), linestyle = hline.style_solid)
-hline(50, 'RSI Middle Band', color = color.new(color.gray, 70))
-rsiLowerBand = hline(30, 'RSI Lower Band', color = color.new(color.gray, 80), linestyle = hline.style_solid)
-a=plot(70, display=display.none)
-b=plot(30, display=display.none)
-c=plot(80, display=display.none)
-d=plot(20, display=display.none)
-fill(a, c, color = color.new(color.gray, 92), title = 'RSI Background Fill')
-fill(b, d, color = color.new(color.gray, 92), title = 'RSI Background Fill')
+rsiUpperBand = hline(70, 'RSI Upper Band', color = color.new(#ffffff, 88), linestyle = hline.style_dotted)
+hline(50, 'RSI Middle Band', color = color.new(#ffffff, 85), linestyle = hline.style_dotted)
+rsiLowerBand = hline(30, 'RSI Lower Band', color = color.new(#ffffff, 88), linestyle = hline.style_dotted)
+fill(rsiUpperBand, h0, color = color.new(#ffffff, 97), title = 'RSI Background Fill', editable = true)
+fill(h1, rsiLowerBand, color = color.new(#ffffff, 97), title = 'RSI Background Fill', editable = true)
 
 float rsi = CalculateRSI(GetSource(rsiSrc), rsiLen, rsiType)
 float smoothRsi = CalculateMovingAverage(rsi, smoothLen, smoothType)
 
 float emaVal = showRsiMA ? CalculateMovingAverage(smoothRsi, movAvgLen, movAvgType) : na
-plot(emaVal, title = 'EMA', color = rsiMAColor, linewidth = math.max(1, movAvgLineThickness), display = display.pane)
+plot(emaVal, title = 'EMA', linestyle = plot.linestyle_dotted, color = rsiMAColor, linewidth = math.max(1, movAvgLineThickness), editable = false, display = display.pane)
 
 color rsiColor = RsiColor(smoothRsi * 0.01, lowerBandColor, rsiMainColor, upperBandColor, rsiColorInterpolation)
-plot(smoothRsi, title = 'RSI', style = plot.style_line, color = rsiColor, linewidth = math.max(1, rsiLineThickness), display = display.pane)
+plot(smoothRsi, title = 'RSI', style = plot.style_line, color = rsiColor, linewidth = math.max(1, rsiLineThickness), editable = false, display = display.pane)
 
 //////////// ATR Stop Loss Finder на графике (force_overlay=true)
 f_ma(src, len, type) =>
@@ -274,8 +269,8 @@ atr_a  = f_ma(ta.tr(true), atr_len, atr_smooth) * atr_m
 atr_x  = atr_src1 + atr_a
 atr_x2 = atr_src2 - atr_a
 
-plot(show_atr_lines ? atr_x  : na, title="ATR High Band", color=color.new(color.gray, 70), linewidth=1, force_overlay=true)
-plot(show_atr_lines ? atr_x2 : na, title="ATR Low Band",  color=color.new(color.gray, 70), linewidth=1, force_overlay=true)
+plot(show_atr_lines ? atr_x  : na, title="ATR High Band", color=color.new(color.gray, 35), linestyle=plot.linestyle_dotted, linewidth=1, force_overlay=true)
+plot(show_atr_lines ? atr_x2 : na, title="ATR Low Band",  color=color.new(color.gray, 35), linestyle=plot.linestyle_dotted, linewidth=1, force_overlay=true)
 
 table_pos = switch tbl_vpos
     'Вверху' => tbl_hpos == 'Слева' ? position.top_left : tbl_hpos == 'Справа' ? position.top_right : position.top_center

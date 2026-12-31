@@ -179,6 +179,28 @@ fn a_bundled_indicator_opens_as_a_copy_which_is_opened_again_until_it_is_changed
 }
 
 #[test]
+fn read_only_bundled_indicators_are_never_copied_or_opened_by_the_command() {
+    for id in ["surfer-rsi", "surfer-rsi-trial"] {
+        let (mut manager, root) = manager(&format!("bundled-read-only-{id}"));
+        manager.first_load();
+        let ctx = egui::Context::default();
+        let indicator = crate::model::pine::bundled::find(id).unwrap();
+        let before = manager.scripts.len();
+
+        assert!(indicator.is_read_only());
+        assert!(
+            manager.copy_bundled(indicator).is_none(),
+            "{id} copy_bundled"
+        );
+        manager.run(Cmd::OpenBundled(indicator), &ctx);
+        assert_eq!(manager.scripts.len(), before, "{id} creates no copy");
+        assert!(manager.open.is_none(), "{id} opens no editor");
+        assert!(recents(&manager).is_empty(), "{id} records no recent");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[test]
 fn reopening_the_last_script_at_startup_is_not_a_use() {
     let (mut manager, root) = manager("reopen-no-use");
     manager.first_load();

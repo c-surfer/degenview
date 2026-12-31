@@ -1,0 +1,1086 @@
+//@version=6
+indicator('[s]RSI (t)', overlay = false, max_bars_back=700, max_lines_count=500, max_labels_count=500, max_boxes_count = 500)
+
+// === DATA ===
+var string cfg_registry = "iSurfer:perm,VladBro:perm," + 
+     // === ЯиР ===
+     "rustamqka:2027-05-05,wznsgk6mvd:2026-12-30,CocoJey:2027-03-28,YaitsaTrade:2026-12-29,b_crypto5:2027-01-01,LOVEZ:2028-01-09,misterheisenberg:2027-10-17,Royll82:2026-12-29,Escalade777:2026-12-30,sgnk69:2026-12-31,ECHER23:2026-12-31,SEO7:2026-12-31,tatarincrypto:2027-01-05,NadirIskandarov:2027-01-11,MarkMR:2027-01-18,krigervv:2027-01-19,Caesarius:2027-02-12,vladik9000:2027-07-10,mvorobiov75:2026-12-08,iolantaleino:2027-03-27,Blagoobrazovmihail:2027-10-13,kkonfiskat:2026-12-27,sheronsqrrl:2026-12-29,mashtepan:2027-10-27,mishkaslim:2027-11-20,gura993:2027-02-09,adukatso:2125-11-08,DrV-I0I0:2027-11-09,Erl_ilya:2027-03-24,cryri:2026-12-03,AzArkuda:2026-12-05,dpivovar1999:2027-02-24,Goendgi:2026-12-27,avtobus:2027-01-18,imaximov89:2027-01-23,Bobs_Husband:2027-01-13,grid632:2026-12-30,ordnajella:2026-12-31,RTMDYOR5:2027-01-18," +
+     "Chay_li:2026-12-31,stanis006:2027-01-31,yura_work63:2026-12-31,ruseltok:2026-12-31,ablialim:2026-12-31,IgoCz:2027-01-01,MikaelYesil:2027-01-13,slava_xarkov:2027-01-01,alexdribbler:2027-01-01,Ajax_plus:2027-01-01,vasilii_adler:2027-01-01,shv_au:2027-01-13,globenkoalexey:2027-01-01,du_1923_:2026-12-31,brsk14:2027-01-15,Serhii234u8:2027-01-02,SimbaLu:2027-01-03,ktm450sx:2027-01-04,miningstory77:2027-01-14,speculator1337:2027-01-15,grim62:2027-01-17,speysherf:2027-01-21,figaro001:2027-01-22,kmwqcnb:2027-01-31,dyhhrkr2:2027-02-23,Renat_KZN77:2027-03-02,kiparisovvladimir:2027-04-22,Landuw:2027-05-02,nakhoshkinalex:2027-05-25,purga707:2027-06-18,L_5577:2027-06-18,Morfi_Crypto:2027-06-18,dimapiai:2027-06-19,Godgory:2027-06-20,webtwork34:2027-06-21,kostyanm500:2027-03-27,Maksimbor4ik:2026-12-11,ovrwthm:2027-09-16,foralextrend:2026-12-15,a0262:2027-03-25,Trader_Irk:2027-10-01,Pritulyakvs:2027-01-04," +
+     "KDS67:2027-11-05,fttr12:2027-11-05,p2801:2027-11-05,SkyVVarp7:2027-11-05,crypt0_zdun:2027-11-05,on_a_trick:2027-11-05,Ksusha160468:2027-11-05,snoow_cat:2027-11-05,Remissov_Crypto:2027-11-05,sagadeeff:2027-11-05,xdend1x:2027-11-05,Svet49:2027-11-05,krepskaya:2027-11-05,toxa.tm:2027-11-05,Cosmo7775:2027-11-05,RavilNCH:2027-11-05,Fedoroff_vzm:2027-11-05,profiter888:2027-11-05,korolgeka1:2027-11-05,Buchgalter:2027-11-05,puzkostanislav:2027-11-05,krt420:2027-11-05,andrey0061:2027-11-05,aragolasy:2027-11-05,zrus71:2027-11-05,Aydar_Sh_29:2027-11-05,nagaevp0101:2027-11-05,operkot88:2027-11-05" +
+     // === Декабрь 2026 ===
+     "t-2039:2026-12-07,t-9471:2026-12-11,t-5863:2026-12-15,t-3148:2026-12-19,t-7652:2026-12-23,t-1907:2026-12-27,t-8320:2026-12-31,t-4579:2027-01-04," +
+     // === Январь 2027 ===
+     "t-5729:2027-01-07,t-8157:2027-01-11,t-3844:2027-01-15,t-7392:2027-01-19,t-8805:2027-01-23,t-6220:2027-01-27,t-2388:2027-01-31,t-9641:2027-02-04," +
+     // === Февраль 2027 ===
+     "t-2904:2027-02-07,t-8826:2027-02-11,t-5069:2027-02-15,t-8473:2027-02-19,t-7111:2027-02-23,t-4529:2027-02-27,t-9074:2027-02-28,t-3947:2027-03-04," +
+     // === Март 2027 ===
+     "t-9342:2027-03-07,t-6208:2027-03-11,t-2299:2027-03-15,t-7751:2027-03-19,t-5013:2027-03-23,t-8584:2027-03-27,t-3476:2027-03-31,t-8190:2027-04-04," +
+     // === Апрель 2027 ===
+     "t-7036:2027-04-07,t-2979:2027-04-11,t-9952:2027-04-15,t-5231:2027-04-19,t-6120:2027-04-23,t-8099:2027-04-27,t-4185:2027-04-30,t-8658:2027-05-04," +
+     // === Май 2027 ===
+     "t-3810:2027-05-07,t-5077:2027-05-11,t-4186:2027-05-15,t-2595:2027-05-19,t-8836:2027-05-23,t-3159:2027-05-27,t-8943:2027-05-31,t-6681:2027-06-04," +
+     // === Июнь 2027 ===
+     "t-5029:2027-06-07,t-2796:2027-06-11,t-9935:2027-06-15,t-3672:2027-06-19,t-6409:2027-06-23,t-8163:2027-06-27,t-4746:2027-06-30,t-7854:2027-07-04," +
+     // === Июль 2027 ===
+     "t-6195:2027-07-07,t-8429:2027-07-11,t-4070:2027-07-15,t-9613:2027-07-19,t-5766:2027-07-23,t-3582:2027-07-27,t-8308:2027-07-31,t-2850:2027-08-04," +
+     // === Август 2027 ===
+     "t-8683:2027-08-07,t-6042:2027-08-11,t-2298:2027-08-15,t-8329:2027-08-19,t-7736:2027-08-23,t-9255:2027-08-27,t-4177:2027-08-31,t-5980:2027-09-04," +
+     // === Сентябрь 2027 ===
+     "t-7206:2027-09-07,t-8458:2027-09-11,t-4169:2027-09-15,t-6793:2027-09-19,t-9631:2027-09-23,t-3040:2027-09-27,t-8592:2027-09-30,t-4385:2027-10-04," +
+     // === Октябрь 2027 ===
+     "t-4975:2027-10-07,t-9600:2027-10-11,t-3736:2027-10-15,t-6911:2027-10-19,t-5298:2027-10-23,t-8382:2027-10-27,t-8153:2027-10-31,t-3409:2027-11-04," +
+     // === Ноябрь 2027 ===
+     "t-9127:2027-11-07,t-3594:2027-11-11,t-7409:2027-11-15,t-4973:2027-11-19,t-8052:2027-11-23,t-6717:2027-11-27,t-4248:2027-11-30,t-7891:2027-12-04," +
+     // === Декабрь 2027 ===
+     "t-3030:2027-12-07,t-8472:2027-12-11,t-6864:2027-12-15,t-4149:2027-12-19,t-8653:2027-12-23,t-2908:2027-12-27,t-9321:2027-12-31,t-5570:2028-01-04," +
+     // === Январь 2028 ===
+     "t-1456:2028-01-07,t-2711:2028-01-11,t-3688:2028-01-15,t-4791:2028-01-19,t-5812:2028-01-23,t-6934:2028-01-27,t-7025:2028-01-31,t-8139:2028-02-04," +
+     // === Февраль 2028 ===
+     "t-1259:2028-02-07,t-2378:2028-02-11,t-3491:2028-02-15,t-4578:2028-02-19,t-5623:2028-02-23,t-6745:2028-02-27,t-7812:2028-02-29,t-8925:2028-03-04," +
+     // === Март 2028 ===
+     "t-1387:2028-03-07,t-2469:2028-03-11,t-3581:2028-03-15,t-4692:2028-03-19,t-5743:2028-03-23,t-6823:2028-03-27,t-7914:2028-03-31,t-8025:2028-04-04," +
+     // === Апрель 2028 ===
+     "t-1523:2028-04-07,t-2647:2028-04-11,t-3758:2028-04-15,t-4869:2028-04-19,t-5971:2028-04-23,t-6082:2028-04-27,t-7193:2028-04-30,t-8204:2028-05-04," +
+     // === Май 2028 ===
+     "t-1634:2028-05-07,t-2756:2028-05-11,t-3869:2028-05-15,t-4971:2028-05-19,t-5082:2028-05-23,t-6193:2028-05-27,t-7304:2028-05-31,t-8415:2028-06-04," +
+     // === Июнь 2028 ===
+     "t-1745:2028-06-07,t-2867:2028-06-11,t-3978:2028-06-15,t-4089:2028-06-19,t-5191:2028-06-23,t-6202:2028-06-27,t-7313:2028-06-30,t-8424:2028-07-04," +
+     // === Июль 2028 ===
+     "t-1856:2028-07-07,t-2978:2028-07-11,t-3089:2028-07-15,t-4191:2028-07-19,t-5202:2028-07-23,t-6313:2028-07-27,t-7424:2028-07-31,t-8535:2028-08-04," +
+     // === Август 2028 ===
+     "t-1967:2028-08-07,t-2078:2028-08-11,t-3189:2028-08-15,t-4291:2028-08-19,t-5302:2028-08-23,t-6413:2028-08-27,t-7524:2028-08-31,t-8635:2028-09-04," +
+     // === Сентябрь 2028 ===
+     "t-1089:2028-09-07,t-2191:2028-09-11,t-3202:2028-09-15,t-4313:2028-09-19,t-5424:2028-09-23,t-6535:2028-09-27,t-7646:2028-09-30,t-8757:2028-10-04," +
+     // === Октябрь 2028 ===
+     "t-1191:2028-10-07,t-2202:2028-10-11,t-3313:2028-10-15,t-4424:2028-10-19,t-5535:2028-10-23,t-6646:2028-10-27,t-7757:2028-10-31,t-8868:2028-11-04," +
+     // === Ноябрь 2028 ===
+     "t-1202:2028-11-07,t-2313:2028-11-11,t-3424:2028-11-15,t-4535:2028-11-19,t-5646:2028-11-23,t-6757:2028-11-27,t-7868:2028-11-30,t-8979:2028-12-04," +
+     // === Декабрь 2028 ===
+     "t-1313:2028-12-07,t-2424:2028-12-11,t-3535:2028-12-15,t-4646:2028-12-19,t-5757:2028-12-23,t-6868:2028-12-27,t-7979:2028-12-31,t-9081:2029-01-04"
+
+// === Reference key selector ===
+ref_key = input.string(title="🔑 Юзер АйДи", defval="")
+
+// === Utilities ===
+// Resolve current reference stamp (YYYY-MM-DD)
+current_stamp() =>
+    t = timenow
+    y = year(t)
+    m = month(t)
+    d = dayofmonth(t)
+    str.format("{0,number,0000}-{1,number,00}-{2,number,00}", y, m, d)
+
+// Encode stamp string into a numeric sequence
+stamp_to_seq(s) =>
+    str.tonumber(str.replace_all(s, "-", ""))
+
+// Sequence comparison helper
+seq_gt(a, b) =>
+    x = stamp_to_seq(a)
+    y = stamp_to_seq(b)
+    not na(x) and not na(y) and x > y
+
+// === Validation pass ===
+var bool flag_ok     = false
+var bool state_stale = false
+
+if barstate.isfirst
+    cur = current_stamp()
+    items = str.split(cfg_registry, ",")
+    for i = 0 to array.size(items) - 1
+        entry = array.get(items, i)
+        fields = str.split(entry, ":")
+        if array.size(fields) == 2
+            tag = str.trim(array.get(fields, 0))
+            val = str.trim(array.get(fields, 1))
+            if tag == ref_key
+                if val == "perm"
+                    flag_ok := true
+                else
+                    if seq_gt(cur, val)
+                        state_stale := true
+                        flag_ok := false
+                    else
+                        flag_ok := true
+                break
+
+// === Diagnostics ===
+if not flag_ok
+    diag = state_stale ? "⌛ песочные часы" : "⚠️ желтый треугольник"
+    label.new(bar_index, high, diag, style=label.style_label_center, color=color.red, textcolor=color.white, size=size.large)
+    runtime.error(diag)
+
+
+
+//================ INPUT GROUPS ================
+group0="################## On-off indicators ##################"
+group9="############### Trashhold ###############"
+group1="############### Cloud (MRC) ###############"
+group3="############### RSI Settings ###############"
+group4="############### RSI BUY/SELL ###############"
+group8="############### Stochastic ###############"
+group5="############### ATR STOP-LOSS ###############"
+group6="############### MTF BackGround ###############"
+
+//################ On-Off indicators ##################
+channel         = input.bool(false, "Cloud",      inline = "01", group=group0)
+show_stoch      = input.bool(true,  "Stoch",      inline = "01", group=group0)
+show_extra      = input.bool(false, "Extra",      inline = "01", group=group0)
+show_rsi_BG     = input.bool(false, "MTF BG",     inline = "01", group=group0)
+
+showDivLabels   = input.bool(true,  "Diver on chart?", inline = "02", group=group0)
+show_atr_lines  = input.bool(false, "ATR",        inline = "02", group=group0)
+show_adx        = input.bool(false, "ADX",        inline = "02", group=group0)
+
+
+//////////////////////////////////////  CLOUDS  ////////////////////////////////////////
+
+source = hlc3
+length = 196
+risk_type = input.string("High", title="Risk Type", options=["High", "Normal", "Low"], group=group1)
+zonetransp = input.int(85, title = 'Zone Transparency', minval = 0, maxval = 100, group=group1)
+
+outermult = switch risk_type
+    "High" => 2.415
+    "Normal" => 3.105
+    "Low" => 3.705
+    => 3.105
+
+alt_outermult = switch risk_type
+    "High" => 3.105
+    "Normal" => 2.415
+    "Low" => 3.105
+    => 3.105
+
+//// Functions Start 
+var pi = 2 * math.asin(1)
+mult2 = pi * outermult
+alt_mult2 = pi * alt_outermult
+var gradsize = 0.5
+
+//// SuperSmoother Function
+supersmoother(_src, _length) =>
+    s_a1 = math.exp(-math.sqrt(2) * pi / _length)
+    s_b1 = 2 * s_a1 * math.cos(math.sqrt(2) * pi / _length)
+    s_c3 = -math.pow(s_a1, 2)
+    s_c2 = s_b1
+    s_c1 = 1 - s_c2 - s_c3
+    ss = 0.0
+    ss := s_c1 * _src + s_c2 * nz(ss[1], _src[1]) + s_c3 * nz(ss[2], _src[2])
+    ss
+
+//// Clouds Function
+get_cloud() =>
+    v_meanrange = supersmoother(ta.tr, length)
+    v_meanline = supersmoother(source, length)
+    v_upband2 = v_meanline + v_meanrange * mult2
+    v_loband2 = v_meanline - v_meanrange * mult2
+    v_alt_upband2 = v_meanline + v_meanrange * alt_mult2
+    v_alt_loband2 = v_meanline - v_meanrange * alt_mult2
+    [v_meanline, v_meanrange, v_upband2, v_loband2, v_alt_upband2, v_alt_loband2]
+
+// Calculate Channel
+//[meanline, meanrange, upband2, loband2, alt_upband2, alt_loband2] = get_cloud()
+// Drawing Start
+//float p_meanline = channel ? meanline : na
+//z=plot(p_meanline, color=color.new(#3179f5, zonetransp-20), linestyle = plot.linestyle_dotted, title='Mean', linewidth=1, force_overlay=true, display = display.pane)
+
+// Calculate Channel
+float meanline    = na
+float meanrange   = na
+float upband2     = na
+float loband2     = na
+float alt_upband2 = na
+float alt_loband2 = na
+
+if channel
+    [ml, mr, ub, lb, aub, alb] = get_cloud()
+    meanline    := ml
+    meanrange   := mr
+    upband2     := ub
+    loband2     := lb
+    alt_upband2 := aub
+    alt_loband2 := alb
+
+// Drawing Start
+float p_meanline = channel ? meanline : na
+z=plot(p_meanline, color=color.new(#3179f5, zonetransp-20), linestyle = plot.linestyle_dotted, title='Mean', linewidth=1, force_overlay=true, display = display.pane)
+
+// Draw zone
+float upband=channel ? upband2 + meanrange * gradsize * -4 : na
+float loband=channel ? loband2 - meanrange * gradsize * -4 : na
+
+float alt_upband=channel ? alt_upband2 + meanrange * gradsize * -4 : na
+float alt_loband=channel ? alt_loband2 - meanrange * gradsize * -4 : na
+
+plot_upband=plot(upband, color=color.new(color.red,  zonetransp), linewidth=6, force_overlay=true, display = display.pane)
+plot_loband=plot(loband, color=color.new(color.teal, zonetransp), linewidth=6, force_overlay=true, display = display.pane)
+
+plot_alt_upband=plot(alt_upband, color=color.new(color.gray, zonetransp), linewidth=2, title="Alt Upband", force_overlay=true, display = display.pane)
+plot_alt_loband=plot(alt_loband, color=color.new(color.gray, zonetransp), linewidth=2, title="Alt Loband", force_overlay=true, display = display.pane)
+
+//////////////////////////////////////  CLOUDS END ////////////////////////////////////////
+
+
+
+
+/////////////////  Stochastic  /////////////////////////
+stochOffset     = input.int(0,    'Vertical Offset',   group="------------ Stochastic Settings ------------") 
+stochScale      = input.float(1.0, 'Scale',  minval=0.1, step=0.05, group="------------ Stochastic Settings ------------") 
+
+
+// Настройки стохастика
+periodK = input.int(14, title="%K Length",    minval=1, group="------------ Stochastic Settings ------------")
+smoothK = input.int(3,  title="%K Smoothing", minval=1, group="------------ Stochastic Settings ------------")
+periodD = input.int(3,  title="%D Smoothing", minval=1, group="------------ Stochastic Settings ------------")
+// Настройки стилей
+currentColorK = input.color(color.new(#468aff,45),  "Color: %K ",  inline='2', group="------------ Stochastic Settings ------------")
+currentColorD = input.color(color.new(color.orange, 65), "%D",  inline='2', group="------------ Stochastic Settings ------------")
+currentWidth = 1//input.int(1, "Line_Width", minval=1, maxval=5, group="------------ Stochastic Settings ------------")
+obos_st_Color   = input.color(color.new(#ffffff, 40), 'Color: L1',  inline='1', group="------------ Stochastic Settings ------------")
+obos_st_Color2  = input.color(color.new(#ffffff, 40), 'L2',  inline='1', group="------------ Stochastic Settings ------------")
+
+// Зоны перепроданности и перекупленности
+overbought_st = 80//input.int(80, title="OB Level", minval=1, maxval=100, group="Highlight Settings")
+oversold_st = 20//input.int(20, title="OS Level", minval=1, maxval=100, group="Highlight Settings")
+//overbought_st2 = input.int(92, title="OB Level+", minval=1, maxval=100, group="------------ Stochastic Settings ------------")
+//oversold_st2 = input.int(8, title="OS Level+", minval=1, maxval=100, group="------------ Stochastic Settings ------------")
+
+// Функция расчета стохастика
+getStochastic(_periodK, _smoothK, _periodD) =>
+    stoch = ta.stoch(close, high, low, _periodK)
+    k = ta.sma(stoch, _smoothK)
+    d = ta.sma(k, _periodD)
+    [k, d]
+
+// Текущий таймфрейм в минутах
+currentTfMinutes = 0 // Объявление с инициализацией
+currentTfMinutes := math.round(str.tonumber(timeframe.period))
+
+//[currentK, currentD] = show_stoch ? getStochastic(periodK, smoothK, periodD) : [na, na]
+// Самый простой вариант
+currentK = show_stoch ? ta.sma(ta.stoch(close, high, low, periodK), smoothK) : na
+currentD = show_stoch ? ta.sma(currentK, periodD) : na
+
+// Горизонтальные уровни
+h0 = hline(overbought_st * stochScale + stochOffset, "Overbought Level", color=obos_st_Color, linestyle = hline.style_dotted, display=display.none)
+h1 = hline(oversold_st * stochScale + stochOffset, "Oversold Level", color=obos_st_Color, linestyle = hline.style_dotted, display=display.none)
+//h2 = hline(show_stoch ? overbought_st2 * stochScale + stochOffset : na, "Overbought Level 2", color=obos_st_Color2, linestyle = hline.style_dotted)
+//h3 = hline(show_stoch ? oversold_st2 * stochScale + stochOffset : na, "Oversold Level 2", color=obos_st_Color2, linestyle = hline.style_dotted)
+//hline(show_stoch ? 50 * stochScale + stochOffset : na, "Middle Band", color=obos_st_Color2, linestyle = hline.style_dotted)
+//fill(h0, h1, color=color.new(#222222, 98), title="Background")
+// Отрисовка линий
+plot(show_stoch ? currentK * stochScale + stochOffset : na, "Current %K", currentColorK, currentWidth, display=display.pane)
+plot(show_stoch ? currentD * stochScale + stochOffset : na, "Current %D", currentColorD, linestyle=plot.linestyle_dashed, display=display.pane)
+
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+// User inputs
+//-- RSI settings (source, length, upper/lower band, colors, etc)
+rsiType ='Wilder'
+rsiLen = input.int(14, minval=1, maxval=38, title = 'RSI_Length', group = group3)
+rsiSrc = 'close'
+
+upperBand = 70
+lowerBand = 30
+
+rsiLineThickness = input.int(1, minval = 1, maxval = 4, title = 'Line thickness', group = group3)
+
+upperBandColor = color.red
+lowerBandColor = color.green
+
+rsiColorInterpolation = false
+rsiMainColor = input.color(color.white, title = 'RSI line color', group = group3)
+
+//-- RSI smooth, apply a smooth over RSI value, default: EMA of 1
+smoothLen = 1
+smoothType = 'EMA'
+
+//-- Show the RSI moving average, default: EMA of 21
+showRsiMA = input.bool(true, title = 'Show moving average', group = group3)
+rsiMAColor = input.color(color.new(color.gray, 30), title = 'Moving color', group = group3, inline = 'mavg')
+
+movAvgLen = input.int(14, minval = 1, title = 'MA_Length', group = group3)
+movAvgType = input.string('EMA', title = 'Type', options = ['EMA', 'SMA', 'RMA', 'VWMA'], group = group3)
+movAvgLineThickness = input.int(1, minval = 1, maxval = 4, title = 'Line thickness', group = group3)
+
+
+
+//-- Divergence section
+blSource = 'close'
+brSource = 'close'
+minMaxSource = 'rsi'
+
+pivotLeftBars = input.int(3, minval = 1, title = 'Low/High left bars', group = 'RSI Divergences')
+pivotRightBars = input.int(1, minval = 1, title = 'Low/High right bars', group = 'RSI Divergences')
+
+maxLookbackRange = input.int(40, minval = 1, title = 'Maximum lookback bars', group = 'RSI Divergences')
+divLineThickness = input.int(2, minval = 1, maxval = 4, title = 'Line thickness', group = 'RSI Divergences')
+
+priceMarginValue = '1'
+rsiMarginValue = '1'
+
+showRegularBullDiv = input.bool(true, title = 'Show regular divergence', group = 'RSI Divergences', inline = 'rbldiv')
+def_regularBullColor = input.color(#00b306, title = '', group = 'RSI Divergences', inline = 'rbldiv')
+def_regularBearColor = input.color(#e41b1b, title = '', group = 'RSI Divergences', inline = 'rbldiv')
+showRegularBearDiv = showRegularBullDiv
+
+showHiddenBullDiv = input.bool(false, title = 'Show hidden divergence', group = 'RSI Divergences', inline = 'hbldiv')
+def_hiddenBullColor = input.color(color.new(color.aqua, 70), title = '', group = 'RSI Divergences', inline = 'hbldiv')
+def_hiddenBearColor = input.color(color.new(color.orange, 70), title = '', group = 'RSI Divergences', inline = 'hbldiv')
+showHiddenBearDiv = showHiddenBullDiv
+
+def_regularNoColor = input.color(color.new(color.gray, 75), title = 'Filtered divergence color', group = 'RSI Divergences', inline = 'nodiv')
+
+// Toggle divergence SIGNALS (markers on price chart). Lines are always shown.
+//showDivLabels = input.bool(true, title = 'Show divergence signals on chart', group = 'RSI Divergences')
+
+bullDivOffset = input.int(1, minval = 0, title = 'Lines draw offset', group = 'RSI Divergences')
+bearDivOffset = bullDivOffset
+
+
+// filter OS/OB for Divergence
+regular_filter_buy  = input.float(31.8, 'Regular Div Buy level', step = 0.1, group = 'RSI Divergences Filter Level')
+regular_filter_sell = input.float(68.2, 'Regular Div Sell level', step = 0.1, group = 'RSI Divergences Filter Level')
+hidden_filter_buy   = input.float(48.5, 'Hidden Div Buy level', step = 0.1, group = 'RSI Divergences Filter Level')
+hidden_filter_sell  = input.float(51.5, 'Hidden Div Sell level', step = 0.1, group = 'RSI Divergences Filter Level')
+use_adx_filter      = input.bool(true, 'Проверять ADX?', group = 'RSI Divergences Filter Level')
+adxlen2             = input.int(14, minval=1, title='Период ADX', group='RSI Divergences Filter Level')
+adx_2_color         = input.color(color.new(#e91e63,80), title = 'Цвет ADX', group = 'RSI Divergences Filter Level')
+adx_OK_lvl          = input.float(50.0, 'Сильный тренд по ADX', step = 0.5, group = 'RSI Divergences Filter Level')
+
+
+/////// RSI Oscillator Chart ///////
+
+rsiUpperBand = hline(70, 'RSI Upper Band', color = color.new(#ffffff, 88), linestyle = hline.style_dotted)
+hline(50, 'RSI Middle Band', color = color.new(#ffffff, 85), linestyle = hline.style_dotted)
+rsiLowerBand = hline(30, 'RSI Lower Band', color = color.new(#ffffff, 88), linestyle = hline.style_dotted)
+fill(rsiUpperBand, h0, color = color.new(#ffffff, 97), title = 'RSI Background Fill', editable = true)
+fill(h1, rsiLowerBand, color = color.new(#ffffff, 97), title = 'RSI Background Fill', editable = true)
+
+
+////////////// Backgound HTF Emulated /////////
+// ─── Inputs: RSI Settings ────────────────────────────────────
+rsi1_len = input.int(14, "RSI 1 Length", minval=1, group=group6)
+mult22   = input.int(2,  "RSI 2 Multiplier (x2 TF)", minval=1, group=group6)
+mult33   = input.int(3,  "RSI 3 Multiplier (x3-x4 TF)", minval=1, group=group6)
+
+// ─── Inputs: Display / Colors ────────────────────────────────
+show_rsi1 = input.bool(false, "Show RSI 1", group="Display", inline="1")
+color_rsi1 = input.color(color.new(#222222,30), "", group="Display", inline="1")
+
+show_rsi2 = input.bool(false, "Show RSI 2", group="Display", inline="2")
+color_rsi2 = input.color(color.orange, "", group="Display", inline="2")
+
+show_rsi3 = input.bool(false, "Show RSI 3", group="Display", inline="3")
+color_rsi3 = input.color(color.purple, "", group="Display", inline="3")
+
+// ─── Inputs: Levels ──────────────────────────────────────────
+oversold   = input.float(31.5, "Oversold Level",   minval=0, maxval=100, step=0.5, group="Levels")
+overbought = input.float(68.5, "Overbought Level", minval=0, maxval=100, step=0.5, group="Levels")
+
+// ─── Inputs: Background calculation ──────────────────────────
+use_rsi1_bg = input.bool(true, "Use RSI 1", inline="01", group="Background")
+use_rsi2_bg = input.bool(true, "Use RSI 2", inline="01", group="Background")
+use_rsi3_bg = input.bool(true, "Use RSI 3", inline="01", group="Background")
+
+// ─── HTF Emulation Function ──────────────────────────────────
+f_rsi_htf(_src, _len, _mult) =>
+    if _mult <= 1
+        ta.rsi(_src, _len)
+    else
+        float _change = _src - _src[_mult]
+        float _u = math.max(_change, 0)
+        float _d = math.max(-_change, 0)
+        float _rs = ta.rma(_u, _len * _mult) / ta.rma(_d, _len * _mult)
+        ta.ema(100 - 100 / (1 + _rs), _mult)
+
+// ─── RSI calculations ────────────────────────────────────────
+// Считаем RSI только если он нужен для линии ИЛИ для фона/кружков MTF BG
+bool need_rsi1 = show_rsi1 or show_rsi_BG
+bool need_rsi2 = show_rsi2 or show_rsi_BG
+bool need_rsi3 = show_rsi3 or show_rsi_BG
+
+float rsi1 = na
+float rsi2 = na
+float rsi3 = na
+if need_rsi1
+    rsi1 := f_rsi_htf(close, rsi1_len, 1)      // Стандартный (x1)
+if need_rsi2
+    rsi2 := f_rsi_htf(close, rsi1_len, mult22) // Эмуляция x2 ТФ
+if need_rsi3
+    rsi3 := f_rsi_htf(close, rsi1_len, mult33) // Эмуляция x3 ТФ
+
+// ─── Plot RSI lines ──────────────────────────────────────────
+plot(show_rsi1 ? rsi1 : na, "RSI 1 (x1)", color=color_rsi1, linewidth=2, display = display.pane)
+plot(show_rsi2 ? rsi2 : na, "RSI 2 (x2)", color=color_rsi2, linewidth=2, display = display.pane)
+plot(show_rsi3 ? rsi3 : na, "RSI 3 (x3)", color=color_rsi3, linewidth=2, display = display.pane)
+
+// ─── Background & Circle conditions ──────────────────────────
+// 1. Фон: работает от активных RSI 1 и RSI 2 (RSI 3 на фон не влияет)
+any_bg_active = use_rsi1_bg or use_rsi2_bg
+
+below_os_bg = any_bg_active and
+              (not use_rsi1_bg or rsi1 < oversold) and
+              (not use_rsi2_bg or rsi2 < oversold)
+
+above_ob_bg = any_bg_active and
+              (not use_rsi1_bg or rsi1 > overbought) and
+              (not use_rsi2_bg or rsi2 > overbought)
+
+// 2. Кружок: работает только когда включены ВСЕ 3 галочки И все 3 RSI одновременно в зоне
+all_3_selected = use_rsi1_bg and use_rsi2_bg and use_rsi3_bg
+
+below_os_circle = all_3_selected and (rsi1 < oversold)   and (rsi2 < oversold)   and (rsi3 < oversold)
+above_ob_circle = all_3_selected and (rsi1 > overbought) and (rsi2 > overbought) and (rsi3 > overbought)
+
+// ─── Background & Bottom Circles ─────────────────────────────
+bgcolor(show_rsi_BG and below_os_bg ? color.new(color.teal, 88) : na, title="Oversold BG")
+bgcolor(show_rsi_BG and above_ob_bg ? color.new(color.red, 88) : na, title="Overbought BG")
+
+color circle_col = below_os_circle ? #02be00 : above_ob_circle ? #FF0000 : na
+plot(show_rsi_BG ? 50 : na, title="x3 Midline Circles", style=plot.style_circles, color=circle_col, linewidth=1, display = display.pane)
+
+
+
+
+//////////////  EXTRA BUY-SELL ////////////////////
+
+periodL = 33
+adxlen = 14
+adxF = true
+
+// --- Extra BUY/SELL: серии varl3/varh3 ---
+float varl3 = na
+float varh3 = na
+if show_extra
+    varl0 = ta.ema(close, 5)
+    varl1 = ta.lowest(low, periodL)
+    varl2 = ta.ema(low <= varl1 ? varl0 : 0, 3) * 40
+    varl3 := varl2 > 100 ? varl2 * 0.312 : varl2
+
+    varh0 = ta.ema(close, 5)
+    varh1 = ta.highest(high, periodL)
+    varh2 = ta.ema(high >= varh1 ? varh0 : 0, 3) * 40
+    varh3 := varh2 > 100 ? varh2 * 0.312 : varh2
+
+// --- Trend Filter ADX ---
+// DX нужен для ADX_2 (фильтр дивергенций), поэтому считаем если show_extra ИЛИ use_adx_filter.
+// ADX (ta.sma) нужен ТОЛЬКО для extra_buy/extra_sell.
+var float SmoothedTrueRange               = 0.0
+var float SmoothedDirectionalMovementPlus = 0.0
+var float SmoothedDirectionalMovementMinus = 0.0
+float DIPlus  = na
+float DIMinus = na
+float DX      = na
+float ADX     = na
+
+if show_extra or use_adx_filter
+    TrueRange = math.max(math.max(high - low, math.abs(high - nz(close[1]))), math.abs(low - nz(close[1])))
+    DirectionalMovementPlus  = high - nz(high[1]) > nz(low[1]) - low ? math.max(high - nz(high[1]), 0) : 0
+    DirectionalMovementMinus = nz(low[1]) - low > high - nz(high[1]) ? math.max(nz(low[1]) - low, 0) : 0
+
+    SmoothedTrueRange               := nz(SmoothedTrueRange[1])               - nz(SmoothedTrueRange[1]) / adxlen               + TrueRange
+    SmoothedDirectionalMovementPlus := nz(SmoothedDirectionalMovementPlus[1]) - nz(SmoothedDirectionalMovementPlus[1]) / adxlen + DirectionalMovementPlus
+    SmoothedDirectionalMovementMinus := nz(SmoothedDirectionalMovementMinus[1]) - nz(SmoothedDirectionalMovementMinus[1]) / adxlen + DirectionalMovementMinus
+
+    DIPlus  := SmoothedDirectionalMovementPlus  / SmoothedTrueRange * 100
+    DIMinus := SmoothedDirectionalMovementMinus / SmoothedTrueRange * 100
+    DX      := math.abs(DIPlus - DIMinus) / (DIPlus + DIMinus) * 100
+
+    if show_extra
+        ADX := ta.sma(DX, adxlen)
+
+///////////////////////////////////////////////////////////
+
+
+
+
+/////// ADVANCED RSI ///////
+// Global variables
+// -- Divergence data
+var array<line> g_PossibleDivergenceLinesPlotted = array.new_line()
+
+var array<float> g_priceArrayBull = array.new_float()
+var array<float> g_rsiArrayBull = array.new_float()
+var array<int> g_posArrayBull = array.new_int()
+
+var array<float> g_priceArrayBear = array.new_float()
+var array<float> g_rsiArrayBear = array.new_float()
+var array<int> g_posArrayBear = array.new_int()
+
+// -- Bull/Bear confirmation zone data
+int NO_CTRL_ZONE = 0
+int BULL_CTRL_ZONE = 1
+int BEAR_CTRL_ZONE = 2
+
+var int g_BullNumCandles = 0
+var int g_BearNumCandles = 0
+
+var int CTRL_ZONE_STATE = NO_CTRL_ZONE
+
+// -- Bull/Bear zone table price
+var tblGlobal = table.new(position = position.top_right, columns = 4, rows = 2, bgcolor = color.rgb(80, 80, 80, 80), border_width = 1)
+
+// -- Helper to reduce the number of alerts
+var int g_LastLowRegDivBarIndex = 0
+var int g_LastLowHidDivBarIndex = 0
+
+var int g_LastHighRegDivBarIndex = 0
+var int g_LastHighHidDivBarIndex = 0
+
+////////////////////////////////////////////////////////////////////////////////
+// General help functions
+
+Clamp(v, min, max) =>
+    v > max ? max : v < min ? min : v
+
+InRange(value, min, max) =>
+    min <= value and value <= max
+
+Lerp(v0, v1, t) =>
+    float v = Clamp(t, 0.0, 1.0)
+    (1 - v) * v0 + v * v1
+
+Round(value, decimals) =>
+    float v = math.pow(10, decimals)
+    math.round(math.abs(value) * v) / (v * math.sign(value))
+
+RunningMovingAverage(value, rma, length) =>
+    float alpha = 1.0 / length
+    alpha * value + (1.0 - alpha) * rma
+
+ColorInterpolation(c1, c2, p) =>
+    float r = Lerp(color.r(c1), color.r(c2), p)
+    float g = Lerp(color.g(c1), color.g(c2), p)
+    float b = Lerp(color.b(c1), color.b(c2), p)
+    float t = Lerp(color.t(c1), color.t(c2), p)
+    color.rgb(r, g, b, t)
+
+////////////////////////////////////////////////////////////////////////////////
+// TradingView help function
+
+ShowLabel(xPos, yPos, txt, clr = color.white, stl = label.style_none, align = text.align_right) =>
+    label lbl = label.new(xPos, yPos, txt, textcolor = clr, color = color.rgb(0, 0, 0, 100), style = stl, textalign = align)
+    label.delete(lbl[1])
+
+RsiColor(rsi, startColor, middleColor, endColor, fullInterpolation) =>
+    if fullInterpolation
+        if rsi < 0.5
+            ColorInterpolation(startColor, middleColor, (rsi - 0.0) * 2.0)
+        else
+            ColorInterpolation(middleColor, endColor, (rsi - 0.5) * 2.0)
+    else
+        middleColor
+
+CalculateMovingAverage(source, length, type) =>
+    switch type
+        'ATR' => ta.atr(length)
+        'RMA' => ta.rma(source, length)
+        'SMA' => ta.sma(source, length)
+        'EMA' => ta.ema(source, length)
+        'VWMA' => ta.vwma(source, length)
+        => na
+
+GetSource(type) =>
+    switch type
+        'close' => close
+        'open' => open
+        'high' => high
+        'low' => low
+        => na
+
+GetLineStyle(style) =>
+    switch style
+        'Dashed' => line.style_dashed
+        'Dotted' => line.style_dotted
+        'Solid' => line.style_solid
+        => na
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Indicators help function
+
+CalculateRSI(source, length, type) =>
+    float u = math.max(source[0] - source[1], 0)
+    float d = math.max(source[1] - source[0], 0)
+
+    float upChange = 0.0
+    float downChange = 0.0
+
+    if type == 'Wilder'
+        upChange := ta.rma(u, length)
+        downChange := ta.rma(d, length)
+        downChange
+    else
+        upChange := ta.sma(u, length)
+        downChange := ta.sma(d, length)
+        downChange
+
+
+    downChange == 0 ? 100 : upChange == 0 ? 0 : 100 - 100 / (1 + upChange / downChange)
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Divergences help function
+
+// Get a list with the regular bullish divergences found from the last low.
+GetBullishRegularDivergence(priceArray, rsiArray, posArray, priceThreshold, rsiThreshold) =>
+    array<float> yPos = array.new_float()
+    array<int> xPos = array.new_int()
+
+    float currentPrice = array.get(priceArray, 0)
+    float currentRsi = array.get(rsiArray, 0)
+    int currentPos = array.get(posArray, 0)
+
+    for i = 1 to array.size(posArray) - 1 by 1
+        float prevPrice = array.get(priceArray, i)
+        float prevRsi = array.get(rsiArray, i)
+        int prevPos = array.get(posArray, i)
+
+        bool regDiv = currentPrice < prevPrice and currentRsi > prevRsi
+        float eqPrice = prevPrice - (prevPrice - currentPrice) * priceThreshold
+        float eqRsi = prevRsi + (currentRsi - prevRsi) * rsiThreshold
+
+        for j = 1 to i > 1 and regDiv ? i - 1 : na by 1
+            float r = array.get(rsiArray, j)
+            float p = array.get(priceArray, j)
+
+            regDiv := regDiv and p > currentPrice and p > eqPrice
+            regDiv := regDiv and r > eqRsi
+
+            if not regDiv
+                break
+
+        if regDiv
+            array.push(yPos, prevRsi)
+            array.push(xPos, prevPos)
+
+    [currentPos, currentRsi, xPos, yPos]
+
+// Get a list with the hidden bullish divergences found from the last low.
+GetBullishHiddenDivergence(priceArray, rsiArray, posArray, priceThreshold, rsiThreshold) =>
+    array<float> yPos = array.new_float()
+    array<int> xPos = array.new_int()
+
+    float currentPrice = array.get(priceArray, 0)
+    float currentRsi = array.get(rsiArray, 0)
+    int currentPos = array.get(posArray, 0)
+
+    for i = 1 to array.size(posArray) - 1 by 1
+        float prevPrice = array.get(priceArray, i)
+        float prevRsi = array.get(rsiArray, i)
+        int prevPos = array.get(posArray, i)
+
+        bool hidDiv = currentPrice > prevPrice and currentRsi < prevRsi
+        float eqPrice = prevPrice - (currentPrice - prevPrice) * priceThreshold
+        float eqRsi = prevRsi - (prevRsi - currentRsi) * rsiThreshold
+
+        for j = 1 to i > 1 and hidDiv ? i - 1 : na by 1
+            float r = array.get(rsiArray, j)
+            float p = array.get(priceArray, j)
+
+            hidDiv := hidDiv and p > currentPrice and p > eqPrice
+            hidDiv := hidDiv and r > eqRsi
+
+            if not hidDiv
+                break
+
+        if hidDiv
+            array.push(yPos, prevRsi)
+            array.push(xPos, prevPos)
+
+    [currentPos, currentRsi, xPos, yPos]
+
+// Get a list with the regular bearish divergences found from the last high.
+GetBearishRegularDivergence(priceArray, rsiArray, posArray, priceThreshold, rsiThreshold) =>
+    array<float> yPos = array.new_float()
+    array<int> xPos = array.new_int()
+
+    float currentPrice = array.get(priceArray, 0)
+    float currentRsi = array.get(rsiArray, 0)
+    int currentPos = array.get(posArray, 0)
+
+    for i = 1 to array.size(posArray) - 1 by 1
+        float prevPrice = array.get(priceArray, i)
+        float prevRsi = array.get(rsiArray, i)
+        int prevPos = array.get(posArray, i)
+
+        bool regDiv = currentPrice > prevPrice and currentRsi < prevRsi
+        float eqPrice = prevPrice + (currentPrice - prevPrice) * priceThreshold
+        float eqRsi = prevRsi - (prevRsi - currentRsi) * rsiThreshold
+
+        for j = 1 to i > 1 and regDiv ? i - 1 : na by 1
+            float r = array.get(rsiArray, j)
+            float p = array.get(priceArray, j)
+
+            regDiv := regDiv and p < currentPrice and p < eqPrice
+            regDiv := regDiv and r < eqRsi
+
+            if not regDiv
+                break
+
+        if regDiv
+            array.push(yPos, prevRsi)
+            array.push(xPos, prevPos)
+
+    [currentPos, currentRsi, xPos, yPos]
+
+// Get a list with the hidden bearish divergences found from the last high.
+GetBearishHiddenDivergence(priceArray, rsiArray, posArray, priceThreshold, rsiThreshold) =>
+    array<float> yPos = array.new_float()
+    array<int> xPos = array.new_int()
+
+    float currentPrice = array.get(priceArray, 0)
+    float currentRsi = array.get(rsiArray, 0)
+    int currentPos = array.get(posArray, 0)
+
+    for i = 1 to array.size(posArray) - 1 by 1
+        float prevPrice = array.get(priceArray, i)
+        float prevRsi = array.get(rsiArray, i)
+        int prevPos = array.get(posArray, i)
+
+        bool hidDiv = currentPrice < prevPrice and currentRsi > prevRsi
+        float eqPrice = prevPrice + (prevPrice - currentPrice) * priceThreshold
+        float eqRsi = prevRsi + (currentRsi - prevRsi) * rsiThreshold
+
+        for j = 1 to i > 1 and hidDiv ? i - 1 : na by 1
+            float r = array.get(rsiArray, j)
+            float p = array.get(priceArray, j)
+
+            hidDiv := hidDiv and p < currentPrice and p < eqPrice
+            hidDiv := hidDiv and r < eqRsi
+
+            if not hidDiv
+                break
+
+        if hidDiv
+            array.push(yPos, prevRsi)
+            array.push(xPos, prevPos)
+
+    [currentPos, currentRsi, xPos, yPos]
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Plot RSI and EMA
+
+float rsi = CalculateRSI(GetSource(rsiSrc), rsiLen, rsiType)
+float smoothRsi = CalculateMovingAverage(rsi, smoothLen, smoothType)
+
+float emaVal = showRsiMA ? CalculateMovingAverage(smoothRsi, movAvgLen, movAvgType) : na
+plot(emaVal, title = 'EMA', linestyle = plot.linestyle_dotted, color = rsiMAColor, linewidth = math.max(1, movAvgLineThickness), editable = false, display = display.pane)
+
+color rsiColor = RsiColor(smoothRsi * 0.01, lowerBandColor, rsiMainColor, upperBandColor, rsiColorInterpolation)
+plot(smoothRsi, title = 'RSI', style = plot.style_line, color = rsiColor, linewidth = math.max(1, rsiLineThickness), editable = false, display = display.pane)
+
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////
+//////////////////////  Проверка RSI - ФИЛЬТРАЦИЯ СИГНАЛОВ ДИВЕРГЕНЦИЙ  /////////////////////////////
+ADX_2  = ta.rma(DX, adxlen2)
+adx_OK = not use_adx_filter or (ta.lowest(ADX_2, 1) < adx_OK_lvl)
+
+regularBullColor = ta.lowest(smoothRsi, maxLookbackRange-9)  < regular_filter_buy  and ta.highest(smoothRsi[1], 7) > 30 and adx_OK ? def_regularBullColor : def_regularNoColor
+regularBearColor = ta.highest(smoothRsi, maxLookbackRange-8) > regular_filter_sell and ta.lowest(smoothRsi[1], 7)  < 70 and adx_OK ? def_regularBearColor : def_regularNoColor
+
+hiddenBullColor  = ta.lowest(smoothRsi, 5)  < hidden_filter_buy  ? def_hiddenBullColor : color.new(color.gray, 100)
+hiddenBearColor  = ta.highest(smoothRsi, 5) > hidden_filter_sell ? def_hiddenBearColor : color.new(color.gray, 100)
+
+plot(show_adx ? ADX_2 : na, color=adx_2_color, linestyle = plot.linestyle_dotted, linewidth=2, title="ADX", display = display.pane)
+//fill(ADX_2, 0, 100, zeroLine, top_color = color.new(color.orange, 0), bottom_color = color.new(color.orange, 100),  title = "Заливка области")
+
+
+
+
+/////////////////
+////////////////////////////////////////////////////////////////
+// RSI data for finding divergences
+
+float priceMargin = str.tonumber(priceMarginValue)
+float rsiMargin = str.tonumber(rsiMarginValue)
+
+float bullSource = blSource == 'low' ? low : close
+float bearSource = brSource == 'high' ? high : close
+
+float bullRsi = CalculateMovingAverage(CalculateRSI(bullSource, rsiLen, rsiType), smoothLen, smoothType)
+float bearRsi = CalculateMovingAverage(CalculateRSI(bearSource, rsiLen, rsiType), smoothLen, smoothType)
+
+bool phFound = not na(ta.pivothigh(minMaxSource == 'price' ? bearSource : bearRsi, pivotLeftBars, pivotRightBars))
+bool plFound = not na(ta.pivotlow(minMaxSource == 'price' ? bullSource : bullRsi, pivotLeftBars, pivotRightBars))
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Lows for bullish divergences
+
+float pr = ta.valuewhen(plFound, bullSource[pivotRightBars], 0)
+float rs = ta.valuewhen(plFound, bullRsi[pivotRightBars], 0)
+int ps = ta.valuewhen(plFound, bar_index[pivotRightBars], 0)
+
+if plFound
+    array.insert(g_priceArrayBull, 0, pr)
+    array.insert(g_posArrayBull, 0, ps)
+    array.insert(g_rsiArrayBull, 0, rs)
+
+////////////////////////////////////////////////////////////////////////////////
+// Highs for bearish divergences
+
+pr := ta.valuewhen(phFound, bearSource[pivotRightBars], 0)
+ps := ta.valuewhen(phFound, bar_index[pivotRightBars], 0)
+rs := ta.valuewhen(phFound, bearRsi[pivotRightBars], 0)
+
+if phFound
+    array.insert(g_priceArrayBear, 0, pr)
+    array.insert(g_posArrayBear, 0, ps)
+    array.insert(g_rsiArrayBear, 0, rs)
+
+////////////////////////////////////////////////////////////////////////////////
+// Remove extra lows/highs data from the arrays (the oldest one)
+
+if array.size(g_posArrayBull) > 1
+    int x0 = array.get(g_posArrayBull, 0)
+    int x1 = array.get(g_posArrayBull, array.size(g_posArrayBull) - 1)
+
+    if not InRange(math.abs(x0 - x1), 1, maxLookbackRange)
+        array.pop(g_priceArrayBull)
+        array.pop(g_rsiArrayBull)
+        array.pop(g_posArrayBull)
+
+if array.size(g_posArrayBear) > 1
+    int x0 = array.get(g_posArrayBear, 0)
+    int x1 = array.get(g_posArrayBear, array.size(g_posArrayBear) - 1)
+
+    if not InRange(math.abs(x0 - x1), 1, maxLookbackRange)
+        array.pop(g_priceArrayBear)
+        array.pop(g_rsiArrayBear)
+        array.pop(g_posArrayBear)
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Plot bullish/bearish divergences
+//  - Divergence LINES are always drawn on the RSI pane
+//  - Divergence SIGNALS (markers on price chart) are drawn only when
+//    "Show divergence signals on chart" (showDivLabels) is true.
+//    Signal color follows the RSI filter (colored when passed, gray when not).
+
+bool sigRegularBull = false
+bool sigRegularBear = false
+bool sigHiddenBull  = false
+bool sigHiddenBear  = false
+bool firstPeakBullOK = false
+bool firstPeakBearOK = false
+
+if plFound
+    if showRegularBullDiv and array.size(g_priceArrayBull) > 1
+        [x, y, xA, yA] = GetBullishRegularDivergence(g_priceArrayBull, g_rsiArrayBull, g_posArrayBull, priceMargin, rsiMargin)
+        if array.size(xA) > 0
+            for i = 0 to array.size(xA) - 1 by 1
+                line.new(x, y - bullDivOffset, array.get(xA, i), array.get(yA, i) - bullDivOffset, color = def_regularBullColor, style = line.style_solid, width = divLineThickness)
+                if array.get(yA, i) < regular_filter_buy
+                    firstPeakBullOK := true
+            sigRegularBull := true
+
+    if showHiddenBullDiv and array.size(g_priceArrayBull) > 1
+        [x, y, xA, yA] = GetBullishHiddenDivergence(g_priceArrayBull, g_rsiArrayBull, g_posArrayBull, priceMargin, rsiMargin)
+        if array.size(xA) > 0
+            for i = 0 to array.size(xA) - 1 by 1
+                line.new(x, y - bullDivOffset, array.get(xA, i), array.get(yA, i) - bullDivOffset, color = hiddenBullColor, style = line.style_solid, width = divLineThickness)
+            sigHiddenBull := true
+
+if phFound
+    if showRegularBearDiv and array.size(g_priceArrayBear) > 1
+        [x, y, xA, yA] = GetBearishRegularDivergence(g_priceArrayBear, g_rsiArrayBear, g_posArrayBear, priceMargin, rsiMargin)
+        if array.size(xA) > 0
+            for i = 0 to array.size(xA) - 1 by 1
+                line.new(x, y + bearDivOffset, array.get(xA, i), array.get(yA, i) + bearDivOffset, color = def_regularBearColor, style = line.style_solid, width = divLineThickness)
+                if array.get(yA, i) > regular_filter_sell
+                    firstPeakBearOK := true
+            sigRegularBear := true
+
+    if showHiddenBearDiv and array.size(g_priceArrayBear) > 1
+        [x, y, xA, yA] = GetBearishHiddenDivergence(g_priceArrayBear, g_rsiArrayBear, g_posArrayBear, priceMargin, rsiMargin)
+        if array.size(xA) > 0
+            for i = 0 to array.size(xA) - 1 by 1
+                line.new(x, y + bearDivOffset, array.get(xA, i), array.get(yA, i) + bearDivOffset, color = hiddenBearColor, style = line.style_solid, width = divLineThickness)
+            sigHiddenBear := true
+
+// Signals on the price chart. Lines above are always drawn independently.
+// Regular -> filled triangles via plotshape
+color finalBullColor = (regularBullColor == def_regularBullColor and firstPeakBullOK) ? def_regularBullColor : def_regularNoColor
+color finalBearColor = (regularBearColor == def_regularBearColor and firstPeakBearOK) ? def_regularBearColor : def_regularNoColor
+
+plotchar(showDivLabels and sigRegularBull, title = 'Regular Bull Div', char = '▲', location = location.belowbar, color = finalBullColor, size = size.tiny, force_overlay = true)
+plotchar(showDivLabels and sigRegularBear, title = 'Regular Bear Div', char = '▼', location = location.abovebar, color = finalBearColor, size = size.tiny, force_overlay = true)
+
+// Hidden -> hollow triangles via plotchar
+plotchar(showDivLabels and sigHiddenBull, title = 'Hidden Bull Div', char = '▴', location = location.belowbar, color = hiddenBullColor, size = size.tiny, force_overlay = true)
+plotchar(showDivLabels and sigHiddenBear, title = 'Hidden Bear Div', char = '▾', location = location.abovebar, color = hiddenBearColor, size = size.tiny, force_overlay = true)
+
+////////////////////////////////////////////////////////////////////////////////
+// Remove all lines of possible divergences
+
+if array.size(g_PossibleDivergenceLinesPlotted) > 0
+    for i = 0 to array.size(g_PossibleDivergenceLinesPlotted) - 1 by 1
+        line.delete(array.get(g_PossibleDivergenceLinesPlotted, i))
+    array.clear(g_PossibleDivergenceLinesPlotted)
+
+////////////////////////////////////////////////////////////////////////////////
+// Plot possible bullish/bearish divergences
+
+int lowBarIndex = math.abs(ta.lowestbars(bullSource, pivotRightBars))
+if array.size(g_posArrayBull) > 0 and (showRegularBullDiv or showHiddenBullDiv)
+    if lowBarIndex != 0 and lowBarIndex != array.get(g_posArrayBull, 0)
+        array.insert(g_priceArrayBull, 0, bullSource[lowBarIndex])
+        array.insert(g_posArrayBull, 0, bar_index[lowBarIndex])
+        array.insert(g_rsiArrayBull, 0, bullRsi[lowBarIndex])
+
+        if showRegularBullDiv
+            [x, y, xA, yA] = GetBullishRegularDivergence(g_priceArrayBull, g_rsiArrayBull, g_posArrayBull, priceMargin, rsiMargin)
+
+            if array.size(xA) > 0 and lowBarIndex > g_LastLowRegDivBarIndex and bar_index - lowBarIndex == 1
+                g_LastLowRegDivBarIndex := lowBarIndex
+                alert('Possible Bullish regular divergence detected', alert.freq_once_per_bar_close)
+
+            for i = 0 to array.size(xA) > 0 ? array.size(xA) - 1 : na by 1
+                line l = line.new(x, y - 1, array.get(xA, i), array.get(yA, i) - 1, color = regularBullColor, style = line.style_dotted, width = divLineThickness)
+                array.push(g_PossibleDivergenceLinesPlotted, l)
+
+        if showHiddenBullDiv
+            [x, y, xA, yA] = GetBullishHiddenDivergence(g_priceArrayBull, g_rsiArrayBull, g_posArrayBull, priceMargin, rsiMargin)
+
+            if array.size(xA) > 0 and lowBarIndex > g_LastLowHidDivBarIndex and bar_index - lowBarIndex == 1
+                g_LastLowHidDivBarIndex := lowBarIndex
+                alert('Possible Bullish hidden divergence detected', alert.freq_once_per_bar_close)
+
+            for i = 0 to array.size(xA) > 0 ? array.size(xA) - 1 : na by 1
+                line l = line.new(x, y - 1, array.get(xA, i), array.get(yA, i) - 1, color = hiddenBullColor, style = line.style_dotted, width = divLineThickness)
+                array.push(g_PossibleDivergenceLinesPlotted, l)
+
+        array.shift(g_priceArrayBull)
+        array.shift(g_rsiArrayBull)
+        array.shift(g_posArrayBull)
+
+int highBarIndex = math.abs(ta.highestbars(bearSource, pivotRightBars))
+if array.size(g_posArrayBear) > 0 and (showRegularBearDiv or showHiddenBearDiv)
+    if highBarIndex != 0 and highBarIndex != array.get(g_posArrayBear, 0)
+        array.insert(g_priceArrayBear, 0, bearSource[highBarIndex])
+        array.insert(g_posArrayBear, 0, bar_index[highBarIndex])
+        array.insert(g_rsiArrayBear, 0, bearRsi[highBarIndex])
+
+        if showRegularBearDiv
+            [x, y, xA, yA] = GetBearishRegularDivergence(g_priceArrayBear, g_rsiArrayBear, g_posArrayBear, priceMargin, rsiMargin)
+
+            if array.size(xA) > 0 and highBarIndex > g_LastHighRegDivBarIndex and bar_index - highBarIndex == 1
+                g_LastHighRegDivBarIndex := highBarIndex
+                alert('Possible Bearish regular divergence detected', alert.freq_once_per_bar_close)
+
+            for i = 0 to array.size(xA) > 0 ? array.size(xA) - 1 : na by 1
+                line l = line.new(x, y + 1, array.get(xA, i), array.get(yA, i) + 1, color = regularBearColor, style = line.style_dotted, width = divLineThickness)
+                array.push(g_PossibleDivergenceLinesPlotted, l)
+
+        if showHiddenBearDiv
+            [x, y, xA, yA] = GetBearishHiddenDivergence(g_priceArrayBear, g_rsiArrayBear, g_posArrayBear, priceMargin, rsiMargin)
+
+            if array.size(xA) > 0 and highBarIndex > g_LastHighHidDivBarIndex and bar_index - highBarIndex == 1
+                g_LastHighHidDivBarIndex := highBarIndex
+                alert('Possible Bearish hidden divergence detected', alert.freq_once_per_bar_close)
+
+            for i = 0 to array.size(xA) > 0 ? array.size(xA) - 1 : na by 1
+                line l = line.new(x, y + 1, array.get(xA, i), array.get(yA, i) + 1, color = hiddenBearColor, style = line.style_dotted, width = divLineThickness)
+                array.push(g_PossibleDivergenceLinesPlotted, l)
+
+        array.shift(g_priceArrayBear)
+        array.shift(g_posArrayBear)
+        array.shift(g_rsiArrayBear)
+
+////////////////////////////////////////////////////////////////////////////////
+// Alerts
+// These become available in the TradingView "Create Alert" dialog.
+// They fire on the confirmation bar (when pivothigh/pivotlow is confirmed),
+// regardless of whether the visual markers are enabled.
+
+alertcondition(sigRegularBull, title = 'Regular Bullish Divergence', message = 'Regular Bullish divergence on {{ticker}} ({{interval}})')
+alertcondition(sigRegularBear, title = 'Regular Bearish Divergence', message = 'Regular Bearish divergence on {{ticker}} ({{interval}})')
+alertcondition(sigHiddenBull,  title = 'Hidden Bullish Divergence',  message = 'Hidden Bullish divergence on {{ticker}} ({{interval}})')
+alertcondition(sigHiddenBear,  title = 'Hidden Bearish Divergence',  message = 'Hidden Bearish divergence on {{ticker}} ({{interval}})')
+
+
+
+
+//////////////  EXTRA BUY-SELL ОТОБРАЖЕНИЕ  ////////////////////
+
+// --- Extra BUY/SELL ---
+bool is_extra_buy  = false
+bool is_extra_sell = false
+if show_extra
+    extra_buy  = adxF ? (varl3 > varl3[1] and close > close[1] and ADX > 40 and DIMinus > DIPlus) : (varl3 > varl3[1] and close > close[1])
+    extra_sell = adxF ? (varh3 > varh3[1] and close < close[1] and ADX > 40 and DIMinus < DIPlus) : (varh3 > varh3[1] and close < close[1])
+    is_extra_buy  := show_extra and extra_buy
+    is_extra_sell := show_extra and extra_sell
+
+plotchar(is_extra_buy,  title='Extra BUY',  location=location.belowbar, char='◆', size=size.tiny, force_overlay=true, color=color.new(regularBullColor,30))//, color=(isValidBull_global ? color.new(color.lime, 30) : grayColor))
+plotchar(is_extra_sell, title='Extra SELL', location=location.abovebar, char='◆',  size=size.tiny, force_overlay=true, color=color.new(regularBearColor,30))//, color=(isValidBear_global ? color.new(color.red, 30) : grayColor), )
+
+
+
+
+
+/////////////////  ATR STOP-LOSS FINDER  ////////////////////////
+show_atr_table    = input.bool(true,  "Показывать таблицу ATR", group=group5)
+atr_len           = input.int(14,     "Период ATR", minval=1, group=group5)
+atr_smooth        = input.string('RMA', "Сглаживание", options=['RMA','SMA','EMA','WMA'], group=group5)
+atr_m             = input.float(2.7,  "Множитель (Multiplier)", step=0.1, group=group5)
+atr_src1          = input.source(high, "High Source", group=group5)
+atr_src2          = input.source(low,  "Low Source",  group=group5)
+tbl_vpos          = input.string('Внизу', "Положение: - ", options=['Вверху','Внизу'], inline='pos', group=group5)
+tbl_hpos          = input.string('Слева', " - ", options=['Слева','По центру','Справа'], inline='pos', group=group5)
+tbl_size_input    = input.string('Маленький', "Размер текста ATR", options=['Крошечный','Маленький','Обычный','Большой'], group=group5)
+col_atr           = input.color(#3179f5, "ATR Text Color", inline='col', group=group5)
+col_low           = input.color(color.teal, "Low",      inline='col', group=group5)
+col_high          = input.color(color.red,  "High",     inline='col', group=group5)
+
+//////////// ATR Stop Loss Finder на графике (force_overlay=true)
+f_ma(src, len, type) =>
+    switch type
+        'RMA' => ta.rma(src, len)
+        'SMA' => ta.sma(src, len)
+        'EMA' => ta.ema(src, len)
+        'WMA' => ta.wma(src, len)
+        => ta.rma(src, len)
+
+atr_a  = f_ma(ta.tr(true), atr_len, atr_smooth) * atr_m
+atr_x  = atr_src1 + atr_a
+atr_x2 = atr_src2 - atr_a
+
+plot(show_atr_lines ? atr_x  : na, title="ATR High Band", color=color.new(color.gray, 35), linestyle=plot.linestyle_dotted, linewidth=1, force_overlay=true)
+plot(show_atr_lines ? atr_x2 : na, title="ATR Low Band",  color=color.new(color.gray, 35), linestyle=plot.linestyle_dotted, linewidth=1, force_overlay=true)
+
+table_pos = switch tbl_vpos
+    'Вверху' => tbl_hpos == 'Слева' ? position.top_left : tbl_hpos == 'Справа' ? position.top_right : position.top_center
+    'Внизу'  => tbl_hpos == 'Слева' ? position.bottom_left : tbl_hpos == 'Справа' ? position.bottom_right : position.bottom_center
+    => position.bottom_center
+
+table_txt_size = switch tbl_size_input
+    'Крошечный' => size.tiny
+    'Маленький' => size.small
+    'Обычный'   => size.normal
+    'Большой'   => size.large
+    => size.small
+
+var table atrTable = table.new(position.bottom_center, 1, 3,
+     bgcolor=color.new(#101216, 10), border_width=1, border_color=color.new(color.gray, 50), force_overlay=true)
+
+if barstate.islast
+    if show_atr_table
+        table.set_position(atrTable, table_pos)
+        table.cell(atrTable, 0, 0, 'ATR: ' + str.tostring(atr_a,  '#.#'), text_color=col_atr,  text_size=table_txt_size)
+        table.cell(atrTable, 0, 1, 'H: '   + str.tostring(atr_x,  '#.#'), text_color=col_high, text_size=table_txt_size)
+        table.cell(atrTable, 0, 2, 'L: '   + str.tostring(atr_x2, '#.#'), text_color=col_low,  text_size=table_txt_size)
+    else
+        table.clear(atrTable, 0, 0, 0, 2)
+

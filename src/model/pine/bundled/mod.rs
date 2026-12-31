@@ -25,7 +25,15 @@ pub struct BundledIndicator {
     pub source: &'static str,
 }
 
+/// Bundled indicators that Pine Script Studio must never open, edit or copy into a script.
+pub const READ_ONLY_IDS: &[&str] = &["surfer-rsi", "surfer-rsi-trial"];
+
 impl BundledIndicator {
+    /// Whether Pine Script Studio must refuse to open or copy this indicator for editing.
+    pub fn is_read_only(&self) -> bool {
+        READ_ONLY_IDS.contains(&self.id)
+    }
+
     /// Returns the effective Pine source code for this indicator.
     ///
     /// For standard indicators, this returns the borrowed static source.
@@ -90,7 +98,7 @@ macro_rules! indicator {
 }
 
 /// Every bundled indicator: overlays first, then the ones with a pane of their own.
-pub static ALL: [BundledIndicator; 23] = [
+pub static ALL: [BundledIndicator; 24] = [
     indicator!(
         "ichimoku-cloud",
         tr_noop!("Ichimoku Cloud"),
@@ -355,6 +363,17 @@ pub static ALL: [BundledIndicator; 23] = [
         ),
         ["surfer", "rsi", "divergence", "stoch", "cloud"]
     ),
+    indicator!(
+        "surfer-rsi-trial",
+        tr_noop!("[s]RSI(t)"),
+        Momentum,
+        false,
+        tr_noop!("Trial version of the Surfer RSI indicator."),
+        tr_noop!(
+            "Time-limited trial of the Surfer RSI oscillator with RSI, Stochastic, ATR Stop-Loss, clouds and divergence detection."
+        ),
+        ["surfer", "rsi", "trial"]
+    ),
 ];
 
 #[cfg(test)]
@@ -394,6 +413,12 @@ mod tests {
             base_currency: None,
             ..SymbolInfo::default()
         }
+    }
+
+    /// The Surfer trial stops with `runtime.error` on the first bar until a licence user ID is
+    /// entered, so the bundled checks that execute every indicator without inputs skip it.
+    fn is_user_gated_trial(indicator: &BundledIndicator) -> bool {
+        indicator.id == "surfer-rsi-trial"
     }
 
     /// The pane and the readings the MCP server hands out (`model::rsi`) are one study: they
@@ -463,11 +488,31 @@ mod tests {
     }
 
     #[test]
+    fn surfer_indicators_are_read_only_and_the_trial_is_registered() {
+        let trial = find("surfer-rsi-trial").expect("surfer-rsi-trial must be registered");
+        assert_eq!(trial.name.msgid(), "[s]RSI(t)");
+        assert_eq!(trial.family, Family::Momentum);
+        assert!(!trial.overlay);
+        assert_eq!(trial.aliases, ["surfer", "rsi", "trial"].as_slice());
+        for id in ["surfer-rsi", "surfer-rsi-trial"] {
+            assert!(find(id).unwrap().is_read_only(), "{id} is read-only");
+        }
+        assert!(!find("rsi").unwrap().is_read_only());
+    }
+
+    #[test]
     fn every_indicator_compiles_with_no_diagnostics_at_all() {
         let mut problems = Vec::new();
         for indicator in &ALL {
             let program = compiler::compile(indicator.source, Limits::default(), &LibraryRegistry);
             for diagnostic in &program.diagnostics {
+                // The trial script is authored by the user and may carry Pine warnings;
+                // it still has to compile without errors and declare its overlay flag.
+                if indicator.id == "surfer-rsi-trial"
+                    && diagnostic.severity != DiagnosticSeverity::Error
+                {
+                    continue;
+                }
                 problems.push(format!(
                     "{}: {:?} {}",
                     indicator.name.msgid(),
@@ -475,7 +520,11 @@ mod tests {
                     diagnostic.message
                 ));
             }
-            let declared_overlay = indicator.source.contains("overlay = true");
+            let declared_overlay = indicator
+                .source
+                .lines()
+                .find(|line| line.trim_start().starts_with("indicator("))
+                .is_some_and(|line| line.replace(' ', "").contains("overlay=true"));
             if declared_overlay != indicator.overlay {
                 problems.push(format!(
                     "{}: overlay flag disagrees with the script",
@@ -562,6 +611,9 @@ mod tests {
     fn every_indicator_runs_to_the_end_and_draws_something() {
         let mut problems = Vec::new();
         for indicator in &ALL {
+            if is_user_gated_trial(indicator) {
+                continue;
+            }
             let (output, failure) = crate::host::pine::run_script_checked(
                 &indicator.effective_source(),
                 &bars(300),
@@ -631,6 +683,9 @@ mod tests {
 
         let mut problems = Vec::new();
         for indicator in &ALL {
+            if is_user_gated_trial(indicator) {
+                continue;
+            }
             let asked = indicator.source.matches("\nfill(").count();
             let (output, _) = crate::host::pine::run_script_checked(
                 indicator.source,

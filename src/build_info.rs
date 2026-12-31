@@ -11,8 +11,10 @@ pub const BUILD_ID: &str = env!("DEGENVIEW_BUILD_ID");
 /// AppUserModelID. Permanent; see `docs/flatpak.md`.
 pub const APP_ID: &str = "es.nico.degenview";
 /// The PNG of the app icon with its corners rounded, shared by the window icon and Windows
-/// notifications.
-#[cfg(not(target_os = "macos"))]
+/// notifications. With the `beta-badge` feature it is the beta-marked copy.
+#[cfg(all(not(target_os = "macos"), feature = "beta-badge"))]
+pub const APP_ICON_PNG: &[u8] = include_bytes!("../assets/brand/DegenView-512-rounded-beta.png");
+#[cfg(all(not(target_os = "macos"), not(feature = "beta-badge")))]
 pub const APP_ICON_PNG: &[u8] = include_bytes!("../assets/brand/DegenView-512-rounded.png");
 /// The CloudKit container iCloud Sync uses, as the signed entitlements name it.
 pub const ICLOUD_CONTAINER: &str = "iCloud.es.nico.degenview";

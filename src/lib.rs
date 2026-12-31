@@ -31,6 +31,12 @@ pub use crash_report::{install_panic_hook, note as note_startup};
 pub use sync::transport::native::{CloudKitFactory, NativeApi};
 pub use sync::transport::{EventSink, TransportFactory};
 
+/// The square app icon macOS insets itself; the beta-marked copy with the `beta-badge` feature.
+#[cfg(all(target_os = "macos", feature = "beta-badge"))]
+const MACOS_APP_ICON_PNG: &[u8] = include_bytes!("../assets/brand/DegenView-512-beta.png");
+#[cfg(all(target_os = "macos", not(feature = "beta-badge")))]
+const MACOS_APP_ICON_PNG: &[u8] = include_bytes!("../assets/brand/DegenView-512.png");
+
 pub fn run_gui() -> Result<(), Box<dyn std::error::Error>> {
     run_gui_with(None)
 }
@@ -100,9 +106,7 @@ pub fn run_gui_with(
     // macOS rounds and insets the square art itself (`inset_macos_icon`); elsewhere the file is
     // drawn as it is, so it comes with its corners (`tools/round-icon.py`).
     #[cfg(target_os = "macos")]
-    let icon = inset_macos_icon(eframe::icon_data::from_png_bytes(include_bytes!(
-        "../assets/brand/DegenView-512.png"
-    ))?);
+    let icon = inset_macos_icon(eframe::icon_data::from_png_bytes(MACOS_APP_ICON_PNG)?);
     #[cfg(not(target_os = "macos"))]
     let icon = ui::window::chrome::app_icon();
     let graphics_prefs = host::settings::graphics::load(&degenview_market_core::lock::lock(&store));

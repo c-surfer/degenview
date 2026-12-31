@@ -43,6 +43,16 @@ pub fn paint(ui: &Ui, rect: Rect, section: SettingsSection) {
     }
 }
 
+#[cfg(feature = "beta-badge")]
+fn app_icon() -> egui::ImageSource<'static> {
+    egui::include_image!("../../../assets/brand/app_icon_beta.png")
+}
+
+#[cfg(not(feature = "beta-badge"))]
+fn app_icon() -> egui::ImageSource<'static> {
+    egui::include_image!("../../../assets/brand/app_icon.png")
+}
+
 impl Art<'_> {
     /// Frame-time bars under a budget line, with a gauge chip over the corner.
     fn graphics(&self) {
@@ -625,7 +635,7 @@ impl Art<'_> {
             }
             .as_shape(icon, 11.0),
         );
-        egui::Image::new(egui::include_image!("../../../assets/brand/app_icon.png"))
+        egui::Image::new(app_icon())
             .fit_to_exact_size(icon.size())
             .corner_radius(11.0)
             .paint_at(self.ui, icon);

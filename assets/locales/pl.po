@@ -30778,3 +30778,19 @@ msgstr "Zapisuje w pamięci podręcznej wszystkie aktywa z listy Ulubione na Two
 
 msgid "Candle cache"
 msgstr "Pamięć podręczna świec"
+
+#: src/model/pine/bundled/mod.rs
+msgid "[s]RSI(t)"
+msgstr "[s]RSI(t)"
+
+#: src/model/pine/bundled/mod.rs
+msgid "Trial version of the Surfer RSI indicator."
+msgstr "Wersja próbna wskaźnika Surfer RSI."
+
+#: src/model/pine/bundled/mod.rs
+msgid "Time-limited trial of the Surfer RSI oscillator with RSI, Stochastic, ATR Stop-Loss, clouds and divergence detection."
+msgstr "Ograniczona czasowo wersja próbna oscylatora Surfer RSI: RSI, Stochastyczny, ATR Stop-Loss, chmury i wykrywanie dywergencji."
+
+#: src/pine_studio/library/picker.rs
+msgid "This indicator is read-only and cannot be copied or edited."
+msgstr "Ten wskaźnik jest tylko do odczytu i nie można go skopiować ani edytować."

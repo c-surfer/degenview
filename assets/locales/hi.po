@@ -28351,3 +28351,19 @@ msgstr "पसंदीदा सूची के हर एसेट को आ
 
 msgid "Candle cache"
 msgstr "कैंडल कैश"
+
+#: src/model/pine/bundled/mod.rs
+msgid "[s]RSI(t)"
+msgstr "[s]RSI(t)"
+
+#: src/model/pine/bundled/mod.rs
+msgid "Trial version of the Surfer RSI indicator."
+msgstr "Surfer RSI इंडिकेटर का ट्रायल संस्करण।"
+
+#: src/model/pine/bundled/mod.rs
+msgid "Time-limited trial of the Surfer RSI oscillator with RSI, Stochastic, ATR Stop-Loss, clouds and divergence detection."
+msgstr "RSI, स्टोकेस्टिक, ATR स्टॉप लॉस, क्लाउड और डाइवर्जेंस पहचान के साथ Surfer RSI ऑसिलेटर का समय-सीमित ट्रायल।"
+
+#: src/pine_studio/library/picker.rs
+msgid "This indicator is read-only and cannot be copied or edited."
+msgstr "यह इंडिकेटर सिर्फ़ पढ़ने के लिए है और इसे कॉपी या संपादित नहीं किया जा सकता।"

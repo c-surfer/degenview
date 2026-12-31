@@ -2717,6 +2717,10 @@ fn another_charts_price_level_needs_no_column() {
 #[test]
 fn a_bundled_indicator_gets_the_placement_it_declares() {
     for indicator in &crate::model::pine::bundled::ALL {
+        // The Surfer trial stops with runtime.error until a licence user ID is entered.
+        if indicator.id == "surfer-rsi-trial" {
+            continue;
+        }
         let harness = with_bundled(indicator.id);
         assert_eq!(
             harness.card.pane_count(),

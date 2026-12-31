@@ -28146,3 +28146,19 @@ msgstr "在我的最愛週期上快取我的最愛中的所有資產資料。"
 
 msgid "Candle cache"
 msgstr "K 線快取"
+
+#: src/model/pine/bundled/mod.rs
+msgid "[s]RSI(t)"
+msgstr "[s]RSI(t)"
+
+#: src/model/pine/bundled/mod.rs
+msgid "Trial version of the Surfer RSI indicator."
+msgstr "Surfer RSI 指標試用版。"
+
+#: src/model/pine/bundled/mod.rs
+msgid "Time-limited trial of the Surfer RSI oscillator with RSI, Stochastic, ATR Stop-Loss, clouds and divergence detection."
+msgstr "限時試用的 Surfer RSI 震盪指標，包含 RSI、隨機指標、ATR 停損、雲帶與背離偵測。"
+
+#: src/pine_studio/library/picker.rs
+msgid "This indicator is read-only and cannot be copied or edited."
+msgstr "此指標為唯讀，無法複製或編輯。"

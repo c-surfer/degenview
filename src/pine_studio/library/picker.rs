@@ -34,6 +34,9 @@ pub(in crate::pine_studio) fn copy_of<'a>(
     indicator: &BundledIndicator,
     scripts: &'a [LocalScript],
 ) -> Option<&'a LocalScript> {
+    if indicator.is_read_only() {
+        return None;
+    }
     let source = indicator.source.trim_end();
     scripts
         .iter()
@@ -224,6 +227,18 @@ impl Host for EditorHost<'_> {
     }
 
     fn look(&self, entry: &CatalogEntry) -> Look {
+        if let EntryKey::Bundled(id) = &entry.key
+            && let Some(indicator) = bundled::find(id)
+            && indicator.is_read_only()
+        {
+            return Look {
+                badge: None,
+                blocked: Some(tr!(
+                    "This indicator is read-only and cannot be copied or edited."
+                )),
+                button: tr!("Read only"),
+            };
+        }
         let script = self.script_of(entry);
         let button = match (&entry.key, script) {
             (EntryKey::Bundled(_), Some(_)) => tr!("Open your copy"),
@@ -241,9 +256,13 @@ impl Host for EditorHost<'_> {
         match &entry.key {
             EntryKey::Script(id) => self.cmds.push(Cmd::Select(id.clone())),
             EntryKey::Bundled(id) => {
-                if let Some(indicator) = bundled::find(id) {
-                    self.cmds.push(Cmd::OpenBundled(indicator));
+                let Some(indicator) = bundled::find(id) else {
+                    return Then::Stay;
+                };
+                if indicator.is_read_only() {
+                    return Then::Stay;
                 }
+                self.cmds.push(Cmd::OpenBundled(indicator));
             }
             EntryKey::Native(_) => return Then::Stay,
         }
@@ -401,6 +420,42 @@ mod tests {
         );
         scripts[0].source.push_str("plot(close)\n");
         assert!(copy_of(rsi, &scripts).is_none());
+    }
+
+    #[test]
+    fn read_only_bundled_indicators_are_blocked_with_a_reason_and_never_activated() {
+        let catalog = catalog::all(&[]);
+        let copies = HashMap::new();
+        for id in ["surfer-rsi", "surfer-rsi-trial"] {
+            let entry = catalog
+                .iter()
+                .find(|entry| entry.key == EntryKey::Bundled(id))
+                .unwrap();
+            let mut cmds = Vec::new();
+            let mut host = EditorHost {
+                copies: &copies,
+                open_id: None,
+                has_scripts: true,
+                cmds: &mut cmds,
+            };
+            let look = host.look(entry);
+            assert!(look.blocked.is_some(), "{id} shows why it is blocked");
+            assert_eq!(look.button, "Read only");
+            assert_eq!(host.activate(entry, Activation::Button), Then::Stay);
+            assert!(cmds.is_empty(), "{id} asks for no command");
+        }
+    }
+
+    #[test]
+    fn a_read_only_bundled_indicator_has_no_copy_even_with_matching_source() {
+        for id in ["surfer-rsi", "surfer-rsi-trial"] {
+            let indicator = bundled::find(id).unwrap();
+            let scripts = vec![LocalScript {
+                source: indicator.source.to_owned(),
+                ..script("a", "Old copy", 1)
+            }];
+            assert!(copy_of(indicator, &scripts).is_none(), "{id}");
+        }
     }
 
     #[test]

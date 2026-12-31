@@ -213,7 +213,11 @@ impl PineStudio {
     }
 
     /// The id of the person's unchanged copy of a bundled indicator, made now if there is none.
-    fn copy_bundled(&mut self, indicator: &BundledIndicator) -> Option<ScriptId> {
+    /// Read-only bundled indicators are never opened or copied into the library.
+    pub(super) fn copy_bundled(&mut self, indicator: &BundledIndicator) -> Option<ScriptId> {
+        if indicator.is_read_only() {
+            return None;
+        }
         if let Some(copy) = library::picker::copy_of(indicator, &self.scripts) {
             return Some(copy.id.clone());
         }

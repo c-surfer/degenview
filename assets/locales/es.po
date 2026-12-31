@@ -28211,3 +28211,19 @@ msgstr "Guarda en caché todos los activos de Favoritos en tus marcos temporales
 
 msgid "Candle cache"
 msgstr "Caché de velas"
+
+#: src/model/pine/bundled/mod.rs
+msgid "[s]RSI(t)"
+msgstr "[s]RSI(t)"
+
+#: src/model/pine/bundled/mod.rs
+msgid "Trial version of the Surfer RSI indicator."
+msgstr "Versión de prueba del indicador Surfer RSI."
+
+#: src/model/pine/bundled/mod.rs
+msgid "Time-limited trial of the Surfer RSI oscillator with RSI, Stochastic, ATR Stop-Loss, clouds and divergence detection."
+msgstr "Versión de prueba por tiempo limitado del oscilador Surfer RSI con RSI, Estocástico, Stop-Loss ATR, nubes y detección de divergencias."
+
+#: src/pine_studio/library/picker.rs
+msgid "This indicator is read-only and cannot be copied or edited."
+msgstr "Este indicador es de solo lectura y no se puede copiar ni editar."
